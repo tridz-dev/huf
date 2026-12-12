@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import unittest
+from datetime import date, datetime
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "testing"))
@@ -98,14 +99,14 @@ class TestPercent(Base):
 		self.assertAlmostEqual(r.list_cost, 3.0)
 
 	def test_percent_20_net_is_80_percent_of_list(self):
-		r = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0))
-		self.assertAlmostEqual(r.cost, 2.4)
-		self.assertAlmostEqual(r.list_cost, 3.0)
+		r = self.price(config(rows=[row_rule(20)]))
+		self.assertAlmostEqual(r.cost, 9.6)
+		self.assertAlmostEqual(r.list_cost, 12.0)
 		self.assertTrue(r.discount["applied"])
 		self.assertEqual(r.discount["type"], "percent")
 		self.assertEqual(r.discount["rule_ref"], "OpenAI/r20")
-		self.assertAlmostEqual(r.discount["net_cost"], 2.4)
-		self.assertAlmostEqual(r.discount["list_cost"], 3.0)
+		self.assertAlmostEqual(r.discount["net_cost"], 9.6)
+		self.assertAlmostEqual(r.discount["list_cost"], 12.0)
 
 	def test_applied_after_source_selection_litellm(self):
 		r = self.price(config(header=header_pct(50)))
@@ -113,18 +114,18 @@ class TestPercent(Base):
 		self.assertAlmostEqual(r.cost, (2.0 + 10.0) * 0.5)
 
 	def test_batch_then_percent_is_multiplicative(self):
-		r = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0), batch_factor=0.5)
-		self.assertAlmostEqual(r.cost, 3.0 * 0.5 * 0.8)
-		self.assertAlmostEqual(r.list_cost, 1.5)
+		r = self.price(config(rows=[row_rule(20)]), batch_factor=0.5)
+		self.assertAlmostEqual(r.cost, 12.0 * 0.5 * 0.8)
+		self.assertAlmostEqual(r.list_cost, 6.0)
 
 	def test_batch_without_rule(self):
 		r = self.price(None, pricing=custom(1.0, 2.0), batch_factor=0.5)
 		self.assertAlmostEqual(r.cost, 1.5)
 
 	def test_model_without_provider_skips(self):
-		r = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0), meta={"price_source": "Automatic"})
+		r = self.price(config(rows=[row_rule(20)]), meta={"price_source": "Automatic"})
 		self.assertFalse(r.discount["applied"])
-		self.assertAlmostEqual(r.cost, 3.0)
+		self.assertAlmostEqual(r.cost, 12.0)
 
 
 class TestNegotiatedRates(Base):
@@ -133,24 +134,81 @@ class TestNegotiatedRates(Base):
 			"rates": {"input": None, "output": None, "cache_read": None, "cache_write": None, **rates}}
 
 	def test_rates_recompute_tokens(self):
-		r = self.price(config(rows=[self.rule(input=0.5, output=1.0)]), pricing=custom(1.0, 2.0))
+		r = self.price(config(rows=[self.rule(input=0.5, output=1.0)]))
 		self.assertAlmostEqual(r.cost, 1.5)
-		self.assertAlmostEqual(r.list_cost, 3.0)
+		self.assertAlmostEqual(r.list_cost, 12.0)
 		self.assertEqual(r.discount["type"], "rates")
 		self.assertEqual(r.discount["rates"]["input"], 0.5)
 
 	def test_blank_rates_fall_back_to_list(self):
-		r = self.price(config(rows=[self.rule(input=0.5)]), pricing=custom(1.0, 2.0))
-		self.assertAlmostEqual(r.cost, 0.5 + 2.0)
+		r = self.price(config(rows=[self.rule(input=0.5)]))
+		self.assertAlmostEqual(r.cost, 0.5 + 10.0)
 
 	def test_rates_with_cache(self):
 		r = self.price(config(rows=[self.rule(input=1.0, output=1.0, cache_read=0.1)]),
-			pricing=custom(2.0, 2.0), cached_tokens=500_000)
+			cached_tokens=500_000)
 		self.assertAlmostEqual(r.cost, 0.5 * 1.0 + 0.5 * 0.1 + 1.0)
 
 	def test_batch_halves_negotiated_standard_rates(self):
-		r = self.price(config(rows=[self.rule(input=0.5, output=1.0)]), pricing=custom(1.0, 2.0), batch_factor=0.5)
+		r = self.price(config(rows=[self.rule(input=0.5, output=1.0)]), batch_factor=0.5)
 		self.assertAlmostEqual(r.cost, 1.5 * 0.5)
+
+
+class TestCustomPriceNotDiscounted(Base):
+	"""A custom price is the user's net price: provider discounts are never applied on top."""
+
+	def test_percent_not_applied_to_custom(self):
+		r = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0))
+		self.assertEqual(r.source, "custom")
+		self.assertAlmostEqual(r.cost, 3.0)
+		self.assertEqual(r.discount, {"applied": False})
+		self.assertAlmostEqual(r.list_cost, 3.0)
+
+	def test_rates_not_applied_to_custom(self):
+		rule = {"type": "rates", "rule_ref": "OpenAI/rr", "level": "row", "ai_model": None,
+			"rates": {"input": 0.1, "output": 0.1, "cache_read": None, "cache_write": None}}
+		r = self.price(config(rows=[rule]), pricing=custom(1.0, 2.0))
+		self.assertAlmostEqual(r.cost, 3.0)
+		self.assertFalse(r.discount["applied"])
+
+	def test_batch_factor_still_applies_to_custom(self):
+		r = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0), batch_factor=0.5)
+		self.assertAlmostEqual(r.cost, 1.5)
+		self.assertFalse(r.discount["applied"])
+
+
+class TestPricedOn(Base):
+	"""The rule is chosen by the date the work was priced, not by today."""
+
+	CFG = config(rows=[row_rule(20, valid_from="2026-06-01", valid_to="2026-06-30")])
+
+	def test_rule_valid_on_priced_on_date_applies(self):
+		r = self.price(self.CFG, priced_on="2026-06-15")
+		self.assertAlmostEqual(r.cost, 9.6)
+
+	def test_rule_not_valid_on_priced_on_date_skipped(self):
+		for day in ("2026-05-31", date(2026, 7, 1), datetime(2026, 8, 1, 9, 30)):
+			r = self.price(self.CFG, priced_on=day)
+			self.assertFalse(r.discount["applied"], day)
+			self.assertAlmostEqual(r.cost, 12.0)
+
+	def test_default_is_today(self):
+		r = self.price(self.CFG)  # the window is long past
+		self.assertFalse(r.discount["applied"])
+
+	def test_batch_poll_passes_job_creation_date(self):
+		from huf.ai import batch_poll
+
+		seen = {}
+
+		def fake_calc(**kw):
+			seen.update(kw)
+			return cc.CostResult(cost=1.0, source="litellm")
+
+		results = [{"response": {"usage": {"prompt_tokens": 10, "completion_tokens": 5}}}]
+		with patch.object(batch_poll, "calculate_cost_detailed", side_effect=fake_calc):
+			batch_poll._estimate_batch_cost("gpt-x", results, priced_on=datetime(2026, 6, 15, 8))
+		self.assertEqual(seen["priced_on"], datetime(2026, 6, 15, 8))
 
 
 class TestSkippedSources(Base):
@@ -191,14 +249,14 @@ class TestSnapshotAndProvenance(Base):
 		return json.loads(json.dumps(acc.finalize()["snapshot"])), acc.finalize()
 
 	def test_snapshot_discount_block_and_list_cost(self):
-		r = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0))
+		r = self.price(config(rows=[row_rule(20)]))
 		snap, out = self.snapshot(r)
-		self.assertAlmostEqual(out["cost"], 2.4)
-		self.assertAlmostEqual(snap["list_cost"], 3.0)
+		self.assertAlmostEqual(out["cost"], 9.6)
+		self.assertAlmostEqual(snap["list_cost"], 12.0)
 		self.assertTrue(snap["discount"]["applied"])
-		self.assertAlmostEqual(snap["discount"]["net_cost"], 2.4)
-		self.assertEqual(snap["price_list"], "Custom")
-		self.assertEqual(snap["resolution_path"], "Automatic -> custom price set on model")
+		self.assertAlmostEqual(snap["discount"]["net_cost"], 9.6)
+		self.assertEqual(snap["price_list"], "LiteLLM")
+		self.assertIn("LiteLLM", snap["resolution_path"])
 		for key in ("price_list_synced_at", "resolution_path", "discount", "price_list"):
 			self.assertIn(key, snap)
 
@@ -208,14 +266,14 @@ class TestSnapshotAndProvenance(Base):
 		self.assertAlmostEqual(snap["list_cost"], 3.0)
 
 	def test_accumulator_mixed_rounds(self):
-		a = self.price(config(rows=[row_rule(20)]), pricing=custom(1.0, 2.0))
-		b = self.price(None, pricing=custom(1.0, 2.0))
+		a = self.price(config(rows=[row_rule(20)]))
+		b = self.price(None)
 		acc = cc.CostAccumulator()
 		acc.add(a, 1, 1)
 		acc.add(b, 1, 1)
 		out = acc.finalize()
-		self.assertAlmostEqual(out["cost"], 2.4 + 3.0)
-		self.assertAlmostEqual(out["snapshot"]["list_cost"], 6.0)
+		self.assertAlmostEqual(out["cost"], 9.6 + 12.0)
+		self.assertAlmostEqual(out["snapshot"]["list_cost"], 24.0)
 		self.assertTrue(out["snapshot"]["discount"]["applied"])
 
 	def test_resolution_path_text(self):

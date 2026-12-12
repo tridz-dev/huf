@@ -38,7 +38,11 @@ Applied after the price source is chosen (custom, synced list, genai-prices, etc
 3. Resolve discount rule; compute net_cost (Percent: list * (1 - p); Negotiated rates: recompute tokens with the negotiated per-1M rates).
 4. Stored `cost` is **net_cost**. List cost is kept in the snapshot.
 
-Batch: the 50% batch factor is applied first, then the negotiated discount multiplicatively (list * 0.5 * (1 - p)). Negotiated rates that are already batch rates are not halved again; the rate row states which tier it covers (documented in field description).
+Batch: the 50% batch factor is applied first, then the negotiated discount multiplicatively (list * 0.5 * (1 - p)). Negotiated rates are standard-tier rates: for batch jobs the batch factor applies on top (rates * 0.5), and a percent applies after the batch factor. This is stated in the AI Pricing Discount field descriptions.
+
+Rule selection date: the rule is chosen by the date the work was priced. Realtime runs use today (UTC); batch jobs pass the job's creation date (`priced_on`), so a rule that expired between submission and polling still applies to that job.
+
+Custom prices: a model whose price comes from the Custom price source is **never discounted**. The custom price is the net (negotiated) price; provider discounts are not applied on top (stated in the AI Model custom price field description). The batch factor still applies to custom prices.
 
 ### 2.4 Provider-reported cost
 
@@ -77,11 +81,11 @@ See section 9 for the verification table; items that could not be verified are m
 
 ### 3.3 Sync
 
-Daily scheduler job behind Agent Settings flag `enable_billing_reconciliation` (default off). For each enabled account: fetch the last `lookback_days` days (default 3, re-fetched because providers revise late), page through results, upsert rows, record status/error. Failures per account are isolated. The admin key is read via `get_password` only inside the sync function and never logged.
+Daily scheduler job behind Agent Settings flag `enable_billing_reconciliation` (default off). For each enabled account: fetch the last `lookback_days` days (default 3, re-fetched because providers revise late), page through results, upsert rows, record status/error. Inserts fall back to an update on a duplicate-name race, a per-account cache lock keeps two syncs of one account from overlapping, and after a successful fetch rows of that account dated inside the fetched range that the provider no longer returned are deleted (a failed fetch deletes nothing). Failures per account are isolated. The admin key is read via `get_password` only inside the sync function and never logged.
 
 ### 3.4 Reconcile API
 
-`huf.api.billing.reconcile(from_date, to_date, group_by)` (System Manager) returns per day/model:
+`huf.ai.billing.api.get_billing_reconciliation(from_date, to_date, group_by)` (System Manager; payload frozen in section 10) returns per day/model:
 estimated_net, estimated_list, billed, variance (billed - estimated_net), variance_pct, coverage (share of billed rows that map to a Huf model and of estimated runs that fall inside synced days), and a **display-only calibration suggestion** (for example "estimated is 8% under billed for gpt-4.1 over 14 days; check custom price or cache rates"). It never writes to runs, prices or settings.
 
 ### 3.5 UI
@@ -128,7 +132,7 @@ Analytics gets an "Estimated vs billed" card: totals, variance, coverage badge, 
 
 ## 8. Open questions
 
-- Whether to treat negotiated-rate rows as batch-inclusive (proposed: separate rows per tier, default standard).
+- Resolved: negotiated-rate rows are standard-tier; the batch factor applies on top.
 - Which Anthropic key type is required (see section 9).
 
 ## 9. Endpoint verification
@@ -153,3 +157,19 @@ Implications for the plan:
 - Anthropic cost and usage report pages are flagged legacy with replacement `/v1/organizations/analytics/cost` and `/analytics/usage`. Phase 1 should implement the adapter against the documented legacy paths, isolate the paths/params in one module, and verify the replacements with a live key before merge.
 - OpenAI amount unit must be confirmed with a live call; adapter asserts `currency == "usd"` and treats `value` as dollars only after that check.
 - Anthropic `anthropic-version` value shown in the docs example is `2026-10-21`; the adapter must make it configurable rather than hard-coding.
+
+## 10. Frozen API for frontend
+
+Whitelisted methods in `huf/ai/billing/api.py`; all System Manager only. Keys below are fixed; adding keys is allowed, renaming or removing is not.
+
+- `get_billing_reconciliation(from_date=None, to_date=None, group_by="day_model")` (GET). Defaults: last 30 days to today. `group_by` is `day_model`, `model` or `day`.
+  - Flag off: `{enabled: false, accounts}` and nothing else.
+  - Flag on: `{enabled: true, accounts, rows, totals, coverage, calibration, from_date, to_date, group_by, truncated}`.
+  - `accounts[]`: `name, provider, billing_api, enabled, last_synced_at, last_sync_status, last_sync_error` (never the admin key).
+  - `rows[]`: `date` (UTC YYYY-MM-DD, null when grouped by model), `model` (null when grouped by day), `estimated_net, estimated_list, billed, runs, mapped, variance, variance_pct` (variance = billed - estimated_net; variance_pct is relative to billed, null when billed is 0).
+  - `totals`: `estimated_net, estimated_list, billed, variance, variance_pct`.
+  - `coverage`: `billed_mapped_share, estimated_in_synced_days_share` (0..1 or null), `synced_days`, `unmapped_models[]` of `{model, billed}`.
+  - `calibration[]`: `model, percent, direction` ("under" or "over"), `days, message`. Display only.
+  - `truncated`: true when the range exceeded 366 days and only the latest 366 days were estimated.
+- `sync_billing_now(account=None)` (POST). Requires the flag. Returns `{accounts: [{account, ok, error?, skipped, inserted, updated, unchanged, deleted}]}`.
+- `test_billing_account(account)` (POST). Works with the flag off. Returns `{ok: true, rows, skipped}` or `{ok: false, error}`; saves nothing.

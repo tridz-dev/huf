@@ -30,7 +30,13 @@ class FakeDoc:
 		self.values.update(values)
 
 	def insert(self, **kw):
-		self.store.rows.setdefault(self.doctype, {})[self.values["name"]] = dict(self.values)
+		name = self.values["name"]
+		if name in self.store.race_names:
+			# Another process inserted the same row after our read.
+			self.store.rows.setdefault(self.doctype, {})[name] = {**self.values, "amount": -1.0}
+			self.store.race_names.discard(name)
+			raise sync.DuplicateEntryError(name)
+		self.store.rows.setdefault(self.doctype, {})[name] = dict(self.values)
 
 
 class FakeStore:
@@ -41,6 +47,9 @@ class FakeStore:
 		self.accounts = {}
 		self.touched = set()
 		self.flag = 1
+		self.race_names = set()
+		self.lock_busy = False
+		self.lock = MagicMock(name="lock")
 		self.models = [{"name": "claude-sonnet-4-5", "model_name": "claude-sonnet-4-5"}]
 		self.frappe = MagicMock(name="frappe")
 		f = self.frappe
@@ -50,6 +59,9 @@ class FakeStore:
 		f.get_all.side_effect = self._get_all
 		f.db.set_value.side_effect = self._set_value
 		f.get_doc.side_effect = self._get_doc
+		f.db.delete.side_effect = self._delete
+		f.cache.return_value.lock.return_value = self.lock
+		self.lock.acquire.side_effect = lambda blocking=True: not self.lock_busy
 
 	def _track(self, doctype):
 		self.touched.add(doctype)
@@ -61,7 +73,12 @@ class FakeStore:
 		if doctype == "AI Model":
 			return self.models
 		if doctype == "AI Billed Cost":
-			return [dict(r) for r in self.rows.get(doctype, {}).values() if r["billing_account"] == filters["billing_account"]]
+			lo, hi = filters["date"][1]
+			return [
+				dict(r)
+				for r in self.rows.get(doctype, {}).values()
+				if r["billing_account"] == filters["billing_account"] and lo <= r["date"] <= hi
+			]
 		return []
 
 	def _set_value(self, doctype, name, values, *a, **kw):
@@ -70,6 +87,11 @@ class FakeStore:
 			self.rows[doctype][name].update(values)
 		else:
 			self.accounts[name].update(values)
+
+	def _delete(self, doctype, filters):
+		self.touched.add(doctype)
+		for name in filters["name"][1]:
+			self.rows[doctype].pop(name, None)
 
 	def _get_doc(self, doctype, name):
 		acct = MagicMock()
@@ -130,8 +152,18 @@ class TestFlagGate(Base):
 		with patch.object(api, "frappe", self.store.frappe), patch.object(api.sync, "frappe", self.store.frappe):
 			with self.assertRaises(RuntimeError):
 				api.sync_billing_now()
-			with self.assertRaises(RuntimeError):
-				api.test_billing_account("acme")
+
+	def test_test_billing_account_works_with_flag_off(self):
+		from huf.ai.billing import api
+
+		self.store.flag = 0
+		self.store.frappe.throw.side_effect = RuntimeError("off")
+		with patch.object(api, "frappe", self.store.frappe), patch.object(api.sync, "frappe", self.store.frappe), \
+				patch.object(sync, "_client_for", return_value=StubClient(result(row()))):
+			out = api.test_billing_account("acme")
+		self.assertEqual(out, {"ok": True, "rows": 1, "skipped": 0})
+		self.store.frappe.throw.assert_not_called()
+		self.store.frappe.only_for.assert_called_with("System Manager")
 
 
 class TestUpsert(Base):
@@ -170,6 +202,72 @@ class TestUpsert(Base):
 	def test_window_covers_lookback_through_today(self):
 		start, end = sync.window(3, today=date(2026, 12, 12))
 		self.assertEqual((start, end), (date(2026, 12, 9), date(2026, 12, 13)))
+
+
+WINDOW = (date(2026, 12, 9), date(2026, 12, 13))
+
+
+class TestDuplicateInsert(Base):
+	def test_insert_race_falls_back_to_update(self):
+		name = sync.billed_row_name("acme", "2026-12-10", "claude-sonnet-4-5", "w1", "tokens")
+		self.store.race_names.add(name)
+		out = sync.sync_account("acme", client=StubClient(result(row(amount=3.0))))
+		self.assertTrue(out["ok"])
+		self.assertEqual((out["inserted"], out["updated"]), (0, 1))
+		self.assertEqual(self.store.billed()[name]["amount"], 3.0)
+		self.assertEqual(len(self.store.billed()), 1)
+
+
+class TestStaleRows(Base):
+	def setUp(self):
+		super().setUp()
+		p = patch.object(sync, "window", return_value=WINDOW)
+		p.start()
+		self.addCleanup(p.stop)
+
+	def test_rows_not_returned_are_deleted_within_window(self):
+		sync.sync_account("acme", client=StubClient(result(row(), row(line_item="old"), row(day="2026-12-11"))))
+		self.assertEqual(len(self.store.billed()), 3)
+		out = sync.sync_account("acme", client=StubClient(result(row(), row(day="2026-12-11"))))
+		self.assertEqual(out["deleted"], 1)
+		self.assertEqual(len(self.store.billed()), 2)
+		self.assertNotIn("old", {r["line_item"] for r in self.store.billed().values()})
+
+	def test_rows_outside_window_and_other_accounts_kept(self):
+		sync.sync_account("acme", client=StubClient(result(row())))
+		self.store.rows["AI Billed Cost"]["bc-old"] = {**row(day="2026-11-01"), "billing_account": "acme"}
+		self.store.rows["AI Billed Cost"]["bc-other"] = {**row(day="2026-12-10"), "billing_account": "beta"}
+		sync.sync_account("acme", client=StubClient(result(row())))
+		self.assertIn("bc-old", self.store.billed())
+		self.assertIn("bc-other", self.store.billed())
+
+	def test_failed_fetch_deletes_nothing(self):
+		sync.sync_account("acme", client=StubClient(result(row(), row(line_item="x"))))
+		sync.sync_account("acme", client=StubClient(BillingClientError("HTTP 500")))
+		self.assertEqual(len(self.store.billed()), 2)
+		self.store.frappe.db.delete.assert_not_called()
+
+
+class TestAccountLock(Base):
+	def test_second_sync_for_same_account_is_refused(self):
+		self.store.lock_busy = True
+		client = StubClient(result(row()))
+		out = sync.sync_account("acme", client=client)
+		self.assertFalse(out["ok"])
+		self.assertIn("already running", out["error"])
+		self.assertEqual(client.calls, 0)
+		self.assertEqual(self.store.billed(), {})
+
+	def test_lock_released_after_sync_even_on_failure(self):
+		sync.sync_account("acme", client=StubClient(BillingClientError("boom")))
+		self.store.lock.release.assert_called_once()
+
+	def test_lock_is_per_account(self):
+		sync.sync_account("acme", client=StubClient(result(row())))
+		sync.sync_account("beta", client=StubClient(result(row())))
+		keys = [c.args[0] for c in self.store.frappe.cache.return_value.make_key.call_args_list]
+		self.assertEqual(len(set(map(str, keys))), 2)
+		self.assertTrue(any("acme" in str(k) for k in keys) and any("beta" in str(k) for k in keys))
 
 
 class TestFailures(Base):

@@ -46,7 +46,7 @@ Usage:
 import frappe
 
 from huf.ai.cost_calculator.discount_apply import (  # noqa: F401
-    _NO_DISCOUNT_SOURCES, _apply_discount, _attach_provenance, _calc_ctx, describe_resolution_path,
+    _NO_BATCH_SOURCES, _NO_DISCOUNT_SOURCES, _apply_discount, _attach_provenance, _calc_ctx, describe_resolution_path,
 )
 from huf.ai.cost_calculator.lookup import (  # noqa: F401
     _PRICING_CACHE_TTL,
@@ -370,12 +370,13 @@ def calculate_cost_detailed(
     provider_cost: float | None = None,
     litellm_model: str | None = None,
     batch_factor: float = 1.0,
+    priced_on=None,
 ) -> CostResult:
     """Price one call: list price, then ``batch_factor``, then any negotiated discount.
 
-    ``cost`` is net; ``list_cost`` is before the discount. Discounts skip local/unknown
-    prices and provider-reported costs (unless opted in). Source order: see
-    ``_calculate_list_cost_detailed``.
+    ``priced_on`` (date/datetime/ISO string) picks the discount rule window; default today (UTC).
+    ``cost`` is net, ``list_cost`` before the discount; discounts skip local/unknown/custom
+    prices and provider-reported costs (unless opted in).
     """
     result = _calculate_list_cost_detailed(
         model_name,
@@ -388,11 +389,11 @@ def calculate_cost_detailed(
         litellm_model=litellm_model,
     )
     try:
-        if batch_factor != 1.0 and result.cost is not None and result.source not in _NO_DISCOUNT_SOURCES:
+        if batch_factor != 1.0 and result.cost is not None and result.source not in _NO_BATCH_SOURCES:
             result.cost = round(result.cost * batch_factor, 10)
         _attach_provenance(result, model_name)
         _apply_discount(
-            result, model_name, batch_factor,
+            result, model_name, batch_factor, priced_on=priced_on,
             input_tokens=int(input_tokens or 0), output_tokens=int(output_tokens or 0),
             cached_tokens=int(cached_tokens or 0), cache_creation_tokens=int(cache_creation_tokens or 0),
         )

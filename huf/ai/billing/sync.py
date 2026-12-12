@@ -15,10 +15,20 @@ from datetime import date, datetime, timedelta, timezone
 
 import frappe
 
+try:
+	from frappe.exceptions import DuplicateEntryError
+except Exception:  # frappe-less test environments
+
+	class DuplicateEntryError(Exception):
+		pass
+
+
 ACCOUNT = "AI Billing Account"
 BILLED = "AI Billed Cost"
 _VALUE_FIELDS = ("ai_model", "amount", "currency", "input_tokens", "output_tokens", "cached_tokens", "requests")
 _DATE_SUFFIX = re.compile(r"[-@](\d{8}|\d{4}-\d{2}-\d{2})$")
+_LOCK_KEY = "huf:billing:sync:{account}"
+_LOCK_TTL = 900  # seconds; frees itself if a worker dies mid-sync
 
 
 def is_enabled() -> bool:
@@ -66,8 +76,15 @@ def map_models(provider: str, labels: set[str]) -> dict[str, str]:
 	return out
 
 
-def upsert_rows(account: str, provider: str, rows: list[dict], now: str, existing: dict[str, dict] | None = None) -> dict:
-	"""Insert new rows and update changed ones. Returns counts."""
+def upsert_rows(
+	account: str,
+	provider: str,
+	rows: list[dict],
+	now: str,
+	existing: dict[str, dict] | None = None,
+	seen: set | None = None,
+) -> dict:
+	"""Insert new rows and update changed ones. Returns counts; row names go into ``seen``."""
 	merged = aggregate_rows(rows)
 	mapping = map_models(provider, {m[1] for m in merged if m[1]})
 	if existing is None:
@@ -93,6 +110,8 @@ def upsert_rows(account: str, provider: str, rows: list[dict], now: str, existin
 			"cached_tokens": int(row.get("cached_tokens") or 0),
 			"requests": int(row.get("requests") or 0),
 		}
+		if seen is not None:
+			seen.add(name)
 		current = existing.get(name)
 		if current is None:
 			doc = frappe.new_doc(BILLED)
@@ -108,8 +127,13 @@ def upsert_rows(account: str, provider: str, rows: list[dict], now: str, existin
 					**values,
 				}
 			)
-			doc.insert(ignore_permissions=True)
-			counts["inserted"] += 1
+			try:
+				doc.insert(ignore_permissions=True)
+				counts["inserted"] += 1
+			except DuplicateEntryError:
+				# Another sync wrote this row between our read and insert: update it instead.
+				frappe.db.set_value(BILLED, name, {**values, "fetched_at": now}, update_modified=False)
+				counts["updated"] += 1
 		elif any(_differs(current.get(k), v) for k, v in values.items()):
 			frappe.db.set_value(BILLED, name, {**values, "fetched_at": now}, update_modified=False)
 			counts["updated"] += 1
@@ -144,15 +168,63 @@ def window(lookback_days: int, today: date | None = None) -> tuple[date, date]:
 	return today - timedelta(days=max(int(lookback_days or 1), 1)), today + timedelta(days=1)
 
 
+def prune_stale(account: str, start: date, end: date, keep: set) -> int:
+	"""Delete rows of ``account`` dated in ``[start, end)`` that the latest fetch did not return."""
+	last = (end - timedelta(days=1)).isoformat()
+	names = [
+		r["name"]
+		for r in frappe.get_all(
+			BILLED,
+			filters={"billing_account": account, "date": ["between", [start.isoformat(), last]]},
+			fields=["name"],
+			limit_page_length=0,
+		)
+		if r["name"] not in keep
+	]
+	if names:
+		frappe.db.delete(BILLED, {"name": ["in", names]})
+	return len(names)
+
+
+def _acquire(account_name: str):
+	"""A cross-process lock per account; None when another sync holds it."""
+	cache = frappe.cache()
+	lock = cache.lock(cache.make_key(_LOCK_KEY.format(account=account_name)), timeout=_LOCK_TTL)
+	return lock if lock.acquire(blocking=False) else None
+
+
+def _release(lock) -> None:
+	try:
+		lock.release()
+	except Exception:
+		pass  # expired or already released
+
+
 def sync_account(account_name: str, client=None) -> dict:
-	"""Sync one account. Never raises; the outcome is recorded on the account."""
+	"""Sync one account (one at a time per account). Never raises; the outcome is recorded."""
+	try:
+		lock = _acquire(account_name)
+	except Exception:
+		lock = False  # no lock backend: run unlocked rather than skip the sync
+	if lock is None:
+		return {"account": account_name, "ok": False, "error": "A sync for this account is already running."}
+	try:
+		return _sync_account(account_name, client)
+	finally:
+		if lock:
+			_release(lock)
+
+
+def _sync_account(account_name: str, client=None) -> dict:
 	now = frappe.utils.now()
 	try:
 		account = frappe.get_doc(ACCOUNT, account_name)
 		client = client or _client_for(account)
 		start, end = window(account.lookback_days)
 		fetched = client.fetch(start, end)  # fully read before any write
-		counts = upsert_rows(account.name, account.provider, fetched.rows, now)
+		seen: set = set()
+		counts = upsert_rows(account.name, account.provider, fetched.rows, now, seen=seen)
+		counts["deleted"] = prune_stale(account.name, start, end, seen)
 		note = f"{fetched.skipped} skipped" if fetched.skipped else ""
 		frappe.db.set_value(
 			ACCOUNT,

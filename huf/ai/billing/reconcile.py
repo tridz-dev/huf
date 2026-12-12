@@ -3,7 +3,6 @@
 
 """Estimated (Huf) vs billed (provider) cost. Read-only: never writes runs, prices or settings."""
 
-import json
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -12,7 +11,7 @@ import frappe
 SUGGESTION_MIN_PCT = 5.0
 SUGGESTION_MIN_DAYS = 3
 GROUP_BYS = ("day_model", "model", "day")
-MAX_RUNS = 500000
+MAX_DAYS = 366
 
 
 def _f(value) -> float:
@@ -49,41 +48,54 @@ def utc_window_in_site_tz(from_date: date, to_date: date, tzname: str | None) ->
 	return lo.astimezone(tz).replace(tzinfo=None), hi.astimezone(tz).replace(tzinfo=None)
 
 
-def _list_cost(snapshot, cost) -> float:
-	if snapshot:
-		try:
-			data = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
-			if isinstance(data, dict) and data.get("list_cost") is not None:
-				return _f(data["list_cost"])
-		except Exception:
-			pass
-	return _f(cost)
+_SNAPSHOT_LIST_COST = (
+	"CASE WHEN JSON_VALID(pricing_snapshot) AND JSON_VALUE(pricing_snapshot, '$.list_cost') IS NOT NULL "
+	"THEN CAST(JSON_VALUE(pricing_snapshot, '$.list_cost') AS DECIMAL(24,9)) ELSE cost END"
+)
 
 
-def collect_estimated(from_date: date, to_date: date) -> list[dict]:
-	"""Per UTC day and AI Model: net cost, list cost and run count, from Agent Run (read-only)."""
+def collect_estimated(from_date: date, to_date: date) -> tuple[list[dict], bool]:
+	"""Per UTC day and AI Model: ``(rows, truncated)`` with net cost, list cost and run count.
+
+	Aggregated in SQL (GROUP BY provider, model for each UTC day; read-only), so no run rows are
+	loaded. Each UTC day is one query over its site-timezone bounds, which stays correct across
+	DST and needs no timezone tables. More than ``MAX_DAYS`` days is cut to the latest days and
+	reported as ``truncated``.
+	"""
 	tzname = None
 	try:
 		tzname = frappe.utils.get_system_timezone()
 	except Exception:
 		pass
-	lo, hi = utc_window_in_site_tz(from_date, to_date, tzname)
-	runs = frappe.get_all(
-		"Agent Run",
-		filters={"creation": ["between", [lo, hi]], "model": ["is", "set"], "cost": ["is", "set"]},
-		fields=["creation", "model", "cost", "pricing_snapshot"],
-		limit_page_length=MAX_RUNS,
-	)
+	truncated = False
+	if (to_date - from_date).days + 1 > MAX_DAYS:
+		from_date = to_date - timedelta(days=MAX_DAYS - 1)
+		truncated = True
 	buckets: dict[tuple, dict] = {}
-	for run in runs:
-		day = to_utc_date(run["creation"], tzname)
-		if not (from_date.isoformat() <= day <= to_date.isoformat()):
-			continue
-		b = buckets.setdefault((day, run["model"]), {"date": day, "model": run["model"], "net": 0.0, "list": 0.0, "runs": 0})
-		b["net"] += _f(run["cost"])
-		b["list"] += _list_cost(run.get("pricing_snapshot"), run["cost"])
-		b["runs"] += 1
-	return list(buckets.values())
+	day = from_date
+	while day <= to_date:
+		lo, hi = utc_window_in_site_tz(day, day, tzname)
+		rows = frappe.db.sql(
+			f"""
+			SELECT provider, model, SUM(cost) AS net, SUM({_SNAPSHOT_LIST_COST}) AS list_cost, COUNT(*) AS runs
+			FROM `tabAgent Run`
+			WHERE creation >= %(lo)s AND creation < %(hi)s
+				AND model IS NOT NULL AND model != '' AND cost IS NOT NULL
+			GROUP BY provider, model
+			""",
+			{"lo": lo, "hi": hi},
+			as_dict=True,
+		)
+		for r in rows:
+			b = buckets.setdefault(
+				(day.isoformat(), r["model"]),
+				{"date": day.isoformat(), "model": r["model"], "net": 0.0, "list": 0.0, "runs": 0},
+			)
+			b["net"] += _f(r["net"])
+			b["list"] += _f(r["list_cost"])
+			b["runs"] += int(r["runs"] or 0)
+		day += timedelta(days=1)
+	return list(buckets.values()), truncated
 
 
 def collect_billed(from_date: date, to_date: date) -> list[dict]:
@@ -223,6 +235,9 @@ def get_reconciliation(from_date, to_date, group_by: str = "day_model") -> dict:
 	to_d = date.fromisoformat(str(to_date)[:10])
 	if to_d < from_d:
 		from_d, to_d = to_d, from_d
-	result = build_reconciliation(collect_estimated(from_d, to_d), collect_billed(from_d, to_d), group_by)
-	result.update({"from_date": from_d.isoformat(), "to_date": to_d.isoformat(), "group_by": group_by})
+	estimated, truncated = collect_estimated(from_d, to_d)
+	result = build_reconciliation(estimated, collect_billed(from_d, to_d), group_by)
+	result.update(
+		{"from_date": from_d.isoformat(), "to_date": to_d.isoformat(), "group_by": group_by, "truncated": truncated}
+	)
 	return result

@@ -44,7 +44,9 @@ def sync_billing_now(account: str | None = None) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def test_billing_account(account: str) -> dict:
-	"""Check an account's key and settings with a one-day fetch; saves nothing."""
+	"""Check an account's key and settings with a one-day fetch; saves nothing.
+
+	Works with reconciliation turned off, so a key can be verified before enabling the sync.
+	"""
 	frappe.only_for("System Manager")
-	_require_enabled()
 	return sync.test_account(account)

@@ -6,8 +6,15 @@
 import threading
 from datetime import datetime, timezone
 
-from huf.ai.cost_calculator.lookup import _calculate_from_custom_pricing, get_model_price_meta
 from huf.ai.cost_calculator.models import CostResult
+
+
+def _cc():
+    """The package module: tests patch lookups there, so resolve them at call time."""
+    from huf.ai import cost_calculator
+
+    return cost_calculator
+
 
 # Per-thread scratch: the price metadata the last list-price lookup already fetched, so
 # provenance does not fetch it a second time.
@@ -20,8 +27,11 @@ _PRICE_LIST_LABELS = {
     "models_dev": "models.dev",
     "provider_reported": "Provider reported",
 }
+# Sources the batch factor never applies to.
+_NO_BATCH_SOURCES = ("local_no_pricing", "unknown", "provider_reported")
 # Sources a negotiated discount never applies to (unless the provider-reported flag is on).
-_NO_DISCOUNT_SOURCES = ("local_no_pricing", "unknown", "provider_reported")
+# A custom price is the user's net/negotiated price, so provider discounts are not applied on top.
+_NO_DISCOUNT_SOURCES = _NO_BATCH_SOURCES + ("custom",)
 
 
 def describe_resolution_path(
@@ -64,13 +74,13 @@ def _attach_provenance(result: CostResult, model_name: str) -> None:
         if ctx:
             price_source, sync_meta, modelsdev_meta = ctx
         elif result.source not in ("provider_reported", "custom"):
-            price_source = get_model_price_meta(model_name).get("price_source") or "Automatic"
+            price_source = _cc().get_model_price_meta(model_name).get("price_source") or "Automatic"
             from huf.ai import price_sync
 
             sync_meta = price_sync.get_sync_meta() or {}
             modelsdev_meta = price_sync.get_modelsdev_meta() or {}
         else:
-            price_source = get_model_price_meta(model_name).get("price_source") or "Automatic"
+            price_source = _cc().get_model_price_meta(model_name).get("price_source") or "Automatic"
     except Exception:
         pass
     if not isinstance(price_source, str):
@@ -106,7 +116,7 @@ def _apply_negotiated_rates(rule_rates: dict, list_rates: dict, **tokens):
         "cache_read": read if read is not None else input_rate,
         "cache_write": write if write is not None else input_rate,
     }
-    cost = _calculate_from_custom_pricing(
+    cost = _cc()._calculate_from_custom_pricing(
         {
             "input_cost_per_1m_tokens": effective["input"],
             "output_cost_per_1m_tokens": effective["output"],
@@ -118,7 +128,9 @@ def _apply_negotiated_rates(rule_rates: dict, list_rates: dict, **tokens):
     return cost, effective
 
 
-def _apply_discount(result: CostResult, model_name: str, batch_factor: float, **tokens) -> None:
+def _apply_discount(
+    result: CostResult, model_name: str, batch_factor: float, priced_on=None, **tokens
+) -> None:
     """Replace ``result.cost`` with the net cost and fill ``result.discount``."""
     result.discount = {"applied": False}
     if result.cost is None:
@@ -126,13 +138,15 @@ def _apply_discount(result: CostResult, model_name: str, batch_factor: float, **
     result.list_cost = result.cost
     if result.source == "unknown":
         return
-    meta = get_model_price_meta(model_name)
+    meta = _cc().get_model_price_meta(model_name)
     provider = meta.get("provider") if isinstance(meta, dict) else None
     if not isinstance(provider, str):
         return
     from huf.ai import discounts
 
-    rule = discounts.resolve_discount(provider, model_name, datetime.now(timezone.utc).date())
+    rule = discounts.resolve_discount(
+        provider, model_name, priced_on or datetime.now(timezone.utc).date()
+    )
     if not isinstance(rule, dict):
         return
     if result.source in _NO_DISCOUNT_SOURCES and not (

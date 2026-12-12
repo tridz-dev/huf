@@ -111,7 +111,7 @@ class TestCalibration(unittest.TestCase):
 
 	def test_hint_does_not_write_anything(self):
 		src = open(reconcile.__file__).read()
-		for needle in ("set_value", ".save(", ".insert(", "db.sql", "db.delete", "new_doc"):
+		for needle in ("set_value", ".save(", ".insert(", "db.delete", "new_doc", "INSERT ", "UPDATE ", "DELETE "):
 			self.assertNotIn(needle, src)
 
 
@@ -126,27 +126,101 @@ class TestDates(unittest.TestCase):
 		lo, hi = reconcile.utc_window_in_site_tz(date(2026, 12, 10), date(2026, 12, 10), "America/New_York")
 		self.assertEqual((lo, hi), (datetime(2026, 12, 9, 19, 0), datetime(2026, 12, 10, 19, 0)))
 
-	def test_list_cost_from_snapshot_with_fallback(self):
-		self.assertEqual(reconcile._list_cost('{"list_cost": 3.5}', 2.0), 3.5)
-		self.assertEqual(reconcile._list_cost(None, 2.0), 2.0)
-		self.assertEqual(reconcile._list_cost("not json", 2.0), 2.0)
-		self.assertEqual(reconcile._list_cost('{"source": "x"}', 2.0), 2.0)
 
+class TestEstimatedQuery(unittest.TestCase):
+	"""Estimated cost is aggregated in SQL, one grouped query per UTC day, never row by row."""
 
-class TestEstimatedQueryIsReadOnly(unittest.TestCase):
-	def test_collect_estimated_buckets_by_utc_day(self):
+	def fake(self, by_day=None):
 		fake = MagicMock()
-		fake.utils.get_system_timezone.return_value = "UTC"
-		fake.get_all.return_value = [
-			{"creation": datetime(2026, 12, 10, 9), "model": "m", "cost": 1.0, "pricing_snapshot": '{"list_cost": 2.0}'},
-			{"creation": datetime(2026, 12, 10, 10), "model": "m", "cost": 0.5, "pricing_snapshot": None},
-			{"creation": datetime(2026, 12, 20, 10), "model": "m", "cost": 9.0, "pricing_snapshot": None},
-		]
+		fake.utils.get_system_timezone.return_value = "America/New_York"
+		self.calls = []
+
+		def sql(query, values=None, as_dict=False):
+			self.calls.append((query, values))
+			return (by_day or {}).get(values["lo"], [])
+
+		fake.db.sql.side_effect = sql
+		return fake
+
+	def test_one_grouped_select_per_utc_day_with_site_tz_bounds(self):
+		fake = self.fake()
 		with patch.object(reconcile, "frappe", fake):
-			rows = reconcile.collect_estimated(date(2026, 12, 10), date(2026, 12, 11))
-		self.assertEqual(rows, [{"date": "2026-12-10", "model": "m", "net": 1.5, "list": 2.5, "runs": 2}])
-		self.assertEqual(fake.get_all.call_args[0][0], "Agent Run")
+			rows, truncated = reconcile.collect_estimated(date(2026, 12, 10), date(2026, 12, 11))
+		self.assertEqual((rows, truncated), ([], False))
+		self.assertEqual(len(self.calls), 2)
+		query, values = self.calls[0]
+		self.assertIn("GROUP BY provider, model", query)
+		self.assertIn("SUM(cost)", query)
+		self.assertIn("tabAgent Run", query)
+		for word in ("INSERT", "UPDATE", "DELETE"):
+			self.assertNotIn(word, query)
+		self.assertEqual((values["lo"], values["hi"]), (datetime(2026, 12, 9, 19), datetime(2026, 12, 10, 19)))
+		fake.get_all.assert_not_called()  # no row loading, so no row cap
 		fake.db.set_value.assert_not_called()
+
+	def test_buckets_per_utc_day_and_model(self):
+		fake = self.fake(
+			{
+				datetime(2026, 12, 9, 19): [
+					{"provider": "OpenAI", "model": "m", "net": 1.0, "list_cost": 2.0, "runs": 2},
+					{"provider": "Azure", "model": "m", "net": 0.5, "list_cost": 0.5, "runs": 1},
+				],
+			}
+		)
+		with patch.object(reconcile, "frappe", fake):
+			rows, truncated = reconcile.collect_estimated(date(2026, 12, 10), date(2026, 12, 10))
+		self.assertEqual(rows, [{"date": "2026-12-10", "model": "m", "net": 1.5, "list": 2.5, "runs": 3}])
+		self.assertFalse(truncated)
+
+	def test_range_beyond_cap_is_truncated_to_latest_days(self):
+		fake = self.fake()
+		with patch.object(reconcile, "frappe", fake):
+			rows, truncated = reconcile.collect_estimated(date(2024, 1, 1), date(2026, 12, 10))
+		self.assertTrue(truncated)
+		self.assertEqual(len(self.calls), reconcile.MAX_DAYS)
+
+	def test_get_reconciliation_reports_truncated(self):
+		with patch.object(reconcile, "collect_estimated", return_value=([], True)), \
+				patch.object(reconcile, "collect_billed", return_value=[]):
+			out = reconcile.get_reconciliation("2026-12-01", "2026-12-10")
+		self.assertTrue(out["truncated"])
+		with patch.object(reconcile, "collect_estimated", return_value=([], False)), \
+				patch.object(reconcile, "collect_billed", return_value=[]):
+			self.assertFalse(reconcile.get_reconciliation("2026-12-01", "2026-12-10")["truncated"])
+
+
+class TestFrozenPayload(unittest.TestCase):
+	"""The keys the frontend reads (docs/plans "Frozen API for frontend"). Change only with the docs."""
+
+	def test_payload_keys(self):
+		out = reconcile.build_reconciliation([est("2026-12-10", "m", 1.0)], [bill("2026-12-10", "m", 2.0, "m")])
+		self.assertEqual(set(out), {"rows", "totals", "coverage", "calibration"})
+		self.assertEqual(
+			set(out["rows"][0]),
+			{"date", "model", "estimated_net", "estimated_list", "billed", "runs", "mapped", "variance", "variance_pct"},
+		)
+		self.assertEqual(set(out["totals"]), {"estimated_net", "estimated_list", "billed", "variance", "variance_pct"})
+		self.assertEqual(
+			set(out["coverage"]),
+			{"billed_mapped_share", "estimated_in_synced_days_share", "synced_days", "unmapped_models"},
+		)
+
+	def test_get_reconciliation_adds_range_and_truncated(self):
+		with patch.object(reconcile, "collect_estimated", return_value=([], False)), \
+				patch.object(reconcile, "collect_billed", return_value=[]):
+			out = reconcile.get_reconciliation("2026-12-01", "2026-12-10")
+		self.assertEqual(
+			set(out), {"rows", "totals", "coverage", "calibration", "from_date", "to_date", "group_by", "truncated"}
+		)
+
+	def test_list_discrepancies_fields(self):
+		from huf.ai import price_check
+
+		self.assertEqual(
+			price_check._LIST_FIELDS,
+			["name", "ai_model", "field", "active_source", "active_rate", "other_source", "other_rate",
+				"diff_pct", "first_seen", "last_seen", "status", "resolved_on", "acknowledged_by"],
+		)
 
 
 class TestApi(unittest.TestCase):

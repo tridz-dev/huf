@@ -28,6 +28,15 @@ _SOURCE_LABELS = {
 	"models_dev": "models.dev",
 }
 _DIGEST_KEY = "huf:price_check:digest:{date}"
+_DIGEST_TTL = 2 * 24 * 3600
+
+try:
+	from frappe.exceptions import DuplicateEntryError
+except Exception:  # frappe-less test environments
+
+	class DuplicateEntryError(Exception):
+		pass
+
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +64,9 @@ def compare_rates(
 	tolerance_abs: float = DEFAULTS["tolerance_abs"],
 ) -> list[dict]:
 	"""Flags where an other source disagrees with the active one.
+
+	``diff_pct`` is capped at ``MAX_DIFF_PCT``; ``active_zero`` is true when the active rate is
+	0 or missing, so a UI can say "active price is 0" instead of showing the capped number.
 
 	Flag when ``abs_diff > tolerance_abs AND diff_pct > tolerance_pct`` (diff_pct is relative
 	to the active rate). An active rate of 0 or missing is infinitely far from any other
@@ -90,6 +102,7 @@ def compare_rates(
 					"other_source": other_source,
 					"other_rate": other_rate,
 					"diff_pct": min(diff_pct, MAX_DIFF_PCT),
+					"active_zero": not active_rate,
 				}
 			)
 	return flags
@@ -120,7 +133,14 @@ def plan_changes(
 			if row is None:
 				if model in scope_models:
 					plan["create"].append(
-						{"name": name, "ai_model": model, **flag, "first_seen": now, "last_seen": now, "status": "Open"}
+						{
+							"name": name,
+							"ai_model": model,
+							**{k: v for k, v in flag.items() if k != "active_zero"},
+							"first_seen": now,
+							"last_seen": now,
+							"status": "Open",
+						}
 					)
 			elif row.get("status") == "Resolved":
 				plan["reopen"].append({"name": name, **values})
@@ -252,7 +272,12 @@ def _apply(plan: dict, now: str) -> None:
 	for item in plan["create"]:
 		doc = frappe.new_doc(DOCTYPE)
 		doc.update(item)
-		doc.insert(ignore_permissions=True)
+		try:
+			doc.insert(ignore_permissions=True)
+		except DuplicateEntryError:
+			# A concurrent run created the same (deterministic) row first: refresh it instead.
+			values = {k: item[k] for k in ("active_rate", "other_rate", "diff_pct", "last_seen")}
+			frappe.db.set_value(DOCTYPE, item["name"], values, update_modified=False)
 	for item in plan["update"]:
 		name = item.pop("name")
 		frappe.db.set_value(DOCTYPE, name, item, update_modified=False)
@@ -321,25 +346,49 @@ def system_manager_users() -> list[str]:
 	return [u for u in users if u not in ("Administrator", "Guest")]
 
 
+def _claim_digest(cache, key: str) -> bool:
+	"""Atomically claim today's digest (SET NX with expiry); False if another run already did."""
+	return bool(cache.set(cache.make_key(key), 1, nx=True, ex=_DIGEST_TTL))
+
+
+def _release_digest(cache, key: str) -> None:
+	try:
+		cache.delete(cache.make_key(key))
+	except Exception:
+		pass
+
+
 def send_digest() -> dict:
-	"""One Notification Log per System Manager listing newly Open rows; once per day."""
+	"""One Notification Log per System Manager listing newly Open rows; once per day.
+
+	The day is claimed atomically before anything is sent, and the rows are stamped as
+	notified right away, so two overlapping runs cannot both notify.
+	"""
 	today = str(frappe.utils.today())
 	key = _DIGEST_KEY.format(date=today)
 	cache = frappe.cache()
-	if cache.get_value(key):
+	if not _claim_digest(cache, key):
 		return {"sent": 0, "reason": "already sent today"}
-	rows = frappe.get_all(
-		DOCTYPE,
-		filters={"status": "Open", "notified_on": ["is", "not set"]},
-		fields=["name", "ai_model", "active_source", "other_source"],
-		limit_page_length=0,
-	)
-	if not rows:
-		return {"sent": 0, "reason": "nothing new"}
+	try:
+		rows = frappe.get_all(
+			DOCTYPE,
+			filters={"status": "Open", "notified_on": ["is", "not set"]},
+			fields=["name", "ai_model", "active_source", "other_source"],
+			limit_page_length=0,
+		)
+		if not rows:
+			_release_digest(cache, key)  # nothing sent: a later run today may still have news
+			return {"sent": 0, "reason": "nothing new"}
+		users = system_manager_users()
+		if not users:
+			_release_digest(cache, key)
+			return {"sent": 0, "reason": "no System Manager"}
+		for row in rows:
+			frappe.db.set_value(DOCTYPE, row["name"], "notified_on", today, update_modified=False)
+	except Exception:
+		_release_digest(cache, key)
+		raise
 	lines = digest_lines(rows)
-	users = system_manager_users()
-	if not users:
-		return {"sent": 0, "reason": "no System Manager"}
 	from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
 
 	subject = _("{0} price difference(s) found between your active price list and other lists").format(len(lines))
@@ -358,9 +407,6 @@ def send_digest() -> dict:
 		frappe.publish_realtime(
 			"huf_price_discrepancy", {"count": len(lines), "models": sorted({r["ai_model"] for r in rows})}, user=user
 		)
-	for row in rows:
-		frappe.db.set_value(DOCTYPE, row["name"], "notified_on", today, update_modified=False)
-	cache.set_value(key, 1, expires_in_sec=2 * 24 * 3600)
 	return {"sent": len(users), "rows": len(rows)}
 
 
@@ -385,6 +431,13 @@ _LIST_FIELDS = [
 ]
 
 
+def _with_active_zero(rows: list[dict]) -> list[dict]:
+	"""Add ``active_zero`` (the active rate is 0 or missing; ``diff_pct`` is capped at 99999)."""
+	for row in rows:
+		row["active_zero"] = not _num(row.get("active_rate"))
+	return rows
+
+
 @frappe.whitelist()
 def list_discrepancies(status: str | None = None, ai_model: str | None = None, include_resolved=0, limit: int = 100, start: int = 0):
 	"""Discrepancy rows, newest first. Resolved rows are hidden unless asked for."""
@@ -398,7 +451,7 @@ def list_discrepancies(status: str | None = None, ai_model: str | None = None, i
 		filters["status"] = ["!=", "Resolved"]
 	if ai_model:
 		filters["ai_model"] = ai_model
-	return frappe.get_all(
+	rows = frappe.get_all(
 		DOCTYPE,
 		filters=filters,
 		fields=_LIST_FIELDS,
@@ -406,6 +459,7 @@ def list_discrepancies(status: str | None = None, ai_model: str | None = None, i
 		limit_start=int(start or 0),
 		limit_page_length=min(int(limit or 100), 500),
 	)
+	return _with_active_zero(rows)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -434,10 +488,11 @@ def acknowledge(name: str | None = None, names=None):
 def get_model_discrepancies(ai_model: str):
 	"""Open and acknowledged discrepancies for one model (for the model's price panel)."""
 	frappe.only_for("System Manager")
-	return frappe.get_all(
+	rows = frappe.get_all(
 		DOCTYPE,
 		filters={"ai_model": ai_model, "status": ["in", list(OPEN_STATUSES)]},
 		fields=_LIST_FIELDS,
 		order_by="field asc",
 		limit_page_length=50,
 	)
+	return _with_active_zero(rows)

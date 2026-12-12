@@ -209,12 +209,69 @@ class TestRunPriceCheck(unittest.TestCase):
 		run.assert_called_once()
 
 
+class TestActiveZero(unittest.TestCase):
+	def test_flag_carries_active_zero(self):
+		zero = pc.compare_rates("genai_prices", R(0, 10), {"litellm": R(1, 10)})
+		self.assertTrue(zero[0]["active_zero"])
+		self.assertEqual(zero[0]["diff_pct"], pc.MAX_DIFF_PCT)
+		none = pc.compare_rates("genai_prices", R(None, 10), {"litellm": R(1, 10)})
+		self.assertTrue(none[0]["active_zero"])
+		nonzero = pc.compare_rates("genai_prices", R(10, 10), {"litellm": R(11, 10)})
+		self.assertFalse(nonzero[0]["active_zero"])
+
+	def test_new_row_does_not_get_unknown_field(self):
+		flags = pc.compare_rates("genai_prices", R(0, 10), {"litellm": R(1, 10)})
+		plan = pc.plan_changes({}, {"m": flags}, {"m"}, "now")
+		self.assertNotIn("active_zero", plan["create"][0])
+
+	def test_api_rows_expose_active_zero(self):
+		fake = fake_frappe()
+		fake.get_all.return_value = [{"name": "a", "active_rate": 0.0}, {"name": "b", "active_rate": 2.0}]
+		with patched(fake):
+			rows = pc.list_discrepancies()
+			model_rows = pc.get_model_discrepancies("m")
+		self.assertEqual([r["active_zero"] for r in rows], [True, False])
+		self.assertEqual([r["active_zero"] for r in model_rows], [True, False])
+
+
+class TestApplyDuplicate(unittest.TestCase):
+	def test_insert_race_falls_back_to_update(self):
+		fake = fake_frappe()
+		doc = MagicMock()
+		doc.insert.side_effect = pc.DuplicateEntryError("pd-1")
+		fake.new_doc.return_value = doc
+		item = {"name": "pd-1", "ai_model": "m", "active_rate": 1.0, "other_rate": 2.0, "diff_pct": 100.0,
+			"last_seen": "now", "status": "Open"}
+		with patched(fake):
+			pc._apply({"create": [item], "update": [], "reopen": [], "resolve": []}, "now")
+		fake.db.set_value.assert_called_once_with(
+			pc.DOCTYPE, "pd-1", {"active_rate": 1.0, "other_rate": 2.0, "diff_pct": 100.0, "last_seen": "now"},
+			update_modified=False,
+		)
+
+	def test_other_insert_errors_still_raise(self):
+		fake = fake_frappe()
+		fake.new_doc.return_value.insert.side_effect = RuntimeError("db down")
+		with patched(fake), self.assertRaises(RuntimeError):
+			pc._apply({"create": [{"name": "x"}], "update": [], "reopen": [], "resolve": []}, "now")
+
+
 class TestDigest(unittest.TestCase):
 	def setUp(self):
 		self.cache = {}
 		cache = MagicMock()
-		cache.get_value.side_effect = lambda k: self.cache.get(k)
-		cache.set_value.side_effect = lambda k, v, expires_in_sec=None: self.cache.__setitem__(k, v)
+		cache.make_key.side_effect = lambda k: "site|" + k
+		self.set_calls = []
+
+		def set_nx(k, v, nx=False, ex=None):
+			self.set_calls.append((k, nx, ex))
+			if nx and k in self.cache:
+				return None
+			self.cache[k] = v
+			return True
+
+		cache.set.side_effect = set_nx
+		cache.delete.side_effect = lambda k: self.cache.pop(k, None)
 		self.fake = fake_frappe()
 		self.fake.cache.return_value = cache
 		self.enq = MagicMock()
@@ -251,6 +308,32 @@ class TestDigest(unittest.TestCase):
 		out2 = self.send(self.rows)
 		self.assertEqual(out2["sent"], 0)
 		self.enq.assert_not_called()
+
+	def test_day_is_claimed_atomically_with_expiry(self):
+		self.send(self.rows)
+		self.assertEqual(self.set_calls, [("site|huf:price_check:digest:2026-12-12", True, 172800)])
+
+	def test_second_overlapping_run_cannot_claim_so_sends_nothing(self):
+		self.cache["site|huf:price_check:digest:2026-12-12"] = 1  # another run holds today's claim
+		out = self.send(self.rows)
+		self.assertEqual(out, {"sent": 0, "reason": "already sent today"})
+		self.enq.assert_not_called()
+		self.fake.get_all.assert_not_called()
+		self.fake.db.set_value.assert_not_called()
+
+	def test_rows_stamped_before_any_notification_goes_out(self):
+		order = []
+		self.fake.db.set_value.side_effect = lambda *a, **k: order.append("stamp")
+		self.enq.side_effect = lambda *a, **k: order.append("send")
+		self.send(self.rows)
+		self.assertEqual(order[0], "stamp")
+		self.assertLess(order.index("stamp"), order.index("send"))
+
+	def test_claim_released_when_nothing_was_sent(self):
+		self.send([])
+		self.assertEqual(self.cache, {})
+		out = self.send(self.rows)  # news arrives later the same day
+		self.assertEqual(out["sent"], 2)
 
 	def test_filters_only_open_unnotified_rows(self):
 		self.send(self.rows)

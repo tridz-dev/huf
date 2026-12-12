@@ -41,7 +41,7 @@ Fields: ai_model, field, active_source, active_rate, other_source, other_rate, d
 
 ### 2.5 Notification
 
-One daily digest per System Manager as a Notification Log, plus a realtime event. Only newly Open rows (first_seen or reopened since the last digest) are included. A cache key (`huf:price_check:digest:<date>`) dedupes repeat runs the same day. Copy per model:
+One daily digest per System Manager as a Notification Log, plus a realtime event. Only newly Open rows (first_seen or reopened since the last digest) are included. The day is claimed atomically (cache `SET NX` on `huf:price_check:digest:<date>`, 2 day expiry) before anything is sent, and the selected rows are stamped `notified_on` immediately, so overlapping runs cannot double-send; the claim is released if nothing was sent. Copy per model:
 
 "Price for {model} in your active list ({source}) differs from {other lists}. Review and set a custom price if needed."
 
@@ -96,3 +96,14 @@ Aggregate views derive the kind from the snapshots of the underlying runs via th
 - **2:** snapshot and API freeze (cost_source summary shape).
 - **3:** shared CostSourceNote component before roll-out to all surfaces.
 - **Final:** adversarial review plus a live check on a running site.
+
+## 7. Frozen API for frontend
+
+Whitelisted methods in `huf/ai/price_check.py`; all System Manager only. Keys are fixed; adding keys is allowed, renaming or removing is not.
+
+- `list_discrepancies(status=None, ai_model=None, include_resolved=0, limit=100, start=0)` (GET). Newest `last_seen` first; resolved rows hidden unless `status="Resolved"` or `include_resolved=1`; `limit` max 500. Returns a list of rows with exactly these fields:
+  `name, ai_model, field, active_source, active_rate, other_source, other_rate, diff_pct, first_seen, last_seen, status, resolved_on, acknowledged_by, active_zero`.
+  - `field` is `input`, `output`, `cache_read` or `cache_write`; `active_source` / `other_source` are `custom`, `genai_prices`, `litellm` or `models_dev`; `status` is `Open`, `Acknowledged` or `Resolved`.
+  - `diff_pct` is capped at 99999. `active_zero` (boolean) is true when the active rate is 0 or missing: show "active price is 0" instead of the percentage.
+- `get_model_discrepancies(ai_model)` (GET). Open and Acknowledged rows for one model, same fields, ordered by `field`.
+- `acknowledge(name=None, names=None)` (POST). Returns `{acknowledged: [names]}`; Resolved rows are skipped.

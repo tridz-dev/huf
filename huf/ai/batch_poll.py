@@ -99,7 +99,7 @@ def _extract_token_usage(response: dict | None) -> tuple[int, int]:
 	return int(input_tokens), int(output_tokens)
 
 
-def _estimate_batch_cost(model: str | None, results: list[dict]) -> float | None:
+def _estimate_batch_cost(model: str | None, results: list[dict], priced_on=None) -> float | None:
 	"""Rough estimated_cost for a completed batch job.
 
 	Sums token usage across all successful results, runs it through the
@@ -130,6 +130,8 @@ def _estimate_batch_cost(model: str | None, results: list[dict]) -> float | None
 			output_tokens=total_output,
 			# Batch factor first, then any negotiated discount (list * 0.5 * (1 - p)).
 			batch_factor=_BATCH_DISCOUNT_FACTOR,
+			# Discount rules are picked by the job's creation date, not the polling date.
+			priced_on=priced_on,
 		)
 		# Unpriced (unknown model / failure) is not free: leave estimated_cost unset.
 		if priced.cost is None:
@@ -313,7 +315,7 @@ def _process_batch_job(job: dict) -> None:
 		doc.completed_at = now_datetime()
 
 		model = frappe.db.get_value("Agent", doc.agent, "model") if doc.agent else None
-		estimated_cost = _estimate_batch_cost(model, results)
+		estimated_cost = _estimate_batch_cost(model, results, priced_on=doc.get("creation"))
 		if estimated_cost is not None:
 			doc.estimated_cost = estimated_cost
 
