@@ -17,7 +17,7 @@ import {
 	ArtifactClose,
 } from '@/components/ai-elements/artifact';
 import { CodeBlock } from '@/components/ai-elements/code-block';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -157,6 +157,8 @@ function renderFrappeView(type: 'frappe-list' | 'frappe-form' | 'frappe-report',
 	}
 }
 
+type ArtifactView = 'preview' | 'source';
+
 export function ArtifactRenderer({
 	artifact,
 	onClose,
@@ -166,7 +168,7 @@ export function ArtifactRenderer({
 }: ArtifactRendererProps) {
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [isCopied, setIsCopied] = useState(false);
-	const [view, setView] = useState<'preview' | 'source'>('preview');
+	const [view, setView] = useState<ArtifactView>('preview');
 
 	const handleCopy = useCallback(async () => {
 		try {
@@ -261,10 +263,7 @@ export function ArtifactRenderer({
 		/>
 	);
 
-	const renderContent = () => {
-		if (view === 'source') {
-			return renderSource();
-		}
+	const renderPreview = () => {
 		switch (artifact.type) {
 			case 'code':
 			case 'react-component':
@@ -395,6 +394,11 @@ export function ArtifactRenderer({
 				className
 			)}
 		>
+			<Tabs
+				value={view}
+				onValueChange={(value) => setView(value as ArtifactView)}
+				className="contents"
+			>
 			<ArtifactHeader>
 				<div className="flex items-center gap-2 min-w-0 flex-1">
 					<Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -410,15 +414,10 @@ export function ArtifactRenderer({
 					</div>
 				</div>
 				<ArtifactActions>
-					<Tabs
-						value={view}
-						onValueChange={(value) => setView(value as 'preview' | 'source')}
-					>
-						<TabsList variant="pill" size="compact">
-							<TabsTrigger value="preview">Preview</TabsTrigger>
-							<TabsTrigger value="source">Source</TabsTrigger>
-						</TabsList>
-					</Tabs>
+					<TabsList variant="pill" size="compact" aria-label="Artifact view">
+						<TabsTrigger value="preview">Preview</TabsTrigger>
+						<TabsTrigger value="source">Source</TabsTrigger>
+					</TabsList>
 					{messageId && (artifact.type === 'jsx' || artifact.type === 'chart') && (
 						<ArtifactAction
 							icon={ExternalLinkIcon}
@@ -449,8 +448,16 @@ export function ArtifactRenderer({
 				</ArtifactActions>
 			</ArtifactHeader>
 			<ArtifactContent className={isFullscreen ? 'flex-1' : ''}>
-				{renderContent()}
+				{/* Both panels stay in the DOM so every tab's aria-controls resolves;
+				    only the active one renders its (potentially heavy) children. */}
+				<TabsContent value="preview" forceMount hidden={view !== 'preview'}>
+					{view === 'preview' && renderPreview()}
+				</TabsContent>
+				<TabsContent value="source" forceMount hidden={view !== 'source'}>
+					{view === 'source' && renderSource()}
+				</TabsContent>
 			</ArtifactContent>
+			</Tabs>
 		</Artifact>
 	);
 }
