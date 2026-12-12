@@ -33,7 +33,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { getArtifactHtml, previewDocumentHtml } from '@/services/artifactApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { cn } from '@/lib/utils';
-import { applyDocumentTheme, useAppIsDark } from './documentPreviewTheme';
+import { applyDocumentTheme, themeDocumentHtml, useAppIsDark } from './documentPreviewTheme';
 
 const PREVIEW_DEBOUNCE_MS = 500;
 
@@ -142,7 +142,7 @@ export function DocumentPreview({
       <iframe
         ref={frameRef}
         onLoad={() => applyDocumentTheme(frameRef.current, dark)}
-        srcDoc={html}
+        srcDoc={themeDocumentHtml(html, dark)}
         sandbox="allow-same-origin"
         title="Document preview"
         className="w-full flex-1 rounded border bg-panel"
