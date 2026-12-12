@@ -47,3 +47,21 @@ def test_row_visible_wait_is_capped():
 	with patch.object(tc, "frappe", frappe), patch.object(tc, "time") as clock:
 		assert tc._row_visible("ATC-2026-00001") is False
 	assert sum(c.args[0] for c in clock.sleep.call_args_list) <= 1.2
+
+
+def test_lock_wait_timeout_is_retried_then_succeeds():
+	doc = object()
+	with patch.object(
+		tc.frappe, "get_doc", side_effect=[tc.frappe.QueryTimeoutError(), doc]
+	) as gd, patch.object(tc.frappe.db, "rollback") as rb, patch.object(tc.time, "sleep"):
+		assert tc._lock_for_decide("CONF-1") is doc
+	assert gd.call_count == 2 and rb.call_count == 1
+
+
+def test_lock_wait_timeout_gives_up_after_retries_with_rollback():
+	with patch.object(tc.frappe, "get_doc", side_effect=tc.frappe.QueryTimeoutError()) as gd, patch.object(
+		tc.frappe.db, "rollback"
+	) as rb, patch.object(tc.time, "sleep"):
+		with pytest.raises(tc.frappe.QueryTimeoutError):
+			tc._lock_for_decide("CONF-1")
+	assert gd.call_count == 3 and rb.call_count >= 2

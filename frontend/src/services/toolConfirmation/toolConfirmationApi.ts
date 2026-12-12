@@ -85,7 +85,16 @@ export const CONFIRMATION_ERROR_MESSAGES: Record<ToolConfirmationErrorCode, stri
 
 export function confirmationErrorMessage(error: unknown): string {
   const code = getConfirmationErrorCode(error);
-  return code ? CONFIRMATION_ERROR_MESSAGES[code] : 'Could not record your decision. Please try again.';
+  return code ? CONFIRMATION_ERROR_MESSAGES[code] : `Could not record your decision. Please try again.${errorDetail(error)}`;
+}
+
+/** " (HTTP 500, QueryTimeoutError)" for an unrecognised failure, so the real cause is visible; "" when unknown. */
+export function errorDetail(error: unknown): string {
+  const e = (error ?? {}) as Record<string, unknown>;
+  const status = e.httpStatus ?? e.status ?? e.statusCode;
+  const exc = typeof e.exc_type === 'string' ? e.exc_type : typeof e.name === 'string' && e.name !== 'Error' ? e.name : '';
+  const bits = [status ? `HTTP ${String(status)}` : '', exc].filter(Boolean);
+  return bits.length ? ` (${bits.join(', ')})` : '';
 }
 
 /**

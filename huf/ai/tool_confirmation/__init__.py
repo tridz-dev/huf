@@ -493,11 +493,31 @@ def _lock_for_decide(id):
 		return frappe.get_doc(DOCTYPE, id, for_update=True)
 	except frappe.QueryDeadlockError:
 		frappe.db.rollback()
+	except frappe.QueryTimeoutError:
+		# Lock wait timeout: the run that parked the card still holds the row. Wait, then re-read (up to 3 tries).
+		return _lock_after_timeout(id)
 	try:
 		return frappe.get_doc(DOCTYPE, id, for_update=True)
 	except frappe.QueryDeadlockError:
 		frappe.db.rollback()
 		raise AlreadyDecided(f"{id} was decided concurrently")
+	except frappe.QueryTimeoutError:
+		return _lock_after_timeout(id)
+
+
+def _lock_after_timeout(id, attempts=2, pause=1.0):
+	for attempt in range(attempts):
+		frappe.db.rollback()
+		time.sleep(pause)
+		try:
+			return frappe.get_doc(DOCTYPE, id, for_update=True)
+		except frappe.QueryTimeoutError:
+			if attempt == attempts - 1:
+				frappe.db.rollback()
+				raise
+		except frappe.QueryDeadlockError:
+			frappe.db.rollback()
+			raise AlreadyDecided(f"{id} was decided concurrently")
 
 
 def _row_visible(id, attempts=3, pause=0.4) -> bool:
