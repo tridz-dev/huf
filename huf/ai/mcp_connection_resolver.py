@@ -26,6 +26,8 @@ import requests
 from frappe import _
 
 from huf.ai.mcp_support import oauth_security as sec
+from huf.ai.mcp_support import registration as reg
+from huf.ai.mcp_support import scope_selection as scopes
 
 
 DEFAULT_TIMEOUT = 15
@@ -45,7 +47,8 @@ class MCPDiscoveryError(Exception):
 # --------------------------------------------------------------------------- #
 
 @frappe.whitelist()
-def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | None = None) -> dict:
+def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | None = None,
+						   client_issuer: str | None = None) -> dict:
     """
     Resolve MCP connection metadata from a server URL.
 
@@ -55,6 +58,8 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
         client_id: Optional pre-registered OAuth client id. When given, Dynamic
             Client Registration is skipped and a registration_endpoint is not
             required (e.g. Meta's WhatsApp Business MCP server).
+        client_issuer: Authorization server the given client_id was auto-registered with; when
+            discovery lands on a different issuer the client_id is discarded and registered again.
 
     Returns:
         dict with keys:
@@ -122,17 +127,24 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
 
         # 6. Determine client registration method and obtain client_id
         client_id = (client_id or "").strip() or None
+        if client_id and client_issuer and not reg.same_issuer(client_issuer, auth_server_url):
+            client_id = None  # credentials are bound to the issuer that granted them
         registration = client_secret = None
         registration_method = "pre_registered" if client_id else "manual"
         registration_endpoint = auth_server_metadata.get("registration_endpoint")
+        scope = " ".join(scopes.select_scopes(probe["challenges"], resource_metadata, auth_server_metadata))
 
+        if not client_id and reg.supports_cimd(auth_server_metadata) and callback_url == _get_redirect_uri():
+            site = urllib.parse.urlparse(callback_url)
+            client_id = reg.cimd_client_id(f"{site.scheme}://{site.netloc}")
+            registration_method = reg.CIMD_METHOD
         if not client_id and registration_endpoint:
             registration = _register_client(
-                registration_endpoint, callback_url, auth_server_metadata
+                registration_endpoint, callback_url, auth_server_metadata, scope
             )
             if registration and registration.get("client_id"):
                 client_id = registration["client_id"]
-                registration_method = "dynamic_registration"
+                registration_method = reg.DCR_METHOD
                 registration, client_secret = sec.split_registration(registration)
 
         if not client_id:
@@ -151,6 +163,7 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
             "token_endpoint": auth_server_metadata.get("token_endpoint"),
             "registration_endpoint": registration_endpoint,
             "scopes_supported": auth_server_metadata.get("scopes_supported", []),
+            "scope": scope,
             "client_registration_method": registration_method,
             "client_id": client_id,
             "client_secret": client_secret,
@@ -185,8 +198,11 @@ def discover_mcp_server(server_name: str) -> dict:
             return {"error": "Server URL is not set."}
 
         callback_url = _get_redirect_uri(server)
+        stored_method = getattr(server, "oauth_client_registration_method", None)
+        stored_issuer = getattr(server, "oauth_authorization_server", None)
         result = resolve_mcp_connection(
-            server.server_url, callback_url, client_id=getattr(server, "oauth_client_id", None)
+            server.server_url, callback_url, client_id=getattr(server, "oauth_client_id", None),
+            client_issuer=stored_issuer if stored_method in reg.AUTO_METHODS else None,
         )
 
         if result.get("discovery_status") != "Ready":
@@ -194,6 +210,14 @@ def discover_mcp_server(server_name: str) -> dict:
             server.oauth_discovery_error = result.get("discovery_error")
             server.save()
             return result
+
+        if reg.issuer_changed(stored_method, stored_issuer, result.get("authorization_server")):
+            # The old credentials, endpoints and scope belong to the previous authorization server.
+            for field in ("oauth_client_id", "oauth_client_secret", "oauth_authorization_endpoint",
+                          "oauth_token_endpoint", "oauth_registration_endpoint", "oauth_scope"):
+                setattr(server, field, "")
+        elif stored_method in reg.AUTO_METHODS and result.get("client_id") == server.oauth_client_id:
+            result["client_registration_method"] = stored_method  # same issuer, same client: keep its origin
 
         # Persist discovered metadata
         server.oauth_discovery_status = "Ready"
@@ -219,8 +243,8 @@ def discover_mcp_server(server_name: str) -> dict:
             server.oauth_client_id = result.get("client_id")
             if result.get("client_secret") and not server.oauth_client_secret:
                 server.oauth_client_secret = result["client_secret"]
-        if not server.oauth_scope and result.get("scopes_supported"):
-            server.oauth_scope = " ".join(result["scopes_supported"])
+        if not server.oauth_scope and result.get("scope"):
+            server.oauth_scope = result["scope"]
 
         server.save()
 
@@ -347,7 +371,8 @@ def _validate_capabilities(metadata: dict) -> dict:
     return {"error": None}
 
 
-def _register_client(registration_endpoint: str, callback_url: str, auth_server_metadata: dict) -> Optional[dict]:
+def _register_client(registration_endpoint: str, callback_url: str, auth_server_metadata: dict,
+					 scope: str | None = None) -> Optional[dict]:
     """
     Perform Dynamic Client Registration (RFC 7591).
 
@@ -362,7 +387,8 @@ def _register_client(registration_endpoint: str, callback_url: str, auth_server_
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
-        "scope": " ".join(auth_server_metadata.get("scopes_supported", [])),
+        "application_type": "web",
+        "scope": scope if scope is not None else " ".join(auth_server_metadata.get("scopes_supported", [])),
     }
 
     try:
@@ -455,4 +481,4 @@ def _error_result(message: str, status: str = "Failed") -> dict:
 
 def _get_redirect_uri(server=None) -> str:
     """Build the absolute OAuth callback URL for this site."""
-    return sec.redirect_uri(getattr(server, "oauth_redirect_uri", None), frappe.utils.get_url())
+    return sec.redirect_uri(getattr(server, "oauth_redirect_uri", None), frappe.utils.get_url(), frappe.conf.get("host_name"))

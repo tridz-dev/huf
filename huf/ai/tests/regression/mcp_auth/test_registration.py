@@ -110,15 +110,12 @@ def test_dcr_client_secret_lands_in_password_field(env):
     assert server.get_password("oauth_client_secret") == "DCR-SECRET-xyz"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#14 (SEP-837 / OIDC Registration): DCR payload omits application_type=web")
 def test_dcr_payload_declares_application_type_web(env):
     env.world()
     resolve()
     assert env.net.requests_for("POST", REGISTER)[0].json.get("application_type") == "web"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#11/#12 (MCP 2025-11-25 Client ID Metadata Documents): AS advertising "
-                   "client_id_metadata_document_supported should yield a URL client_id and no DCR call")
 def test_cimd_preferred_over_dcr_when_authorization_server_supports_it(env):
     w = env.world()
     w.asm["client_id_metadata_document_supported"] = True
@@ -127,8 +124,6 @@ def test_cimd_preferred_over_dcr_when_authorization_server_supports_it(env):
     assert not env.net.requests_for("POST", REGISTER)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#13 (SEP-2352): credentials are not bound to an issuer; when the PRM moves "
-                   "to a new authorization server the old client_id is reused instead of re-registering")
 def test_changing_authorization_server_triggers_re_registration(env):
     w = env.world()
     server = env.add_server(oauth_client_id="old-client", oauth_authorization_server="https://old-as.example.net",
@@ -144,15 +139,11 @@ def stored_scope(env, w):
     return set(server.oauth_scope.split())
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#9 (MCP 2025-11-25 scope selection): without a challenge scope the client "
-                   "should request PRM scopes_supported, not the AS's full list")
 def test_scope_defaults_to_prm_scopes_not_as_scopes(env):
     w = env.world(scopes=("a", "b"), as_scopes=("a", "b", "c", "d"))
     assert stored_scope(env, w) == {"a", "b"}
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#9 (MCP 2025-11-25 scope selection): scope from the WWW-Authenticate "
-                   "challenge must take precedence over PRM/AS scopes")
 def test_scope_from_challenge_takes_precedence(env):
     w = env.world(scopes=("a", "b"), as_scopes=("a", "b", "c", "d"))
     env.net.route("GET", MCP_URL, status=401, headers={
@@ -160,8 +151,6 @@ def test_scope_from_challenge_takes_precedence(env):
     assert stored_scope(env, w) == {"a"}
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#15 (SEP-2207): offline_access is not added when the AS supports it, so "
-                   "OIDC-style servers may never issue a refresh token")
 def test_offline_access_requested_when_as_supports_it(env):
     w = env.world(scopes=("a",), as_scopes=("a", "b", "offline_access"))
     assert "offline_access" in stored_scope(env, w) and "b" not in stored_scope(env, w)
@@ -172,3 +161,27 @@ def test_metadata_json_round_trips_discovery_documents(env):
     out = resolve()
     stored = json.loads(out["metadata_json"])
     assert stored["authorization_server_metadata"]["issuer"] == w.asm["issuer"]
+
+
+def test_cimd_endpoint_serves_document_whose_client_id_is_its_own_url(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from huf.ai.mcp_support import client_metadata
+
+    env.frappe.local = SimpleNamespace(response={})
+    monkeypatch.setattr(client_metadata, "frappe", env.frappe)
+    w = env.world()
+    w.asm["client_id_metadata_document_supported"] = True
+    client_id = resolve()["client_id"]
+    client_metadata.client_metadata_document()
+    doc = env.frappe.local.response
+    assert doc["client_id"] == client_id and doc["redirect_uris"] == [CALLBACK]
+    assert doc["token_endpoint_auth_method"] == "none" and doc["response_types"] == ["code"]
+
+
+def test_pre_registered_client_survives_issuer_change(env):
+    env.world()
+    server = env.add_server(oauth_client_id="mine", oauth_authorization_server="https://old-as.example.net",
+                            oauth_client_registration_method="pre_registered")
+    res.discover_mcp_server(server.name)
+    assert server.oauth_client_id == "mine" and not env.net.requests_for("POST", REGISTER)
