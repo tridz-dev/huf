@@ -173,6 +173,14 @@ class TestComposeRendering:
 	def test_clean_config_runs_up(self, base, monkeypatch):
 		assert self._up(base, monkeypatch, json.dumps({"services": {"a": {"image": "x"}}}))["success"] is True
 
-	def test_secrets_source_outside_policy_rejected(self):
-		cfg = {"services": {"a": {"image": "x"}}, "secrets": {"s": {"file": "/etc/shadow"}}}
-		assert iso.reject_compose_config(cfg) is not None
+	@pytest.mark.parametrize("section", ["secrets", "configs"])
+	@pytest.mark.parametrize("src", ["/etc/shadow", "/root/.ssh/id_rsa", "/var/run/docker.sock", "/"])
+	def test_secrets_and_configs_sources_outside_policy_rejected(self, section, src):
+		cfg = {"services": {"a": {"image": "x"}}, section: {"s": {"file": src}}}
+		err = iso.reject_compose_config(cfg)
+		assert err is not None and "sensitive host file source" in err
+
+	@pytest.mark.parametrize("section", ["secrets", "configs"])
+	def test_secrets_and_configs_benign_sources_allowed(self, section):
+		cfg = {"services": {"a": {"image": "x"}}, section: {"s": {"file": "./app/secret.txt"}, "e": {"environment": "X"}}}
+		assert iso.reject_compose_config(cfg) is None

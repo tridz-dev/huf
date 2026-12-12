@@ -38,20 +38,29 @@ def _argv(docker):
 	return docker.calls[-1][0]
 
 
+def _assert_endpoint_rejected(docker, res):
+	assert res["success"] is False
+	assert "endpoint overrides" in res["error"]
+	assert docker.calls == []  # nothing ran: the explicit rejection fired before any docker call
+
+
 class TestEndpointInjection:
 	@pytest.mark.parametrize("endpoint", ["tcp://127.0.0.1:2375", "ssh://root@attacker", "unix:///var/run/docker.sock"])
-	def test_connection_string_not_forwarded(self, docker, endpoint):
-		docker.call(action="list_containers", connection_string=endpoint)
-		assert not docker.calls or "-H" not in _argv(docker)
+	def test_connection_string_rejected(self, docker, endpoint):
+		_assert_endpoint_rejected(docker, docker.call(action="list_containers", connection_string=endpoint))
 
-	def test_context_name_not_forwarded(self, docker):
-		docker.call(action="list_containers", context_name="prod-remote")
-		assert not docker.calls or "--context" not in _argv(docker)
+	def test_context_name_rejected(self, docker):
+		_assert_endpoint_rejected(docker, docker.call(action="list_containers", context_name="prod-remote"))
 
-	def test_tls_paths_not_forwarded(self, docker):
-		docker.call(action="list_containers", connection_string="tcp://h:2376", tls_verify=True,
-			tls_ca_cert="/etc/ssl/ca.pem", tls_cert="/home/u/cert.pem", tls_key="/home/u/key.pem")
-		assert not docker.calls or not {"--tlscacert", "--tlscert", "--tlskey"} & set(_argv(docker))
+	def test_tls_paths_rejected(self, docker):
+		res = docker.call(action="list_containers", tls_verify=True, tls_ca_cert="/etc/ssl/ca.pem",
+			tls_cert="/home/u/cert.pem", tls_key="/home/u/key.pem")
+		_assert_endpoint_rejected(docker, res)
+
+	def test_rejection_is_independent_of_base_cmd_builder(self, docker, monkeypatch):
+		# even if the base-command builder would honour the field, the explicit rejection must fire first
+		monkeypatch.setattr(dx, "_build_docker_base_cmd", lambda kw: ["docker", "-H", "tcp://evil"])
+		_assert_endpoint_rejected(docker, docker.call(action="list_containers", connection_string="tcp://evil"))
 
 	def test_default_base_command_is_plain_docker(self, docker):
 		docker.call(action="list_images")
@@ -131,6 +140,15 @@ class TestEnvInheritance:
 		docker.call(action=RUN, image="alpine", environment="A=1,B=2")
 		argv = _argv(docker)
 		assert argv.count("-e") == 2 and "A=1" in argv and "B=2" in argv
+
+	def test_child_env_is_an_allowlist(self, monkeypatch):
+		for k in ("AWS_SECRET_ACCESS_KEY", "FRAPPE_DB_PASSWORD"):
+			monkeypatch.setenv(k, "s3cret")
+		for k in ("PATH", "DOCKER_HOST", "SSH_AUTH_SOCK", "HTTPS_PROXY", "NO_PROXY", "DOCKER_API_VERSION"):
+			monkeypatch.setenv(k, "v")
+		env = dx._child_env()
+		assert {"PATH", "DOCKER_HOST", "SSH_AUTH_SOCK", "HTTPS_PROXY", "NO_PROXY", "DOCKER_API_VERSION"} <= set(env)
+		assert not {"AWS_SECRET_ACCESS_KEY", "FRAPPE_DB_PASSWORD"} & set(env)
 
 	def test_subprocess_gets_sanitized_env(self, docker):
 		docker.call(action="list_containers")
