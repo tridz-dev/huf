@@ -101,3 +101,68 @@ test.describe('L-MSG message fixes', () => {
     await expect(page.locator('.is-user').first().locator('> div').first()).toHaveCSS('font-size', '15px');
   });
 });
+
+// T-311 follow-ups. Messages and linked files are served from route mocks so the
+// assertions do not depend on seed data. Not run in the lane (needs the bench);
+// verified at integration.
+test.describe('L-MSG follow-ups (T-311)', () => {
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  async function mockMessages(
+    page: import('@playwright/test').Page,
+    messages: Array<Record<string, unknown>>,
+    files: Array<Record<string, unknown>> = [],
+  ) {
+    await page.route('**/api/resource/Agent%20Message*', (route) =>
+      route.fulfill({ json: { data: messages } }),
+    );
+    await page.route('**/api/resource/File*', (route) => route.fulfill({ json: { data: files } }));
+  }
+
+  const assistant = (content: string) => ({
+    name: 'MSG-A1', conversation: 'e2e-conv-populated', content, is_agent_message: 1, kind: 'Message',
+    creation: '2026-01-01 10:00:01', modified: '2026-01-01 10:00:01',
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await login(page, FULL_USER);
+  });
+
+  test('V4-01: display and inline math are typeset once', async ({ page }) => {
+    await mockMessages(page, [assistant('Energy $$E = mc^2$$ and inline $a^2$ and \\(x_1\\).')]);
+    await gotoApp(page, '/chat/e2e-conv-populated');
+    await expect(page.locator('.katex-display')).toHaveCount(1);
+    await expect(page.locator('.katex')).toHaveCount(3);
+    // MathML + HTML must not both be visible (the old doubled output).
+    await expect(page.getByText('E=mc2E = mc^2E=mc2')).toHaveCount(0);
+  });
+
+  test('V4-02: data and /files images render, external images click to load', async ({ page }) => {
+    await mockMessages(page, [
+      assistant(`![d](${PNG})\n\n![f](/files/x.png)\n\n![ext](https://example.invalid/x.png)`),
+    ]);
+    await gotoApp(page, '/chat/e2e-conv-populated');
+    await expect(page.locator(`img[src^="data:image/png"]`)).toHaveCount(1);
+    await expect(page.locator('img[src="/files/x.png"]')).toHaveCount(1);
+    await expect(page.locator('img[src^="https://example.invalid"]')).toHaveCount(0);
+    const blocked = page.getByTestId('blocked-markdown-image');
+    await expect(blocked).toBeVisible();
+    await blocked.click();
+    await expect(page.locator('img[src^="https://example.invalid"]')).toHaveCount(1);
+  });
+
+  test('V3-08: a sent attachment shows in the user message after reload', async ({ page }) => {
+    await mockMessages(
+      page,
+      [{
+        name: 'MSG-U1', conversation: 'e2e-conv-populated', content: 'look at this', is_agent_message: 0,
+        kind: 'Message', creation: '2026-01-01 10:00:00', modified: '2026-01-01 10:00:00',
+      }],
+      [{ file_name: 'cat.png', file_url: '/private/files/cat.png', attached_to_name: 'MSG-U1' }],
+    );
+    await gotoApp(page, '/chat/e2e-conv-populated');
+    await expect(page.getByText('cat.png').first()).toBeVisible();
+    await expect(page.locator('img[src="/private/files/cat.png"]')).toHaveCount(1);
+  });
+});
