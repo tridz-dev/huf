@@ -13,6 +13,7 @@ import frappe
 from frappe.website.page_renderers.base_renderer import BaseRenderer
 from werkzeug.wrappers import Response
 
+from huf.ai.agent.chat_guards import stream_params as sp
 from huf.ai.agent.integration import (
 	_client_safe_error,
 	_has_queued_runs,
@@ -118,15 +119,7 @@ class AgentStreamRenderer(BaseRenderer):
 			return self._sse_error_response("Agent not found")
 
 		# Get prompt from query parameters or request body
-		prompt = _get_param("prompt") or _get_param("message", "")
-		from huf.ai.agent import regenerate as regenerate_turns
-
-		regenerate = regenerate_turns.is_truthy(_get_param("regenerate", False))
-		regenerate_conversation = _get_param("conversation_id") or _get_param("conversation")
-		if regenerate and not (regenerate_conversation and not _get_param("create_new")):
-			return self._sse_error_response("Regenerate needs an existing conversation")
-		if regenerate:
-			prompt = prompt or "(regenerate)"  # replaced by the stored user message below
+		regenerate, prompt, tools_enabled = sp.read_request(_get_param, body)
 
 		# Optional Overrides
 		provider = _get_param("provider")
@@ -150,26 +143,9 @@ class AgentStreamRenderer(BaseRenderer):
 				},
 			)
 
-		# B-15: same rule as the REST endpoints. A model equal to the agent's
-		# (or the one inherited by the conversation) is not an override.
-		if frappe.session.user == "Guest":
-			provider = None
-			model = None
-		else:
-			from huf.ai.agent.integration import is_model_override_allowed
-
-			_cid = None if _get_param("create_new") else (_get_param("conversation_id") or _get_param("conversation"))
-			_inherited = bool(
-				model
-				and _cid
-				and frappe.db.get_value("Agent Conversation", _cid, ["model", "owner"], as_dict=True)
-				== {"model": model, "owner": frappe.session.user}
-			)
-			if not _inherited and not is_model_override_allowed(
-				agent_doc, provider, model, user=frappe.session.user
-			):
-				return self._sse_error_response("Model override not allowed for this agent")
-
+		provider, model, override_denied = sp.checked_model_override(agent_doc, provider, model, _get_param)
+		if override_denied:
+			return self._sse_error_response("Model override not allowed for this agent")
 		if not model:
 			model = agent_doc.model
 		# If a model override was supplied but no explicit provider, resolve
@@ -205,19 +181,8 @@ class AgentStreamRenderer(BaseRenderer):
 		desktop_executor_id = _get_param("desktop_executor_id")
 		desktop_lease_secret = _get_param("desktop_lease_secret")
 		files = body.get("files")
-		# Optional, new conversations only: tools_enabled=0/false starts the chat with
-		# tools off. Absent = unchanged (on). Read raw because _get_param drops 0.
-		_te = frappe.form_dict.get("tools_enabled")
-		if _te is None:
-			_te = body.get("tools_enabled")
-		# An empty string counts as unset (default on).
-		tools_enabled = not (
-			create_new and _te is not None and str(_te).strip().lower() in ("0", "false", "no", "off")
-		)
 
-		create_new = bool(create_new)
-		skip_user_message = bool(skip_user_message)
-
+		skip_user_message = skip_user_message or regenerate
 		# Queue-ordering parity with run_agent_sync's direct path: a direct
 		# stream must not jump ahead of queued runs for the same conversation.
 		# If no conversation id is available here the stream starts a brand-new
@@ -228,16 +193,9 @@ class AgentStreamRenderer(BaseRenderer):
 				"This conversation has queued runs pending. "
 				"Wait for them to complete before using the direct-execution override."
 			)
-		
-		if regenerate:
-			try:
-				turn = regenerate_turns.prepare_regenerate(stream_conversation_id)
-			except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as e:
-				return self._sse_error_response(_client_safe_error(e))
-			regenerate_turns.apply_regenerate(turn)
-			prompt = turn.prompt
-			skip_user_message = True
-
+		prompt, regen_error = sp.regenerate_turn(stream_conversation_id, _client_safe_error) if regenerate else (prompt, None)
+		if regen_error:
+			return self._sse_error_response(regen_error)
 		# Create async generator wrapper
 		def stream_generator() -> Generator[str, None, None]:
 			"""Wrapper to convert async generator to sync generator for Werkzeug Response."""

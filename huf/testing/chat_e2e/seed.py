@@ -2,8 +2,8 @@
 
 Commands (run on a developer-mode ``*.localhost`` site (or one with ``huf_e2e_mock_llm`` set; else pass ``force=1``))::
 
-    bench --site harness.localhost execute huf.testing.chat_seed.reset
-    bench --site harness.localhost execute huf.testing.chat_seed.seed
+    bench --site harness.localhost execute huf.testing.chat_e2e.seed.reset
+    bench --site harness.localhost execute huf.testing.chat_e2e.seed.seed
 
 * ``reset``: deletes ALL chat data on the site (conversations, messages, runs,
   tool calls, confirmations, artifacts, pins, feedback, their attached files)
@@ -24,7 +24,7 @@ from contextlib import contextmanager
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
-FIXTURE_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures")
 SEED_FILE = os.path.join(FIXTURE_DIR, "chat_seed.json")
 
 # Doctypes holding chat data, deleted by reset() (children before parents is not
@@ -202,9 +202,9 @@ def seed(force=0):
 			_seed_agents(cfg, procedures)
 			_seed_projects(cfg)
 			files = _seed_files(cfg)
-			from huf.testing import chat_seed_conversations
+			from huf.testing.chat_e2e import seed_conversations
 
-			chat_seed_conversations.seed_conversations(cfg, files)
+			seed_conversations.seed_conversations(cfg, files)
 	finally:
 		frappe.flags.huf_skip_default_roles = False
 	frappe.db.commit()

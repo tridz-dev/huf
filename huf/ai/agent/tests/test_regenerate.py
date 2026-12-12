@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai.agent import chat
-from huf.ai.agent import regenerate as rg
+from huf.ai.agent.chat_guards import regenerate as rg
 from huf.ai.agent.tests.test_stream_create_tools_enabled import _render_and_capture
 
 
@@ -128,7 +128,7 @@ class TestRestRegenerate(unittest.TestCase):
 		turn = rg.RegenerateTurn("C1", "u1", "stored prompt", ["a2"])
 		with patch.object(chat.frappe, "get_doc", return_value=conv), \
 			patch.object(chat.frappe, "db", MagicMock(get_value=MagicMock(return_value="m"))), \
-			patch.object(chat, "_assert_chat_enabled_for"), \
+			patch.object(chat, "assert_chat_enabled_for"), \
 			patch.object(chat, "_stored_conversation_model", return_value="m"), \
 			patch.object(chat, "run_agent_sync", run), \
 			patch.object(chat.regenerate_turns, "prepare_regenerate", return_value=turn) as prep, \
@@ -149,8 +149,8 @@ class TestRestRegenerate(unittest.TestCase):
 class TestStreamRegenerate(unittest.TestCase):
 	def test_stream_uses_stored_prompt_and_skips_user_message(self):
 		turn = rg.RegenerateTurn("C1", "u1", "stored prompt", ["a2"])
-		with patch("huf.ai.agent.regenerate.prepare_regenerate", return_value=turn), \
-			patch("huf.ai.agent.regenerate.apply_regenerate") as apply:
+		with patch("huf.ai.agent.chat_guards.regenerate.prepare_regenerate", return_value=turn), \
+			patch("huf.ai.agent.chat_guards.regenerate.apply_regenerate") as apply:
 			kw = _render_and_capture({"conversation_id": "C1", "regenerate": "1"})
 		apply.assert_called_once_with(turn)
 		self.assertEqual(kw["prompt"], "stored prompt")
@@ -158,7 +158,7 @@ class TestStreamRegenerate(unittest.TestCase):
 		self.assertEqual(kw["conversation_id"], "C1")
 
 	def test_stream_regenerate_needs_conversation(self):
-		with patch("huf.ai.agent.regenerate.prepare_regenerate") as prep:
+		with patch("huf.ai.agent.chat_guards.regenerate.prepare_regenerate") as prep:
 			kw = _render_and_capture({"create_new": "1", "regenerate": "1"})
 		self.assertEqual(kw, {})
 		prep.assert_not_called()

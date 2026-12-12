@@ -57,7 +57,7 @@ import time
 import frappe
 
 SCENARIO_MARKER = re.compile(r"\[\[scenario:([A-Za-z0-9_\-]+)\]\]")
-SCENARIO_DIR = os.path.join(os.path.dirname(__file__), "fixtures", "scenarios")
+SCENARIO_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fixtures", "scenarios")
 DEFAULT_SCENARIO = "default"
 _MOCK_ATTR = "_huf_e2e_mock"
 

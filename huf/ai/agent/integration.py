@@ -20,7 +20,9 @@ from huf.ai import guest_run, run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
 	assert_agent_access,
+	assert_http_run_allows_chat,
 	assert_native_execution,
+	has_agent_run_capability,
 	resolve_run_identity_and_authorize,
 )
 from huf.ai.agent.access import (
@@ -29,7 +31,9 @@ from huf.ai.agent.access import (
 from huf.ai.agent.agent_form_api import apply_draft_overrides
 from huf.ai.conversation_manager import ConversationManager, safe_history_slice, safe_history_split
 from huf.ai.knowledge.context_builder import build_knowledge_context, inject_knowledge_context
-from huf.ai.agent.access import has_agent_run_capability
+from huf.ai.agent.chat_guards.model_override import is_model_override_allowed, model_override_requested  # noqa: F401
+from huf.ai.agent.chat_guards.tools_toggle import conversation_tools_enabled, failed_tool_error
+from huf.ai.agent.chat_guards.regenerate import settle_for_run
 from huf.ai.model_metadata import resolve_model_context_window
 from huf.ai.providers.errors import ProviderError, classify_status, redact_text
 from huf.ai.providers.litellm import ProviderUnavailableError, _normalize_model_name
@@ -96,53 +100,6 @@ class _LazyLogger:
 
 
 logger = _LazyLogger()
-
-
-def conversation_tools_enabled(conversation_id) -> bool:
-    """Whether tools may be used in this conversation (``Agent Conversation.tools_enabled``).
-
-    A missing conversation or an unset value (rows from before the field existed) means on.
-    """
-    if not conversation_id:
-        return True
-    value = frappe.db.get_value("Agent Conversation", conversation_id, "tools_enabled")
-    return value is None or bool(value)
-
-
-def model_override_requested(agent_doc, provider=None, model=None) -> bool:
-    """True when ``provider``/``model`` ask for something other than the agent's configured model.
-
-    Omitting a value, or passing the agent's own value, is not an override. In
-    particular a caller that sends only ``model`` (no provider) with the agent's
-    own model is not overriding anything.
-    """
-    model_differs = bool(model) and model != agent_doc.model
-    provider_differs = bool(provider) and provider != agent_doc.provider
-    return model_differs or provider_differs
-
-
-def is_model_override_allowed(agent_doc, provider=None, model=None, user=None) -> bool:
-    """Whether ``user`` may run ``agent_doc`` with this provider/model (ST-09.10).
-
-    An empty allow-list means "only the agent's configured model is accepted":
-    anything else needs the ``agent.model.override`` capability. A model that is
-    on the agent's allow-list (matched on model, and on provider when one is
-    given) is open to every user.
-    """
-    if not model_override_requested(agent_doc, provider, model):
-        return True
-
-    effective_model = model or agent_doc.model
-    rows = frappe.get_all(
-        "Agent Allowed Model",
-        filters={"parent": agent_doc.name},
-        fields=["provider", "model"],
-    )
-    for row in rows:
-        if row.model == effective_model and (not provider or row.provider == provider):
-            return True
-
-    return bool(has_capability(user or frappe.session.user, "agent.model.override"))
 
 
 def _resolve_effective_model(agent_doc, model=None, provider=None, route=False, **routing):
@@ -308,9 +265,8 @@ class AgentManager:
         self.tools=[]
         self.tool_sources = {}
 
-        # Per-conversation "tools off": the run is plain chat. Nothing callable is built
-        # (agent tools, MCP, skills, knowledge, ask_user, desktop/client-side tools), so the
-        # provider request carries no tools and none can be called.
+        # Per-conversation "tools off": plain chat, nothing callable is built (tools, MCP,
+        # skills, knowledge, ask_user, desktop tools), so the provider request carries none.
         if not conversation_tools_enabled(self.conversation_id):
             return
 
@@ -1009,12 +965,7 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 doc = frappe.get_doc("Agent Tool Call", doc_id)
 
                 if not error and result is not None:
-                    # A tool that raised comes back as an "Error executing tool ..." string
-                    # (or an error payload); record it as Failed, not Completed.
-                    from huf.ai.providers.litellm import _tool_result_error_text, _tool_result_failed
-
-                    if _tool_result_failed(result):
-                        error = _tool_result_error_text(result)
+                    error = failed_tool_error(result)
 
                 update_data = {}
 
@@ -1657,10 +1608,7 @@ def run_agent_sync(
             frappe.ValidationError,
         )
 
-    # B-10b: a direct HTTP call by a user honours allow_chat; in-process callers do not.
-    from huf.ai.agent.access import assert_http_run_allows_chat
-
-    assert_http_run_allows_chat(agent_doc)
+    assert_http_run_allows_chat(agent_doc)  # B-10b: a direct HTTP call by a user honours allow_chat
 
     identity = resolve_run_identity_and_authorize(
         agent_doc,
@@ -3325,7 +3273,6 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
         mark_cancelled_tool_calls(run_name, message="Run finished before the tool completed")
     except Exception:
         frappe.logger("huf").warning(f"could not close open tool calls of run {run_name}")
-    from huf.ai.agent.regenerate import settle_for_run
     settle_for_run(run_name, status)
     return True
 
@@ -4051,10 +3998,8 @@ async def _run_agent_stream_impl(
                 title=f"Streaming chat with {agent_name}",
                 project=project
             )
-            # Tools-off new chat: the flag must be on the row before the run is built
-            # (AgentManager reads it), so the very first run has zero tools. Only a
-            # conversation created here (owned by the caller) is touched; follow-ups
-            # change it through set_conversation_tools_enabled (owner-checked).
+            # Tools-off new chat: the flag is on the row before the run is built (AgentManager
+            # reads it). Follow-ups change it through set_conversation_tools_enabled.
             if not _is_truthy(tools_enabled):
                 frappe.db.set_value("Agent Conversation", conversation.name, "tools_enabled", 0)
         else:

@@ -5,7 +5,7 @@ Run: bench --site <site> run-tests --app huf --module huf.ai.agent.tests.test_mo
 import asyncio
 import unittest
 
-from huf.testing import mock_llm
+from huf.testing.chat_e2e import mock_llm
 
 
 def _msgs(marker):

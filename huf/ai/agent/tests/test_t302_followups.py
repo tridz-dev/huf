@@ -114,7 +114,7 @@ class TestSseModelOverride(unittest.TestCase):
 			patch(m + ".session", SimpleNamespace(user=user)), \
 			patch(m + ".db", db), \
 			patch("huf.ai.agent.stream_renderer._has_queued_runs", return_value=False), \
-			patch("huf.ai.agent.integration.is_model_override_allowed", return_value=allowed) as chk:
+			patch("huf.ai.agent.chat_guards.model_override.is_model_override_allowed", return_value=allowed) as chk:
 			resp = renderer._render_agent_stream("A")
 		body = b"".join(c if isinstance(c, bytes) else c.encode() for c in resp.response)
 		return resp, body, chk

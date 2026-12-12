@@ -37,7 +37,7 @@ def _render_and_capture(form, body=None, method="POST"):
 		patch("huf.ai.agent.stream_renderer.frappe.has_permission", return_value=True), \
 		patch("huf.ai.agent.stream_renderer.frappe.session", SimpleNamespace(user="u@x.com")), \
 		patch("huf.ai.agent.stream_renderer.frappe.db", MagicMock()), \
-		patch("huf.ai.agent.integration.is_model_override_allowed", return_value=True), \
+		patch("huf.ai.agent.chat_guards.model_override.is_model_override_allowed", return_value=True), \
 		patch("huf.ai.agent.stream_renderer._has_queued_runs", return_value=False), \
 		patch("huf.ai.agent.stream_renderer.run_agent_stream", fake_stream):
 		resp = renderer._render_agent_stream("A")

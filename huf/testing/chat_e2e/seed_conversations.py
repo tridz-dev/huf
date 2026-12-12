@@ -1,4 +1,4 @@
-"""Conversation graph seeding for ``chat_seed`` (kept separate: it is the bulk of the fixture logic).
+"""Conversation graph seeding for ``seed`` (kept separate: it is the bulk of the fixture logic).
 
 Documents are inserted directly (not through ``ConversationManager.add_message``) with explicit
 ``name``, ``owner``, ``creation``, ``conversation_index`` and ``session_id`` so ordering and deep
@@ -22,7 +22,7 @@ import frappe
 from frappe.utils import add_to_date, now_datetime
 
 from huf.ai.tool_confirmation.hashing import args_hash
-from huf.testing.mock_llm import SCENARIO_DIR
+from huf.testing.chat_e2e.mock_llm import SCENARIO_DIR
 
 TOKENS_IN, TOKENS_OUT = 120, 40
 

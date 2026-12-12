@@ -39,7 +39,7 @@ class TestIsModelOverrideAllowed(unittest.TestCase):
 	def _allowed(self, model, provider=None, rows=(), capability=False):
 		with patch.object(integration.frappe, "get_all", return_value=_rows(*rows)), \
 			patch.object(integration.frappe, "session", SimpleNamespace(user="u@example.com")), \
-			patch.object(integration, "has_capability", return_value=capability):
+			patch("huf.ai.agent.chat_guards.model_override.has_capability", return_value=capability):
 			return integration.is_model_override_allowed(_agent(), provider, model, user="u@example.com")
 
 	def test_default_model_always_allowed_without_capability(self):

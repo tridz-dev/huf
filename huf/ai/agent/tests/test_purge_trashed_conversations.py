@@ -27,7 +27,7 @@ class TestPurgeTrashedConversations(unittest.TestCase):
 			patch.object(chat.frappe, "db", db), \
 			patch.object(chat.frappe, "utils", SimpleNamespace(now_datetime=lambda: NOW)), \
 			patch.object(chat.frappe, "log_error"), \
-			patch.object(chat, "_orphan_conversation_links"), \
+			patch("huf.ai.agent.chat_guards.lifecycle.orphan_conversation_links"), \
 			patch.object(chat.frappe, "delete_doc") as delete_doc:
 			chat.purge_trashed_conversations()
 		return [c.args[1] for c in delete_doc.call_args_list]
