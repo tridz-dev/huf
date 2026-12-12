@@ -1,0 +1,45 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550783881",
+              "phone_number_id": "106540352242922"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Test Sender"
+                },
+                "wa_id": "919876543210",
+                "user_id": "IN.1000000000000000001"
+              }
+            ],
+            "messages": [
+              {
+                "from": "919876543210",
+                "from_user_id": "IN.1000000000000000001",
+                "id": "wamid.61F58FCECCA7B8BDB219977BE8A4DF5B54BF95A6DE8C",
+                "timestamp": "1792000000",
+                "type": "video",
+                "video": {
+                  "caption": "synthetic caption",
+                  "mime_type": "video/mp4",
+                  "sha256": "6380ee59ebcffb499ce438ea6c718909556a2a0a1b69",
+                  "id": "215226515090798",
+                  "url": "https://example.invalid/media/synthetic"
+                }
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

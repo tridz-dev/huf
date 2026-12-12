@@ -179,10 +179,11 @@ def test_xlsx_zip_bomb_rejected(monkeypatch):
 	sec.check_xlsx_size(buf.getvalue())
 
 
-def test_max_import_bytes_configurable():
-	ie.frappe.conf = {}
+def test_max_import_bytes_configurable(monkeypatch):
+	# monkeypatch restores frappe.conf: ie.frappe is the real module when run under bench
+	monkeypatch.setattr(ie.frappe, "conf", {}, raising=False)
 	assert sec._max_import_bytes() == 20 * 1024 * 1024
-	ie.frappe.conf = {"huf_table_import_max_mb": 1}
+	monkeypatch.setattr(ie.frappe, "conf", {"huf_table_import_max_mb": 1}, raising=False)
 	assert sec._max_import_bytes() == 1024 * 1024
 
 

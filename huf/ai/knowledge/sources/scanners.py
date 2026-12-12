@@ -293,7 +293,13 @@ def scan_s3(ctx: ScanContext, config: dict) -> None:
 			elif ctx.full:
 				ctx.truncated = True
 			else:
-				ctx.add_content(ext_key, key, download_object(client, bucket, key, ctx.limits.max_file_bytes))
+				try:
+					data = download_object(client, bucket, key, ctx.limits.max_file_bytes)
+				except ValueError:
+					# The listing under-reported the size: skip this object, keep the import going.
+					ctx.add_skip(ext_key, "Too Large")
+					continue
+				ctx.add_content(ext_key, key, data)
 		token = page.get("next_token")
 		if not token or ctx.truncated:
 			break
@@ -315,7 +321,13 @@ def scan_sftp(ctx: ScanContext, config: dict) -> None:
 				ctx.truncated = True
 				break
 			else:
-				ctx.add_content(ext_key, rel, read_remote(sftp, remote, ctx.limits.max_file_bytes))
+				try:
+					data = read_remote(sftp, remote, ctx.limits.max_file_bytes)
+				except ValueError:
+					# The listing under-reported the size: skip this file, keep the import going.
+					ctx.add_skip(ext_key, "Too Large")
+					continue
+				ctx.add_content(ext_key, rel, data)
 	finally:
 		transport.close()
 
