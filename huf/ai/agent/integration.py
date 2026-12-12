@@ -3111,6 +3111,8 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
         mark_cancelled_tool_calls(run_name, message="Run finished before the tool completed")
     except Exception:
         frappe.logger("huf").warning(f"could not close open tool calls of run {run_name}")
+    from huf.ai.agent.regenerate import settle_for_run
+    settle_for_run(run_name, status)
     return True
 
 

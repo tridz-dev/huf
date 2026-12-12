@@ -81,12 +81,44 @@ class TestPrepare(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			rg.prepare_regenerate("C1")
 
-	def test_apply_hides_rows_and_unlinks_user_message(self):
+	def test_apply_excludes_context_only_and_unlinks_user_message(self):
 		db = self._run([])
-		rg.apply_regenerate(rg.RegenerateTurn("C1", "u1", "hi", ["a2", "t1"]))
+		cache = MagicMock()
+		with patch.object(rg.frappe, "cache", return_value=cache):
+			rg.apply_regenerate(rg.RegenerateTurn("C1", "u1", "hi", ["a2", "t1"]))
 		calls = [c.args[:3] for c in db.set_value.call_args_list]
-		self.assertEqual(calls[0], ("Agent Message", "a2", {"context_policy": "exclude", "visibility": "audit_only"}))
+		self.assertEqual(calls[0], ("Agent Message", "a2", "context_policy"))
+		self.assertNotIn("visibility", str(calls))  # old reply stays visible until the new run succeeds
 		self.assertEqual(calls[-1], ("Agent Message", "u1", "agent_run"))
+		cache.set_value.assert_called_once()
+
+	def _settle(self, success):
+		db = self._run([])
+		cache = MagicMock()
+		cache.get_value.return_value = [["a2", "include_full"], ["t1", None]]
+		with patch.object(rg.frappe, "cache", return_value=cache):
+			rg.settle_regenerate("C1", success)
+		cache.delete_value.assert_called_once()
+		return db
+
+	def test_settle_success_hides_old_reply(self):
+		db = self._settle(True)
+		self.assertEqual(
+			db.set_value.call_args_list[0].args,
+			("Agent Message", "a2", {"context_policy": "exclude", "visibility": "audit_only"}),
+		)
+
+	def test_settle_failure_restores_old_reply(self):
+		db = self._settle(False)
+		self.assertEqual([c.args for c in db.set_value.call_args_list],
+			[("Agent Message", "a2", "context_policy", "include_full"), ("Agent Message", "t1", "context_policy", None)])
+
+	def test_settle_without_pending_is_noop(self):
+		db = self._run([])
+		cache = MagicMock(get_value=MagicMock(return_value=None))
+		with patch.object(rg.frappe, "cache", return_value=cache):
+			rg.settle_regenerate("C1", True)
+		db.set_value.assert_not_called()
 
 
 class TestRestRegenerate(unittest.TestCase):

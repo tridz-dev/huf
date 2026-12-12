@@ -55,6 +55,10 @@ class TestRendererParam(unittest.TestCase):
 				kw = _render_and_capture({"prompt": "hi", "create_new": "1", "tools_enabled": v})
 				self.assertFalse(kw["tools_enabled"])
 
+	def test_empty_string_is_unset_default_on(self):
+		kw = _render_and_capture({"prompt": "hi", "create_new": "1", "tools_enabled": ""})
+		self.assertTrue(kw["tools_enabled"])
+
 	def test_json_body_zero(self):
 		kw = _render_and_capture({"prompt": "hi", "create_new": "1"}, body={"tools_enabled": 0})
 		self.assertFalse(kw["tools_enabled"])

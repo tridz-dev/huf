@@ -297,7 +297,10 @@ def is_direct_http_call(*cmds: str) -> bool:
 	cmd = (frappe.form_dict or {}).get("cmd") or ""
 	if not cmd:
 		path = getattr(frappe.local.request, "path", "") or ""
-		cmd = path.rsplit("/api/method/", 1)[-1] if "/api/method/" in path else ""
+		for marker in ("/api/v2/method/", "/api/method/"):
+			if marker in path:
+				cmd = path.rsplit(marker, 1)[-1].strip("/")
+				break
 	return cmd in (cmds or _WHITELISTED_RUN_CMDS)
 
 

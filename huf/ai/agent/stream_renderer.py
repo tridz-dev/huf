@@ -210,8 +210,9 @@ class AgentStreamRenderer(BaseRenderer):
 		_te = frappe.form_dict.get("tools_enabled")
 		if _te is None:
 			_te = body.get("tools_enabled")
+		# An empty string counts as unset (default on).
 		tools_enabled = not (
-			create_new and _te is not None and str(_te).strip().lower() in ("0", "false", "no", "off", "")
+			create_new and _te is not None and str(_te).strip().lower() in ("0", "false", "no", "off")
 		)
 
 		create_new = bool(create_new)

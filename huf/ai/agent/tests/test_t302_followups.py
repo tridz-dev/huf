@@ -62,6 +62,18 @@ class TestRunAgentSyncHttpGate(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			self._gate(fake, _agent(0))
 
+	def test_v2_path_rejected_when_chat_disabled(self):
+		for path in ("/api/v2/method/" + RUN_CMD, "/api/v2/method/" + RUN_CMD + "/"):
+			fake = _local(cmd=None)
+			fake.local.request = SimpleNamespace(path=path)
+			with self.subTest(path=path), self.assertRaises(frappe.ValidationError):
+				self._gate(fake, _agent(0))
+
+	def test_v2_path_other_endpoint_stays_ungated(self):
+		fake = _local(cmd=None)
+		fake.local.request = SimpleNamespace(path="/api/v2/method/huf.api.other")
+		self._gate(fake, _agent(0))
+
 
 class TestCreateConversationAllowChat(unittest.TestCase):
 	def test_rejected_when_chat_disabled(self):

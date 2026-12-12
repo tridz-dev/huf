@@ -6,8 +6,9 @@ conversation held the prompt twice and the model saw it twice. With ``regenerate
 
 1. check the caller owns the conversation and nothing is running in it,
 2. take the last user message as the prompt,
-3. mark everything after it (the superseded assistant reply, tool rows, error rows) as hidden from
-   the model (``context_policy = exclude``) and from the transcript (``visibility = audit_only``),
+3. take everything after it (the superseded assistant reply, tool rows, error rows) out of the
+   model context (``context_policy = exclude``) and, once the new run succeeds, out of the
+   transcript too (``visibility = audit_only``); on failure the old reply is restored,
 4. run the prompt with ``skip_user_message`` so no new user Agent Message is inserted.
 
 Rows are kept for audit, never deleted.
@@ -55,6 +56,8 @@ def prepare_regenerate(conversation: str, user: str | None = None) -> Regenerate
 
 	if frappe.db.exists("Agent Run", {"conversation": conversation, "status": ("in", _ACTIVE_RUN_STATUSES)}):
 		frappe.throw(_("This conversation is still running. Wait for it to finish or stop it first."))
+	# A previous regenerate whose run ended without a status hook (stopped/swept): restore it.
+	settle_regenerate(conversation, False)
 
 	rows = frappe.get_all(
 		"Agent Message",
@@ -87,14 +90,51 @@ def prepare_regenerate(conversation: str, user: str | None = None) -> Regenerate
 	)
 
 
+def _pending_key(conversation: str) -> str:
+	return f"huf:regenerate_pending:{conversation}"
+
+
 def apply_regenerate(turn: RegenerateTurn) -> None:
-	"""Hide the superseded reply and free the user message so the new run adopts it."""
+	"""Take the superseded reply out of the model context and free the user message.
+
+	The reply stays visible in the transcript until the new run succeeds
+	(``settle_regenerate``), so a failed regenerate does not lose the old answer.
+	"""
+	prior = []
 	for name in turn.superseded:
-		frappe.db.set_value(
-			"Agent Message",
-			name,
-			{"context_policy": SUPERSEDED_CONTEXT_POLICY, "visibility": SUPERSEDED_VISIBILITY},
-			update_modified=False,
-		)
+		prior.append([name, frappe.db.get_value("Agent Message", name, "context_policy")])
+		frappe.db.set_value("Agent Message", name, "context_policy", SUPERSEDED_CONTEXT_POLICY, update_modified=False)
+	if prior:
+		frappe.cache().set_value(_pending_key(turn.conversation), prior, expires_in_sec=6 * 3600)
 	# Unlinking lets the new run claim the message (see _link_preexisting_user_message).
 	frappe.db.set_value("Agent Message", turn.user_message, "agent_run", None, update_modified=False)
+
+
+def settle_regenerate(conversation: str, success: bool) -> None:
+	"""Finish a regenerate: on success hide the old reply, otherwise put it back in context."""
+	if not conversation:
+		return
+	key = _pending_key(conversation)
+	prior = frappe.cache().get_value(key)
+	if not prior:
+		return
+	frappe.cache().delete_value(key)
+	for name, policy in prior:
+		if success:
+			frappe.db.set_value(
+				"Agent Message",
+				name,
+				{"context_policy": SUPERSEDED_CONTEXT_POLICY, "visibility": SUPERSEDED_VISIBILITY},
+				update_modified=False,
+			)
+		else:
+			frappe.db.set_value("Agent Message", name, "context_policy", policy, update_modified=False)
+
+
+def settle_for_run(run_name: str, status: str) -> None:
+	"""Hook for a run reaching a terminal status; never raises."""
+	try:
+		conversation = frappe.db.get_value("Agent Run", run_name, "conversation")
+		settle_regenerate(conversation, status == "Success")
+	except Exception:
+		frappe.logger("huf").warning(f"regenerate settle failed for run {run_name}")
