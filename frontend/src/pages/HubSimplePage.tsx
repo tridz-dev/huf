@@ -11,6 +11,8 @@ import { SlashCommandMenu } from '@/components/hub/SlashCommandMenu';
 import { Button } from '@/components/ui/button';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
+import { isMissingProviderKeyError, providerNameFromError } from '@/components/chat/shell/providerKey';
+import { HUB_PROVIDER_KEY_SENTINEL } from '@/components/hub/hubSentinels';
 import { getConversationMessages } from '@/services/chatApi';
 import { sendMessage, streamingAvailable } from '@/services/streamChatApi';
 import {
@@ -149,9 +151,14 @@ export default function HubSimplePage() {
     setMessages(prev => [...prev, { role: 'assistant', content: '', _key: assistantKey }]);
     setIsStreaming(true);
 
+    // A missing provider key can arrive as streamed/returned text or as a thrown error;
+    // either way it becomes the actionable key notice, never the raw credential message.
     const updateAssistantContent = (content: string) => {
+      const next = isMissingProviderKeyError(content)
+        ? `${HUB_PROVIDER_KEY_SENTINEL}${providerNameFromError(content) ?? ''}`
+        : content;
       setMessages(prev => prev.map((m) =>
-        m._key === assistantKey ? { ...m, content } : m
+        m._key === assistantKey ? { ...m, content: next } : m
       ));
     };
 
@@ -172,8 +179,12 @@ export default function HubSimplePage() {
         message.run?.conversation_id ?? message.conversation_id ?? '';
       if (!useStream) updateAssistantContent(responseText);
       setConversationId(newConvId || undefined);
-    } catch {
-      updateAssistantContent("Hub Orchestrator agent is not configured yet. Go to Agents to set one up.");
+    } catch (error) {
+      updateAssistantContent(
+        isMissingProviderKeyError(error)
+          ? (error as Error).message
+          : "Hub Orchestrator agent is not configured yet. Go to Agents to set one up."
+      );
     } finally {
       setIsStreaming(false);
     }

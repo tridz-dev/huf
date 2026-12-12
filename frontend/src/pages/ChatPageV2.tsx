@@ -22,6 +22,8 @@ import {
     writeLastConversation,
     writeRailCollapsed,
 } from "@/components/chat/shell/shellPrefs";
+import { ProviderKeyNotice } from "@/components/chat/shell/ProviderKeyNotice";
+import { useProviderKeyState } from "@/components/chat/shell/useProviderKeyState";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
@@ -38,6 +40,7 @@ function ChatPage() {
     const isMobileRef = useRef(isMobile);
     isMobileRef.current = isMobile;
     const { gate, reload: reloadGate } = useConversationGate(chatId);
+    const providerKeyMissing = useProviderKeyState(chatId, searchParams.get("agent"));
     const [sidebarOpen, setSidebarOpen] = useState(() => !readRailCollapsed());
     // Only the desktop choice is remembered; the mobile drawer always starts closed.
     const toggleSidebar = useCallback(() => {
@@ -294,6 +297,9 @@ function ChatPage() {
                 <ConversationNotFound variant={gate.kind} onRetry={reloadGate} />
             ) : (
                 <div className="flex h-full flex-col">
+                    {providerKeyMissing !== null && (
+                        <ProviderKeyNotice provider={providerKeyMissing || null} className="mx-4 mt-3 flex-none" />
+                    )}
                     {chatId && gate.kind === "ok" && isInactiveStatus(gate.status) && (
                         <InactiveConversationBanner conversationId={chatId} status={gate.status} />
                     )}

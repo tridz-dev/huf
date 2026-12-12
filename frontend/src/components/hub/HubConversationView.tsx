@@ -9,6 +9,8 @@ import { AutoGrowTextarea } from './AutoGrowTextarea';
 import { Button } from '@/components/ui/button';
 import { MessageContentWithArtifacts } from '@/components/chat/MessageContentWithArtifacts';
 import type { HubRemediation } from '@/services/hubApi';
+import { ProviderKeyNotice } from '@/components/chat/shell/ProviderKeyNotice';
+import { HUB_PROVIDER_KEY_SENTINEL } from './hubSentinels';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -111,7 +113,12 @@ export function HubConversationView({
                     <span className="text-chat-tag px-1.5 py-0.5 rounded-sm bg-paper-deep text-steel border border-line">System</span>
                   </div>
                 )}
-                {msg.content === '__NO_PROVIDER__' ? (
+                {msg.content.startsWith(HUB_PROVIDER_KEY_SENTINEL) ? (
+                  <ProviderKeyNotice
+                    className="max-w-[85%]"
+                    provider={msg.content.slice(HUB_PROVIDER_KEY_SENTINEL.length) || null}
+                  />
+                ) : msg.content === '__NO_PROVIDER__' ? (
                   <div className="inline-block max-w-[85%] px-4 py-3 rounded-sm bg-warning border border-warning text-left">
                     <p className="text-sm font-medium text-warning mb-1">No AI Provider configured</p>
                     {remediation && remediation.length > 0 ? (
