@@ -25,6 +25,8 @@ import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
 import { isImeEnter } from './composer/inputGuards';
+import { acceptFor, rejectionFor } from './composer/attachments';
+import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
@@ -145,6 +147,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     const composerMode = useComposerMode(agentName);
     const voiceOnly = composerMode === 'voice';
     const showVoice = composerMode !== 'text';
+    // What the model can read: narrows the picker and rejects early with the right reason.
+    const uploadCaps = useUploadCapabilities(agentName, agentModel, allowFileUpload);
     const voiceCall = useVoiceCall(agentName, chatId ?? undefined);
     const voiceCallErrorRef = useRef<string | null>(null);
     useEffect(() => {
@@ -958,6 +962,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             toast.error(`File exceeds the maximum size of ${sizeLimitMb} MB.`);
             return;
         }
+        const unsupported = rejectionFor(file, uploadCaps, agentModel);
+        if (unsupported) {
+            toast.error(unsupported);
+            return;
+        }
 
         setPendingFile({ file, name: file.name, status: 'uploading' });
 
@@ -997,7 +1006,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 error: getFrappeErrorMessage(err) || (err instanceof Error ? err.message : 'Upload failed'),
             });
         }
-    }, [agentName, maxUploadSizeMb, readFileAsBase64]);
+    }, [agentName, maxUploadSizeMb, readFileAsBase64, uploadCaps, agentModel]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (isImeEnter(e)) return; // Enter confirming an IME candidate must not send
@@ -1228,7 +1237,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     <input
                                         ref={fileInputRef}
                                         type="file"
-                                        accept="image/*,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.xml,.html,.htm,audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac"
+                                        accept={acceptFor(uploadCaps)}
                                         className="hidden"
                                         onChange={handleFileSelected}
                                         disabled={isSubmitting || pendingFile?.status === 'uploading'}
