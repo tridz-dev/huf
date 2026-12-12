@@ -374,6 +374,18 @@ def _site_disabled(credential_name):
 	return bool(site) and frappe.db.get_value("Remote Site", site, "enabled") in (0, "0", False)
 
 
+def managed_credential_refusal(managed):
+	"""Why a managed server may not be used right now (site off, key revoked or not bindable), or None."""
+	if _site_disabled(managed):
+		return "This remote site is switched off."
+	info = _cred_info(managed)
+	if not info:
+		return "This remote key no longer exists."
+	if policy.check_bindable(info.get("tier"), info.get("escalation_capable"), info.get("revoked")):
+		return "This remote key cannot be used."
+	return None
+
+
 def server_allowed_for_agent(agent_doc, server_name):
 	"""True for ordinary servers; for managed ones only when an enabled, bindable binding exists (run time)."""
 	managed = managed_credential_of(server_name)

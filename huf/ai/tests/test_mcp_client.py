@@ -581,6 +581,46 @@ class TestConnectionUsesInitialize(unittest.TestCase):
         self.assertEqual(opened, [False])
 
 
+class TestConnectionTestGuards(unittest.TestCase):
+    def _run(self, perm=True, managed=None, refusal=None):
+        server = SimpleNamespace(
+            server_url="https://x/mcp", auth_type="none", timeout_seconds=30, managed_by_credential=managed
+        )
+        frappe = MagicMock()
+        frappe.has_permission.return_value = perm
+        frappe.PermissionError = PermissionError
+        frappe.throw.side_effect = PermissionError("no")
+        frappe.get_doc.return_value = server
+        opened = []
+
+        async def fake_execute(mcp_server, operation, idempotent=True):
+            opened.append(1)
+            return await operation(object())
+
+        from huf.ai.remote_site import binding
+
+        with patch.object(mcp_client, "frappe", frappe), patch.object(
+            mcp_client, "execute_with_mcp_session", fake_execute
+        ), patch.object(binding, "managed_credential_refusal", return_value=refusal):
+            try:
+                return mcp_client.test_mcp_connection("S"), opened
+            except PermissionError:
+                return "denied", opened
+
+    def test_requires_read_permission(self):
+        self.assertEqual(self._run(perm=False), ("denied", []))
+
+    def test_refuses_revoked_or_disabled_managed_server(self):
+        result, opened = self._run(managed="C", refusal="This remote key cannot be used.")
+        self.assertFalse(result["success"])
+        self.assertEqual(opened, [])
+
+    def test_allows_usable_managed_server(self):
+        result, opened = self._run(managed="C")
+        self.assertTrue(result["success"])
+        self.assertEqual(opened, [1])
+
+
 class TestSyncReadsMcpV2Shapes(unittest.TestCase):
     """mcp>=2 names Tool.input_schema and snake_case annotation fields; the camelCase
     aliases are what the sync code (and the hint columns) rely on."""

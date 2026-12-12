@@ -1252,7 +1252,16 @@ def test_mcp_connection(server_name: str) -> dict:
         dict: Result with success status
     """
     try:
+        if not frappe.has_permission("MCP Server", "read", server_name):
+            frappe.throw("You are not allowed to test this server.", frappe.PermissionError)
         mcp_server = frappe.get_doc("MCP Server", server_name)
+        managed = getattr(mcp_server, "managed_by_credential", None)
+        if managed:
+            from huf.ai.remote_site import binding
+
+            refusal = binding.managed_credential_refusal(managed)
+            if refusal:
+                return {"success": False, "error": refusal}
         if not mcp_server.server_url:
             return {"success": False, "error": "Server URL is not set"}
 
@@ -1280,6 +1289,8 @@ def test_mcp_connection(server_name: str) -> dict:
 
     except (asyncio.TimeoutError, TimeoutError):
         return {"success": False, "error": "Connection timed out"}
+    except frappe.PermissionError:
+        raise
     except Exception as e:
         frappe.log_error(
             message=f"MCP connection test failed: {str(e)}\n\n{frappe.get_traceback()}",

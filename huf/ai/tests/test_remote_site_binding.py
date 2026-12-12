@@ -407,3 +407,13 @@ def test_validate_refuses_loosening_for_non_manager(world, monkeypatch):
 	binding.frappe.PermissionError = Thrown
 	with pytest.raises(Thrown):
 		binding.validate_agent_bindings(_Agent([_bind("C-SALES")]))
+
+
+def test_managed_credential_refusal(world, monkeypatch):
+	assert binding.managed_credential_refusal("C-SALES") is None
+	assert binding.managed_credential_refusal("C-ADMIN")
+	world.creds["C-SALES"]["revoked"] = 1
+	assert binding.managed_credential_refusal("C-SALES")
+	world.creds["C-SALES"]["revoked"] = 0
+	monkeypatch.setattr(binding, "_site_disabled", lambda name: True)
+	assert binding.managed_credential_refusal("C-SALES")
