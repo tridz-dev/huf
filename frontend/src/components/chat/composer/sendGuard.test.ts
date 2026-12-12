@@ -28,3 +28,28 @@ describe('releaseCreatingConversation (B-08)', () => {
     vi.useRealTimers();
   });
 });
+
+import { createStopGuard } from './sendGuard';
+import { isImeEnter } from './inputGuards';
+
+describe('stop guard (V3-02)', () => {
+  it('ignores Stop for 400ms after a send, then allows it', () => {
+    let t = 1000;
+    const g = createStopGuard(() => t);
+    expect(g.blocked()).toBe(false);
+    g.markSent();
+    t += 399;
+    expect(g.blocked()).toBe(true);
+    t += 2;
+    expect(g.blocked()).toBe(false);
+  });
+});
+
+describe('IME guard (V3-01)', () => {
+  it('flags Enter during composition and keyCode 229, not plain Enter', () => {
+    expect(isImeEnter({ key: 'Enter', nativeEvent: { isComposing: true } })).toBe(true);
+    expect(isImeEnter({ key: 'Enter', keyCode: 229, nativeEvent: {} })).toBe(true);
+    expect(isImeEnter({ key: 'Enter', keyCode: 13, nativeEvent: { isComposing: false } })).toBe(false);
+    expect(isImeEnter({ key: 'a', nativeEvent: { isComposing: true } })).toBe(false);
+  });
+});

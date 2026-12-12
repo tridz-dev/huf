@@ -51,3 +51,23 @@ export function releaseCreatingConversation(
     ref.current = false;
   }
 }
+
+/** After a send, a click on the swapped-in Stop button inside this window is a double-click, not a stop. */
+export const STOP_GRACE_MS = 400;
+
+export interface StopGuard {
+  markSent(): void;
+  blocked(): boolean;
+}
+
+export function createStopGuard(now: () => number = Date.now, graceMs = STOP_GRACE_MS): StopGuard {
+  let sentAt = -Infinity;
+  return {
+    markSent() {
+      sentAt = now();
+    },
+    blocked() {
+      return now() - sentAt < graceMs;
+    },
+  };
+}

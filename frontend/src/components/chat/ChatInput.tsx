@@ -23,7 +23,8 @@ import { VoiceCallOverlay } from './VoiceCallOverlay';
 import { useRunStop } from './composer/useRunStop';
 import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
-import { createSendLock, releaseCreatingConversation } from './composer/sendGuard';
+import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
+import { isImeEnter } from './composer/inputGuards';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
@@ -116,6 +117,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // Synchronous single-flight guard: `isSubmitting` only updates after a render,
     // so rapid Enter/click would otherwise send the same message twice.
     const sendLockRef = useRef(createSendLock());
+    // Send turns into Stop in the same spot: the second click of a double-click must not land on it.
+    const stopGuardRef = useRef(createStopGuard());
     // Per-conversation tools switch (default on). Applies to the next run; a new chat passes it on create.
     const { toolsEnabled, toolsEnabledRef, toggleTools, persistOffForCreated } = useConversationTools(
         chatId,
@@ -398,6 +401,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     const sendTextMessage = useCallback(async (text: string) => {
         if (!text || !agentName) return;
         if (!sendLockRef.current.tryAcquire()) return;
+        stopGuardRef.current.markSent();
 
         setIsSubmitting(true);
         onStatusChange('submitted');
@@ -529,9 +533,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         send: sendTextMessage,
     }));
 
-    const { canStop, handleStop } = useRunStop({
+    const { canStop, handleStop: stopRun } = useRunStop({
         isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || !!pendingFile, abortControllerRef, setMessages,
     });
+    const handleStop = useCallback(() => {
+        if (stopGuardRef.current.blocked()) return;
+        stopRun();
+    }, [stopRun]);
 
     const handleDesktopRetry = useCallback(async () => {
         if (!desktopFailure || isSubmitting) return;
@@ -591,6 +599,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         if (hasStagedFile && pendingFile?.fileId) {
             if (!sendLockRef.current.tryAcquire()) return;
+            stopGuardRef.current.markSent();
             const stagedFile = pendingFile.file;
             const messageText = message.trim();
             const displayContent = messageText || `📎 ${pendingFile.name}`;
@@ -991,6 +1000,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }, [agentName, maxUploadSizeMb, readFileAsBase64]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (isImeEnter(e)) return; // Enter confirming an IME candidate must not send
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSubmit(e as unknown as React.FormEvent<HTMLFormElement>);
