@@ -242,6 +242,23 @@ export interface SendMessageOptions {
 }
 
 /**
+ * A failed first send in a new chat: the server may already have created the
+ * conversation. Carry its id on the error so the UI adopts it instead of
+ * leaving the URL on /chat/new (which orphans it on the follow-up).
+ */
+export function withCreatedConversationId<E>(err: E, conversationId?: string): E {
+  if (conversationId && err && typeof err === 'object') {
+    (err as { conversationId?: string }).conversationId = conversationId;
+  }
+  return err;
+}
+
+export function createdConversationIdOf(err: unknown): string | undefined {
+  const id = err && typeof err === 'object' ? (err as { conversationId?: unknown }).conversationId : undefined;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
+/**
  * Unified sendMessage: same response shape for SSE and REST.
  */
 export async function sendMessage(
@@ -319,6 +336,7 @@ export async function sendMessage(
           break;
         }
         if (chunk.type === 'error') {
+          streamConversationId = chunk.conversation_id ?? streamConversationId;
           if (chunk.gateway_status) throw new GatewayError(chunk.gateway_status);
           throw new Error(chunk.error ?? 'Stream error');
         }
@@ -361,7 +379,7 @@ export async function sendMessage(
               agent_run_id: runId ?? undefined,
             };
       } else {
-        throw err;
+        throw withCreatedConversationId(err, params.conversationId ? undefined : streamConversationId);
       }
     } finally {
       setStreamRunId(null);

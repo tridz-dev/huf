@@ -6,6 +6,8 @@ import {
   sendMessage,
   streamingAvailable,
   refreshStreamingAvailability,
+  withCreatedConversationId,
+  createdConversationIdOf,
 } from "@/services/streamChatApi";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
@@ -353,7 +355,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         (msg?.error as string) ||
                         (runAck?.error as string) ||
                         'The agent run failed.';
-                    throw new Error(errorText);
+                    throw withCreatedConversationId(
+                        new Error(errorText),
+                        chatId ? undefined : ((msg?.conversation_id as string) || (runAck?.conversation_id as string) || undefined),
+                    );
                 }
                 const conversationId =
                     (msg?.conversation_id as string) ??
@@ -561,6 +566,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // assistant bubble or an endless loading state).
                 markAssistantError(assistantKey, errorText);
             }
+            // The server created the conversation before the run failed: adopt it so the
+            // URL leaves /chat/new and the follow-up reuses it (no orphan).
+            const createdId = chatId ? undefined : createdConversationIdOf(error);
+            if (createdId && onConversationCreated) {
+                newlyCreatedConversationIdRef.current = createdId;
+                cacheAgentNameForChat(createdId, agentName);
+                onConversationCreated(createdId, agentName);
+                releaseCreatingConversation(isCreatingConversationRef, true);
+            }
             toast.error('Failed to send message', {
                 description: errorText,
             });
@@ -719,6 +733,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             let assistantKey = assistantMessageId;
 
             let runPhase = false;
+            let preparedConversationId: string | undefined;
             try {
                 const prepareRes = await prepareMessageWithFile({
                     file_id: sentFileId,
@@ -728,6 +743,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     message: messageText,
                 });
 
+                if (!chatId) preparedConversationId = prepareRes?.conversation_id || undefined;
                 if (!prepareRes?.success || !prepareRes.agent_prompt) {
                     throw new Error(
                         typeof prepareRes?.error === 'string'
@@ -837,6 +853,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     // The file was accepted; the run itself failed — show an
                     // error card instead of swallowing the user message.
                     markAssistantError(assistantKey, errorText);
+                    const createdId = chatId ? undefined : (createdConversationIdOf(error) ?? preparedConversationId);
+                    if (createdId && onConversationCreated) {
+                        newlyCreatedConversationIdRef.current = createdId;
+                        cacheAgentNameForChat(createdId, agentName);
+                        onConversationCreated(createdId, agentName);
+                        releaseCreatingConversation(isCreatingConversationRef, true);
+                    }
                 } else {
                     setPendingFiles((prev) => [
                         ...readyFiles.map((f) => ({ ...f, status: 'error' as const, error: errorText })),

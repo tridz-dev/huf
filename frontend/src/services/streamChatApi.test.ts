@@ -9,7 +9,7 @@ vi.mock('@/components/chat/composer/gatewayRecovery', async (orig) => ({
 }));
 
 import { newConversation } from './chatApi';
-import { refreshStreamingAvailability, sendMessage, setStreamingAvailable, streamingAvailable } from './streamChatApi';
+import { createdConversationIdOf, refreshStreamingAvailability, sendMessage, setStreamingAvailable, streamingAvailable } from './streamChatApi';
 import { recoverRunAfterGateway } from '@/components/chat/composer/gatewayRecovery';
 import { getStreamRunId } from '@/components/chat/composer/activeRun';
 
@@ -157,5 +157,23 @@ describe('tools off on a new chat', () => {
     vi.mocked(newConversation).mockResolvedValue({ message: { conversation_id: 'C', success: true } } as never);
     await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: false }, { useStreaming: false });
     expect(vi.mocked(newConversation).mock.calls[0][0]).toMatchObject({ tools_enabled: false });
+  });
+});
+
+describe('T-319 failed first send adopts the server conversation', () => {
+  it('carries the run_started conversation id on the thrown error', async () => {
+    stubFetch(sseResponse([
+      { type: 'run_started', agent_run_id: 'R1', conversation_id: 'CONV-9' },
+      { type: 'error', error: 'invalid api key' },
+    ]));
+    const err = await sendMessage({ agent: 'a', message: 'hi' }, { useStreaming: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(createdConversationIdOf(err)).toBe('CONV-9');
+  });
+  it('takes the id from the error payload too, and not for an existing chat', async () => {
+    stubFetch(sseResponse([{ type: 'error', error: 'boom', conversation_id: 'CONV-7' }]));
+    expect(createdConversationIdOf(await sendMessage({ agent: 'a', message: 'hi' }, { useStreaming: true }).catch((e) => e))).toBe('CONV-7');
+    stubFetch(sseResponse([{ type: 'error', error: 'boom', conversation_id: 'CONV-7' }]));
+    expect(createdConversationIdOf(await sendMessage({ agent: 'a', message: 'hi', conversationId: 'CONV-7' }, { useStreaming: true }).catch((e) => e))).toBeUndefined();
   });
 });
