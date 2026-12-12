@@ -134,8 +134,8 @@ def resolve_embedding_config(knowledge_source: str) -> dict[str, Any]:
 	Resolve embedding configuration from a Knowledge Source document.
 
 	Reads the embedding_model, vector_dimension, and embedding_provider fields
-	from the Knowledge Source DocType and resolves the API key from the linked
-	AI Provider.
+	from the Knowledge Source DocType and resolves the API key and API base from
+	the linked AI Provider.
 
 	Args:
 		knowledge_source: Name of the Knowledge Source document.

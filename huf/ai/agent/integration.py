@@ -1,5 +1,6 @@
 import asyncio
 import copy
+from huf.ai.conversation.title import _set_conversation_title_with_retry as _set_title_unchecked
 import json
 import random
 import threading
@@ -1324,8 +1325,11 @@ def run_background_summarization(conversation_name, agent_name):
             "Agent Background Summarization Error"
         )
 
-def _set_conversation_title_with_retry(conversation_name, title, current_title, max_retries=2):
+def _set_conversation_title_with_retry(conversation_name, title, current_title=None, max_retries=2):
     """Lock, check and save a generated title; returns True if it was saved.
+
+    Without ``current_title`` there is nothing to compare against: the title is written
+    directly with a plain deadlock retry (``huf.ai.conversation.title``).
 
     A MariaDB deadlock rolls back the whole transaction (row lock and check
     included), so on deadlock we roll back, pause briefly outside any open
@@ -1333,6 +1337,9 @@ def _set_conversation_title_with_retry(conversation_name, title, current_title, 
     A rename made in the meantime is never overwritten. Exhausted retries
     re-raise to the caller.
     """
+    if current_title is None:
+        _set_title_unchecked(conversation_name, title, max_retries=max_retries)
+        return True
     for attempt in range(max_retries):
         try:
             latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
