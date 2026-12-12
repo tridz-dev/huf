@@ -48,19 +48,14 @@ class AIModel(Document):
 		still on Automatic) means Custom.
 		"""
 		source = self.get("price_source") or "Automatic"
-		if (
-			source == "Automatic"
-			and self.get("use_custom_pricing")
-			and (self.is_new() or self.has_value_changed("use_custom_pricing"))
+		flag_changed = not self.is_new() and self.has_value_changed("use_custom_pricing")
+		source_changed = not self.is_new() and self.has_value_changed("price_source")
+		if self.get("use_custom_pricing") and source != "Custom" and (
+			(self.is_new() and source == "Automatic") or (flag_changed and not source_changed)
 		):
+			# The legacy checkbox was ticked while the source stayed unchanged.
 			source = "Custom"
-		elif (
-			source == "Custom"
-			and not self.get("use_custom_pricing")
-			and not self.is_new()
-			and self.has_value_changed("use_custom_pricing")
-			and not self.has_value_changed("price_source")
-		):
+		elif source == "Custom" and not self.get("use_custom_pricing") and flag_changed and not source_changed:
 			# The legacy checkbox was switched off while the source stayed on Custom.
 			source = "Automatic"
 		self.price_source = source

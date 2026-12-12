@@ -551,6 +551,7 @@ def calculate_cost_detailed(
     resp_model = _get(litellm_response, "model")
 
     # 3. genai-prices list (Automatic only while the synced copy is fresh)
+    tier_fallback = False
     if "genai_prices" in order:
         try:
             explicit = price_source == "genai-prices"
@@ -586,7 +587,9 @@ def calculate_cost_detailed(
                         note=note,
                     )
                 # Automatic, tiered model above its first tier: the base rate would
-                # under-bill, so fall through to LiteLLM.
+                # under-bill, so fall through to LiteLLM (retried with tier rates below
+                # if LiteLLM cannot price the model).
+                tier_fallback = True
         except Exception as e:
             errors.append(f"genai_prices: {e!s}")
             _log_cost_error("Cost Calculator genai-prices", model_name, e)
@@ -632,6 +635,36 @@ def calculate_cost_detailed(
         except Exception as e:
             errors.append(f"litellm: {e!s}")
             _log_cost_error("Cost Calculator Priority 2", model_name, e)
+
+    # 4b. LiteLLM could not price an above-tier call: use genai-prices tier rates.
+    if tier_fallback:
+        try:
+            genai = _genai_pricing(
+                model_name, litellm_model, resp_model, model_meta, input_tokens=input_tokens
+            )
+            if genai is not None:
+                genai_pricing, found = genai
+                return CostResult(
+                    cost=_calculate_from_custom_pricing(
+                        genai_pricing,
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        cached_tokens=cached_tokens,
+                        cache_creation_tokens=cache_creation_tokens,
+                    ),
+                    source="genai_prices",
+                    status="calculated",
+                    rates=found["rates"],
+                    pricing_version=price_sync.pricing_version(sync_meta),
+                    note=(
+                        "tiered: base rate applied"
+                        if not found["tier_applied"] and found["threshold"] is None
+                        else None
+                    ),
+                )
+        except Exception as e:
+            errors.append(f"genai_prices: {e!s}")
+            _log_cost_error("Cost Calculator genai-prices tier retry", model_name, e)
 
     # 5. Local provider without pricing
     try:

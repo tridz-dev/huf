@@ -345,6 +345,30 @@ class TestPriceSourceBranches(unittest.TestCase):
 		self.assertEqual(r.source, "genai_prices")
 		self.assertIsNone(r.note)
 
+	def test_automatic_over_tier_litellm_miss_retries_genai_with_tier_rates(self):
+		tier_rates = dict(GENAI_RATES, input=0.3, cache_write=0.3)
+		tiered = genai_found(tier_rates, tiered=True, threshold=200_000, tier_applied=True)
+		base = genai_found(tiered=True, threshold=200_000)
+		meta = {"price_source": "Automatic", "provider": "OpenAI", "brand": "openai"}
+		mod = fake_litellm(model_cost={})
+		calls = []
+
+		def get_entry(*a, **kw):
+			calls.append(kw.get("input_tokens"))
+			return tiered if kw.get("input_tokens") else base
+
+		with patch.dict(sys.modules, {"litellm": mod}), \
+				patch.object(cc, "get_model_pricing", return_value=None), \
+				patch.object(cc, "get_model_price_meta", return_value=meta), \
+				patch.object(cc, "_is_local_model", return_value=False), \
+				patch.object(price_sync, "get_genai_entry", side_effect=get_entry), \
+				patch.object(price_sync, "get_sync_meta", return_value={"feed_version": "v", "fresh": True}):
+			r = cc.calculate_cost_detailed("gpt-x", 300_000, 1_000_000, litellm_model="openai/gpt-x")
+		self.assertEqual(r.source, "genai_prices")
+		self.assertAlmostEqual(r.cost, 0.3 * 0.3 + 0.6)
+		self.assertEqual(r.rates["input"], 0.3)
+		self.assertEqual(calls, [None, 300_000])
+
 	def test_automatic_tiered_without_threshold_falls_to_litellm(self):
 		r = self._run("Automatic", found=genai_found(tiered=True, threshold=None), tokens=10)
 		self.assertEqual(r.source, "litellm")
@@ -617,6 +641,15 @@ class TestSyncPriceSource(unittest.TestCase):
 
 	def test_checking_flag_means_custom(self):
 		self.assertEqual(self._sync(source="Automatic", flag=1, changed=("use_custom_pricing",)), ("Custom", 1))
+
+	def test_ticking_flag_with_source_unchanged_non_automatic_means_custom(self):
+		for source in ("LiteLLM", "genai-prices"):
+			self.assertEqual(self._sync(source=source, flag=1, changed=("use_custom_pricing",)), ("Custom", 1))
+
+	def test_ticking_flag_while_changing_source_keeps_chosen_source(self):
+		self.assertEqual(
+			self._sync(source="LiteLLM", flag=1, changed=("use_custom_pricing", "price_source")), ("LiteLLM", 0)
+		)
 
 	def test_unrelated_save_keeps_custom(self):
 		self.assertEqual(self._sync(source="Custom", flag=1), ("Custom", 1))
