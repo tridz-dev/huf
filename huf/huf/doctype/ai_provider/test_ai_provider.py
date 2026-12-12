@@ -5,6 +5,11 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 
+# AI Provider -> AI Pricing Discount (child, links AI Model) -> AI Model -> AI Provider is a cycle for the record generator,
+# and a provider does not need an AI Model to exist.
+IGNORE_TEST_RECORD_DEPENDENCIES = ["AI Model"]
+
+
 class TestAIProvider(IntegrationTestCase):
 	def _provider(self, **kw):
 		return frappe.get_doc(
