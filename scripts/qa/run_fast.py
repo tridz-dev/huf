@@ -8,7 +8,7 @@
     python3 scripts/qa/run_fast.py --t1 --bench B --site S --changed origin/develop   # T1/T2 only for touched features
 
 Source of truth: the `tests:` list ({path, tier}) of each feature and unowned row in
-scripts/qa/freshness/feature_registry.yaml. T3 (live/LLM/third-party) is never run; see docs/qa/live_only_t3.md.
+scripts/qa/freshness/feature_registry.yaml. T3 (live/LLM/third-party) is never run; see docs/testing/LIVE_ONLY_T3.md.
 
 T0 Python runs in one pytest process under a throwaway bench layout (temp sites dir, `frappe.init` bound, no database
 connection), with a guard that refuses any non-loopback socket connection and with LLM API keys removed from the
