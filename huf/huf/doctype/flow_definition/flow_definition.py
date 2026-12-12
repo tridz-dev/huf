@@ -88,6 +88,11 @@ class FlowDefinition(Document):
 	def on_trash(self):
 		system_records.guard_delete(self)
 
+	def after_delete(self):
+		from huf.ai.flow.versions.service import delete_for_flow
+
+		delete_for_flow(self.name)
+
 	def before_rename(self, old_name: str, new_name: str, merge: bool = False):
 		system_records.guard_rename(self, old_name, new_name, merge)
 		app_access.guard_app_flow_rename(self, old_name, new_name, merge)

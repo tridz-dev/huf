@@ -62,8 +62,22 @@ def move_links(doctype, old_name, new_name, new_version):
 		frappe.db.set_value("Skill Prompt", {"prompt": old_name}, "prompt", new_name, update_modified=False)
 
 
+def _lock_latest_row(doctype, name):
+	"""Lock the persisted row and reject writes to a version demoted by another request."""
+	try:
+		is_latest = frappe.db.get_value(doctype, name, "is_latest", for_update=True)
+	except frappe.QueryDeadlockError as exc:
+		# MariaDB rejects this locking read if the row changed since the request snapshot.
+		if exc.__cause__ is None or exc.__cause__.args[:1] != (1020,):
+			raise
+		frappe.throw(_("This prompt changed while you were editing. Reload it and try again."))
+	if is_latest is None or not cint(is_latest):
+		frappe.throw(_("Only the latest version can be changed. Edit the latest version instead."))
+
+
 def create_version(doctype, current, prompt_body, **overrides):
 	"""Insert V(n+1) of ``current`` and move the links of unlocked consumers."""
+	_lock_latest_row(doctype, current.name)
 	values = {f: getattr(current, f, None) for f in META_FIELDS}
 	values.update({k: v for k, v in overrides.items() if v is not None and k in META_FIELDS})
 	new_version = cint(current.version) + 1
@@ -91,9 +105,7 @@ def save_prompt_changes(doctype, name, values):
 	"""Apply a form save.  Returns ``{"name", "version", "versioned", "changed"}``."""
 	doc = frappe.get_doc(doctype, name)
 	doc.check_permission("write")
-
-	if not cint(doc.is_latest):
-		frappe.throw(_("Older versions are read-only. Edit the latest version instead."))
+	_lock_latest_row(doctype, name)
 
 	meta = {f: values[f] for f in META_FIELDS if f in values}
 	body = values.get("prompt_body")

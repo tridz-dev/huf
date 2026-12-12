@@ -11,6 +11,7 @@
   "security_section",
   "allow_self_approval",
   "allow_code_in_flows",
+  "flow_parallel_enabled",
   "run_budget_section",
   "max_turns_ceiling",
   "max_depth",
@@ -19,6 +20,23 @@
   "skills_section",
   "skill_destinations",
   "last_skill_scans",
+  "decision_runtime_section",
+  "decision_runtime_enabled",
+  "decision_shadow_rate_per_minute",
+  "evals_section",
+  "huf_evals_enabled",
+  "observability_section",
+  "observability_enabled",
+  "observability_span_sample_rate",
+  "trust_inbound_traceparent",
+  "column_break_obs1",
+  "otel_enabled",
+  "otel_endpoint",
+  "otel_headers",
+  "otel_sample_rate",
+  "otel_capture_content",
+  "decision_compat_api_enabled",
+  "decision_api_rate_limit_per_min",
   "price_settings_section",
   "default_price_source",
   "price_checks_section",
@@ -64,6 +82,14 @@
    "fieldname": "allow_code_in_flows",
    "fieldtype": "Check",
    "label": "Allow Code Execution In Flows",
+   "permlevel": 1
+  },
+  {
+   "default": "0",
+   "description": "Lets Flows run steps side by side (the Run in parallel step and parallel loops). Off by default. Only simple steps that read no stored data may run inside a parallel branch.",
+   "fieldname": "flow_parallel_enabled",
+   "fieldtype": "Check",
+   "label": "Allow Parallel Steps In Flows",
    "permlevel": 1
   },
   {
@@ -115,6 +141,116 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Last Skill Scans"
+  },
+  {
+   "fieldname": "evals_section",
+   "fieldtype": "Section Break",
+   "label": "Evaluations"
+  },
+  {
+   "fieldname": "huf_evals_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Evaluations",
+   "default": "0",
+   "description": "Feature flag for the evaluation framework (datasets, cases, runs). Off by default."
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "observability_section",
+   "fieldtype": "Section Break",
+   "label": "Observability"
+  },
+  {
+   "default": "1",
+   "description": "Master switch for trace ids and spans.",
+   "fieldname": "observability_enabled",
+   "fieldtype": "Check",
+   "label": "Observability Enabled"
+  },
+  {
+   "default": "1",
+   "description": "Fraction (0-1) of successful spans kept. Error and cancelled spans are always kept.",
+   "fieldname": "observability_span_sample_rate",
+   "fieldtype": "Float",
+   "label": "Span Sample Rate"
+  },
+  {
+   "default": "0",
+   "description": "Accept a W3C traceparent sent by external callers (webhooks, API).",
+   "fieldname": "trust_inbound_traceparent",
+   "fieldtype": "Check",
+   "label": "Trust Inbound Traceparent"
+  },
+  {
+   "fieldname": "column_break_obs1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "otel_enabled",
+   "fieldtype": "Check",
+   "label": "OpenTelemetry Export Enabled"
+  },
+  {
+   "depends_on": "otel_enabled",
+   "fieldname": "otel_endpoint",
+   "fieldtype": "Data",
+   "label": "OTLP Endpoint"
+  },
+  {
+   "depends_on": "otel_enabled",
+   "fieldname": "otel_headers",
+   "fieldtype": "Password",
+   "label": "OTLP Headers",
+   "length": 1000
+  },
+  {
+   "default": "1",
+   "depends_on": "otel_enabled",
+   "description": "Fraction (0-1) of successful spans exported, decided per trace. Error spans are always exported.",
+   "fieldname": "otel_sample_rate",
+   "fieldtype": "Float",
+   "label": "OTLP Sample Rate"
+  },
+  {
+   "default": "0",
+   "description": "Export prompt and tool content. Off keeps only metadata.",
+   "fieldname": "otel_capture_content",
+   "fieldtype": "Check",
+   "label": "Capture Content in Export"
+  },
+  {
+   "fieldname": "decision_runtime_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Runtime"
+  },
+  {
+   "default": "0",
+   "description": "Enable or disable the Decision Runtime globally. When off, all Decision policies are bypassed and no Decision calls will be made.",
+   "fieldname": "decision_runtime_enabled",
+   "fieldtype": "Check",
+   "label": "Decision Runtime Enabled"
+  },
+  {
+   "default": "120",
+   "description": "Maximum number of shadow Decision calls per minute site-wide. Shadow calls measure policy impact without affecting production behavior.",
+   "fieldname": "decision_shadow_rate_per_minute",
+   "fieldtype": "Int",
+   "label": "Shadow Rate Per Minute"
+  },
+  {
+   "default": "0",
+   "description": "Expose the OpenAI-compatible decisions endpoints (decisions_compat). Off by default.",
+   "fieldname": "decision_compat_api_enabled",
+   "fieldtype": "Check",
+   "label": "Decision Compat API Enabled"
+  },
+  {
+   "default": "60",
+   "description": "Maximum Decision REST API requests per minute per API key.",
+   "fieldname": "decision_api_rate_limit_per_min",
+   "fieldtype": "Int",
+   "label": "Decision API Rate Limit Per Minute"
   },
   {
    "fieldname": "price_checks_section",

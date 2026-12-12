@@ -6,6 +6,12 @@ export type AIProvider = {
   is_local_llm?: number;
   /** Base URL for local endpoints, e.g. http://host.docker.internal:11434 */
   api_base_url?: string;
+  /** How this provider is accessed: API, Local Endpoint, or Subscription CLI. */
+  provider_mode?: 'API' | 'Local Endpoint' | 'Subscription CLI';
+  /** Billing method: API, Subscription, Local, or Unknown. */
+  billing_mode?: 'API' | 'Subscription' | 'Local' | 'Unknown';
+  /** Linked Subscription Runtime, set when provider_mode is 'Subscription CLI'. */
+  subscription_runtime?: string;
 };
 
 export type AIModel = {
@@ -176,7 +182,7 @@ export type AgentRun = {
   agent: string;
   prompt: string;
   response?: string;
-  status: "Started" | "Queued" | "Success" | "Failed";
+  status: "Started" | "Queued" | "Success" | "Failed" | "Waiting Authentication";
   error_message?: string;
   input_tokens?: number;
   output_tokens?: number;
@@ -198,6 +204,8 @@ export interface AgentPermissionRoleRow {
 export interface AgentKnowledgeRow {
   name?: string;
   knowledge_source: string;
+  /** 0 = linked but turned off (the agent does not use it). Missing means on. */
+  enabled?: 0 | 1;
   mode: 'Mandatory' | 'Optional';
   priority: number;
   max_chunks: number;
@@ -363,6 +371,27 @@ export interface AgentDoc {
     host?: string;
     username?: string;
     enabled?: 0 | 1 | boolean;
+  }>;
+
+  // Allowed model overrides for routing
+  allowed_models?: Array<{
+    name?: string;
+    provider?: string;
+    model?: string;
+    enable_auto_routing?: 0 | 1;
+    routing_description?: string | null;
+    priority?: number | null;
+  }>;
+
+  // Decision Runtime bindings
+  decision_bindings?: Array<{
+    name?: string;
+    surface: string;
+    policy: string;
+    mode: 'Off' | 'Shadow' | 'Advise' | 'Enforce';
+    latency_budget_ms?: number;
+    priority?: number;
+    enabled?: 0 | 1;
   }>;
 }
 

@@ -25,6 +25,10 @@ export interface AgentRunDoc {
   /** 1 when a price snapshot is stored; lists use this instead of loading the snapshot. */
   has_pricing_snapshot?: number | boolean | null;
   is_child?: number | boolean;
+  decision_call_count?: number | null;
+  decision_input_tokens?: number | null;
+  decision_output_tokens?: number | null;
+  decision_cost?: number | null;
   /** Set when the run was made by a Flow step (a tool call, agent or router). */
   flow_run?: string | null;
   flow_node_id?: string | null;
@@ -98,7 +102,7 @@ export interface GetAgentRunsParams {
   limit?: number;
   start?: number;
   search?: string;
-  status?: 'Started' | 'Queued' | 'Success' | 'Failed' | 'all';
+  status?: 'Started' | 'Queued' | 'Success' | 'Failed' | 'Waiting Authentication' | 'all';
   agents?: string[];
   filters?: Array<[string, string, unknown]>
 }
@@ -157,6 +161,11 @@ export async function getAgentRuns(
 
     if (passedFilters && passedFilters?.length>0){
       passedFilters.forEach((fil)=>filters.push(fil))
+    }
+
+    // Evaluation runs are kept out of the default executions list unless a run_kind filter is passed.
+    if (!filters.some(([field]) => field === 'run_kind')) {
+      filters.push(['run_kind', '!=', 'eval']);
     }
 
     // Fetch data

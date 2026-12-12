@@ -406,6 +406,30 @@ class TestFlowFieldContract(unittest.TestCase):
 		self.assertRejected(self._mutate("router.llm", lambda g: cfg(g).update(model="")))
 		self.assertRejected(self._mutate("router.llm", lambda g: cfg(g).update(model={"provider": "OpenAI"})))
 
+	def _policy_router(self, binding):
+		cfg = {
+			"options": [{"label": "a", "node_id": "end"}, {"label": "b", "node_id": "end2"}],
+			"default": "end2",
+			"decision": {
+				"policy": "p1",
+				"candidates": [{"node_id": "end", "label": "a"}, {"node_id": "end2", "label": "b"}],
+				"uncertain_next": "end2",
+				"state_bindings": [binding],
+			},
+		}
+		return _wrap(
+			{"type": "router.decision", "config": cfg},
+			extra=[{"id": "end2", "type": "output", "config": {"value": "d"}}],
+		)
+
+	def test_router_decision_binding_target_is_saved(self):
+		# The router form writes ``target`` on every binding; the saved flow must keep it.
+		graph = self._policy_router({"name": "request", "path": "input.body", "target": "request"})
+		result, msg = _errs(graph)
+		self.assertTrue(result.ok, msg)
+		self.assertRejected(self._policy_router({"name": "request", "path": "input.body", "bogus": "x"}))
+		self.assertRejected(self._policy_router({"name": "request", "path": "input.body", "target": ""}))
+
 	def test_tool_call_recovery_removed(self):
 		def cfg(g):
 			return self._node(g, "x")["config"]

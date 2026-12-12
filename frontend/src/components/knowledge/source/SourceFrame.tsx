@@ -1,4 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
+import { documentCountLabel } from '@/lib/knowledge/documentCount';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -14,11 +15,14 @@ import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { ConfirmActionDialog } from '../import/ConfirmActionDialog';
 import type { Health, InputCounts } from '../import/ingestionLabels';
 import type { KnowledgeSourceFormValues } from '../types';
+import { linkRoutes } from '@/lib/link-routes';
 
 export interface SourceFrameProps {
   form: UseFormReturn<KnowledgeSourceFormValues>;
   knowledgeSource: string;
   sourceStatus?: string;
+  /** Plain-language note about how search runs (e.g. exact scan on large embeddings). */
+  searchNote?: string | null;
   disabled: boolean;
   rebuilding: boolean;
   counts: InputCounts;
@@ -57,7 +61,7 @@ function UsedBy({ agents, onConnect }: { agents: string[]; onConnect: () => void
         <ul className="space-y-0.5">
           {agents.map((a) => (
             <li key={a}>
-              <Link to={`/agents/${encodeURIComponent(a)}`} className="block truncate rounded px-2 py-1.5 text-sm hover:bg-muted">
+              <Link to={linkRoutes.agent(a)} className="block truncate rounded px-2 py-1.5 text-sm hover:bg-muted">
                 {a}
               </Link>
             </li>
@@ -78,7 +82,9 @@ function StatusLine({
   agents,
   onReview,
   onConnectAgent,
-}: Pick<SourceFrameProps, 'counts' | 'disabled' | 'importing' | 'onReview' | 'onConnectAgent'> & { agents: string[] }) {
+  sourceStatus,
+  indexing,
+}: Pick<SourceFrameProps, 'counts' | 'disabled' | 'importing' | 'onReview' | 'onConnectAgent' | 'sourceStatus'> & { agents: string[]; indexing: boolean }) {
   if (counts.failed > 0) {
     return (
       <StatusSentence tone="attention" action={{ label: 'Review', onClick: onReview }}>
@@ -93,13 +99,20 @@ function StatusLine({
     return <StatusSentence tone="live" live parts={[importing.label || 'Importing', found]} />;
   }
   if (disabled) return <StatusSentence tone="off" parts={['Turned off']} />;
+  if (sourceStatus === 'Error') {
+    return <StatusSentence tone="attention" parts={['Not working', 'Search is unavailable. Open Settings to see why.']} />;
+  }
+  if (indexing) {
+    const found = counts.total > 0 ? `${n(counts.ready)} of ${n(counts.total)} ready` : 'Preparing search';
+    return <StatusSentence tone="live" live parts={['Updating', found]} />;
+  }
   if (counts.total > 0) {
     return (
       <StatusSentence
         tone={'ready' as Tone}
         parts={[
           'Ready',
-          `${n(counts.total)} ${counts.total === 1 ? 'document' : 'documents'}`,
+          documentCountLabel(counts),
           agents.length > 0 && <UsedBy key="used" agents={agents} onConnect={onConnectAgent} />,
         ]}
         action={agents.length === 0 ? { label: 'Connect to an agent', onClick: onConnectAgent } : undefined}
@@ -142,6 +155,7 @@ export function SourceFrame(props: SourceFrameProps) {
   return (
     <>
       <PageFrame
+        wrapMeta
         title={
           <InlineEditName
             value={name}
@@ -149,10 +163,15 @@ export function SourceFrame(props: SourceFrameProps) {
             onCommit={props.onRenameCommit}
             onCancelEdit={props.onRenameCancel}
             placeholder="e.g. Product documentation"
+            className="max-w-full"
+            nested
           />
         }
         meta={
-          <StatusLine counts={counts} disabled={disabled} importing={importing} agents={agents} onReview={props.onReview} onConnectAgent={props.onConnectAgent} />
+          <span>
+          <StatusLine counts={counts} disabled={disabled} sourceStatus={sourceStatus} indexing={indexing} importing={importing} agents={agents} onReview={props.onReview} onConnectAgent={props.onConnectAgent} />
+          {props.searchNote && <span className="mt-0.5 block text-xs text-steel" data-testid="search-note">{props.searchNote}</span>}
+          </span>
         }
         actions={
           <>

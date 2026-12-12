@@ -21,6 +21,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from huf.ai.agent.integration import _run_async_safely
+from huf.huf.doctype.ai_model.ai_model import get_first_non_decision_model
 from huf.ai.providers.litellm import get_simple_completion, get_simple_completion_with_usage
 from huf.permissions import has_capability
 
@@ -31,7 +32,7 @@ EVALUATE_RUN_CAPABILITY = "agent.use"
 SAVE_PROMPT_TEMPLATE_CAPABILITY = "agent.create"
 
 
-def _require(capability: str) -> None:
+def require_capability(capability: str) -> None:
 	"""Throw a PermissionError if the current user lacks *capability*."""
 	if not has_capability(frappe.session.user, capability):
 		frappe.throw(
@@ -65,12 +66,7 @@ def _get_console_model_config() -> tuple[str | None, str | None]:
 		try:
 			doc = frappe.get_doc("AI Provider", provider_name)
 			if doc.get_password("api_key"):
-				model = frappe.db.get_value(
-					"AI Model",
-					{"provider": provider_name},
-					"name",
-					order_by="modified desc",
-				)
+				model = get_first_non_decision_model(provider_name, order_by="modified desc")
 				if model:
 					return provider_name, model
 		except Exception:
@@ -130,7 +126,7 @@ def run_prompt_sync(
 		dict: ``{"success": true, "response": "...", "latency_ms": int,
 		"input_tokens": int, "output_tokens": int, "cost": float}``
 	"""
-	_require(RUN_PROMPT_CAPABILITY)
+	require_capability(RUN_PROMPT_CAPABILITY)
 
 	if not prompt or not prompt.strip():
 		frappe.throw(_("Prompt is required."), frappe.ValidationError)
@@ -142,10 +138,21 @@ def run_prompt_sync(
 	if not frappe.db.exists("AI Model", model):
 		frappe.throw(_("Selected model does not exist."), frappe.ValidationError)
 
-	if temperature is not None:
-		temperature = flt(temperature)
-	if max_tokens is not None:
+	if temperature not in (None, ""):
+		try:
+			temperature = float(temperature)
+		except (TypeError, ValueError):
+			frappe.throw(_("Temperature must be a number between 0 and 2."), frappe.ValidationError)
+		if not 0 <= temperature <= 2:
+			frappe.throw(_("Temperature must be between 0 and 2."), frappe.ValidationError)
+	else:
+		temperature = None
+	if max_tokens not in (None, ""):
 		max_tokens = cint(max_tokens)
+		if not 1 <= max_tokens <= 200000:
+			frappe.throw(_("Max tokens must be between 1 and 200000."), frappe.ValidationError)
+	else:
+		max_tokens = None
 
 	messages = []
 	if system_prompt and system_prompt.strip():
@@ -197,7 +204,7 @@ def generate_prompt(
 	Returns:
 		dict: ``{"prompt": "<generated prompt text>"}``
 	"""
-	_require(GENERATE_PROMPT_CAPABILITY)
+	require_capability(GENERATE_PROMPT_CAPABILITY)
 
 	if not description or not description.strip():
 		frappe.throw(_("Description is required."), frappe.ValidationError)
@@ -263,7 +270,7 @@ def improve_prompt(
 	Returns:
 		dict: ``{"prompt": "<improved prompt text>"}``
 	"""
-	_require(IMPROVE_PROMPT_CAPABILITY)
+	require_capability(IMPROVE_PROMPT_CAPABILITY)
 
 	if not prompt_body or not prompt_body.strip():
 		frappe.throw(_("Prompt is required."), frappe.ValidationError)
@@ -326,7 +333,7 @@ def evaluate_run(
 	Returns:
 		dict: ``{"passed": bool, "score": number, "reasoning": string}``
 	"""
-	_require(EVALUATE_RUN_CAPABILITY)
+	require_capability(EVALUATE_RUN_CAPABILITY)
 
 	if not response or not response.strip():
 		frappe.throw(_("Response is required."), frappe.ValidationError)
@@ -390,12 +397,13 @@ def _parse_evaluation_json(raw: str) -> dict:
 
 	try:
 		data = json.loads(cleaned)
-	except json.JSONDecodeError as e:
+	except json.JSONDecodeError:
 		frappe.log_error(title="Console Evaluation", message=f"evaluate_run JSON parse failed. Raw: {raw!r}")
-		frappe.throw(_("Evaluation returned invalid JSON. Please try again."))
+		data = None
 
 	if not isinstance(data, dict):
-		frappe.throw(_("Evaluation returned an unexpected format."))
+		# Safe fallback (same spirit as the non-numeric score fallback): never pass on bad output.
+		return {"passed": False, "score": 0.0, "reasoning": "The evaluator returned an unreadable result, so this was not passed."}
 
 	passed = bool(data.get("passed"))
 	score = data.get("score")
@@ -436,7 +444,7 @@ def save_prompt_template(
 	Returns:
 		dict: ``{"name": "<prompt_name>", "version": 1}``
 	"""
-	_require(SAVE_PROMPT_TEMPLATE_CAPABILITY)
+	require_capability(SAVE_PROMPT_TEMPLATE_CAPABILITY)
 
 	if not prompt_body or not prompt_body.strip():
 		frappe.throw(_("Prompt body is required."), frappe.ValidationError)

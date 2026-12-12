@@ -1,0 +1,139 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:profile_name",
+ "creation": "2026-12-01 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "profile_name",
+  "scheme",
+  "base_url_origin",
+  "column_break_auth",
+  "header_name",
+  "query_param_name",
+  "username",
+  "secret",
+  "section_headers",
+  "extra_headers",
+  "section_access",
+  "allowed_roles"
+ ],
+ "fields": [
+  {
+   "fieldname": "profile_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Profile Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "scheme",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Scheme",
+   "options": "API Key Header\nAPI Key Query\nBearer\nBasic\nCustom Headers",
+   "reqd": 1
+  },
+  {
+   "description": "Scheme, host and port the credential may be sent to, e.g. https://api.example.com. Requests to any other origin never carry it.",
+   "fieldname": "base_url_origin",
+   "fieldtype": "Data",
+   "label": "Base URL Origin",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_auth",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:['API Key Header'].includes(doc.scheme)",
+   "fieldname": "header_name",
+   "fieldtype": "Data",
+   "label": "Header Name",
+   "mandatory_depends_on": "eval:['API Key Header'].includes(doc.scheme)"
+  },
+  {
+   "depends_on": "eval:doc.scheme=='API Key Query'",
+   "fieldname": "query_param_name",
+   "fieldtype": "Data",
+   "label": "Query Parameter Name",
+   "mandatory_depends_on": "eval:doc.scheme=='API Key Query'"
+  },
+  {
+   "depends_on": "eval:doc.scheme=='Basic'",
+   "fieldname": "username",
+   "fieldtype": "Data",
+   "label": "Username",
+   "mandatory_depends_on": "eval:doc.scheme=='Basic'"
+  },
+  {
+   "depends_on": "eval:doc.scheme!='Custom Headers'",
+   "fieldname": "secret",
+   "fieldtype": "Password",
+   "label": "Secret",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "section_headers",
+   "fieldtype": "Section Break",
+   "label": "Extra Headers"
+  },
+  {
+   "description": "Sent with every request to the origin. Tool-level HTTP headers override these on key collision.",
+   "fieldname": "extra_headers",
+   "fieldtype": "Table",
+   "label": "Extra Headers",
+   "options": "Agent Tool HTTP Header"
+  },
+  {
+   "fieldname": "section_access",
+   "fieldtype": "Section Break",
+   "label": "Access"
+  },
+  {
+   "description": "Roles allowed to use this profile through a tool. Empty means System Manager only.",
+   "fieldname": "allowed_roles",
+   "fieldtype": "Table",
+   "label": "Allowed Roles",
+   "options": "Has Role"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "HTTP Auth Profile",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 0,
+   "write": 1,
+   "permlevel": 0
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "role": "System Manager",
+   "permlevel": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

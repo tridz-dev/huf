@@ -5,6 +5,7 @@ import json
 import pathlib
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "testing"))
@@ -77,7 +78,14 @@ def make(**kw):
 
 
 def _fx_fresh_auth_cache(self):
-	teams_auth._reset_cache()
+	# Keep the frappe.cache() (Redis) JWKS layer out of these tests: a JWKS cached by an earlier run was signed by a
+	# different per-run key, which fails verification. See test_teams_auth._fx_clean.
+	from unittest.mock import patch
+
+	with patch.object(teams_auth, "_cache_get", return_value=None), patch.object(teams_auth, "_cache_set"):
+		teams_auth._reset_cache()
+		yield
+		teams_auth._reset_cache()
 
 
 # ---- normalize -------------------------------------------------------------------------
@@ -424,7 +432,8 @@ class TestModule(SupportCase):
 		assert d.provider_message_id == "outbox:OUT-1" and d.accepted
 		gw, snap, kind, payload, key = ob.calls[0]
 		assert gw == "gw1" and kind == "reply"
-		assert snap["service_url"].startswith("https://smba.trafficmanager.net")
+		svc = urlparse(snap["service_url"])
+		assert (svc.scheme, svc.hostname) == ("https", "smba.trafficmanager.net")
 		assert snap["tenant_id"] == TENANT and snap["conversation_ref"] == "REF-1"
 		assert snap["conversation_id"] == f"{CHANNEL};messageid=900"
 		assert payload["activity"]["type"] == "message"

@@ -17,7 +17,6 @@ NOTICE_TTL_SEC = 24 * 3600
 ACK_REACTION = "hourglass_flowing_sand"
 _TS_RE = re.compile(r"^\d+\.\d+$")
 
-FAILURE_TEXT = "Sorry, something went wrong while handling your message. Reference: {ref}"
 ROOM_NOT_APPROVED_REASON = "Room or sender is not approved for this gateway"
 ROOM_NOT_APPROVED_TEXT = (
 	"I'm not enabled in this channel yet. Ask a Huf admin to approve this channel (and you) for this gateway."
@@ -87,10 +86,11 @@ def _send_private_slack(gateway, event, text: str) -> None:
 		pass
 
 
-def _send_notice(gateway, event, text: str) -> None:
+def _send_notice(gateway, event, text: str) -> bool:
+	"""Send the notice; True only when it went out as a public reply in the conversation (not Slack's private notice)."""
 	if str(getattr(gateway, "provider", "") or "").lower() == "slack":
 		_send_private_slack(gateway, event, text)
-		return
+		return False
 	from huf.ai.gateway_webhook import send_gateway_reply
 
 	target = SimpleNamespace(
@@ -98,23 +98,64 @@ def _send_notice(gateway, event, text: str) -> None:
 		thread_id=getattr(event, "thread_id", None),
 	)
 	if not target.conversation_id:
-		return
-	send_gateway_reply(gateway, target, text)
+		return False
+	delivery = send_gateway_reply(gateway, target, text)
+	_record_public_reply(event, delivery)
+	return True
 
 
-def _notify(kind: str, gateway, event, text: str) -> None:
+def _record_public_reply(event, delivery) -> None:
+	"""Remember the outbound message id so delivery statuses join back to the event. Never raises."""
 	try:
-		name = str(getattr(event, "name", "") or "")
-		if not name or not _claim(kind, name):
-			return
-		_send_notice(gateway, event, text)
+		from huf.ai.gateway_service import _record_reply_sent
+
+		_record_reply_sent(event, getattr(delivery, "provider_message_id", None))
 	except Exception:
 		pass
 
 
-def on_run_failure(gateway, event, kind, error) -> None:
+def _failure_text(gateway, event):
+	"""Shared notice resolution (``gateway_core.failure_notice``); None when the gateway opted out."""
+	from huf.ai.gateway_core.failure_notice import resolve_failure_notice
+
+	text, is_custom = resolve_failure_notice(gateway, event)
+	if text is None or is_custom:
+		return text
+	return f"{text} ({getattr(event, 'name', '')})"
+
+
+def _sender_opted_out(gateway, event) -> bool:
+	if str(getattr(gateway, "provider", "") or "").lower() == "slack":
+		return False
+	try:
+		from huf.ai.gateway_service import is_opted_out
+
+		sender = getattr(event, "sender_id", None)
+		return bool(sender and is_opted_out(gateway, sender))
+	except Exception:
+		return False
+
+
+def _notify(kind: str, gateway, event, text: str) -> bool:
+	try:
+		name = str(getattr(event, "name", "") or "")
+		if not name or not _claim(kind, name):
+			return False
+		return bool(_send_notice(gateway, event, text))
+	except Exception:
+		return False
+
+
+def on_run_failure(gateway, event, kind, error) -> bool:
+	"""Tell the sender the run failed. Returns True when that notice was delivered as a reply, so the caller
+	does not add the generic fallback reply on top of it (the sender would get two error messages)."""
 	# ``error`` is deliberately ignored: no internal error text reaches the user.
-	_notify("failure", gateway, event, FAILURE_TEXT.format(ref=getattr(event, "name", "")))
+	if _sender_opted_out(gateway, event):
+		return False
+	text = _failure_text(gateway, event)
+	if text is None:
+		return False
+	return _notify("failure", gateway, event, text)
 
 
 def on_event_rejected(gateway, event, status, reason) -> None:

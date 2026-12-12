@@ -1,25 +1,46 @@
-import { db } from '@/lib/frappe-sdk';
-import { doctype } from '@/data/doctypes';
+import { call } from '@/lib/frappe-sdk';
 
-/** The `DeskAI Settings` Single doctype, owned by the separate `deskai` Frappe app. */
-export interface DeskAiSettingsDoc {
-  enabled: 0 | 1;
-  default_agent?: string;
+const API = 'huf.ai.deskai.settings_api';
+
+export interface DeskAiSettings {
+  version: 1;
+  enabled: boolean;
+  default_agent: string | null;
+  allowed_actions: string[];
+  launcher_position: string;
+  launcher_style: string;
+  voice_enabled: boolean;
 }
 
-/**
- * Fetch the `DeskAI Settings` singleton.
- *
- * The `deskai` app is optional — if it isn't installed on this site, the
- * doctype doesn't exist and the read throws (404 / "DocType not found").
- * Callers should treat a thrown error here as "DeskAI is not installed"
- * rather than a generic failure.
- */
-export async function getDeskAiSettings(): Promise<DeskAiSettingsDoc> {
-  return await db.getDoc(doctype['DeskAI Settings'], doctype['DeskAI Settings']);
+export interface DeskAiSettingsResponse {
+  settings: DeskAiSettings;
+  revision: string;
+  cutover_status: string;
 }
 
-/** Update the `DeskAI Settings` singleton. Throws if the `deskai` app isn't installed. */
-export async function updateDeskAiSettings(data: Partial<DeskAiSettingsDoc>): Promise<void> {
-  await db.updateDoc(doctype['DeskAI Settings'], doctype['DeskAI Settings'], data);
+export async function getDeskAiSettings(): Promise<DeskAiSettingsResponse> {
+  const response = await call.get(`${API}.get_settings`);
+  const result = response?.message as DeskAiSettingsResponse | undefined;
+  if (!result?.settings || typeof result.revision !== 'string') {
+    throw new Error('DeskAI settings response was incomplete');
+  }
+  return result;
+}
+
+export async function saveDeskAiSettings(
+  settings: DeskAiSettings,
+  expectedRevision: string,
+): Promise<DeskAiSettingsResponse> {
+  const response = await call.post(`${API}.save_settings`, {
+    payload: JSON.stringify({
+      version: 1,
+      expected_revision: expectedRevision,
+      settings,
+    }),
+  });
+  const result = response?.message as DeskAiSettingsResponse | undefined;
+  if (!result?.settings || typeof result.revision !== 'string') {
+    throw new Error('DeskAI settings save response was incomplete');
+  }
+  return result;
 }

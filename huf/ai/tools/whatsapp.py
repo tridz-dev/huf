@@ -67,9 +67,8 @@ from huf.ai import run_delivery
 from huf.ai.whatsapp import pre_send, send_file as send_file
 from huf.ai.whatsapp.parts.carousel_args import _carousel_list
 from huf.ai.whatsapp.parts.tool_args import _body_values, _json_list
-from huf.ai.gateway_adapters import whatsapp_bridge as bridge
-from huf.ai.gateway_adapters import whatsapp_messages as wm
-from huf.ai.gateway_adapters import whatsapp_templates as wt
+from huf.ai.gateway_adapters import whatsapp_bridge as bridge, whatsapp_messages as wm, whatsapp_templates as wt
+from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
 from huf.ai.tools.whatsapp_messages import list_messages as _list_messages
 
 META_GRAPH_URL = f"https://graph.facebook.com/{bridge.GRAPH_DEFAULT_VERSION}"
@@ -875,6 +874,12 @@ def _send_template(kwargs: dict) -> str:
 	if header_params is None or button_params is None or carousel_params is None:
 		return _error("'header_params', 'button_params' and 'carousel_params' must be lists (or JSON lists; carousel_params may be {\"cards\": [...]})")
 
+	lto, lto_errors = lto_parts.resolve_expiry(kwargs.get("limited_time_offer"))
+	if lto_errors:
+		return json.dumps(
+			{"success": False, "error": "validation_failed", "message": lto_errors[0]["message"], "errors": lto_errors, "definite": True}
+		)
+
 	refusal = _allowlist_refusal(recipient)
 	if refusal:
 		return refusal
@@ -884,9 +889,13 @@ def _send_template(kwargs: dict) -> str:
 		return _refused("bsuid_recipient", "A BSUID cannot be used as a recipient; send to the contact's phone number.")
 
 	acct = _resolve_bridge_account(kwargs)
+	if lto and not acct:
+		return _refused("lto_needs_bridge", "A limited-time-offer template can only be sent through the gateway's WhatsApp Account.")
 	if acct:
 		try:
 			extra: dict[str, Any] = {"gateway_name": kwargs.get("gateway_name")}
+			if lto:
+				extra["limited_time_offer"] = lto
 			if header_params:
 				extra["header_params"] = header_params
 			if button_params:

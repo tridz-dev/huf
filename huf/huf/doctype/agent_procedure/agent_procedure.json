@@ -262,7 +262,8 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Approval Status",
-   "options": "Not Requested\nPending Review\nApproved\nRejected"
+   "options": "Not Requested\nPending Review\nApproved\nRejected",
+   "read_only": 1
   },
   {
    "description": "Set by huf.ai.procedure.approval_api.approve_procedure -- never set directly.",
@@ -286,7 +287,8 @@
   {
    "fieldname": "approval_note",
    "fieldtype": "Small Text",
-   "label": "Approval Note"
+   "label": "Approval Note",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -319,6 +321,18 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "share": 1,
    "write": 1
   },

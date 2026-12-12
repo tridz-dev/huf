@@ -1,0 +1,19 @@
+{
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "value": {
+            "event": "FLOW_STATUS_CHANGE",
+            "message": "synthetic message",
+            "flow_id": "1000000000000001",
+            "new_status": "DRAFT"
+          },
+          "field": "flows"
+        }
+      ]
+    }
+  ],
+  "object": "whatsapp_business_account"
+}

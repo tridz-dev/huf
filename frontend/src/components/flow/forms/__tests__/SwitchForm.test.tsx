@@ -59,4 +59,21 @@ describe('SwitchForm', () => {
     fireEvent.click(await screen.findByTestId('flow-switch-remove-end'));
     expect(updateEdges).toHaveBeenCalledWith([]);
   });
+
+  it('hides the empty rule rows when a policy decides, keeping rows that check something', async () => {
+    flow.edges.push(rule('r1', 'a', 'billing'), rule('r2', 'b', 'sales'), rule('r3', 'c', 'Urgent', "input['vip'] == True"));
+    renderForm(SwitchForm, { type: 'router-decision', decision: { policy: 'qa-urgency' } });
+    await screen.findByTestId('flow-switch-ai');
+    expect(document.querySelectorAll('[data-testid="flow-switch-rule-name-a"]').length).toBe(0);
+    expect(document.querySelectorAll('[data-testid="flow-switch-rule-name-b"]').length).toBe(0);
+    expect(document.querySelectorAll('[data-testid="flow-switch-rule-name-c"]').length).toBe(1);
+  });
+
+  it('drops the whole rules block when a policy decides and no rule checks anything', async () => {
+    flow.edges.push(rule('r1', 'a', 'billing'), rule('r2', 'b', 'sales'));
+    renderForm(SwitchForm, { type: 'router-decision', decision: { policy: 'qa-urgency' } });
+    await screen.findByTestId('flow-switch-ai');
+    expect(screen.queryByTestId('flow-switch-rules')).toBeNull();
+    expect(screen.queryByText('Choose data to check')).toBeNull();
+  });
 });

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Cross2Icon } from '@radix-ui/react-icons';
+import { useRestoreFocus } from '@/lib/ui/useRestoreFocus';
 import { dismissPassiveToasts } from '@/lib/ui/dismissPassiveToasts';
 
 import { cn } from '@/lib/utils';
@@ -12,6 +13,7 @@ import { cn } from '@/lib/utils';
  */
 const Dialog = ({ open, defaultOpen, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) => {
   const isOpen = open ?? undefined;
+  useRestoreFocus(open);
   const wasOpen = React.useRef(false);
   React.useEffect(() => {
     if (isOpen && !wasOpen.current) dismissPassiveToasts();

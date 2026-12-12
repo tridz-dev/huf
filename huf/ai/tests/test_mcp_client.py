@@ -44,6 +44,19 @@ def _make_mcp_server(name="MCP-1", server_name="Server One", tool_namespace=None
     )
 
 
+_TRACING_PATCH = patch("huf.ai.observability.context.is_enabled", return_value=False)
+
+
+def setUpModule():
+    # These tests fake frappe.get_doc / db.get_value globally; the span code would otherwise
+    # cache those fakes (e.g. as System Settings) and break later tests. Tracing is covered elsewhere.
+    _TRACING_PATCH.start()
+
+
+def tearDownModule():
+    _TRACING_PATCH.stop()
+
+
 class TestDedupeToolName(unittest.TestCase):
     def test_no_collision_returns_name_unchanged(self):
         seen = set()
@@ -504,6 +517,20 @@ class TestSyncAnnotationsAndLookup(unittest.TestCase):
         self.assertEqual((rows["write"].read_only_hint, rows["write"].requires_approval), (0, 1))
         self.assertEqual(rows["write"].destructive_hint, 1)
         self.assertEqual(rows["bare"].requires_approval, 1)
+
+    def test_sync_reports_the_tools_an_agent_cannot_run_until_approved(self):
+        server = SimpleNamespace(name="MCP-S", tools=[], available_tools=None, last_sync=None)
+        server.append = lambda field, row: server.tools.append(SimpleNamespace(**row))
+        server.save = MagicMock()
+        frappe = MagicMock()
+        frappe.get_doc.return_value = server
+        frappe.has_permission.return_value = True
+        tools = [self._tool("read", {"readOnlyHint": True}), self._tool("write", {})]
+        with patch.object(mcp_client, "frappe", frappe), patch.object(
+            mcp_client, "_sync_tools_via_mcp_sdk", return_value=tools
+        ), patch.object(mcp_client, "commit_if_background"):
+            out = mcp_client.sync_mcp_server_tools("MCP-S")
+        self.assertEqual(out["requires_approval"], ["write"])
 
     def test_resync_updates_hints_but_keeps_admin_approval_choice(self):
         existing = SimpleNamespace(

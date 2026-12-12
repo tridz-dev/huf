@@ -6,8 +6,8 @@ OpenAI Batch API support via LiteLLM.
 
 Uses LiteLLM's async batch primitives (acreate_file / acreate_batch /
 aretrieve_batch / afile_content), available in litellm>=1.74.7 (this repo's
-pinned floor, see pyproject.toml) — confirmed present in 1.83.7, the top of
-this repo's pinned range. Credential resolution follows the same
+pinned floor, see pyproject.toml) — also present in 1.103.2 (Frappe v16's pin) and
+1.112.0, the top of this repo's pinned range (<1.113). Credential resolution follows the same
 AI Provider -> api_key/api_base pattern as huf/ai/providers/litellm.py; do not
 re-derive credentials differently here.
 """

@@ -52,6 +52,33 @@ describe('SettingsTab', () => {
 		await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled());
 	});
 
+	it('renders the error-reply opt-out switch and saves only that toggle', async () => {
+		const withFlag = { ...settings, values: { ...settings.values, error_reply_text: 'Back soon', suppress_error_reply: 0 } };
+		vi.mocked(call.get).mockImplementation((async (method: string) => {
+			if (method.endsWith('list_templates')) return { message: { success: true, templates: [] } };
+			if (method.endsWith('list_gateway_users')) return { message: { success: true, users: [] } };
+			return { message: withFlag };
+		}) as never);
+		vi.mocked(call.post).mockResolvedValue({ message: { ...withFlag, values: { ...withFlag.values, suppress_error_reply: 1 } } });
+		render(<SettingsTab {...props} />);
+		const toggle = await screen.findByLabelText('Do not send an error reply');
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		// The error text stays editable while the switch is on.
+		fireEvent.click(toggle);
+		expect(screen.getByLabelText('Message when the agent fails')).not.toBeDisabled();
+		fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+		await waitFor(() => expect(call.post).toHaveBeenCalled());
+		expect(vi.mocked(call.post).mock.calls[0][1]).toEqual({ gateway: 'TG-1', values: { suppress_error_reply: true } });
+		await waitFor(() => expect(screen.getByLabelText('Do not send an error reply')).toHaveAttribute('aria-checked', 'true'));
+	});
+
+	it('hides the opt-out switch on a site without the field', async () => {
+		vi.mocked(call.get).mockResolvedValue({ message: { ...settings, unavailable: ['suppress_error_reply'] } });
+		render(<SettingsTab {...props} />);
+		await screen.findByText('Replies');
+		expect(screen.queryByLabelText('Do not send an error reply')).toBeNull();
+	});
+
 	it('warns when group admin actions are turned on', async () => {
 		render(<SettingsTab {...props} />);
 		await screen.findByText('Agent permissions');

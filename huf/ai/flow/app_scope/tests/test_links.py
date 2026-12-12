@@ -4,7 +4,9 @@ Run with:
     bench --site <site> run-tests --app huf --module huf.ai.flow.app_scope.tests.test_links
 """
 
+import re
 from unittest import mock
+from urllib.parse import urlparse
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -25,6 +27,13 @@ def host_route(kind, flow_id, run_id=None):
 
 def raising_route(kind, flow_id, run_id=None):
 	raise RuntimeError("boom")
+
+
+def _assert_no_huf_path(testcase, html):
+	"""No link in ``html`` points at a ``/huf`` route (the site host name may itself start with ``huf``)."""
+	for href in re.findall(r'href="([^"]+)"', html):
+		path = urlparse(href).path
+		testcase.assertFalse(path == "/huf" or path.startswith("/huf/"), href)
 
 
 def _hooks(path):
@@ -73,14 +82,14 @@ class TestHostLinks(IntegrationTestCase):
 		route = host_route("approval", A_FLOW, f"RUN-{A_FLOW}")
 		self.assertEqual(bell["link"], route)
 		self.assertIn(route, message)
-		self.assertNotIn("/huf", message)
-		self.assertNotIn("/huf", bell["email_content"])
+		_assert_no_huf_path(self, message)
+		_assert_no_huf_path(self, bell["email_content"])
 
 	def test_raising_resolver_falls_back_to_app(self):
 		with _hooks("huf.ai.flow.app_scope.tests.test_links.raising_route"):
 			bell, message = self._notify(A_FLOW)
 		self.assertEqual(bell["link"], "/app")
-		self.assertNotIn("/huf", message)
+		_assert_no_huf_path(self, message)
 
 	def test_missing_resolver_falls_back_to_app(self):
 		with _hooks(None):

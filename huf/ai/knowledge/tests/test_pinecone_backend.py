@@ -121,6 +121,11 @@ class TestPineconeBackend(unittest.TestCase):
 
 		# Fake the llama_index filter types so filter assertions stay hermetic.
 		fake_types = ModuleType("llama_index.core.vector_stores.types")
+		# Keep the real enums/leaf types the filter compiler also imports; only the two classes below are faked.
+		import llama_index.core.vector_stores.types as real_types
+
+		for _name in ("FilterCondition", "FilterOperator", "MetadataFilter"):
+			setattr(fake_types, _name, getattr(real_types, _name))
 		fake_types.ExactMatchFilter = _FakeExactMatchFilter
 		fake_types.MetadataFilters = _FakeMetadataFilters
 
@@ -378,37 +383,90 @@ class TestPineconeBackend(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			PineconeBackend().search("test query")
 
-	def test_delete_chunks(self):
-		"""Deletion counts matching vectors first, then deletes by metadata filter."""
+	def _delete(self, listings, sleep=None):
+		"""Run delete_chunks with filtered_ids returning ``listings`` in order; returns (count, index mock)."""
 		self._initialize()
-		self.mock_store.get_nodes.return_value = [MagicMock(), MagicMock()]
+		with patch.object(pb.time, "sleep", sleep or MagicMock()), patch.object(pb, "filtered_ids", side_effect=listings) as fi:
+			count = self.backend.delete_chunks("input_1")
+		self.listing = fi
+		return count, self.mock_store._pinecone_index
 
-		deleted = self.backend.delete_chunks("input_1")
+	def test_delete_chunks(self):
+		"""Deletion lists the matching ids by metadata filter, deletes by id (never by filter), then re-lists until empty."""
+		count, index = self._delete([["v1", "v2"], []])
+		self.assertEqual(count, 2)
+		_store, list_filters, list_limit, _dim = self.listing.call_args.args
+		self.assertEqual(list_limit, pb.COUNT_QUERY_LIMIT)
+		self.assertIn("input_id", [f.key for f in list_filters.filters])
+		index.delete.assert_called_once_with(ids=["v1", "v2"], namespace=self.mock_store.namespace)
+		self.mock_store.delete_nodes.assert_not_called()
 
-		self.assertEqual(deleted, 2)
-		count_kwargs = self.mock_store.get_nodes.call_args.kwargs
-		self.assertEqual(count_kwargs["limit"], pb.COUNT_QUERY_LIMIT)
-		filter_keys = [f.key for f in count_kwargs["filters"].filters]
-		self.assertIn("input_id", filter_keys)
-		self.mock_store.delete_nodes.assert_called_once()
+	def test_delete_chunks_never_sends_a_metadata_filter(self):
+		"""Serverless indexes answer delete(filter=...) with HTTP 400, so no delete call may carry a filter."""
+		_count, index = self._delete([["v1"], []])
+		for call in index.delete.call_args_list:
+			self.assertNotIn("filter", call.kwargs)
+
+	def test_delete_chunks_batches_ids(self):
+		ids = [f"v{i}" for i in range(pb.DELETE_BATCH_SIZE + 5)]
+		count, index = self._delete([ids, []])
+		self.assertEqual(count, len(ids))
+		self.assertEqual([len(c.kwargs["ids"]) for c in index.delete.call_args_list], [pb.DELETE_BATCH_SIZE, 5])
+
+	def test_delete_chunks_pages_past_the_query_cap(self):
+		"""A full page may hide more: keep listing and deleting until the listing is empty."""
+		first = [f"a{i}" for i in range(pb.COUNT_QUERY_LIMIT)]
+		count, _index = self._delete([first, ["b1", "b2"], []])
+		self.assertEqual(count, pb.COUNT_QUERY_LIMIT + 2)
+
+	def test_delete_chunks_stale_read_is_not_done(self):
+		"""A re-query that returns only already-deleted ids (serverless lag) must not end the loop early:
+		vectors beyond the first 10000 are still deleted once the listing catches up."""
+		first = [f"a{i}" for i in range(pb.COUNT_QUERY_LIMIT)]
+		sleep = MagicMock()
+		count, index = self._delete([first, first, first, ["b1", "b2"], []], sleep=sleep)
+		self.assertEqual(count, pb.COUNT_QUERY_LIMIT + 2)
+		self.assertEqual(sleep.call_count, 2)
+		deleted = [i for c in index.delete.call_args_list for i in c.kwargs["ids"]]
+		self.assertIn("b2", deleted)
+		self.assertEqual(len(deleted), len(set(deleted)))
+
+	def test_delete_chunks_waits_for_eventual_consistency(self):
+		"""Vectors that vanish on a later re-query are a successful delete."""
+		sleep = MagicMock()
+		count, _index = self._delete([["v1"], ["v1"], ["v1"], []], sleep=sleep)
+		self.assertEqual(count, 1)
+		self.assertEqual(sleep.call_count, 2)
+
+	def test_delete_chunks_reports_remaining(self):
+		"""Ids still listed after every backoff raise instead of reporting a clean delete."""
+		sleep = MagicMock()
+		with self.assertRaises(RuntimeError):
+			self._delete([["v1"]] + [["v1"]] * (len(pb.DELETE_RECHECK_DELAYS) + 1), sleep=sleep)
+		self.assertEqual(sleep.call_count, len(pb.DELETE_RECHECK_DELAYS))
 
 	def test_delete_chunks_none_matching(self):
 		"""No matching vectors means no delete call and a zero count."""
 		self._initialize()
-		self.mock_store.get_nodes.return_value = []
-
-		deleted = self.backend.delete_chunks("input_1")
+		with patch.object(pb, "filtered_ids", return_value=[]):
+			deleted = self.backend.delete_chunks("input_1")
 
 		self.assertEqual(deleted, 0)
+		self.mock_store._pinecone_index.delete.assert_not_called()
 		self.mock_store.delete_nodes.assert_not_called()
 
 	def test_delete_chunks_error_propagates(self):
 		"""A Pinecone failure during delete propagates so re-index never appends duplicates."""
 		self._initialize()
-		self.mock_store.get_nodes.side_effect = RuntimeError("boom")
+		with patch.object(pb, "filtered_ids", side_effect=RuntimeError("boom")):
+			with self.assertRaises(RuntimeError):
+				self.backend.delete_chunks("input_1")
 
-		with self.assertRaises(RuntimeError):
-			self.backend.delete_chunks("input_1")
+		self._initialize()
+		self.mock_store._pinecone_index.delete.side_effect = RuntimeError("400")
+		with patch.object(pb, "filtered_ids", return_value=["v1"]):
+			with self.assertRaises(RuntimeError):
+				self.backend.delete_chunks("input_1")
 
 	def test_clear(self):
 		"""Clear deletes every vector in this source's namespace."""
@@ -500,6 +558,7 @@ class TestPineconeBackend(unittest.TestCase):
 				"pinecone_namespace",
 				"pinecone_cloud",
 				"pinecone_region",
+				"pinecone_host",
 			},
 		)
 		for entry in schema:
@@ -586,3 +645,83 @@ class TestPineconeBackendRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestPineconeNamesAndDestroy(unittest.TestCase):
+	"""Index-name rule, vector ids, and destroy-never-creates (lane L18)."""
+
+	BAD = ["My_Index", "a" * 46, "-bad", "bad-", "", None, "my-index\n", 7]  # noqa: RUF012
+	GOOD = ["my-index", "a", "a" * 45, "idx-2"]  # noqa: RUF012
+
+	def test_helper_accepts_and_rejects(self):
+		for name in self.BAD:
+			self.assertFalse(pb.is_valid_index_name(name), name)
+		for name in self.GOOD:
+			self.assertTrue(pb.is_valid_index_name(name), name)
+
+	def test_test_connection_rejects_bad_name_before_any_call(self):
+		from huf.ai.knowledge.api import connection
+
+		client = MagicMock()
+		fake = ModuleType("pinecone")
+		fake.Pinecone = MagicMock(return_value=client)
+		with patch.dict(sys.modules, {"pinecone": fake}), patch.object(
+			connection.frappe, "throw", side_effect=frappe.ValidationError
+		) as throw:
+			with self.assertRaises(frappe.ValidationError):
+				connection._readonly_probe("pinecone", {"pinecone_api_key": "k", "pinecone_index_name": "My_Index"})
+		client.list_indexes.assert_not_called()
+		self.assertEqual(throw.call_args[0][0], pb.INDEX_NAME_RULE_MESSAGE)
+
+	def test_knowledge_source_save_rejects_bad_name(self):
+		from huf.huf.doctype.knowledge_source.knowledge_source import KnowledgeSource
+
+		doc = SimpleNamespace(knowledge_type="pinecone", advanced_config={"pinecone_index_name": "My_Index"})
+		with patch("frappe.throw", side_effect=frappe.ValidationError) as throw:
+			with self.assertRaises(frappe.ValidationError):
+				KnowledgeSource.validate_pinecone_index_name(doc)
+		self.assertEqual(throw.call_args[0][0], pb.INDEX_NAME_RULE_MESSAGE)
+		doc.advanced_config = '{"pinecone_index_name": "good-name"}'
+		KnowledgeSource.validate_pinecone_index_name(doc)
+		doc.knowledge_type = "chroma"
+		doc.advanced_config = {}
+		KnowledgeSource.validate_pinecone_index_name(doc)
+
+	def test_document_gets_real_doc_id(self):
+		from llama_index.core import Document
+		from llama_index.core.vector_stores.utils import node_to_metadata_dict
+
+		doc = Document(text="t", id_="c1")
+		PineconeBackend()._prepare_document(doc, {"input_id": "inp-7"})
+		meta = node_to_metadata_dict(doc)
+		for key in ("doc_id", "document_id", "ref_doc_id"):
+			self.assertEqual(meta[key], "inp-7")
+		self.assertNotIn("None", [v for v in meta.values() if isinstance(v, str)])
+
+	def _destroying_backend(self, client):
+		backend = PineconeBackend()
+		backend.create_index_if_missing = False
+		backend.knowledge_source = "ks"
+		backend.config = {"pinecone_api_key": "k", "pinecone_index_name": "idx"}
+		backend.api_key, backend.index_name = "k", "idx"
+		with patch.object(pb, "Pinecone", return_value=client):
+			backend.vector_store = backend._create_vector_store()
+		return backend
+
+	def test_destroy_missing_index_creates_nothing_and_succeeds(self):
+		client = MagicMock()
+		client.has_index.return_value = False
+		backend = self._destroying_backend(client)
+		backend.destroy()
+		client.create_index.assert_not_called()
+
+	def test_destroy_index_not_found_error_is_success(self):
+		client = MagicMock()
+		client.has_index.return_value = True
+		client.describe_index.return_value = {"dimension": 1536}
+		backend = self._destroying_backend(client)
+		backend.vector_store = MagicMock()
+		backend.vector_store.clear.side_effect = RuntimeError("Index idx not found")
+		backend._initialized = True
+		backend.destroy()
+		client.create_index.assert_not_called()

@@ -1,0 +1,13 @@
+{
+ "doctype": "Page",
+ "name": "huf_relative_report",
+ "page_name": "huf_relative_report",
+ "title": "Report",
+ "module": "Huf",
+ "standard": "Yes",
+ "roles": [
+  {
+   "role": "All"
+  }
+ ]
+}

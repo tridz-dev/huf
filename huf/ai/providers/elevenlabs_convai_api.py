@@ -9,6 +9,7 @@ from huf.ai.conversation_manager import ConversationManager
 from frappe.utils.file_manager import save_file
 from frappe.rate_limiter import rate_limit
 from huf.ai.voice import history as voice_history
+from huf.ai.api_support import require_permission
 
 SETTINGS_DOCTYPE = "Elevenlabs Settings"
 
@@ -41,9 +42,11 @@ def health():
         },
     }
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 @rate_limit(limit=10, seconds=60)
 def get_signed_url():
+    # Mints a signed URL with the shared provider key: signed-in users only.
+    require_permission(frappe.session.user != "Guest", "Login required")
     agent_id, api_key = _get_settings()
 
     if not agent_id or not api_key:
@@ -115,7 +118,7 @@ def _verify_webhook_signature(secret, sig_header, raw_body):
     return hmac.compare_digest(v0_part, calculated)
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 def handle_elevenlabs_webhook(type=None, data=None, event_timestamp=None):
     """
     Handles ElevenLabs Post Call Transcription.

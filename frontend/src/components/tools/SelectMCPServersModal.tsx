@@ -124,7 +124,7 @@ export function SelectMCPServersModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogScrollContent className="sm:max-w-[700px]">
         <DialogScrollHeader>
-          <DialogTitle>Connect MCP servers</DialogTitle>
+          <DialogTitle>Connect a tool servers</DialogTitle>
           <DialogDescription>
             Select from your registered servers, or register a new one.
           </DialogDescription>

@@ -51,6 +51,12 @@ RUN ls -1 apps > sites/apps.txt
 # Build bench assets (CSS/JS bundles) so sites/assets contains Frappe + HUF assets.
 RUN bench build
 
+# Agent skills the app ships and Frappe serves from apps/huf/skills. Neither the
+# frontend build, pip install nor bench build reads skills/, so copy it after
+# them: editing a skill must not rerun yarn install, yarn build or bench build.
+# The final stage copies all of apps/huf from this stage.
+COPY --chown=frappe:frappe skills ./apps/huf/skills
+
 # Clean up build-only artifacts to keep the image layer small.
 # Run as root because bench build can leave root-owned files under /tmp.
 USER root

@@ -14,6 +14,7 @@
   "agent",
   "conversation",
   "conversation_index",
+  "client_message_id",
   "column_break_jcev",
   "model",
   "user",
@@ -70,6 +71,15 @@
    "fieldtype": "Int",
    "label": "Index in Conversation",
    "read_only": 1
+  },
+  {
+   "description": "Stable id of this message in the Huf Desktop app that imported it. Used only to make imports idempotent.",
+   "fieldname": "client_message_id",
+   "fieldtype": "Data",
+   "label": "Client Message ID",
+   "length": 64,
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "content",
@@ -365,6 +375,18 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "share": 1,
    "write": 1
   },

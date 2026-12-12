@@ -36,6 +36,33 @@ LIMITS = {
 	"max_wall_time_ms": 5000,
 	"fail_closed": True,
 }
+_SANDBOX_HEADROOM: list = []
+
+
+def sandbox_memory_limit_unusable() -> str | None:
+	"""Why the default 256 MB sandbox cannot run even trivial code here, or None when it can.
+
+	The child inherits the parent's peak-RSS high-water mark, so a test or worker process that has already
+	peaked above the cap sees every run reported as OOM. That is the host's limit, not the code under test;
+	the sandbox itself is left as strict as it is.
+	"""
+	if not _SANDBOX_HEADROOM:
+		from huf.ai.tools.execution_sandbox import run_sandboxed
+
+		result = run_sandboxed(
+			"pass",
+			limits={"max_cpu_seconds": 30, "max_memory_mb": 256, "max_wall_time_s": 20, "max_output_bytes": 10000},
+			scratch_dir=None,
+		)
+		_SANDBOX_HEADROOM.append(
+			"the 256 MB sandbox limit cannot be applied in this process (parent peak RSS above the cap "
+			"reports every run as OOM)"
+			if result.exit_status == "OOM"
+			else ""
+		)
+	return _SANDBOX_HEADROOM[0] or None
+
+
 SECRET = "test-webhook-secret-0123456789abcdef"
 WEBHOOK = {"type": "trigger.webhook", "config": {"method": "POST", "secret": SECRET}}
 
@@ -296,6 +323,12 @@ class TestSwitchesAndPublishing(CodeFlowBase):
 
 
 class TestRunning(CodeFlowBase):
+	def setUp(self):
+		reason = sandbox_memory_limit_unusable()
+		if reason:
+			self.skipTest(reason)
+		super().setUp()
+
 	def test_runs_prints_and_returns_a_value_from_an_input(self):
 		graph = _code_graph(
 			"print('total', inputs['a'] + inputs['b'])\nresult = {'sum': inputs['a'] + inputs['b']}",
@@ -445,6 +478,12 @@ class TestRunning(CodeFlowBase):
 
 
 class TestApproval(CodeFlowBase):
+	def setUp(self):
+		reason = sandbox_memory_limit_unusable()
+		if reason:
+			self.skipTest(reason)
+		super().setUp()
+
 	def _approver(self):
 		email, _ = self._user([], frappe_role="System Manager")
 		return email

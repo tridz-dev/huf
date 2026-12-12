@@ -1,0 +1,1 @@
+{"manifest_version": "1.7", "run_id": "RUN-0002", "attempt": 2, "agent": {"name": "Helper", "future_agent_field": 1}, "model": {"provider": "OpenAI", "model": "gpt-4o-mini", "future_model_field": "x"}, "tools": [{"name": "get_doc", "effect_class": "read", "future_tool_field": true}], "future_top_level": {"anything": 1}}

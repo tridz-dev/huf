@@ -92,6 +92,7 @@ class ToolPermission:
 	doctype: str | None
 	http: bool = False
 	code: bool = False
+	recovery_guarantee: str | None = None  # SafeDeoptCommittedGuardWiring: None means "undeclared"
 
 
 ToolClassifier = Callable[[str], ToolPermission]
@@ -111,11 +112,17 @@ def default_tool_classifier(tool_id: str) -> ToolPermission:
 		PermissionAwareToolRegistry.TOOL_PERMISSIONS.get(ttype, {}).get("permission")
 	)
 	doctype = getattr(tool_doc, "reference_doctype", None) or None
+	# SafeDeoptCommittedGuardWiring, plan section 1: an unset Select field comes back as ""
+	# from Frappe, not None -- normalise so "undeclared" is unambiguous downstream (the
+	# replay guard's own default-to-"none" behaviour, section 3, depends on this being None,
+	# never the empty string).
+	recovery_guarantee = getattr(tool_doc, "recovery_guarantee", None) or None
 	return ToolPermission(
 		ptype=ptype,
 		doctype=doctype,
 		http=ttype in _HTTP_TOOL_TYPES,
 		code=ttype in _CODE_TOOL_TYPES,
+		recovery_guarantee=recovery_guarantee,
 	)
 
 
@@ -178,6 +185,16 @@ def iter_reachable_nodes(graph: dict) -> Iterator[dict]:
 				worklist.extend(branch)
 
 
+def _node_tool_ids(node: dict) -> list[str]:
+	"""``config.tool_id`` plus the ``config.on_compensate.tool_id`` compensation tool, if any."""
+	config = node.get("config") or {}
+	ids = [config.get("tool_id")]
+	comp = config.get("on_compensate")
+	if isinstance(comp, dict):
+		ids.append(comp.get("tool_id"))
+	return [t for t in ids if isinstance(t, str) and t]
+
+
 def static_tool_closure(graph: dict) -> set[str]:
 	"""The complete set of ``tool_id`` values invocable by this graph (spec section 6).
 
@@ -186,9 +203,10 @@ def static_tool_closure(graph: dict) -> set[str]:
 	where dispatch is dynamic and cannot appear in a Procedure graph at all (I4).
 	"""
 	return {
-		node["config"]["tool_id"]
+		tool_id
 		for node in iter_reachable_nodes(graph)
-		if node.get("type") == "tool.call" and node.get("config", {}).get("tool_id")
+		if node.get("type") == "tool.call"
+		for tool_id in _node_tool_ids(node)
 	}
 
 
@@ -212,18 +230,16 @@ def compute_static_envelope(
 	for node in iter_reachable_nodes(graph):
 		if node.get("type") != "tool.call":
 			continue
-		tool_id = node.get("config", {}).get("tool_id")
-		if not tool_id:
-			continue
-		perm = classify_tool(tool_id)
-		if perm.doctype and perm.ptype == "read":
-			read_doctypes.add(perm.doctype)
-		elif perm.doctype and perm.ptype in _WRITE_PTYPES:
-			write_doctypes.add(perm.doctype)
-		if perm.http:
-			http_tool_ids.add(tool_id)
-		if perm.code:
-			code_tool_ids.add(tool_id)
+		for tool_id in _node_tool_ids(node):
+			perm = classify_tool(tool_id)
+			if perm.doctype and perm.ptype == "read":
+				read_doctypes.add(perm.doctype)
+			elif perm.doctype and perm.ptype in _WRITE_PTYPES:
+				write_doctypes.add(perm.doctype)
+			if perm.http:
+				http_tool_ids.add(tool_id)
+			if perm.code:
+				code_tool_ids.add(tool_id)
 
 	return {
 		"read": [{"doctype": d} for d in sorted(read_doctypes)],

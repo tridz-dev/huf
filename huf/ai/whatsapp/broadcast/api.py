@@ -43,6 +43,7 @@ from huf.ai.whatsapp.broadcast.support.api_helpers import (  # noqa: F401 - move
 	_broadcast_audit,
 	_broadcast_view,
 	_carousel_template_problem,
+	_lto_template_problem,
 	_json_param,
 	_mask_digits,
 	_mask_phone,
@@ -102,6 +103,7 @@ def create_broadcast(
 	mps: Any = None,
 	send_via: str | None = None,
 	carousel_params: Any = None,
+	limited_time_offer: Any = None,
 	fallback_channels: Any = None,
 	fallback_body: str | None = None,
 	fallback_body_kind: str | None = None,
@@ -151,6 +153,10 @@ def create_broadcast(
 		problem = broadcast_params.carousel_error(carousel) or _carousel_template_problem(tpl, carousel)
 		if problem:
 			return _error("invalid_params", problem)
+		lto = _json_param(limited_time_offer, "limited_time_offer")
+		problem = broadcast_params.lto_error(lto) or _lto_template_problem(tpl, lto)
+		if problem:
+			return _error("invalid_params", problem)
 		fallback = fallback_config.clean({
 			"fallback_channels": fallback_channels, "fallback_body": fallback_body, "fallback_body_kind": fallback_body_kind,
 			"fallback_sms_gateway": fallback_sms_gateway, "fallback_email_gateway": fallback_email_gateway,
@@ -184,6 +190,7 @@ def create_broadcast(
 			"header_params": json.dumps(header) if header is not None else None,
 			"button_params": json.dumps(buttons) if buttons is not None else None,
 			"carousel_params": json.dumps(carousel) if carousel is not None else None,
+			"limited_time_offer": json.dumps(lto) if lto is not None else None,
 			"consent_source": (consent_source or "").strip() or None,
 			"consent_attested": 0,
 			"max_recipients": cap,
@@ -203,13 +210,14 @@ def update_broadcast(
 	broadcast: str | None = None,
 	title: str | None = None,
 	carousel_params: Any = _UNSET,
+	limited_time_offer: Any = _UNSET,
 	fallback_channels: Any = _UNSET,
 	fallback_body: Any = _UNSET,
 	fallback_body_kind: Any = _UNSET,
 	fallback_sms_gateway: Any = _UNSET,
 	fallback_email_gateway: Any = _UNSET,
 ) -> dict[str, Any]:
-	"""Change a Draft broadcast's title, carousel defaults or cross-channel failover. Only the fields you pass change.
+	"""Change a Draft broadcast's title, carousel defaults, limited-time-offer expiry or cross-channel failover. Only the fields you pass change.
 
 	Failover: ``fallback_channels`` an ordered subset of ``["sms","email"]`` (empty list clears it, with the body and
 	kind), ``fallback_body`` plain text (required when channels are set), ``fallback_body_kind`` ``marketing`` or
@@ -237,6 +245,12 @@ def update_broadcast(
 			if problem:
 				return _error("invalid_params", problem)
 			values["carousel_params"] = json.dumps(carousel) if carousel is not None else None
+		if limited_time_offer is not _UNSET:
+			lto = _json_param(limited_time_offer, "limited_time_offer")
+			problem = broadcast_params.lto_error(lto) or _lto_template_problem(row.get("template"), lto)
+			if problem:
+				return _error("invalid_params", problem)
+			values["limited_time_offer"] = json.dumps(lto) if lto is not None else None
 		cleaned = fallback_config.clean(given)
 		if "fallback_channels" in given and not cleaned.get("fallback_channels"):
 			cleaned.update({"fallback_body": None, "fallback_body_kind": None})  # cleared channels clear the config

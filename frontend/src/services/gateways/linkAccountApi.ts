@@ -59,7 +59,12 @@ export function parseLinkToken(search: string): string | null {
 export function describeLinkError(error: unknown, provider: LinkProvider = 'slack'): string {
   const app = providerName(provider);
   const raw = error instanceof Error ? error.message : '';
-  const text = raw.replace(/<[^>]*>/g, '').trim();
+  let text = raw;
+  for (let prev = ''; prev !== text; ) {
+    prev = text;
+    text = text.replace(/<[^>]*>/g, '');
+  }
+  text = text.trim();
   if (/your huf account is already linked/i.test(text)) {
     return `Your Huf account is already linked to another ${app} account in this organisation.`;
   }

@@ -22,6 +22,7 @@ from frappe.utils import now
 from huf.ai.agent.integration import _run_async_safely
 from huf.ai.conversation_manager import ConversationManager
 from huf.ai.providers.litellm import get_simple_completion
+from huf.ai.subscription.session_binding import binding_for_fork
 
 
 logger = frappe.logger("huf")
@@ -94,6 +95,12 @@ def fork_conversation_impl(
     target_title = _default_fork_title(title, source.title)
     target_project = project if project is not None else source.project
     target = cm.create_new_conversation(title=target_title, project=target_project)
+
+    # A fork must never inherit the source's provider session binding, even
+    # though the DocType defaults happen to already be clean today (plan
+    # §11.3). Apply this explicitly so the guarantee is enforced, not incidental.
+    target.update(binding_for_fork())
+    target.save(ignore_permissions=True)
 
     try:
         if mode == "full_history":
@@ -186,6 +193,27 @@ def _copy_message(
         "token_estimate": source_msg.token_estimate,
         "raw_payload": source_msg.raw_payload,
     }
+
+    # MA-11: guard against an explicit index that already exists in the target
+    # conversation (e.g. concurrent forks or caller bugs). Fork targets are
+    # newly created, so this is defensive rather than the normal allocation path.
+    if frappe.db.exists("Agent Message", {
+        "conversation": target.name,
+        "conversation_index": conversation_index,
+    }):
+        last_index = frappe.db.sql(
+            """
+            SELECT MAX(conversation_index) as last_index
+            FROM `tabAgent Message`
+            WHERE conversation = %s
+            """,
+            (target.name,),
+            as_dict=1,
+        )
+        conversation_index = (
+            last_index[0].last_index if last_index and last_index[0].last_index is not None else 0
+        ) + 1
+        doc_data["conversation_index"] = conversation_index
 
     # Remove None values for optional fields so Frappe uses defaults/empties.
     doc_data = {k: v for k, v in doc_data.items() if v is not None}

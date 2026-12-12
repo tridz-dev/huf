@@ -1,17 +1,18 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { Plus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from './ui/button';
 
 export function McpHeaderActions() {
   const navigate = useNavigate();
   const { canCreate } = useResourceAccess('mcp');
+  const [params] = useSearchParams();
 
   const handleNewMcp = () => {
     navigate('/mcp/new');
   };
 
-  if (!canCreate) {
+  if (!canCreate || params.get('tab') === 'published') {
     return null;
   }
 

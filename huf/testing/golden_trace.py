@@ -372,3 +372,35 @@ def to_json(normalized_trace):
     indent, so byte-identical output across runs/machines for identical
     input (this is the whole point — see the module docstring)."""
     return json.dumps(normalized_trace, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def normalize_observed_calls(calls, arg_keys=("args", "tool_args")):
+    """Normalize eval-observed tool calls (``Agent Tool Call`` rows / sandbox interceptions) to
+    ``[{"tool", "args", "status"}]``: args parsed + key-sorted, timestamp-shaped scalars replaced. Pure and
+    deterministic, so two observations of the same behaviour compare equal."""
+    out = []
+    for call in calls or []:
+        if not isinstance(call, dict):
+            continue
+        raw = None
+        for key in arg_keys:
+            if call.get(key) is not None:
+                raw = call[key]
+                break
+        args = normalize_tool_args(raw)
+        out.append(
+            {
+                "tool": call.get("tool"),
+                "args": _scrub(args),
+                "status": call.get("status"),
+            }
+        )
+    return out
+
+
+def _scrub(value):
+    if isinstance(value, dict):
+        return {k: _scrub(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub(v) for v in value]
+    return _normalize_scalar(value)

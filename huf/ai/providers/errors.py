@@ -20,6 +20,7 @@ KINDS = (
 	"bad_request",
 	"server_error",
 	"timeout",
+	"circuit_open",
 	"unknown",
 )
 
@@ -31,8 +32,15 @@ PUBLIC_MESSAGES = {
 	"bad_request": "The AI provider rejected this request. Try again or choose a different model.",
 	"server_error": "The AI provider is temporarily unavailable. Please try again in a moment.",
 	"timeout": "The AI provider took too long to respond. Please try again in a moment.",
+	"circuit_open": "The AI provider has been failing repeatedly, so new requests are paused for a moment. Please try again shortly.",
 	"unknown": "The AI provider could not complete this request. Please try again or choose a different model.",
 }
+
+_AUTHORIZATION_MAPPING = re.compile(
+	r"""(?i)(?P<label>(?P<key_quote>["'])authorization(?P=key_quote)\s*:\s*)"""
+	r"""(?P<quote>["'])(?:\\[^\r\n]|(?!(?P=quote))[^\\\r\n])*(?:(?P=quote)|\\?(?=\r?\n|\Z))"""
+)
+_AUTHORIZATION_LINE = re.compile(r"(?i)((?<![\w-])authorization[ \t]*[:=][ \t]*)[^\r\n]*")
 
 _REDACTIONS = (
 	re.compile(r"(?i)([?&](?:token|api[_-]?key|secret|access_token|key|password)=)[^&\s\"'<>]+"),
@@ -45,6 +53,8 @@ _REDACTIONS = (
 def redact_text(text) -> str:
 	"""Strip API keys / auth headers from provider text."""
 	out = str(text or "")
+	out = _AUTHORIZATION_MAPPING.sub(r"\g<label>\g<quote>[redacted]\g<quote>", out)
+	out = _AUTHORIZATION_LINE.sub(r"\1[redacted]", out)
 	out = _REDACTIONS[0].sub(r"\1[redacted]", out)
 	out = _REDACTIONS[1].sub(r"\1 [redacted]", out)
 	out = _REDACTIONS[2].sub(r"\1[redacted]", out)
@@ -64,12 +74,17 @@ def specific_message(kind: str, provider: str | None = None, model: str | None =
 	if kind == "rate_limited":
 		return f"{prov} is rate-limiting requests: wait a moment and run again."
 	if kind == "quota_exceeded":
-		return f"The {prov} account is out of quota or credit: check billing at the provider."
+		return f"The {provider} account is out of quota or credit: check billing at the provider." if provider else "The provider account is out of quota or credit: check billing at the provider."
 	if kind == "timeout":
 		return f"{prov} took too long to respond: run again in a moment."
 	if kind == "server_error":
 		return f"Could not reach {prov} (network or provider outage): run again in a moment."
 	return None
+
+
+_INVALID_MODEL_MARKERS = ("not a valid model", "invalid model id")
+_NO_CREDIT_MARKERS = ("insufficient_quota", "spend cap", "spending cap", "exceeded your current quota",
+	"requires more credits", "can only afford", "insufficient credits")
 
 
 def classify_status(status_code, text: str = "") -> str:
@@ -82,7 +97,7 @@ def classify_status(status_code, text: str = "") -> str:
 	quota = any(m in low for m in ("quota", "spend cap", "spending cap", "billing", "insufficient_quota", "credit"))
 	if status in (401, 403):
 		return "auth"
-	if status == 404:
+	if status == 404 or (status == 400 and any(m in low for m in _INVALID_MODEL_MARKERS)):
 		return "model_not_found"
 	if status == 402:
 		return "quota_exceeded"
@@ -101,9 +116,10 @@ def classify_text(text: str) -> str:
 	low = (text or "").lower()
 	if any(m in low for m in ("api key not configured", "password not found", "invalid api key", "incorrect api key", "unauthorized", "authenticationerror", "permissiondeniederror")):
 		return "auth"
-	if any(m in low for m in ("no longer available", "model not found", "notfounderror", "unsupported model")):
+	if any(m in low for m in ("no longer available", "model not found", "notfounderror", "unsupported model")
+		+ _INVALID_MODEL_MARKERS):
 		return "model_not_found"
-	if any(m in low for m in ("insufficient_quota", "spend cap", "spending cap", "exceeded your current quota")):
+	if any(m in low for m in _NO_CREDIT_MARKERS):
 		return "quota_exceeded"
 	if "ratelimit" in low or "rate limit" in low or "too many requests" in low:
 		return "rate_limited"

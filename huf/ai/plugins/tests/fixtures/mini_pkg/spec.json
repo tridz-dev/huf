@@ -1,0 +1,26 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Mini Tracker", "version": "1"},
+  "servers": [{"url": "https://api.minitracker.example.com/v1"}],
+  "paths": {
+    "/issues": {
+      "get": {"operationId": "listissues", "responses": {"200": {"description": "ok"}}},
+      "post": {
+        "operationId": "createissue",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"title": {"type": "string"}}}}}},
+        "responses": {"201": {"description": "c"}}
+      }
+    },
+    "/issues/{id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "delete": {"operationId": "deleteissue", "responses": {"204": {"description": "gone"}}}
+    },
+    "/issues/search": {
+      "post": {
+        "operationId": "searchissues",
+        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"q": {"type": "string"}}}}}},
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  }
+}

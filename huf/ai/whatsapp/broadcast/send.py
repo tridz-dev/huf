@@ -243,6 +243,14 @@ def send_one(recipient_name: str) -> str:
 	body, header, button = _merge_params(bc, row)
 	carousel = _merge_carousel(bc, row.get("params"))
 	opaque = row.get("opaque_ref") or recipient_name
+	# the expiry is resolved now, per recipient: "N minutes" counts from this send, not from broadcast start
+	from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
+
+	lto, lto_errors = lto_parts.resolve_expiry(bc.get("limited_time_offer"))
+	if lto_errors:  # e.g. an absolute expires_at that has passed: refused before any POST, never sent with a stale offer
+		from huf.ai.gateway_adapters import whatsapp_bridge as _bridge
+
+		return _after_bridge_error(recipient_name, int(row.get("attempts") or 0), _bridge.send_error(lto_errors), bc.get("gateway"), to)
 	use_mm = (bc.get("send_via") or "messages") == "marketing_messages"
 	# fail closed: the template row must still exist with a readable status and category (bridge policy is a
 	# no-op for a missing template)
@@ -276,6 +284,7 @@ def send_one(recipient_name: str) -> str:
 			opaque_ref=opaque,
 			marketing_api=use_mm,
 			carousel_params=carousel or None,
+			limited_time_offer=lto,
 		)
 	except bridge.BridgeError as exc:
 		return _after_bridge_error(recipient_name, int(row.get("attempts") or 0), exc.payload or {}, bc.get("gateway"), to)

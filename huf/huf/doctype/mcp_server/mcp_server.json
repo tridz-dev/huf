@@ -154,7 +154,7 @@
    "fieldname": "oauth_status",
    "fieldtype": "Select",
    "label": "OAuth Status",
-   "options": "Not Connected\nConnected\nToken Expired",
+   "options": "Not Connected\nConnected\nToken Expired\nReauthorization Required",
    "read_only": 1
   },
   {
@@ -406,6 +406,15 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "share": 1
   },
   {

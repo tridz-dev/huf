@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodFormResolver } from '@/lib/forms/zodFormResolver';
 import { toast } from 'sonner';
 import { Form, FormField, FormItem, FormControl, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -33,6 +33,7 @@ import {
 } from '@/services/agentSummaryPromptApi';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { InlineEditName } from '@/components/common/InlineEditName';
+import { linkRoutes } from '@/lib/link-routes';
 
 const agentSummaryPromptFormSchema = z.object({
   title: z.string().min(1, 'Title is required'),
@@ -78,7 +79,7 @@ export function AgentSummaryPromptFormPage() {
   const [dialogAction, setDialogAction] = useState<'new-version' | 'fork'>('new-version');
 
   const form = useForm<AgentSummaryPromptFormValues>({
-    resolver: zodResolver(agentSummaryPromptFormSchema),
+    resolver: zodFormResolver(agentSummaryPromptFormSchema),
     defaultValues: {
       title: '',
       slug: '',
@@ -431,7 +432,7 @@ export function AgentSummaryPromptFormPage() {
                           <DropdownMenuItem disabled>No agents found.</DropdownMenuItem>
                         ) : (
                           usageAgents.map((agent) => (
-                            <DropdownMenuItem key={agent.name} onClick={() => navigate(`/agents/${agent.name}`)}>
+                            <DropdownMenuItem key={agent.name} onClick={() => navigate(linkRoutes.agent(agent.name))}>
                               {agent.agent_name || agent.name}
                             </DropdownMenuItem>
                           ))
@@ -455,10 +456,12 @@ export function AgentSummaryPromptFormPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={handleCreateNewVersion}>
-                        <Copy className="mr-2 h-4 w-4" />
-                        Create new version
-                      </DropdownMenuItem>
+                      {docMeta?.is_latest !== 0 ? (
+                        <DropdownMenuItem onClick={handleCreateNewVersion}>
+                          <Copy className="mr-2 h-4 w-4" />
+                          Create new version
+                        </DropdownMenuItem>
+                      ) : null}
                       <DropdownMenuItem onClick={handleForkPrompt}>
                         <GitFork className="mr-2 h-4 w-4" />
                         Fork prompt

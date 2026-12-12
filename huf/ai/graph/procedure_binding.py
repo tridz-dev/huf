@@ -113,7 +113,7 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 
 	bindings = frappe.get_all(
 		"Agent Procedure Binding",
-		filters={"agent": agent_name, "enabled": 1},
+		filters={"agent": agent_name, "enabled": 1, "target_type": ["!=", "Flow"]},
 		fields=["name", "procedure", "procedure_id", "priority", "fallback_enabled", "modified"],
 		order_by="priority desc, modified desc",
 	)
@@ -134,7 +134,7 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 		procedure = frappe.db.get_value(
 			"Agent Procedure",
 			binding.procedure,
-			["procedure_id", "procedure_name", "is_read_only", "input_schema"],
+			["procedure_id", "procedure_name", "is_read_only", "input_schema", "status", "approval_status"],
 			as_dict=True,
 		)
 		if not procedure:
@@ -144,10 +144,12 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 			)
 			continue
 
-		if not procedure.is_read_only:
-			# I8, re-checked at read time -- see module docstring.
+		if procedure.status in ("Archived", "Disabled"):
+			continue
+		if not procedure.is_read_only and procedure.approval_status != "Approved":
+			# I8, re-checked at read time: a write procedure is exposed only once manually Approved.
 			frappe.logger("huf").warning(
-				f"Agent Procedure Binding {binding.name} pins a non-read-only procedure "
+				f"Agent Procedure Binding {binding.name} pins an unapproved write procedure "
 				f"({binding.procedure}); refusing to expose it (I8)."
 			)
 			continue
@@ -171,6 +173,78 @@ def get_bound_procedures_for_agent(agent_name: str) -> list[BoundProcedure]:
 def _tool_name_for(bound: BoundProcedure) -> str:
 	safe = re.sub(r"[^a-zA-Z0-9_-]", "_", bound.procedure_id or bound.binding_name)
 	return f"{TOOL_NAME_PREFIX}{safe}"
+
+
+def _apply_procedure_decision(agent, bound_procedures: list[BoundProcedure], kwargs: dict):
+	"""Apply Procedure Selection decision binding if one exists (T4.04).
+
+	Calls ``decide_for_surface`` with the bound procedures as candidates. Returns
+	a ``SurfaceDecision`` (Enforce/Advise mode) or ``None`` (Off/Shadow/error).
+
+	Exceptions and timeouts are swallowed (the decision module is guarded);
+	this function never raises or returns an exceptional status.
+	"""
+	try:
+		from huf.ai.decision.agent_surfaces import build_surface_state, decide_for_surface
+		from huf.ai.decision.types import DecisionOrigin, Option
+
+		# Build candidates from procedures
+		candidates = [
+			Option(bound.procedure_id, bound.procedure_name or bound.procedure_id)
+			for bound in bound_procedures
+		]
+		if not candidates:
+			return None
+
+		# Build DecisionOrigin for the run
+		agent_run_id = (kwargs or {}).get("agent_run_id")
+		origin = DecisionOrigin(
+			origin_type="Agent Run",
+			agent=agent.name if hasattr(agent, "name") else None,
+			agent_run=agent_run_id,
+		)
+
+		# T4.13: conversation_id/agent_run_id/request_text (the current user turn) from the
+		# run context -- Procedure Selection previously always ran with state={} (the biggest
+		# gap this task closes). No domain-specific keys of its own beyond that.
+		state = build_surface_state(kwargs)
+
+		# Call the decision surface
+		decision = decide_for_surface(
+			agent,
+			surface="Procedure Selection",
+			candidates=candidates,
+			state=state,
+			origin=origin,
+			hint_kind="procedures",
+		)
+		return decision
+	except Exception as exc:  # noqa: BLE001 - decision failures must not block procedure execution
+		frappe.logger("huf").debug(
+			f"Procedure Selection decision binding failed for agent {getattr(agent, 'name', '?')}: {exc!s}"
+		)
+		return None
+
+
+def procedure_run_from_tool_result(tool_name: str | None, result) -> str | None:
+	"""The Agent Procedure Run a bound-procedure wrapper call produced, or None.
+
+	``invoke_bound_procedure`` returns ``{"run": "<Agent Procedure Run>", ...}`` as the wrapper
+	tool's result; the wrapper's ``Agent Tool Call`` row uses it to set ``agent_procedure_run``
+	so the Agent Run -> Procedure Run -> Tool Call linkage (I5) holds for the wrapper row too.
+	"""
+	if not tool_name or not str(tool_name).startswith(TOOL_NAME_PREFIX):
+		return None
+	if isinstance(result, str):
+		try:
+			result = json.loads(result)
+		except (TypeError, ValueError):
+			return None
+	if isinstance(result, dict):
+		run = result.get("run")
+		if isinstance(run, str) and run:
+			return run
+	return None
 
 
 def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: str | None = None) -> dict:
@@ -198,6 +272,8 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 	"""
 	from huf.ai.graph.procedure_runtime import ProcedureOutcome, run_agent_procedure_run
 
+	from huf.ai.observability import propagation as _propagation
+
 	run_name = None
 	try:
 		run = frappe.get_doc(
@@ -206,6 +282,7 @@ def invoke_bound_procedure(bound: BoundProcedure, args: dict, *, agent_run_id: s
 				"procedure": bound.procedure,
 				"agent_run": agent_run_id,
 				"input_payload": json.dumps(args or {}, default=str),
+				**_propagation.child_ids("Agent Run", agent_run_id),
 			}
 		)
 		run.insert(ignore_permissions=True)
@@ -252,15 +329,45 @@ def build_procedure_binding_tools(agent, **kwargs) -> list:
 	``input_schema`` (falling back to an empty object schema) -- nothing richer, so the
 	binding never re-introduces the context bloat lazy discovery (GT-07) already removed
 	for the eager Agent Tool Function path.
+
+	Decision integration (T4.04): if a decision binding exists for "Procedure Selection",
+	calls ``decide_for_surface`` to apply Enforce or Advise modes. Enforce narrows the
+	exposed procedures; Advise adds a hint to the description.
 	"""
 	agent_name = getattr(agent, "name", None)
 	bound_procedures = get_bound_procedures_for_agent(agent_name)
-	if not bound_procedures:
-		return []
 
+	# Attempt decision binding for Procedure Selection (T4.04, PLAN.md §3.6/§3.9)
+	decision = _apply_procedure_decision(agent, bound_procedures, kwargs) if bound_procedures else None
+
+	# Build tools for the (possibly filtered) procedures
 	tools = []
-	for bound in bound_procedures:
-		tools.append(_make_binding_tool(bound, agent_run_id=(kwargs or {}).get("agent_run_id")))
+	hint_text = None
+	if decision and decision.hint:
+		hint_text = decision.hint
+
+	# In Enforce mode, only expose selected procedures
+	exposed_procedures = bound_procedures
+	if decision and decision.selected_ids is not None:
+		exposed_procedures = [
+			bp for bp in bound_procedures
+			if bp.procedure_id in decision.selected_ids
+		]
+
+	for i, bound in enumerate(exposed_procedures):
+		tool = _make_binding_tool(bound, agent_run_id=(kwargs or {}).get("agent_run_id"))
+		# In Advise mode, add hint to first tool's description
+		if hint_text and i == 0:
+			tool.description = f"{tool.description}\n\n{hint_text}"
+		tools.append(tool)
+
+	# Flows bound as tools (T05-PR6): the same binding doctype, target_type "Flow".
+	try:
+		from huf.ai.flow.tool_exposure.flow_binding import build_flow_binding_tools
+
+		tools.extend(build_flow_binding_tools(agent))
+	except Exception as exc:  # noqa: BLE001 - never let flow tools break procedure tools
+		frappe.logger("huf").warning(f"Flow tool exposure failed for {agent_name}: {exc!s}")
 	return tools
 
 

@@ -180,7 +180,28 @@ const SelectSeparator = React.forwardRef<
 ));
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
+export type NativeSelectProps = Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'size'> & {
+  size?: 'default' | 'sm';
+};
+
+/** Native <select> styled like Input; use when option lists are plain strings or must stay form-native. */
+const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
+  ({ className, size = 'default', ...props }, ref) => (
+    <select
+      ref={ref}
+      className={cn(
+        'rounded border border-input bg-transparent transition-colors focus-visible:outline-none focus-visible:border-signal focus-visible:ring-[3px] focus-visible:ring-signal/[.14] disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'sm' ? 'h-control-sm px-control-sm text-micro' : 'h-control-md px-control text-ui-text',
+        className
+      )}
+      {...props}
+    />
+  )
+);
+NativeSelect.displayName = 'NativeSelect';
+
 export {
+  NativeSelect,
   Select,
   SelectGroup,
   SelectValue,

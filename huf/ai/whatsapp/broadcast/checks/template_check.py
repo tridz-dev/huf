@@ -81,20 +81,22 @@ def template_requirements(template: str) -> dict[str, Any] | None:
 	}
 
 
-def send_problems(req: dict[str, Any], body: Any, header: Any, button: Any, carousel: Any = None) -> dict[str, list[str]]:
+def send_problems(req: dict[str, Any], body: Any, header: Any, button: Any, carousel: Any = None, limited_time_offer: Any = None) -> dict[str, list[str]]:
 	"""What the send of one recipient would be refused for, using the same validation as ``bridge.send_template``.
 
 	``{"missing": [labels], "extra": [labels], "invalid": [messages]}`` (all empty when the send would pass).
 	"""
 	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 	from huf.ai.gateway_adapters import whatsapp_templates as wt
+	from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
 
 	tpl, view, tv = req["tpl"], req["view"], req["tv"]
 	button_list = button if isinstance(button, list) else ([button] if button else [])
 	other, copy_comps, errors = bridge.split_copy_code_params(button_list)
 	header_raw = bridge._header_list(header, True)
-	components, build_errors = wt.build_send_components(view, body, header_raw, other, carousel)
-	errors += build_errors
+	lto, lto_errors = lto_parts.resolve_expiry(limited_time_offer)
+	components, build_errors = wt.build_send_components(view, body, header_raw, other, carousel, lto)
+	errors += lto_errors + build_errors
 	seen = {(e["field"], e["code"]) for e in errors}
 	errors += [
 		e for e in bridge._check_send_against_template(tpl, view, body, header_raw, other, copy_comps)
@@ -127,6 +129,8 @@ def send_problems(req: dict[str, Any], body: Any, header: Any, button: Any, caro
 			missing.append("header" if field.startswith("header") else field.replace("_params", ""))
 		elif code == "carousel_required":
 			missing.append("carousel")
+		elif code == "lto_expiry_required":
+			missing.append("limited_time_offer")
 		else:
 			invalid.append(msg or f"{field}: {code}")
 	dedupe = lambda xs: list(dict.fromkeys(xs))  # noqa: E731

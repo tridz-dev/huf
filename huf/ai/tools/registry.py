@@ -1,8 +1,10 @@
 import importlib
 import frappe
 from frappe import _
+from huf.ai.tools.support.registry_cleanup import remove_orphaned_tools
 from huf.ai.tools.support.scan_cache import _get_apps_to_scan, _update_cached_scans
 from huf.ai.transaction import commit_if_background
+from huf.ai.tools.http_operation import http_operation_allowed
 
 logger = frappe.logger("huf")
 
@@ -33,7 +35,8 @@ class PermissionAwareToolRegistry:
         "Delete Document", "Delete Multiple Documents",
         "Submit Document", "Cancel Document",
         "Set Value", "POST", "Run Agent",
-        "Attach File to Document", "Builder", "Send Email"
+        "Attach File to Document", "Builder", "Send Email",
+        "HTTP Operation",
     }
 
     @classmethod
@@ -50,6 +53,7 @@ class PermissionAwareToolRegistry:
 
                 if (
                     cls._can_use_tool(tool_doc, user)
+                    and http_operation_allowed(tool_doc)
                     and cls._allows_code_execution(tool_doc, agent_doc, user)
                     and cls._allows_ssh_execution(tool_doc, agent_doc, user)
                     and cls._allows_docker_execution(tool_doc, user)
@@ -131,15 +135,15 @@ class PermissionAwareToolRegistry:
 
     @classmethod
     def _allows_code_execution(cls, tool_doc, agent_doc, user: str) -> bool:
-        """Additional gate for tools of type 'Code Execution'.
+        """Gate for the Python code execution tool (matched by type, function_path or name).
 
-        A Code Execution tool is only returned when ALL of:
-          (a) the acting user holds the ``code_execution.run`` capability;
-          (b) the agent has ``allow_code_execution`` enabled;
-          (c) the agent references an Execution Profile that is not disabled.
-        Tools of any other type pass straight through this gate.
+        Requires the code_execution.run capability, agent opt-in and an enabled Execution Profile.
         """
-        if tool_doc.types != "Code Execution":
+        function_path = (getattr(tool_doc, "function_path", None) or "").strip()
+        tool_name = (getattr(tool_doc, "tool_name", None) or "").strip()
+        is_code_tool = tool_doc.types == "Code Execution" or tool_name == "run_python"
+        is_code_tool = is_code_tool or function_path == "huf.ai.tools.code_execution.run_python"
+        if not is_code_tool:
             return True
 
         from huf.permissions import has_capability
@@ -368,6 +372,7 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
     commit_if_background()
     # BATCH 2: Validate all functions first (before any DB operations)
     validated_tools = []
+    failed_tool_declarations = set()
     validation_cache = {}  # function_path -> bool
     
     for app, d in tools_to_process:
@@ -403,6 +408,7 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
             if validation_cache[func_path]:
                 validated_tools.append((app, d))
             else:
+                failed_tool_declarations.add((app, tool_name, func_path))
                 errors.append(f"App '{app}': Tool '{tool_name}': Function '{func_path}' is not callable")
         except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, AttributeError, TypeError) as e:
             errors.append(f"App '{app}': Error processing tool: {str(e)}")
@@ -464,6 +470,8 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
             }
             if d.get("required_roles"):
                 payload["required_roles"] = d["required_roles"]
+            if d.get("requires_confirmation"):
+                payload["requires_confirmation"] = 1
             
             if tool_name in existing_tools:
                 to_update.append((existing_tools[tool_name], payload))
@@ -502,23 +510,8 @@ def sync_discovered_tools(apps_to_scan=None, use_cache=True):
 
     # Only cleanup orphaned tools if scanning all apps (not incremental)
     if apps_to_scan is None:
-        try:
-            existing_tools = frappe.get_all(
-                "Agent Tool Function",
-                filters={"types": "App Provided"},
-                fields=["name", "tool_name"]
-            )
-            for t in existing_tools:
-                if t.tool_name not in valid_tool_names:
-                    try:
-                        frappe.delete_doc("Agent Tool Function", t.name, ignore_permissions=True, force=True)
-                    except Exception as e:
-                        errors.append(f"Failed to delete orphaned tool '{t.tool_name}': {str(e)}")
-                        logger.warning(f"Failed to delete orphaned tool '{t.tool_name}': {e!s}")
-        except Exception as e:
-            errors.append(f"Failed to cleanup orphaned tools: {str(e)}")
-            logger.warning(f"Failed to cleanup orphaned tools: {e!s}")
-    
+        errors.extend(remove_orphaned_tools(valid_tool_names, failed_tool_declarations, logger))
+
     # Log summary of errors if any
     if errors:
         logger.warning(

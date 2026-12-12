@@ -1,0 +1,33 @@
+import type { ComponentProps } from 'react';
+import { RunRowCost } from '@/components/cost/RunRowCost';
+import { DefinitionRow } from '@/components/executions/RunDetailParts';
+import type { DecisionTotals } from '@/services/decision/decisionApi';
+
+/** Decision token and cost rows for the run detail "Tokens & Cost" column. Hidden when the run made no paid decisions. */
+export function DecisionCostRows({ run }: { run: DecisionTotals }) {
+  if (typeof run.decision_cost !== 'number' || run.decision_cost <= 0) return null;
+  return (
+    <>
+      <DefinitionRow label="Decision input" value={(run.decision_input_tokens ?? 0).toLocaleString()} />
+      <DefinitionRow label="Decision output" value={(run.decision_output_tokens ?? 0).toLocaleString()} />
+      <DefinitionRow label="Decision cost" value={`$${run.decision_cost.toFixed(6)}`} />
+    </>
+  );
+}
+
+/** Cost cell for the runs table: the run's own cost, with a second line when decisions were made. */
+export function RunCostCell({ run }: { run: ComponentProps<typeof RunRowCost>['run'] & DecisionTotals }) {
+  const count = run.decision_call_count;
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="text-right font-mono text-xs tabular-nums text-steel">
+        <RunRowCost run={run} />
+      </div>
+      {typeof count === 'number' && count > 0 && (
+        <div className="text-right font-mono text-xs tabular-nums text-steel">
+          {count} decision{count !== 1 ? 's' : ''}, ${(run.decision_cost ?? 0).toFixed(6)}
+        </div>
+      )}
+    </div>
+  );
+}

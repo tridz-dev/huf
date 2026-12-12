@@ -24,6 +24,8 @@ application code fails loudly instead of silently corrupting a version's content
 """
 
 import json
+import threading
+import time
 
 import frappe
 from frappe import _
@@ -31,6 +33,7 @@ from frappe.model.document import Document
 from frappe.utils import now_datetime
 
 from huf.ai import system_records
+from huf.ai.procedure.approval_api import APPROVAL_MANAGER_ROLES
 from huf.ai.procedure.versioning import (
 	CONTENT_FIELDS,
 	FlowOnlyNodeError,
@@ -61,14 +64,32 @@ def get_permission_query_conditions(user=None):
 	return system_records.make_permission_query_conditions("Agent Procedure")(user)
 
 
-def _next_version(procedure_id: str) -> int:
+# Versions handed out by this worker but possibly not yet visible to other transactions:
+# (site, procedure_id) -> (version, monotonic expiry). Closes the in-process max+1 race; a
+# cross-process collision is still decided by the primary key (the loser gets DuplicateEntryError).
+_RESERVED_VERSIONS: dict[tuple, tuple[int, float]] = {}
+_RESERVATION_SECONDS = 60
+_VERSION_LOCK = threading.Lock()
+
+
+def _next_version(procedure_id: str, reserve: bool = True) -> int:
+	"""Next version number. ``reserve=False`` only peeks (no reservation), for callers that
+	predict the number without inserting."""
 	current_max = frappe.db.sql(
 		"select max(version) from `tabAgent Procedure` where procedure_id = %s",
 		(procedure_id,),
 	)
-	if current_max and current_max[0][0]:
-		return int(current_max[0][0]) + 1
-	return 1
+	highest = int(current_max[0][0]) if current_max and current_max[0][0] else 0
+	key = (getattr(frappe.local, "site", None), procedure_id)
+	now = time.monotonic()
+	with _VERSION_LOCK:
+		reserved = _RESERVED_VERSIONS.get(key)
+		if reserved and reserved[1] > now:
+			highest = max(highest, reserved[0])
+		version = highest + 1
+		if reserve:
+			_RESERVED_VERSIONS[key] = (version, now + _RESERVATION_SECONDS)
+	return version
 
 
 class AgentProcedure(Document):
@@ -87,6 +108,7 @@ class AgentProcedure(Document):
 		self.updated_at = now_datetime()
 
 		self._guard_content_immutability()
+		self._guard_approval_fields()
 		system_records.guard_flag_tamper(
 			self, message=_("Only System Managers can change an Agent Procedure's tier.")
 		)
@@ -148,6 +170,28 @@ class AgentProcedure(Document):
 		self.contains_writes = 1 if derived["contains_writes"] else 0
 		self.contains_code = 1 if derived["contains_code"] else 0
 		self.is_read_only = 1 if derived["is_read_only"] else 0
+
+	def _guard_approval_fields(self):
+		"""I8: only the approval API (ignore_permissions) or a manager may move approval state."""
+		if frappe.flags.in_install or frappe.flags.in_migrate or self.flags.ignore_permissions:
+			return
+		if set(frappe.get_roles()).intersection(APPROVAL_MANAGER_ROLES):
+			return
+
+		if self.is_new():
+			tampered = (self.approval_status or "Not Requested") != "Not Requested" or any(
+				self.get(f) for f in ("approval_note", "approved_by", "approved_at")
+			)
+		else:
+			tampered = any(
+				self.has_value_changed(f)
+				for f in ("approval_status", "approval_note", "approved_by", "approved_at")
+			)
+		if tampered:
+			frappe.throw(
+				_("Only System Managers or Huf Managers can change a Procedure's approval state."),
+				frappe.PermissionError,
+			)
 
 	def _guard_content_immutability(self):
 		"""Defence in depth (GT-14): block Document.save() from mutating an existing

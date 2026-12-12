@@ -17,6 +17,7 @@ from __future__ import annotations
 import frappe
 
 from huf.ai.flow.support.pii_mask import mask_pii
+from huf.ai.knowledge.api.safe_input import MAX_QUERY_CHARS
 from huf.ai.knowledge.retriever import knowledge_search
 from huf.ai.run_budget import AI_DISABLED, AIDisabled, RunBudgetExceeded, assert_ai_enabled
 
@@ -81,6 +82,7 @@ def exec_knowledge_search(node: dict, config: dict, context, run_ctx) -> dict:
 	query = context.resolve(config["query"])
 	if not isinstance(query, str) or not query.strip():
 		return _failed("The search text is empty. Check the value this step searches for.")
+	query = query[:MAX_QUERY_CHARS]  # longer text is cut, as for the agent tool
 	filters = context.resolve(config["filters"]) if "filters" in config else None
 	if filters is not None and not isinstance(filters, dict):
 		return _failed("Set the search filters as field and value pairs.")
@@ -91,3 +93,109 @@ def exec_knowledge_search(node: dict, config: dict, context, run_ctx) -> dict:
 	masked = mask_pii({"query": query, "passages": passages}, extra_fields=("query",))
 	result = masked if masked is not None else {"query": "[masked]", "passages_count": len(passages)}
 	return {"status": "success", "result": result, "output": output}
+
+
+# --- Visual ingestion pipeline (T02-PR22) -------------------------------------------------------------------
+# ``knowledge.stage.<name>`` steps are generated from the ingestion stage registry. The Flow is only an editor:
+# applying it writes the Knowledge Source's stage rows (see ``huf.ai.knowledge.pipeline.flow_compile``), and the
+# indexer never reads Flow. Running such a flow just passes data through.
+
+STAGE_PREFIX = "knowledge.stage."
+TRIGGER_INPUT_ADDED = "knowledge.trigger.input_added"
+_JSON_TYPES = {"string": "string", "integer": "integer", "number": "number", "boolean": "boolean", "object": "object", "array": "array"}
+
+
+def stage_config_json_schema(stage_cls) -> dict:
+	"""JSON Schema for a stage node's ``config`` from the stage's ``config_schema``, plus row-level settings."""
+	props: dict = {
+		"enabled": {"type": "boolean", "default": True, "description": "Turn the stage off without removing it."},
+		"on_error": {"enum": ["fail", "skip", "warn"], "default": "fail", "description": "What to do when this stage fails."},
+	}
+	required = []
+	for key, spec in (stage_cls.config_schema or {}).items():
+		prop = {"type": _JSON_TYPES.get(spec.get("type", "string"), "string")}
+		if "enum" in spec:
+			prop["enum"] = list(spec["enum"])
+		if "default" in spec:
+			prop["default"] = spec["default"]
+		props[key] = prop
+		if spec.get("required"):
+			required.append(key)
+	schema = {"type": "object", "properties": props, "additionalProperties": False}
+	if required:
+		schema["required"] = required
+	return schema
+
+
+def generated_node_types() -> dict:
+	"""``NodeType`` entries for the ingestion trigger and one step per registered stage."""
+	from huf.ai.flow.catalog.node_registry import NodeType
+	from huf.ai.knowledge.pipeline.registry import get_registry
+
+	handler = "huf.ai.flow.nodes.knowledge.stage_passthrough"
+	out = {
+		TRIGGER_INPUT_ADDED: NodeType(
+			type=TRIGGER_INPUT_ADDED, app="huf", label="Knowledge Input Added", category="Knowledge", icon="file-input",
+			description="Start of an ingestion pipeline: runs for each document added to a knowledge source.",
+			config_schema={"type": "object", "properties": {}, "additionalProperties": False}, handler=handler, routing="next", generated=True,
+		)
+	}
+	for name, cls in sorted(get_registry().items()):
+		type_id = STAGE_PREFIX + name
+		out[type_id] = NodeType(
+			type=type_id, app="huf", label=name.replace("_", " ").capitalize(), category="Knowledge", icon="workflow",
+			description=f"Ingestion stage ({cls.phase} phase).", config_schema=stage_config_json_schema(cls),
+			handler=handler, routing="next", generated=True,
+		)
+	return out
+
+
+def stage_passthrough(ctx) -> dict:
+	"""Ingestion steps are configuration; running the flow does nothing to documents."""
+	return {"status": "success", "output": {"note": "Ingestion stages run from the knowledge source, not from this flow."}}
+
+
+def _apply_guard(flow_id: str, knowledge_source: str) -> dict:
+	if not frappe.db.exists("Flow Definition", flow_id):
+		frappe.throw(frappe._("Flow not found"), frappe.DoesNotExistError)
+	if not frappe.db.exists("Knowledge Source", knowledge_source):
+		frappe.throw(frappe._("Knowledge source not found"), frappe.DoesNotExistError)
+	if not frappe.has_permission("Flow Definition", "read", doc=flow_id) or not frappe.has_permission(
+		"Knowledge Source", "write", doc=knowledge_source
+	):
+		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	import json
+
+	raw = frappe.db.get_value("Flow Definition", flow_id, "definition_json")
+	return json.loads(raw) if isinstance(raw, str) and raw else (raw or {})
+
+
+@frappe.whitelist()
+def preview_flow_stages(flow_id: str, knowledge_source: str) -> list[dict]:
+	"""The stage rows this flow would write; nothing is saved."""
+	from huf.ai.flow.app_scope.api_guards import guard_huf_only
+	from huf.ai.knowledge.pipeline.flow_compile import FlowCompileError, compile_flow_to_stage_rows
+
+	guard_huf_only()  # knowledge sources are Huf-wide, not part of any app's flows
+	graph = _apply_guard(flow_id, knowledge_source)
+	try:
+		return compile_flow_to_stage_rows(graph)
+	except FlowCompileError as exc:
+		frappe.throw(str(exc), frappe.ValidationError)
+
+
+@frappe.whitelist(methods=["POST"])
+def apply_flow_to_source(flow_id: str, knowledge_source: str) -> dict:
+	"""Replace the source's ingestion stages with the flow's chain (one-way). Needs write on the source."""
+	from huf.ai.flow.app_scope.api_guards import guard_huf_only
+
+	guard_huf_only()
+	if not frappe.has_permission("Knowledge Source", "write", knowledge_source):
+		frappe.throw(frappe._("Not permitted to edit this knowledge source"), frappe.PermissionError)
+	rows = preview_flow_stages(flow_id, knowledge_source)
+	doc = frappe.get_doc("Knowledge Source", knowledge_source)
+	doc.set("pipeline_stages", [])
+	for row in rows:
+		doc.append("pipeline_stages", row)
+	doc.save()
+	return {"knowledge_source": knowledge_source, "stages": [r["stage"] for r in rows], "pipeline_version": doc.pipeline_version}

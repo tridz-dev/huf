@@ -21,9 +21,15 @@ URL = fx.DEFAULT_SERVICE_URL
 
 
 def _fx_clean(self):
-	teams_auth._reset_cache()
-	yield
-	teams_auth._reset_cache()
+	# verify_bearer also reads/writes the JWKS in frappe.cache() (Redis). Each run mints a fresh signing key, so a
+	# JWKS left there by an earlier run or test module makes every positive case fail with bad_signature. Keep the
+	# redis layer out of these unit tests.
+	from unittest.mock import patch
+
+	with patch.object(teams_auth, "_cache_get", return_value=None), patch.object(teams_auth, "_cache_set"):
+		teams_auth._reset_cache()
+		yield
+		teams_auth._reset_cache()
 
 
 def verify(token, *, fetch=None, now=T, url=URL, app_id=fx.DEFAULT_APP_ID, header=None, **kw):

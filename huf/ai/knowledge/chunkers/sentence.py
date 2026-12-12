@@ -67,6 +67,7 @@ def _simple_chunk(
 	chunks = []
 	start = 0
 	chunk_index = 0
+	chunk_size = max(1, chunk_size)
 	
 	while start < len(text):
 		end = min(start + chunk_size, len(text))
@@ -89,8 +90,12 @@ def _simple_chunk(
 			))
 			chunk_index += 1
 		
-		start = end - chunk_overlap
-		if start >= len(text) - chunk_overlap:
+		next_start = end - chunk_overlap
+		if next_start <= start:
+			# An overlap this large (or a sentence break close to start) would not advance.
+			next_start = end
+		start = next_start
+		if end >= len(text):
 			break
 	
 	return chunks

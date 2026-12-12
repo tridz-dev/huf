@@ -64,6 +64,16 @@ def get_permission_query_conditions(user=None):
 
 class AgentProcedureBinding(Document):
 	def validate(self):
+		if (self.target_type or "Agent Procedure") == "Flow":
+			from huf.ai.flow.tool_exposure.binding_validation import validate_flow_binding
+
+			self.procedure = None
+			validate_flow_binding(self)
+			self._guard_single_enabled_per_procedure_id()
+			self._guard_per_agent_cap()
+			return
+		self.flow = None
+		self.flow_version = None
 		self._denormalize_from_procedure()
 		self._guard_read_only(self._procedure_snapshot)
 		self._guard_single_enabled_per_procedure_id()

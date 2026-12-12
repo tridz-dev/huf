@@ -15,6 +15,7 @@ from huf.ai.graph.procedure_binding import (
     get_bound_procedures_for_agent,
     _tool_name_for as _procedure_tool_name,
 )
+from huf.ai.decision.agent_surfaces.tool_selection import _apply_tool_search_decision, _apply_tool_selection_decision
 
 logger = frappe.logger("huf")
 
@@ -22,6 +23,8 @@ logger = frappe.logger("huf")
 # are not mixed into a "service"/provider_app group, they get their own named group so
 # the model can tell "run one of these procedures" apart from "call this atomic tool."
 PROCEDURE_GROUP_NAME = "Procedures"
+# Flows bound as tools (T05-PR6) get their own group for the same reason.
+FLOW_GROUP_NAME = "Flows"
 
 
 def _resolve_agent_doc(kwargs):
@@ -62,6 +65,21 @@ def _bound_procedures(agent):
     return get_bound_procedures_for_agent(agent_name)
 
 
+def _bound_flows(agent):
+    """Re-resolve the agent's bound, still-exposed, still-eligible flows at read time."""
+    try:
+        from huf.ai.flow.tool_exposure.flow_binding import get_bound_flows_for_agent
+
+        return get_bound_flows_for_agent(getattr(agent, "name", None))
+    except Exception as e:  # noqa: BLE001 - flow discovery never breaks tool discovery
+        logger.debug(f"lazy discovery: flow tools unavailable: {e!s}")
+        return []
+
+
+def _flow_description(bound) -> str:
+    return f"{bound.description} (Flow tool, binding {bound.binding_name})."
+
+
 def _procedure_description(bound) -> str:
     return (
         f"Run the '{bound.procedure_name}' procedure (deterministic, read-only). "
@@ -93,6 +111,10 @@ def handle_list_tool_groups(**kwargs):
     ``PROCEDURE_GROUP_NAME`` -- only the group name/summary/count, never the individual
     procedures' ``input_schema``, which is the entire point of lazy discovery: the full
     schema loads only via ``describe_tool_group``/``load_tools`` on demand.
+
+    Tool Selection decision (T4.02): after permission filtering, consults any Tool Selection
+    binding on the Agent in Shadow/Advise/Enforce mode. Enforce reranks/narrows the groups;
+    Advise appends a labelled hint; Off/Shadow/errors return the full list unchanged.
     """
     agent = _resolve_agent_doc(kwargs)
     if not agent:
@@ -127,11 +149,29 @@ def handle_list_tool_groups(**kwargs):
     if procedure_entry:
         result.append(procedure_entry)
 
+    bound_flows = _bound_flows(agent)
+    if bound_flows:
+        result.append({
+            "service": FLOW_GROUP_NAME,
+            "tool_count": len(bound_flows),
+            "summary": _flow_description(bound_flows[0]),
+        })
+
+    # Tool Selection decision binding (T4.02, PLAN.md §3.6)
+    decision = _apply_tool_selection_decision(agent, result, kwargs)
+    if decision:
+        result = decision
+
     return json.dumps(result)
 
 
 def handle_search_tools(query, limit=10, **kwargs):
-    """Search discoverable tools, filtered to what the calling agent is permitted to use."""
+    """Search discoverable tools, filtered to what the calling agent is permitted to use.
+
+    Tool Selection decision (T4.02): after permission filtering and search, consults any
+    Tool Selection binding on the Agent in Shadow/Advise/Enforce mode. Enforce reranks/narrows
+    the results; Advise appends a labelled hint; Off/Shadow/errors return the full list unchanged.
+    """
     agent = _resolve_agent_doc(kwargs)
     if not agent:
         return json.dumps([])
@@ -176,7 +216,7 @@ def handle_search_tools(query, limit=10, **kwargs):
                 "description": descriptor.get("description") or "",
             })
             if len(matches) >= limit:
-                return json.dumps(matches[:limit])
+                break
 
     if len(matches) < limit:
         query_lower = (query or "").lower()
@@ -192,7 +232,27 @@ def handle_search_tools(query, limit=10, **kwargs):
                 "description": _procedure_description(bound),
             })
 
-    return json.dumps(matches[:limit])
+    if len(matches) < limit:
+        query_lower = (query or "").lower()
+        for bound in _bound_flows(agent):
+            if len(matches) >= limit:
+                break
+            if query_lower and query_lower not in f"{bound.tool_name} {bound.flow} {bound.description}".lower():
+                continue
+            matches.append({
+                "tool_name": bound.tool_name,
+                "service": FLOW_GROUP_NAME,
+                "description": _flow_description(bound),
+            })
+
+    matches = matches[:limit]
+
+    # Tool Selection decision binding (T4.02, PLAN.md §3.6)
+    decision = _apply_tool_search_decision(agent, matches, kwargs)
+    if decision:
+        matches = decision
+
+    return json.dumps(matches)
 
 
 def handle_describe_tool_group(service, **kwargs):
@@ -211,6 +271,12 @@ def handle_describe_tool_group(service, **kwargs):
         return json.dumps([
             {"tool_name": _procedure_tool_name(bound), "description": _procedure_description(bound)}
             for bound in _bound_procedures(agent)
+        ])
+
+    if service == FLOW_GROUP_NAME:
+        return json.dumps([
+            {"tool_name": bound.tool_name, "description": _flow_description(bound)}
+            for bound in _bound_flows(agent)
         ])
 
     allowed_tools = PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user)
@@ -281,10 +347,12 @@ def handle_load_tools(tool_names, **kwargs):
     # agent, not because it appeared in some earlier discovery response.
     procedure_by_name = {_procedure_tool_name(bound): bound for bound in _bound_procedures(agent)}
 
+    flow_by_name = {bound.tool_name: bound for bound in _bound_flows(agent)}
+
     accepted_names = []
     rejected_names = []
     for name in tool_names:
-        is_known = name in allowed_by_name or name in procedure_by_name
+        is_known = name in allowed_by_name or name in procedure_by_name or name in flow_by_name
         if is_known and name not in accepted_names:
             accepted_names.append(name)
         elif not is_known:
@@ -313,11 +381,18 @@ def handle_load_tools(tool_names, **kwargs):
                 "description": tool_doc.description or "",
                 "parameters": parameters,
             })
-        else:
+        elif name in procedure_by_name:
             bound = procedure_by_name[name]
             accepted.append({
                 "tool_name": name,
                 "description": _procedure_description(bound),
+                "parameters": bound.input_schema,
+            })
+        else:
+            bound = flow_by_name[name]
+            accepted.append({
+                "tool_name": name,
+                "description": _flow_description(bound),
                 "parameters": bound.input_schema,
             })
 

@@ -21,6 +21,7 @@ import { toast } from '@/lib/toast';
 import { useNavigate } from 'react-router-dom';
 import { useFlowPermissions } from '@/hooks/flow/useFlowPermissions';
 import { FlowSettingsReadOnly } from './FlowSettingsReadOnly';
+import { FlowToolExposureSection } from './FlowToolExposureSection';
 import { getFlowConversionStatus, updateFlowAutoConvert } from '../../services/flowApi';
 import { listFlowCategories } from '../../services/flow/flowCardsApi';
 import { DELETE_FLOW_BUTTON, DELETE_FLOW_TITLE, deleteFlowMessage } from '../flow/list/DeleteFlowDialog';
@@ -308,6 +309,12 @@ export function FlowSettingsModal({ open, onClose }: FlowSettingsModalProps) {
                   </div>
                 </CollapsibleContent>
               </Collapsible>
+
+              {activeFlow && (
+                <div className="grid gap-2 border-t pt-4" data-testid="flow-settings-tool-exposure">
+                  <FlowToolExposureSection flowId={activeFlow.id} canEdit={canManage} />
+                </div>
+              )}
 
               {/* The embedded editor never deletes a flow: the host owns the list (docs/flow/BUILDER_EMBED.md). */}
               {!isEmbedPath() && (

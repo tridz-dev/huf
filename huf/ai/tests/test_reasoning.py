@@ -117,5 +117,30 @@ class TestReasoningLayer(unittest.TestCase):
         self.assertIsNone(res.fallback)
 
 
+class TestMergeThinkingBlockFragments(unittest.TestCase):
+    def test_text_fragments_and_signature_fold_into_one_block(self):
+        from huf.ai.reasoning import merge_thinking_block_fragments
+
+        frags = [
+            {"type": "thinking", "thinking": "The user ", "signature": None},
+            {"type": "thinking", "thinking": "wants refunds.", "signature": None},
+            {"type": "thinking", "thinking": "", "signature": "sig123"},
+        ]
+        self.assertEqual(
+            merge_thinking_block_fragments(frags),
+            [{"type": "thinking", "thinking": "The user wants refunds.", "signature": "sig123"}],
+        )
+
+    def test_empty_thinking_dropped_and_redacted_kept(self):
+        from huf.ai.reasoning import merge_thinking_block_fragments
+
+        frags = [
+            {"type": "thinking", "thinking": "", "signature": "only-sig"},
+            {"type": "redacted_thinking", "data": "abc"},
+        ]
+        self.assertEqual(merge_thinking_block_fragments(frags), [{"type": "redacted_thinking", "data": "abc"}])
+        self.assertEqual(merge_thinking_block_fragments(None), [])
+
+
 if __name__ == "__main__":
     unittest.main()

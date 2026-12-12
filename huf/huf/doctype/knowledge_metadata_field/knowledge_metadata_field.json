@@ -1,0 +1,29 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": ["fieldname", "label", "type", "allowed_values", "operators", "source", "required", "description"],
+ "fields": [
+  {"fieldname": "fieldname", "fieldtype": "Data", "in_list_view": 1, "label": "Field Name", "reqd": 1},
+  {"fieldname": "label", "fieldtype": "Data", "in_list_view": 1, "label": "Label"},
+  {"default": "string", "fieldname": "type", "fieldtype": "Select", "in_list_view": 1, "label": "Type", "options": "string\nnumber\ndate\nboolean\nenum", "reqd": 1},
+  {"fieldname": "allowed_values", "fieldtype": "Small Text", "label": "Allowed Values", "description": "One per line (enum fields only)."},
+  {"fieldname": "operators", "fieldtype": "Small Text", "label": "Operators", "description": "Comma separated. Empty uses the defaults for the type."},
+  {"default": "manual", "fieldname": "source", "fieldtype": "Select", "label": "Source", "options": "manual\nextracted\ndecision_tag"},
+  {"default": "0", "fieldname": "required", "fieldtype": "Check", "in_list_view": 1, "label": "Required"},
+  {"fieldname": "description", "fieldtype": "Small Text", "label": "Description"}
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Knowledge Metadata Field",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

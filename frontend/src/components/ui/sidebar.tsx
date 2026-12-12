@@ -325,10 +325,11 @@ SidebarRail.displayName = "SidebarRail"
 
 export const SidebarInset = React.forwardRef<
   HTMLDivElement,
-  React.ComponentProps<"main">
+  React.ComponentProps<"div">
 >(({ className, ...props }, ref) => {
+  // A div: the page's single <main> landmark lives in the layout.
   return (
-    <main
+    <div
       ref={ref}
       className={cn(
         "relative flex w-full flex-1 flex-col bg-paper",

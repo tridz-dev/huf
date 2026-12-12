@@ -1,0 +1,63 @@
+"""Run-context injection into tool args (and the harness marker that tracks it)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+	from huf.ai.tools.invocation import RunContext
+
+
+INJECTED_KEYS_MARKER = "_huf_injected_keys"
+
+
+def drop_injected_marker(args_dict: dict, handler) -> dict:
+	"""Remove the harness marker from args unless the handler is a CRUD handler.
+
+	Only ``huf.ai.handlers.crud`` reads the marker; every other **kwargs handler
+	(telegram validation, idempotency keys, local MCP forwarding) must never see it.
+	"""
+	import inspect
+
+	try:
+		target = inspect.unwrap(handler)  # follow functools.wraps chains
+	except ValueError:
+		target = handler
+	if INJECTED_KEYS_MARKER in args_dict and getattr(target, "__module__", "") != "huf.ai.handlers.crud":
+		args_dict = {k: v for k, v in args_dict.items() if k != INJECTED_KEYS_MARKER}
+	return args_dict
+
+
+def _merge_run_context(args_dict: dict, ctx: "RunContext") -> dict:
+	"""Inject run-context values into tool args without clobbering the
+	caller's own. Ported byte-for-byte from ``sdk_tools._merge_run_context``
+	including the blank-string-counts-as-absent semantics documented there
+	(a real production incident, not incidental -- see the seam audit's
+	"must be preserved byte-for-byte" list).
+	"""
+	huf_ctx = {
+		"conversation_id": ctx.conversation_id,
+		"agent_run_id": ctx.agent_run_id,
+		"agent_name": ctx.agent_name,
+	}
+	# The model must never supply the marker: always discard its value.
+	args_dict.pop(INJECTED_KEYS_MARKER, None)
+	injected = []
+	for key, value in huf_ctx.items():
+		if value is None:
+			continue
+		current = args_dict.get(key)
+		if current is None or (isinstance(current, str) and not current.strip()):
+			args_dict[key] = value
+			injected.append(key)
+
+	if ctx.call_id:
+		# Overwrite, as sdk_tools does: the model must not choose the id.
+		args_dict["call_id"] = ctx.call_id
+		injected.append("call_id")
+
+	if injected:
+		# Lets handlers tell harness-injected keys from model-supplied ones.
+		args_dict["_huf_injected_keys"] = injected
+
+	return args_dict

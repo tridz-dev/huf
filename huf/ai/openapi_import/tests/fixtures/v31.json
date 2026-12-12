@@ -1,0 +1,9 @@
+{"openapi":"3.1.0","info":{"title":"t","version":"1"},
+ "paths":{"/x":{"post":{"operationId":"op","requestBody":{"content":{"application/json":{"schema":{
+   "type":"object","required":["a"],"properties":{
+    "a":{"type":["string","null"]},
+    "b":{"anyOf":[{"type":"null"},{"type":"integer"}]},
+    "c":{"oneOf":[{"type":"string"},{"type":"integer"}],"description":"c"},
+    "d":{"allOf":[{"type":"object","properties":{"k":{"type":"string"}}},{"type":"object","properties":{"j":{"type":"number"}}}]},
+    "e":{"type":"array","items":{"type":"string"}}}}}}},
+   "responses":{"200":{"description":"ok"}}}}}}

@@ -1,0 +1,168 @@
+"""Test-run debugger (T05-PR10): snapshots, redaction, breakpoints, rewind, permissions. Needs a live site."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from huf.ai.flow import engine
+from huf.ai.flow.debug import breakpoints, inspector, runtime
+from huf.ai.flow.debug import api as debug_api
+from huf.testing.factories import make_user
+
+
+def _make_flow():
+	flow = frappe.get_doc(
+		{
+			"doctype": "Flow Definition",
+			"flow_id": f"_test-debug-{frappe.generate_hash(length=8)}",
+			"flow_name": "Debug Flow",
+			"status": "Draft",
+			"definition_json": json.dumps({"nodes": [{"id": "n1", "type": "output", "config": {}}]}),
+		}
+	)
+	flow.flags.ignore_validate = True
+	flow.insert(ignore_permissions=True)
+	return flow
+
+
+def _make_run(flow, run_mode="Test", status="Success", owner=None):
+	run = frappe.get_doc(
+		{
+			"doctype": "Agent Flow Run",
+			"flow_definition": flow.name,
+			"flow_id": flow.name,
+			"status": status,
+			"run_mode": run_mode,
+			"current_node_id": "n1",
+			"context_json": "{}",
+		}
+	)
+	run.insert(ignore_permissions=True)
+	if owner:
+		run.db_set("owner", owner)
+	return run
+
+
+class TestFlowDebugInspector(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.flow = _make_flow()
+		self.run = _make_run(self.flow)
+		self.ctx = json.dumps(
+			{"input": {"name": "a", "api_key": "sk-123", "nested": {"password": "pw"}}, "__node_outputs__": {"n0": {"x": 1}}}
+		)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		inspector.clear(self.run.name)
+		frappe.delete_doc("Agent Flow Run", self.run.name, ignore_permissions=True, force=True)
+		frappe.delete_doc("Flow Definition", self.flow.name, ignore_permissions=True, force=True)
+		frappe.db.commit()
+
+	def test_record_and_view_redacts_secrets(self):
+		self.assertEqual(inspector.record_step(self.run, "n1", self.ctx), 1)
+		shown = inspector.view(self.run.name, "n1")["variables"]
+		dumped = json.dumps(shown)
+		self.assertNotIn("sk-123", dumped)
+		self.assertNotIn('"pw"', dumped)
+		self.assertEqual(shown["steps"]["n0"]["x"], 1)
+
+	def test_real_run_is_never_recorded(self):
+		real = _make_run(self.flow, run_mode="Real")
+		try:
+			self.assertIsNone(inspector.record_step(real, "n1", self.ctx))
+			self.assertEqual(inspector.list_steps(real.name), [])
+		finally:
+			frappe.delete_doc("Agent Flow Run", real.name, ignore_permissions=True, force=True)
+
+	def test_oversized_snapshot_is_marker_only(self):
+		big = json.dumps({"input": "x" * (inspector.MAX_RAW_BYTES + 1)})
+		inspector.record_step(self.run, "n1", big)
+		self.assertTrue(inspector.list_steps(self.run.name)[0]["truncated"])
+		self.assertIsNone(inspector.raw_context(self.run.name, "n1"))
+
+	def test_view_is_size_bounded(self):
+		inspector.record_step(self.run, "n1", json.dumps({"input": "y" * 100_000, "small": 1}))
+		view = inspector.view(self.run.name, "n1")
+		self.assertTrue(view["cut"])
+		self.assertEqual(view["variables"]["small"], 1)
+
+	def test_step_count_is_bounded(self):
+		for i in range(inspector.MAX_STEPS + 5):
+			inspector.record_step(self.run, f"s{i}", "{}")
+		self.assertEqual(len(inspector.list_steps(self.run.name)), inspector.MAX_STEPS)
+
+	def test_missing_snapshot_raises(self):
+		with self.assertRaises(frappe.DoesNotExistError):
+			inspector.view(self.run.name, "nope")
+
+	def test_feature_flag_off(self):
+		frappe.conf.huf_flow_debug_enabled = 0
+		try:
+			self.assertIsNone(inspector.record_step(self.run, "n1", self.ctx))
+			with self.assertRaises(frappe.PermissionError):
+				debug_api.get_debug_steps(self.run.name)
+		finally:
+			del frappe.conf["huf_flow_debug_enabled"]
+
+	def test_breakpoints_per_user_and_toggle(self):
+		self.assertEqual(breakpoints.set_one(self.flow.name, "n1", True, user="a@x.com"), ["n1"])
+		self.assertEqual(breakpoints.get(self.flow.name, "b@x.com"), [])
+		self.assertEqual(breakpoints.set_one(self.flow.name, "n1", False, user="a@x.com"), [])
+
+	def test_breakpoint_parks_and_continue_runs_step(self):
+		breakpoints.set_one(self.flow.name, "n1", True, user=self.run.owner)
+		run = _make_run(self.flow, status="Running")
+		try:
+			from huf.ai.flow.runs import park
+
+			outcome = runtime.before_step(run, {"id": "n1"}, self.ctx, lambda: None)
+			self.assertTrue(outcome.is_paused)
+			self.assertEqual(run.status, park.WAIT_STATUS)
+			self.assertTrue(debug_api._stopped_at_breakpoint(run.name))
+			self.assertTrue(runtime.continue_run(run.name) is not None)
+		finally:
+			breakpoints.set_one(self.flow.name, "n1", False, user=self.run.owner)
+			frappe.delete_doc("Agent Flow Run", run.name, ignore_permissions=True, force=True)
+
+	def test_rewind_resets_cursor_and_context(self):
+		inspector.record_step(self.run, "n1", self.ctx)
+		with patch("frappe.enqueue") as enqueue:  # no worker in a test
+			runtime.rewind(self.run.name, "n1")
+		enqueue.assert_called_once()
+		row = frappe.db.get_value("Agent Flow Run", self.run.name, ["status", "current_node_id", "context_json"], as_dict=True)
+		self.assertEqual(row.status, "Running")
+		self.assertEqual(json.loads(row.context_json)["input"]["name"], "a")
+
+	def test_rewind_refuses_running_run_and_missing_snapshot(self):
+		with self.assertRaises(frappe.ValidationError):
+			runtime.rewind(self.run.name, "n1")
+		inspector.record_step(self.run, "n1", self.ctx)
+		self.run.db_set("status", "Running")
+		with self.assertRaises(frappe.ValidationError):
+			runtime.rewind(self.run.name, "n1")
+
+	def test_api_requires_ownership_and_test_mode(self):
+		inspector.record_step(self.run, "n1", self.ctx)
+		self.assertEqual(len(debug_api.get_debug_steps(self.run.name)), 1)
+		other = make_user(roles=["Huf Manager"]) if "roles" in make_user.__code__.co_varnames else make_user()
+		frappe.set_user(other if isinstance(other, str) else other.name)
+		with self.assertRaises(frappe.PermissionError):
+			debug_api.get_debug_snapshot(self.run.name, "n1")
+		frappe.set_user("Administrator")
+		real = _make_run(self.flow, run_mode="Real")
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				debug_api.get_debug_steps(real.name)
+		finally:
+			frappe.delete_doc("Agent Flow Run", real.name, ignore_permissions=True, force=True)
+
+	def test_engine_hook_noop_for_real_run(self):
+		real = _make_run(self.flow, run_mode="Real", status="Running")
+		try:
+			self.assertIsNone(engine._debug_before_step(real, {"id": "n1"}, None))
+			self.assertEqual(inspector.list_steps(real.name), [])
+		finally:
+			frappe.delete_doc("Agent Flow Run", real.name, ignore_permissions=True, force=True)

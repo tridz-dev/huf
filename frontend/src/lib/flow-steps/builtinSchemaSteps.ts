@@ -48,6 +48,27 @@ export const BUILTIN_SCHEMA_STEPS: AppNodeType[] = [
       },
     },
   },
+  {
+    type: 'llm.extract',
+    label: 'Extract data',
+    category: 'agent',
+    icon: 'Sparkles',
+    description: 'Extract structured fields from text using an AI model and JSON Schema.',
+    app: HUF_APP,
+    config_schema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: { type: 'string', title: 'Text to extract from', description: 'The text or data reference to extract fields from.', 'x-huf-widget': 'data-ref' },
+        fields: { type: 'array', title: 'Fields to extract', description: 'List of {name, type, description, required} objects. Leave empty if using a raw schema.' },
+        schema: { type: 'object', title: 'JSON Schema (advanced)', description: 'Raw JSON Schema object (mutually exclusive with Fields).' },
+        model: { type: 'string', title: 'AI Model', description: 'Optional AI Model name; leave empty for the default model.' },
+        instructions: { type: 'string', title: 'Instructions', description: 'Optional extraction instructions for the model.', 'x-huf-widget': 'data-ref' },
+        temperature: { type: 'number', title: 'Temperature', description: 'Sampling temperature (0 to 2). Leave empty for 0.' },
+        strict: { type: 'boolean', title: 'Strict schema', description: 'Require strict JSON Schema adherence when supported.' },
+      },
+    },
+  },
 ];
 
 export const builtinSchemaStep = (type: unknown): AppNodeType | undefined =>

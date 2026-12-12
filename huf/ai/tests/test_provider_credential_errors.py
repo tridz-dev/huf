@@ -2,6 +2,7 @@
 
 import json
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 import httpx
 from frappe.tests import IntegrationTestCase
@@ -31,7 +32,7 @@ REJECT_TAIL = "Reconnect Gmail in Integrations."
 
 def _post_router(token_resp, api_resp):
 	"""httpx.post is one global: answer the token URL and the API URL separately."""
-	return lambda url, *a, **k: token_resp if "oauth2.googleapis.com" in url else api_resp
+	return lambda url, *a, **k: token_resp if urlparse(url).hostname == "oauth2.googleapis.com" else api_resp
 
 
 def _fake_credential(values):
@@ -47,7 +48,7 @@ class TestGmailCredentialErrors(IntegrationTestCase):
 			patch("huf.ai.tools.gmail.update_last_error"), \
 			patch("httpx.post", side_effect=_post_router(token_resp, api_resp)) as post:
 			out = json.loads(gmail.handle_send_email(**args))
-			api_post = MagicMock(call_count=sum(1 for c in post.call_args_list if "gmail.googleapis.com" in c[0][0]))
+			api_post = MagicMock(call_count=sum(1 for c in post.call_args_list if urlparse(c[0][0]).hostname == "gmail.googleapis.com"))
 			api_post.assert_not_called = lambda: self.assertEqual(api_post.call_count, 0)
 			api_post.assert_called_once = lambda: self.assertEqual(api_post.call_count, 1)
 			return out, api_post

@@ -135,7 +135,7 @@ critical browser flows, security gates.
 - **`deploy-huf.yml`** (37 lines total): triggers on `push: branches: [pre-develop, develop]`
   (lines 3-10). Its only job, `deploy` (lines 13-37), does two things: configure
   SSH (lines 17-27), then SSH into a fixed host and run
-  `/home/ubuntu/deploy-huf.sh '${GITHUB_REF_NAME}' '${GITHUB_SHA}'` (lines
+  the deploy script on the server (passing the ref name and commit SHA) (lines
   29-37). **There is no `needs:`, no `workflow_run` trigger on another
   workflow's success, and no test/build step in this file at all.** It deploys
   unconditionally on every push to `develop`/`pre-develop`, independent of

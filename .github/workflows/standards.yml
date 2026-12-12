@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels that pull request's older runs. Runs for pushes to
+# develop and pre-develop get their own group per commit, so none of them is ever cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   standards:
     name: Standards · guards
@@ -17,8 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pytest
-        run: python3 -m pip install pytest
+      - name: Install pytest, ruff and PyYAML
+        run: python3 -m pip install pytest "ruff==0.8.6" "pyyaml==6.0.2"
       - name: Guard script tests
         run: python3 -m pytest scripts/tests -q
       - name: Run standards guards

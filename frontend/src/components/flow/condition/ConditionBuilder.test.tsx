@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FlowNode } from '@/types/flow.types';
@@ -14,10 +14,12 @@ const trigger = {
 const model = buildPickerModel([trigger], [], 'check', null);
 
 vi.mock('../data/useDataCatalog', () => ({ useDataCatalog: () => ({ model, loading: false, refresh: () => {} }), invalidateDataCatalog: () => {} }));
+vi.mock('../data/DataPicker', () => ({ DataPicker: () => <input aria-label="Filter data" /> }));
 vi.mock('@/contexts/FlowContext', () => ({ useFlowContext: () => ({ activeFlow: null, updateNodeData: () => {} }) }));
 vi.mock('@/lib/ui/responsive', () => ({ useViewport: () => ({ isPhone: false }) }));
 
 import { ConditionBuilder } from './ConditionBuilder';
+import { DataPickPopover } from './DataPickPopover';
 
 afterEach(cleanup);
 
@@ -32,6 +34,22 @@ function Host({ initial, onText, disabled }: { initial: string; onText: (t: stri
 }
 
 const RULES = "number(input['amount']) > 100 and input['status'] == 'Paid'";
+
+it('returns keyboard focus to the data picker trigger after Escape', async () => {
+  render(
+    <DataPickPopover model={model} loading={false} refresh={vi.fn()} onPick={vi.fn()}>
+      <button type="button">Choose data to check</button>
+    </DataPickPopover>,
+  );
+  const button = screen.getByRole('button', { name: 'Choose data to check' });
+  button.focus();
+  fireEvent.click(button);
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(button).toHaveFocus());
+});
 
 describe('ConditionBuilder', () => {
   it('shows each rule from the text, with the sentence', () => {

@@ -237,7 +237,7 @@ export function ToolsTab({
                 disabled={mcpLoading}
               >
                 <Plus className="w-4 h-4 mr-2" />
-                Connect MCP server
+                Connect a tool server
               </Button>
             </div>
           </div>
@@ -261,7 +261,7 @@ export function ToolsTab({
                   onClick={() => handleMCPAction('add')}
                 >
                   <Plus className="w-4 h-4 mr-2" />
-                  Connect MCP server
+                  Connect a tool server
                 </Button>
               </div>
             </div>

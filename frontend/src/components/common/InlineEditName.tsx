@@ -14,6 +14,8 @@ interface InlineEditNameProps {
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  /** Render the name as a plain span when an ancestor (e.g. PageFrame) already supplies the h1. */
+  nested?: boolean;
 }
 
 export function InlineEditName({
@@ -24,6 +26,7 @@ export function InlineEditName({
   placeholder,
   className,
   disabled,
+  nested,
 }: InlineEditNameProps) {
   const [isEditing, setIsEditing] = React.useState(false);
   const snapshotRef = React.useRef(value);
@@ -98,9 +101,11 @@ export function InlineEditName({
 
   return (
     <div className={cn('inline-flex items-center gap-2 max-w-md min-w-0', className)}>
-      <h1 className="font-display text-title text-ink min-w-0 max-w-full truncate">
-        {value || placeholder}
-      </h1>
+      {React.createElement(
+        nested ? 'span' : 'h1',
+        { className: 'font-display text-title text-ink min-w-0 max-w-full truncate', title: value || undefined },
+        value || placeholder,
+      )}
       {editButton}
     </div>
   );

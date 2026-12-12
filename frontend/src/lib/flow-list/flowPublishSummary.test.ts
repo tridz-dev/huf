@@ -8,7 +8,7 @@ describe('publish summary wording', () => {
     const s = startSummary({ type: 'webhook' }, 'flow-1', ORIGIN);
     expect(s.kind).toBe('webhook');
     expect(s.text).toBe('when a request hits this address');
-    expect(s.url?.startsWith(ORIGIN)).toBe(true);
+    expect(new URL(s.url ?? '').origin).toBe(ORIGIN);
     expect(s.url).toContain('flow_webhook_clean?flow_id=flow-1');
   });
   it('says when a schedule runs', () => {

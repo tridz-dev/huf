@@ -98,6 +98,17 @@ def check_dir_caps(path: str, max_bytes: int, max_files: int = MAX_SHARED_DIR_FI
 	return total_bytes, file_count
 
 
+def hash_file(path: str) -> tuple[int, str]:
+	"""Return ``(size, sha256)`` of a file, streamed in 1 MiB chunks."""
+	digest = hashlib.sha256()
+	size = 0
+	with open(path, "rb") as fh:
+		for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+			size += len(chunk)
+			digest.update(chunk)
+	return size, digest.hexdigest()
+
+
 def snapshot_dir(path: str) -> dict:
 	"""Return ``{name: (size, sha256)}`` for the workspace's regular files.
 
@@ -113,13 +124,7 @@ def snapshot_dir(path: str) -> dict:
 		if not entry.is_file(follow_symlinks=False):
 			continue
 		full = os.path.join(path, entry.name)
-		digest = hashlib.sha256()
-		size = 0
-		with open(full, "rb") as fh:
-			for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-				size += len(chunk)
-				digest.update(chunk)
-		snapshot[entry.name] = (size, digest.hexdigest())
+		snapshot[entry.name] = hash_file(full)
 	return snapshot
 
 

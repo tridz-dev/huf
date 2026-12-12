@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "autoname": "format:OAI-{#####}",
+ "creation": "2026-12-02 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title", "source_type", "source_url", "status", "column_break_a", "service", "base_url",
+  "auth_profile", "section_spec", "spec_hash", "spec_version", "snapshot", "section_tools", "created_tools"
+ ],
+ "fields": [
+  {"fieldname": "title", "fieldtype": "Data", "in_list_view": 1, "label": "Title", "reqd": 1},
+  {"default": "Paste", "fieldname": "source_type", "fieldtype": "Select", "in_list_view": 1, "label": "Source Type", "options": "URL\nUpload\nPaste", "reqd": 1},
+  {"depends_on": "eval:doc.source_type=='URL'", "fieldname": "source_url", "fieldtype": "Data", "label": "Source URL"},
+  {"default": "Draft", "fieldname": "status", "fieldtype": "Select", "in_list_view": 1, "label": "Status", "options": "Draft\nImported\nUpdate Pending", "read_only": 1},
+  {"fieldname": "column_break_a", "fieldtype": "Column Break"},
+  {"description": "Prefix for generated tool names (<service>__<operation>).", "fieldname": "service", "fieldtype": "Data", "label": "Service", "reqd": 1},
+  {"description": "The server the imported tools call. Chosen explicitly; never taken from the spec unprompted.", "fieldname": "base_url", "fieldtype": "Data", "label": "Base URL", "reqd": 1},
+  {"fieldname": "auth_profile", "fieldtype": "Link", "label": "Auth Profile", "options": "HTTP Auth Profile"},
+  {"fieldname": "section_spec", "fieldtype": "Section Break", "label": "Spec"},
+  {"fieldname": "spec_hash", "fieldtype": "Data", "label": "Spec SHA-256", "read_only": 1},
+  {"fieldname": "spec_version", "fieldtype": "Data", "label": "Spec Version", "read_only": 1},
+  {"description": "Normalized operation signatures. Never contains secrets.", "fieldname": "snapshot", "fieldtype": "Long Text", "label": "Snapshot", "read_only": 1},
+  {"fieldname": "section_tools", "fieldtype": "Section Break", "label": "Tools"},
+  {"fieldname": "created_tools", "fieldtype": "Table", "label": "Created Tools", "options": "OpenAPI Import Tool"}
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-02 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "OpenAPI Import",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "System Manager", "share": 1, "write": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

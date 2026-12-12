@@ -42,22 +42,9 @@ from huf.permissions import has_capability
 
 KEY_PREFIX = "huf_sk_"
 
-# V1 scope catalogue. Deliberately a small, hand-curated subset of the
-# internal Huf capability catalogue (see huf/permissions.py) -- API keys
-# must never expose the full internal capability surface.
-ALLOWED_SCOPES = frozenset(
-	[
-		"agents:read",
-		"agents:run",
-		"conversations:read",
-		"conversations:write",
-		"files:read",
-		"files:write",
-		"voice:use",
-		"ocr:use",
-		"channels:reply",
-	]
-)
+# V1 scope catalogue: single source of truth lives in huf.api.v1.scopes.
+# Re-exported here so existing imports keep working.
+from huf.api.v1.scopes import ALLOWED_SCOPES  # noqa: E402
 
 AGENT_RESTRICTION_MODES = frozenset(["all", "selected"])
 
@@ -153,7 +140,7 @@ def verify_key(raw_key: str) -> "HufAPIKey | None":
 	no need to scan every row) and then re-confirms the match with a
 	constant-time comparison, so no timing signal about "how much of the
 	hash matched" ever leaks. Returns `None` (never raises) for any
-	invalid, revoked, or expired key so callers can treat "not
+	invalid, revoked, or expired key, or one whose owner is disabled, so callers can treat "not
 	authenticated" uniformly. On success, updates `last_used_at` and
 	returns the doc.
 	"""
@@ -177,8 +164,25 @@ def verify_key(raw_key: str) -> "HufAPIKey | None":
 	if doc.expires_at and frappe.utils.now_datetime() > frappe.utils.get_datetime(doc.expires_at):
 		return None
 
-	doc.db_set("last_used_at", now_datetime(), update_modified=False)
+	# A disabled owner must not keep working through a key it created (the OAuth path checks the same).
+	# Checked before the use is recorded, so a refused key leaves no trace as a successful one.
+	if not frappe.db.get_value("User", doc.owner, "enabled"):
+		return None
+
+	_touch_last_used(doc)
 	return doc
+
+
+def _touch_last_used(doc) -> None:
+	"""Record the use time. Best effort: concurrent requests with one key all write this row, and
+	``doc.db_set`` re-reads it ``FOR UPDATE`` after the request's snapshot began, so under MariaDB
+	snapshot isolation all but one request failed with error 1020 (an HTTP 500 for the client)."""
+	now = now_datetime()
+	try:
+		frappe.db.set_value("Huf API Key", doc.name, "last_used_at", now, update_modified=False)
+	except frappe.QueryDeadlockError:
+		return  # another request just recorded a use of this key
+	doc.last_used_at = now
 
 
 def _require_manage_capability() -> None:

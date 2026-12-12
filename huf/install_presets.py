@@ -40,6 +40,7 @@ def create_default_execution_profiles():
 	profiles = [
 		{
 			"profile_name": "Restricted",
+			"isolation_tier": "Restricted",
 			"approval_mode": "Ask Every Time",
 			"is_builtin": 1,
 			"filesystem_policy": "Scratch Only",
@@ -50,6 +51,7 @@ def create_default_execution_profiles():
 		},
 		{
 			"profile_name": "Trusted",
+			"isolation_tier": "Trusted",
 			"approval_mode": "Auto Approve",
 			"is_builtin": 1,
 			"filesystem_policy": "Scratch Only",
@@ -62,6 +64,7 @@ def create_default_execution_profiles():
 			# The profile an "Execute code" Flow step starts with: runs on its own (nobody has to
 			# approve each run), a private scratch folder, no network, small fixed limits.
 			"profile_name": "Flow Scratch",
+			"isolation_tier": "Restricted",
 			"approval_mode": "Auto Approve",
 			"is_builtin": 1,
 			"filesystem_policy": "Scratch Only",
@@ -72,6 +75,7 @@ def create_default_execution_profiles():
 		},
 		{
 			"profile_name": "Blocked",
+			"isolation_tier": "Restricted",
 			"approval_mode": "Never Allow",
 			"is_builtin": 1,
 			"filesystem_policy": "None",
@@ -83,6 +87,11 @@ def create_default_execution_profiles():
 	]
 	for profile in profiles:
 		if frappe.db.exists("Execution Profile", profile["profile_name"]):
+			# Existing sites: only fill a missing tier, never overwrite an operator choice.
+			if not frappe.db.get_value("Execution Profile", profile["profile_name"], "isolation_tier"):
+				frappe.db.set_value(
+					"Execution Profile", profile["profile_name"], "isolation_tier", profile["isolation_tier"]
+				)
 			continue
 		try:
 			doc = frappe.new_doc("Execution Profile")
@@ -94,3 +103,25 @@ def create_default_execution_profiles():
 			)
 
 	frappe.db.commit()
+
+
+def seed_decision_defaults():
+	"""Seed the disabled Decision Runtime defaults; a failure is logged, never fatal."""
+	try:
+		from huf.patches.v1.seed_decision_system_one import seed_decision_system_one
+
+		seed_decision_system_one()
+	except Exception:
+		frappe.log_error(
+			title="seed_decision_system_one failed during after_install",
+			message=frappe.get_traceback(),
+		)
+	try:
+		from huf.ai.decision.seeds.loader import seed_demo_content
+
+		seed_demo_content()
+	except Exception:
+		frappe.log_error(
+			title="seed_demo_content failed during after_install",
+			message=frappe.get_traceback(),
+		)

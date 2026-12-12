@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { getDocTypes } from '@/services/agentApi';
+import { getAutomationReferenceDocTypes } from '@/services/automation/triggerMetadataApi';
 import { TriggerFieldsRenderer } from './TriggerFieldsRenderer';
 import { TriggerDocEventExtras } from './TriggerDocEventExtras';
 import { AppEventPicker } from './AppEventPicker';
@@ -72,12 +72,18 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
   const disabled = !permissions.canEdit;
 
   useEffect(() => {
-    if (trigger.trigger_type !== 'Doc Event') return;
+    if (trigger.trigger_type !== 'Doc Event' || disabled) {
+      setLoadingDocTypes(false);
+      return;
+    }
     let cancelled = false;
     setLoadingDocTypes(true);
-    getDocTypes()
+    getAutomationReferenceDocTypes()
       .then((result) => {
         if (!cancelled) setDocTypes(result || []);
+      })
+      .catch(() => {
+        if (!cancelled) setDocTypes([]);
       })
       .finally(() => {
         if (!cancelled) setLoadingDocTypes(false);
@@ -85,7 +91,7 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
     return () => {
       cancelled = true;
     };
-  }, [trigger.trigger_type]);
+  }, [trigger.trigger_type, disabled]);
 
   const handleFieldChange = (field: string, value: string | number | undefined) => {
     onChange({ [field]: value } as Partial<EditableAutomationTrigger>);
@@ -230,6 +236,23 @@ export function TriggerEditor({ trigger, onChange, permissions, automationStatus
               An external service calls this URL (GET or POST) to run this automation.
             </p>
           </div>
+
+          {trigger.webhook_slug && (
+            <dl className="grid grid-cols-3 gap-2 text-sm" data-testid="webhook-settings">
+              <div>
+                <dt className="text-xs text-steel-soft">Methods</dt>
+                <dd>{trigger.allowed_methods || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-steel-soft">Auth mode</dt>
+                <dd>{trigger.auth_mode || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-steel-soft">Response mode</dt>
+                <dd>{trigger.response_mode || 'Not set'}</dd>
+              </div>
+            </dl>
+          )}
 
           {trigger.webhook_slug && (
             <div className="space-y-1.5">

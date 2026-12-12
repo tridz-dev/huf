@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import frappe
+from frappe import _
 
 from huf.ai.knowledge.extractors import TextExtractor
 from huf.ai.transaction import commit_if_background
@@ -98,7 +99,7 @@ def _resolve_file_doc(file_id: str | None = None, file_url: str | None = None):
             return frappe.get_doc("File", file_id)
         except frappe.DoesNotExistError:
             raise ValueError(f"File document '{file_id}' not found")
-        except (frappe.DoesNotExistError, frappe.DataError) as e:
+        except frappe.DataError as e:
             raise ValueError(f"Error loading File '{file_id}': {e}")
 
     if file_url:
@@ -213,7 +214,7 @@ def _determine_strategy(mime_type: str, ext: str, provider_name: str) -> str:
 
     if _is_pdf(mime_type, ext):
         # Providers with strong multimodal PDF support via vision (or via pypdfium2)
-        if provider in {"google", "gemini", "vertex_ai", "anthropic", "openai"}:
+        if provider in {"google", "gemini", "vertex_ai", "anthropic", "openai", "openrouter"}:
             return "vision"
         # Providers with a standard LiteLLM OCR endpoint
         if provider in {"mistral", "azure"}:
@@ -252,6 +253,7 @@ def _default_model(provider_name: str, strategy: str) -> str | None:
             "gemini": "gemini/gemini-flash-latest",
             "vertex_ai": "vertex_ai/gemini-3.8-flash",
             "anthropic": "claude-haiku-5-5",
+            "openrouter": "openrouter/google/gemini-2.5-flash",
         }.get(provider)
 
     return None
@@ -379,8 +381,15 @@ async def _process_with_vision_model(
     api_key: str,
     mime_type: str,
     file_name: str | None = None,
+    page_index: int | None = None,
+    transcribe: bool = False,
 ) -> ExtractionResult:
-    """Process image/PDF using a vision-capable LLM via LiteLLM."""
+    """Process image/PDF using a vision-capable LLM via LiteLLM.
+
+    ``page_index`` (0-based, PDFs only) renders just that page and reports the
+    result under that index. ``transcribe`` asks for a bare transcription
+    (no description, no preamble) for knowledge ingestion.
+    """
     from huf.ai.providers.litellm import _litellm_completion_with_retry
 
     file_size = os.path.getsize(file_path)
@@ -405,6 +414,13 @@ async def _process_with_vision_model(
             "2. If it is an image, photograph, or diagram, provide a detailed description and explanation of its contents. "
             "Do not omit any information."
         )
+        if transcribe:
+            prompt_text = (
+                f"Transcribe all text in the attached file '{file_name or os.path.basename(file_path)}' exactly as written, "
+                "in reading order, including table cells and form fields. "
+                "Output ONLY the transcribed text: no introduction, no commentary, no markdown formatting, no code fences. "
+                "If there is no text, describe the content in one plain sentence."
+            )
 
         content_list = [{"type": "text", "text": prompt_text}]
 
@@ -412,21 +428,23 @@ async def _process_with_vision_model(
             # Native base64 PDF support is inconsistent across providers.
             # We universally render the PDF pages as images to ensure perfect extraction.
             try:
-                import pypdfium2 as pdfium
-                import io
+                if page_index is not None:
+                    import io
 
-                pdf = pdfium.PdfDocument(file_path)
-                for i in range(min(len(pdf), 15)):  # Limit to 15 pages for safety
-                    page = pdf[i]
+                    import pypdfium2 as pdfium
+
+                    pdf = pdfium.PdfDocument(file_path)
+                    page = pdf[page_index]
                     bitmap = page.render(scale=2)  # ~144 DPI
-                    pil_image = bitmap.to_pil()
                     buffer = io.BytesIO()
-                    pil_image.save(buffer, format="JPEG", quality=85)
+                    bitmap.to_pil().save(buffer, format="JPEG", quality=85)
                     b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
                     content_list.append({
-                        "type": "image_url", 
+                        "type": "image_url",
                         "image_url": {"url": f"data:image/jpeg;base64,{b64}"}
                     })
+                else:
+                    content_list.extend(pdf_pages_as_image_parts(file_path))
             except ImportError:
                 # Fallback if pypdfium2 somehow isn't available
                 with open(file_path, "rb") as f:
@@ -462,7 +480,7 @@ async def _process_with_vision_model(
         return ExtractionResult(
             success=True,
             text=extracted_text,
-            pages=[{"index": 0, "text": extracted_text}],
+            pages=[{"index": page_index or 0, "text": extracted_text}],
             strategy="vision",
             model=model,
             file_name=file_name or os.path.basename(file_path),
@@ -503,25 +521,30 @@ async def extract_document(
     create_message: bool = True,
     conversation_id: str | None = None,
     agent_run_id: str | None = None,
+    force_local: bool = False,
+    force_refresh: bool = False,
 ) -> ExtractionResult:
     """
     Extract text from any document/image.
 
     This is the main entry point used by handle_ocr_document in sdk_tools.py.
     """
-    # An explicit model that is a known AI Model uses ITS provider's key and
-    # LiteLLM normalisation, not the agent's chat provider.
-    from huf.ai.handlers.media import _resolve_model_provider
+    api_key = provider_link = resolved_model = None
+    provider_name = ""
+    if agent_doc:
+        # An explicit AI Model uses ITS provider's key and LiteLLM normalisation.
+        from huf.ai.handlers.media import _resolve_model_provider
+        try:
+            provider_link, provider_doc, api_key, resolved_model = _resolve_model_provider(
+                model or "", agent_doc.provider, "OCR"
+            )
+        except ValueError as exc:
+            return ExtractionResult(success=False, error=str(exc))
+        provider_name = (provider_doc.provider_name or "").lower()
+    else:
+        force_local = True  # no agent context (background job)
 
-    try:
-        provider_link, provider_doc, api_key, resolved_model = _resolve_model_provider(
-            model or "", agent_doc.provider, "OCR"
-        )
-    except ValueError as exc:
-        return ExtractionResult(success=False, error=str(exc))
-
-    # Resolve file
-    try:
+    try:  # resolve file
         file_doc = _resolve_file_doc(file_id=file_id, file_url=file_url)
     except Exception as e:
         return ExtractionResult(success=False, error=str(e))
@@ -553,8 +576,8 @@ async def extract_document(
                 file_id=file_doc.name,
                 file_name=file_doc.file_name,
             )
-    except (OSError, frappe.DoesNotExistError, frappe.ValidationError, AttributeError):  # path resolution fallback
-        pass
+    except (OSError, frappe.DoesNotExistError, frappe.ValidationError, AttributeError) as e:
+        _log_error(f"Path check incomplete for '{file_doc.file_name}': {e}", "OCR Path Safety")
 
     if not os.path.exists(file_path):
         return ExtractionResult(
@@ -582,8 +605,14 @@ async def extract_document(
     file_name = file_doc.file_name or os.path.basename(file_path)
     content_hash = _file_hash(file_path)
 
-    provider_name = (provider_doc.provider_name or "").lower()
-    strategy = _determine_strategy(mime_type, ext, provider_name)
+    if not force_refresh:
+        if cached_result := read_file_cache(file_doc, content_hash):
+            return cached_result
+
+    if force_local:
+        strategy = forced_local_strategy(mime_type, ext)
+    else:
+        strategy = _determine_strategy(mime_type, ext, provider_name)
 
     # Resolve model
     ocr_model = resolved_model if model else None
@@ -593,7 +622,7 @@ async def extract_document(
         return ExtractionResult(
             success=False,
             error=(
-                f"No default model for provider '{provider_doc.provider_name}' "
+                f"No default model for provider '{provider_name}' "
                 f"with strategy '{strategy}'. Provide a model parameter."
             ),
             file_id=file_doc.name,
@@ -613,6 +642,10 @@ async def extract_document(
     # Strategy: local PDF extraction
     elif strategy == "local_pdf":
         result = _extract_local(file_path, "application/pdf")
+
+    # Strategy: local OCR (RapidOCR for PDFs/Images)
+    elif strategy == "local_ocr":
+        result = local_ocr_result(file_path, file_name)
 
     # Strategy: OCR endpoint
     elif strategy == "ocr":
@@ -635,15 +668,14 @@ async def extract_document(
             file_hash=content_hash,
         )
 
-    # Fallback chain for PDFs: if the standard LiteLLM OCR endpoint failed,
-    # fall back to local PDF extraction. We do not send PDFs to vision models
-    # because provider support is inconsistent and non-standard.
-    if not result.success and _is_pdf(mime_type, ext) and strategy != "local_pdf":
+    # Fallback chain for PDFs: if the primary strategy (vision or OCR endpoint)
+    # failed, fall back to local OCR extraction (RapidOCR) or local PDF extraction (text only).
+    if not result.success and _is_pdf(mime_type, ext) and strategy not in ("local_ocr", "local_pdf"):
         _log_error(
-            f"Primary extraction failed for PDF '{file_name}' ({strategy}); falling back to local PDF extraction.",
+            f"Primary extraction failed for PDF '{file_name}' ({strategy}); falling back to local extraction.",
             "OCR Fallback",
         )
-        result = _extract_local(file_path, "application/pdf")
+        result = pdf_fallback(file_path, file_name, _extract_local)
 
     # Fallback chain for unknown / failed non-PDFs that are small enough to be images
     if not result.success and not _is_pdf(mime_type, ext) and file_size <= _MAX_BASE64_FILE_SIZE:
@@ -660,6 +692,7 @@ async def extract_document(
         result.file_id = file_doc.name
         result.file_name = file_name
         result.file_hash = content_hash
+        write_file_cache(file_doc, result)
 
     if not result or not result.success:
         return result or ExtractionResult(
@@ -749,3 +782,7 @@ async def extract_document(
             _log_error(f"Error creating Agent Message for OCR: {e}", "OCR Message Creation")
 
     return result
+
+
+from huf.ai.handlers.ocr_local import *  # noqa: E402, F401, F403
+from huf.ai.handlers.ocr_pipeline import extract_for_pipeline, find_ocr_model, validate_pipeline_file  # noqa: E402, F401

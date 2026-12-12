@@ -10,6 +10,7 @@ present. Pure helpers (``build_overview``, ``build_health``) take plain data so 
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -315,6 +316,32 @@ def get_telegram_overview(gateway: str | None = None) -> dict[str, Any]:
 	}
 
 
+def drop_stale_webhook_error(
+	checks: list[dict[str, Any]],
+	last_error_date: Any,
+	last_event_at: Any,
+	now_epoch: float | None = None,
+	now: Any = None,
+) -> None:
+	"""Pass the "delivered without errors" check when a message arrived after Telegram's last delivery error.
+
+	getWebhookInfo keeps ``last_error_date`` until the next error, so a single 403 from a moment when the
+	gateway was switched off would otherwise mark a working bot as degraded forever. ``Gateway.last_event_at``
+	is stamped by every successful ingest, so an event newer than the error proves delivery recovered.
+	"""
+	if not last_error_date or not last_event_at:
+		return
+	try:
+		error_age = (time.time() if now_epoch is None else now_epoch) - float(last_error_date)
+		event_age = ((now or frappe.utils.now_datetime()) - frappe.utils.get_datetime(last_event_at)).total_seconds()
+	except (TypeError, ValueError):
+		return
+	if event_age < error_age:
+		for c in checks:
+			if c["id"] == "webhook_error":
+				c["ok"], c["hint"] = True, ""
+
+
 @frappe.whitelist()
 def get_telegram_health(gateway: str | None = None) -> dict[str, Any]:
 	"""Live readiness (getMe + getWebhookInfo) for one Telegram Gateway."""
@@ -337,6 +364,8 @@ def get_telegram_health(gateway: str | None = None) -> dict[str, Any]:
 		client = _client(credentials)
 		found = probe(client, _webhook_url(row["name"]))
 		checks = readiness_from(found)
+		if found["hook"]:
+			drop_stale_webhook_error(checks, found["hook"]["last_error_date"], row.get("last_event_at"))
 		bot = found["bot"]
 		pending = found["hook"]["pending_update_count"] if found["hook"] else None
 		if bot is not None:

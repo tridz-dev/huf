@@ -23,6 +23,8 @@ class TestFlowRouterDecision(unittest.TestCase):
 	def setUp(self):
 		p1 = patch("huf.ai.run_budget.assert_ai_enabled", return_value={"enabled": True})
 		p2 = patch("huf.ai.run_budget.peek_current_budget", return_value=None)
+		p3 = patch("huf.ai.flow.nodes.routing.router_policy.runtime_enabled", return_value=True)
+		p3.start()
 		self.ai = p1.start()
 		self.budget = p2.start()
 		self.addCleanup(patch.stopall)

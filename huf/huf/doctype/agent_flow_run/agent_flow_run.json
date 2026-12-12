@@ -41,10 +41,19 @@
   "started_at",
   "column_break_tm1",
   "completed_at",
+  "decisions_section",
+  "decision_call_count",
+  "decision_input_tokens",
+  "decision_output_tokens",
+  "decision_cost",
   "gateway_event",
   "replied_via_tool",
   "requester_external_id",
-  "requester_user"
+  "requester_user",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id"
  ],
  "fields": [
   {
@@ -311,11 +320,79 @@
    "set_only_once": 1,
    "no_copy": 1,
    "description": "Copied from the flow when the run is created."
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decisions"
+  },
+  {
+   "description": "Total number of decision calls made during this flow run.",
+   "fieldname": "decision_call_count",
+   "fieldtype": "Int",
+   "label": "Decision Call Count",
+   "read_only": 1
+  },
+  {
+   "description": "Total input tokens used across all decision calls in this flow run.",
+   "fieldname": "decision_input_tokens",
+   "fieldtype": "Int",
+   "label": "Decision Input Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Total output tokens generated across all decision calls in this flow run.",
+   "fieldname": "decision_output_tokens",
+   "fieldtype": "Int",
+   "label": "Decision Output Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Total cost in USD of all decision calls made during this flow run.",
+   "fieldname": "decision_cost",
+   "fieldtype": "Float",
+   "label": "Decision Cost",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-27 18:00:00.000000",
+ "modified": "2026-12-01 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Flow Run",
@@ -342,6 +419,18 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "share": 1,
    "write": 1
   },

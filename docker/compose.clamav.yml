@@ -1,0 +1,23 @@
+# Optional ClamAV daemon for Huf knowledge-upload malware scanning.
+#   docker compose -f docker-compose.yml -f compose.clamav.yml up -d clamav
+# Then in site_config.json:
+#   "huf_knowledge_clamav": {"enabled": true, "host": "clamav", "port": 3310,
+#                            "timeout": 30, "fail_mode": "closed"}
+# fail_mode "closed" (default) blocks files when clamd is unreachable; "open" allows them.
+# Signature DB is refreshed by freshclam inside the image; first start takes a few minutes.
+services:
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+volumes:
+  clamav-db:

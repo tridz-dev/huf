@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const api = vi.hoisted(() => ({ getSetupStatus: vi.fn() }));
@@ -8,11 +8,19 @@ const list = vi.hoisted(() => ({ listChannelGateways: vi.fn() }));
 vi.mock('@/services/whatsappHealthApi', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('@/services/channels/channelGatewaysApi', () => list);
 
-vi.mock('@/components/whatsapp/TemplatesTab', () => ({ TemplatesTab: () => <div>templates tab</div> }));
-vi.mock('@/components/whatsapp/broadcast/BroadcastList', () => ({ BroadcastList: () => <div>broadcast list</div> }));
-vi.mock('@/components/whatsapp/broadcast/BroadcastTab', () => ({ EmergencyStop: () => <div>emergency</div> }));
 
+vi.mock('./sections/HomeSection', async () => (await import('./testSectionStubs')).stubSection('Home'));
+vi.mock('./sections/ActivitySection', async () => (await import('./testSectionStubs')).stubSection('Activity'));
+vi.mock('./sections/AutomationsSection', async () => (await import('./testSectionStubs')).stubSection('Automations'));
+vi.mock('./sections/ConnectionsSection', async () => (await import('./testSectionStubs')).stubSection('Connections'));
+vi.mock('./sections/NumbersSection', async () => (await import('./testSectionStubs')).stubSection('Numbers'));
+vi.mock('./sections/SettingsSection', async () => (await import('./testSectionStubs')).stubSection('Settings'));
+vi.mock('./sections/AnalyticsSection', async () => (await import('./testSectionStubs')).stubSection('Analytics'));
+vi.mock('./sections/CommerceSection', async () => (await import('./testSectionStubs')).stubSection('Commerce'));
 vi.mock('./sections/SetupSection', () => ({ default: () => <div>setup page</div> }));
+vi.mock('./sections/BroadcastsSection', async () => (await import('./testSectionStubs')).stubSection('Broadcasts'));
+vi.mock('./sections/TemplatesSection', async () => (await import('./testSectionStubs')).stubSection('Templates'));
+
 
 import { ChannelsRoutes } from './routes';
 
@@ -64,7 +72,9 @@ describe('ChannelsRail', () => {
     setWidth(600);
     open('/channels/whatsapp/n/GW-1/home');
     await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull();
+    // useIsMobile starts false and flips in an effect, so the desktop rail can
+    // still be mounted when the breadcrumb first appears; wait for it to go.
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull());
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Toggle sidebar' }));
     });
@@ -72,7 +82,7 @@ describe('ChannelsRail', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Close menu' }));
     });
-    expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull());
   });
 
   it('enables a channel only when it has a gateway', async () => {

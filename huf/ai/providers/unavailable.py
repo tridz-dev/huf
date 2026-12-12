@@ -75,8 +75,12 @@ def _sanitize_provider_error_message(raw_message: str, normalized_model: str | N
 
 def _raise_provider_unavailable(raw_message: str, normalized_model: str | None = None,
                                 provider: str | None = None, status_code=None):
+    from huf.ai.providers.errors import classify_status
+
+    kind = classify_status(status_code, raw_message)
     raise ProviderUnavailableError(
         _sanitize_provider_error_message(raw_message, normalized_model, provider, status_code),
         log_message=raw_message,
+        kind=kind if kind != "unknown" else None,
         status_code=status_code,
     )

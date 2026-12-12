@@ -1,0 +1,5 @@
+extend = "../../pyproject.toml"
+
+[lint]
+# Standalone process: plain exceptions with messages and logging.error are fine; tests use dummy secrets.
+extend-ignore = ["TRY003", "TRY004", "TRY301", "TRY400", "S105", "RUF015", "RUF059"]

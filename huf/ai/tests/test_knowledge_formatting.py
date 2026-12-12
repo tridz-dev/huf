@@ -30,7 +30,7 @@ class TestModule(SupportCase):
 	def test_empty_results_unchanged(self):
 		run = self.use(_fx_run)
 		r = run([])
-		assert r == {"context_text": "", "sources_used": [], "chunks_used": []}
+		assert r == {"context_text": "", "sources_used": [], "chunks_used": [], "skipped_sources": []}
 
 	def test_block_format_and_citation_fields(self):
 		run = self.use(_fx_run)

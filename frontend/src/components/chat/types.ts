@@ -8,18 +8,30 @@ export type MessageType = {
     content: string;
   }[];
   kind?: string;
+  /** The model's call id this persisted row answers (set on rows like a `confirmation_result` follow-up). */
+  toolCallId?: string;
   generatedImage?: string;
   generatedAudio?: string;
   generatedVideo?: string;
   voiceMessage?: string;
-  runStatus?: 'Queued' | 'Started' | 'Success' | 'Failed';
+  runStatus?: 'Queued' | 'Started' | 'Success' | 'Failed' | 'Waiting Authentication';
   /** Links a user bubble to the Agent Run that created it (for merge/hydration). */
   agentRunId?: string;
+  /** Subscription Runtime this run is parked on while `runStatus` is
+   * `'Waiting Authentication'` — the auth-challenge API is keyed by runtime
+   * name, so `SubscriptionAuthCard` needs this to resume/poll/cancel. */
+  runtimeName?: string;
   /** Stop was pressed and the server has not yet reported the run as ended. */
   stopping?: boolean;
   error?: string;
   sttModel?: string;
   status?: string;
+  /** Every file attached to this user message (thumbnails for images). */
+  attachments?: {
+    name: string;
+    label: string;
+    previewUrl?: string;
+  }[];
   attachment?: {
     name: string;
     label: string;
@@ -29,7 +41,7 @@ export type MessageType = {
     tool_call_id: string;
     name: string;
     description: string;
-    status: ToolUIPart['state'];
+    status: ToolUIPart['state'] | 'output-cancelled';
     parameters: Record<string, unknown>;
     result: string | undefined;
     error: string | undefined;

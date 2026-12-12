@@ -220,3 +220,7 @@ Ctrl/Cmd+S save, Delete or Backspace remove the selected step or connection (ask
 ## Demo flows
 
 See [DEMO_FLOWS.md](DEMO_FLOWS.md) for ready-made flows you can open and try.
+
+## Procedure `parallel` node: sequential execution
+
+A procedure `parallel` node currently executes its branches one after another, in branch order, on the run's own thread (`inline_parallel=True` in `huf/ai/graph/procedure_runtime.py`). Results are merged and the join policy and `max_parallel_calls` limit apply as designed, but the wall time of the node is the sum of its branches, not the longest one. Do not rely on it for speed. Tool calls use Frappe state (`frappe.db`, `frappe.local`) that is not safe off the request thread, which is why concurrency is not enabled.

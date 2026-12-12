@@ -1,0 +1,73 @@
+import { useState } from 'react';
+import { Check, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { ResourceBoundary } from '@/components/ui/resource-state';
+import { useResource } from '@/hooks/useResource';
+import { useVisiblePolling } from './useVisiblePolling';
+import { useApprovalRealtime } from './useApprovalRealtime';
+import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { confirmationErrorMessage, getConfirmationErrorCode } from '@/services/toolConfirmation/toolConfirmationApi';
+import { decideCapabilityRequest, invalidateCapabilityData, listCapabilityRequests, type CapabilityRequest } from '@/services/external/capabilityApi';
+import { formatTimeAgo } from '@/utils/time';
+
+/** Requests from MCP clients that wait for the requesting user. Nothing is ever approved automatically. */
+export function CapabilityApprovalsPanel() {
+  const resource = useResource(
+    ['mcp-capabilities', 'pending'],
+    async () => (await listCapabilityRequests({ state: 'pending', limit: 50 })).requests,
+    { staleWhileRevalidate: false, ttlMs: 0 },
+  );
+  useVisiblePolling(() => resource.refetch());
+  useApprovalRealtime(() => resource.refetch());
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const decide = async (req: CapabilityRequest, approve: boolean) => {
+    setBusy(req.id);
+    try {
+      await decideCapabilityRequest(req.id, approve);
+      toast.success(approve ? 'Approved. The client can now run it once.' : 'Denied');
+    } catch (e) {
+      toast.error(getConfirmationErrorCode(e) ? confirmationErrorMessage(e) : getFrappeErrorMessage(e));
+    } finally {
+      setBusy(null);
+      invalidateCapabilityData();
+      await resource.refetch().catch(() => undefined);
+    }
+  };
+
+  return (
+    <ResourceBoundary
+      resource={resource}
+      errorTitle="Could not load approval requests"
+      empty={{ title: 'No requests waiting', description: 'When an external client calls a capability that needs approval, it appears here.' }}
+    >
+      {(rows) => (
+        <ul className="space-y-3" aria-label="Pending capability approvals">
+          {rows.map((req) => (
+            <li key={req.id} className="rounded-md border p-4" data-testid={`approval-${req.id}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-sm">{req.capability}</span>
+                  <span className="ml-2 text-xs text-steel">requested {req.requested_at ? formatTimeAgo(req.requested_at) : ''}</span>
+                </div>
+                <Badge variant="pill-warning">Waiting for you</Badge>
+              </div>
+              <p className="mt-2 text-xs text-steel">Arguments the client sent (sensitive values are hidden)</p>
+              <pre className="mt-1 max-h-48 overflow-auto rounded bg-paper-deep p-3 text-xs">{JSON.stringify(req.arguments, null, 2)}</pre>
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" disabled={busy === req.id} onClick={() => decide(req, true)}>
+                  <Check className="mr-1 h-4 w-4" />Approve
+                </Button>
+                <Button size="sm" variant="outline" disabled={busy === req.id} onClick={() => decide(req, false)}>
+                  <X className="mr-1 h-4 w-4" />Deny
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ResourceBoundary>
+  );
+}

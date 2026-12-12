@@ -383,6 +383,36 @@ class TestBenchmarksValidateUnderProcedureProfile(unittest.TestCase):
 		self.assertTrue(result.ok, msg=[str(e) for e in result.errors])
 
 
+class TestOnCompensateAuthorable(unittest.TestCase):
+	"""``recovery: compensate`` reads ``config.on_compensate`` at runtime, so the schema must accept it."""
+
+	def _graph(self, config):
+		node = _node("w", "tool.call", config)
+		return _graph([node], "w")
+
+	def test_on_compensate_accepted(self):
+		cfg = {
+			"tool_id": "erpnext.create_todo",
+			"input": {"description": {"literal": "x"}},
+			"recovery": "compensate",
+			"on_compensate": {"tool_id": "erpnext.create_todo", "input": {}},
+		}
+		from huf.ai.graph.validator import _check_schema
+
+		errs = _check_schema(self._graph(cfg), "procedure", draft=False)
+		self.assertFalse([e for e in errs if "on_compensate" in str(e)], msg=[str(e) for e in errs])
+
+	def test_on_compensate_unknown_key_rejected(self):
+		cfg = {
+			"tool_id": "erpnext.create_todo",
+			"input": {},
+			"on_compensate": {"tool_id": "erpnext.create_todo", "bogus": 1},
+		}
+		from huf.ai.graph.validator import _check_schema
+
+		self.assertTrue(_check_schema(self._graph(cfg), "procedure", draft=False))
+
+
 # ----------------------------------------------------------------------------------
 # Rejection corpus -- each proves one specific, structurally-enforced invariant.
 # ----------------------------------------------------------------------------------

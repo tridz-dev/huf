@@ -17,7 +17,7 @@
   report failure on a non-2xx Meta Graph API response instead of a false
   success.
 - GW-35: "jira" must not be seeded as a built-in Integration Service (no
-  huf/ai/tools/jira.py tool module backs it).
+  huf/ai/tools/project_management/jira.py tool module backs it).
 """
 
 import json

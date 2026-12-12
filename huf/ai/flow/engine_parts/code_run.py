@@ -15,7 +15,7 @@ from huf.ai.transaction import commit_if_background
 
 
 def _exec_code_run(flow_run, node: dict, config: dict, settings: dict):
-	"""``code.run``: config ``code``, ``profile``, ``inputs`` (name -> value / ``$from``), ``timeout_s``.
+	"""``code.run``: config ``code``, ``language`` (python default / javascript), ``profile``, ``inputs`` (name -> value / ``$from``), ``timeout_s``.
 
 	The code and profile are read from ``config`` of the node in the run's PINNED definition (the
 	published flow); ``inputs`` are resolved to plain data and reach the code as the ``inputs`` variable.
@@ -52,7 +52,13 @@ def _exec_code_run(flow_run, node: dict, config: dict, settings: dict):
 
 	try:
 		dispatched = code_execution.run_flow_code(
-			flow_run, node, config.get("code"), config.get("profile"), inputs, timeout_s=config.get("timeout_s")
+			flow_run,
+			node,
+			config.get("code"),
+			config.get("profile"),
+			inputs,
+			timeout_s=config.get("timeout_s"),
+			language=code_node.language_of(config),
 		)
 	except (frappe.PermissionError, frappe.ValidationError) as exc:
 		return {"status": "failed", "error": plain_error(str(exc)) or "This code step was not allowed to run."}

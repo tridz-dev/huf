@@ -10,10 +10,20 @@ RUNNABLE_PROCEDURE_STATUSES = ("Testing", "Active")
 
 
 def assert_procedure_runnable(procedure_name):
-	"""Throw unless ``procedure_name`` exists and is Testing/Active."""
-	status = frappe.db.get_value("Agent Procedure", procedure_name, "status")
-	if status is None:
+	"""Throw unless ``procedure_name`` exists, is Testing/Active and (if it writes) is Approved (I8)."""
+	row = frappe.db.get_value(
+		"Agent Procedure", procedure_name, ["status", "is_read_only", "approval_status"], as_dict=True
+	)
+	if not row:
 		frappe.throw(_("Agent Procedure {0} does not exist.").format(procedure_name))
+	status = row.status
+	if not row.is_read_only and row.approval_status != "Approved":
+		frappe.throw(
+			_("Agent Procedure {0} writes data and must be manually Approved before an Automation can run it.").format(
+				procedure_name
+			),
+			title=_("Procedure Not Approved"),
+		)
 	if status not in RUNNABLE_PROCEDURE_STATUSES:
 		frappe.throw(
 			_("Agent Procedure {0} is {1}; it must be Testing or Active to be run by an Active Automation.").format(
@@ -67,6 +77,9 @@ class Automation(Document):
 		Draft automation but never fire automatically.
 		"""
 		self.target_type = self.target_type or "Agent"
+		if self.get("action_type") == "Decision":
+			# A Decision action runs a Decision Policy, not an Agent/Procedure.
+			return
 		if self.target_type == "Agent Procedure":
 			if self.agent:
 				frappe.throw(_("An Automation targets either an Agent or an Agent Procedure, not both. Clear Agent."))

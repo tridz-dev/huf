@@ -1,6 +1,28 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { mapAgentDocToFormValues } from './agentFormModel';
+import { agentFormSchema } from '../types';
+
+describe('agentFormSchema limits and plan rows', () => {
+  const base = { ...mapAgentDocToFormValues({}), agent_name: 'a', instructions: 'x', provider: 'p', model: 'm' };
+  it.each([['history_limit', -3], ['history_limit', 999999], ['max_turns', -1], ['max_turns', 1000001]])('rejects %s=%s', (field, value) => {
+    expect(agentFormSchema.safeParse({ ...base, [field]: value }).success).toBe(false);
+  });
+  it('accepts sane limits', () => {
+    expect(agentFormSchema.safeParse({ ...base, history_limit: 20, max_turns: 10 }).success).toBe(true);
+  });
+  it('accepts 0 (doctype allows it; server treats it as default) and max_turns above 100', () => {
+    for (const f of ['history_limit', 'max_knowledge_tokens', 'max_turns', 'max_context_chars']) {
+      expect(agentFormSchema.safeParse({ ...base, [f]: 0 }).success).toBe(true);
+    }
+    expect(agentFormSchema.safeParse({ ...base, max_turns: 150 }).success).toBe(true);
+  });
+  it('tolerates a null output_ref on a plan row', () => {
+    const r = agentFormSchema.safeParse({ ...base, default_plan: [{ step_index: 1, instruction: 'a', output_ref: null }] });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.default_plan[0].output_ref).toBe('');
+  });
+});
 import type { AgentDoc } from '@/types/agent.types';
 
 describe('mapAgentDocToFormValues template normalisation', () => {

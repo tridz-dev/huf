@@ -24,7 +24,11 @@ export function usePlaygroundSlot(
   const recordRunRef = useRef(recordRun);
   recordRunRef.current = recordRun;
 
+  // Re-entry guard: the header Run and a column Run can both fire while a run is in flight.
+  const inFlightRef = useRef(false);
+
   const run = useCallback(async () => {
+    if (inFlightRef.current) return;
     const current = configRef.current;
     if (!current.prompt.trim()) {
       toast.error('Prompt is required');
@@ -35,6 +39,7 @@ export function usePlaygroundSlot(
       return;
     }
 
+    inFlightRef.current = true;
     setState((prev) => ({ ...prev, running: true, result: null, evaluation: null }));
 
     let outcome: RunOutcome;
@@ -42,6 +47,8 @@ export function usePlaygroundSlot(
       outcome = await executeRun(current);
     } catch (error) {
       outcome = { success: false, error: getFrappeErrorMessage(error) };
+    } finally {
+      inFlightRef.current = false;
     }
 
     setState((prev) => ({ ...prev, running: false, result: outcome }));

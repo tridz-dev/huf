@@ -53,7 +53,7 @@ class TestTelegramMessageTemplate(IntegrationTestCase):
 			{"body": ""},
 			{"media_type": "photo"},
 			{"language": "x!"},
-			{"body": "<b>open"},
+			{"body": "<b>open", "parse_mode": "HTML"},  # the HTML check runs only for HTML parse mode
 			{"buttons_json": "nope"},
 		):
 			with self.assertRaises(frappe.ValidationError, msg=str(kw)):

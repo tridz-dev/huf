@@ -10,6 +10,7 @@ import typing
 import frappe
 from frappe import _, is_whitelisted
 from frappe.model.document import Document
+from huf.ai.tools.http_operation import http_operation_schema, validate_http_operation_row
 from huf.ai.tools.registry import get_hook_declared_function_paths
 
 
@@ -153,6 +154,7 @@ class AgentToolFunction(Document):
 		self.validate_base_url()
 		self.validate_http_headers()
 		self.validate_http_parameter_names()
+		validate_http_operation_row(self)
 		self.prepare_function_params()
 		self.validate_json()
 		self.validate_tool_name()
@@ -167,7 +169,7 @@ class AgentToolFunction(Document):
 
 	def validate_base_url(self):
 		"""Validate that base_url is a proper HTTP(S) URL when set."""
-		if self.types in ("GET", "POST") and self.base_url:
+		if self.types in ("GET", "POST", "HTTP Operation") and self.base_url:
 			from urllib.parse import urlparse
 
 			parsed = urlparse(self.base_url)
@@ -683,6 +685,8 @@ class AgentToolFunction(Document):
 				"additionalProperties": False
 			}
 
+		elif self.types == "HTTP Operation":
+			params = http_operation_schema(self)
 		else:
 			params = declared_params_schema(self.function_path) or self.build_params_json_from_table()
 

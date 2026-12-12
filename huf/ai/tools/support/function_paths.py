@@ -19,6 +19,7 @@ TYPE_TO_FUNCTION_PATH: dict[str, str] = {
 	"Get Report Result": "huf.ai.sdk_tools.handle_get_report_result",
 	"GET": "huf.ai.http_handler.handle_get_request",
 	"POST": "huf.ai.http_handler.handle_post_request",
+	"HTTP Operation": "huf.ai.tools.http_operation.invoke_http_operation",
 	"Run Agent": "huf.ai.sdk_tools.handle_run_agent",
 	"Code Execution": "huf.ai.tools.code_execution.run_python",
 	"Attach File to Document": "huf.ai.sdk_tools.handle_attach_file_to_document",

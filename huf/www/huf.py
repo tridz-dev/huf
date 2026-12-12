@@ -167,11 +167,19 @@ class HufNotPermitted(EmbedNotPermitted):
 
 
 def _check_huf_access() -> None:
-	"""Guests keep today's behaviour (the app shows its login screen). App-only users get a 403 and no boot."""
+	"""Guests keep today's behaviour (the app shows its login screen). App-only users without a native Huf role get a 403 and no boot."""
+	from huf.ai.flow.app_scope.access import NATIVE_ROLES
 	from huf.ai.flow.app_scope.api_guards import is_app_only
 
-	if frappe.session.user != "Guest" and is_app_only():
-		raise HufNotPermitted()
+	user = frappe.session.user
+	if user == "Guest" or not is_app_only():
+		return
+	# A holder of a native Huf role (a Huf Viewer has no flows.use) gets the shell: the app
+	# shows its own no-access screen with a way back instead of a bare 403.
+	# The Frappe role "Huf Admin" alone counts as a Huf role too (it resolves to Huf Manager capabilities).
+	if (NATIVE_ROLES | {"Huf Admin"}) & set(frappe.get_roles(user)):
+		return
+	raise HufNotPermitted()
 
 
 def _embed_boot(segments: list[str]) -> dict:

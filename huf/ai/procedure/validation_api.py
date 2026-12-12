@@ -62,8 +62,11 @@ def run_validation_harness(procedure_name: str, runs: int = MIN_REPRESENTATIVE_R
 	runs = int(runs) if runs else MIN_REPRESENTATIVE_RUNS
 
 	procedure = frappe.get_doc("Agent Procedure", procedure_name)
+	if not frappe.has_permission("Agent Procedure", "read", doc=procedure):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
 
-	run_rows = frappe.get_all(
+	# get_list (not get_all): the caller only sees runs the Run permission rules let them see.
+	run_rows = frappe.get_list(
 		"Agent Procedure Run",
 		filters={"procedure": procedure.name, "status": ["in", _TERMINAL_STATUSES]},
 		fields=["name", "status", "error", "started_at", "completed_at"],

@@ -13,6 +13,7 @@ import type { SolutionOverview } from '@/types/solutions';
 import { SolutionHealthBand } from './SolutionHealthBand';
 import { labels, purposeLabel } from './labels';
 import { SolutionAnsweredByPicker } from './SolutionAnsweredByPicker';
+import { linkRoutes } from '@/lib/link-routes';
 
 interface SolutionOverviewTabProps {
   overview: SolutionOverview;
@@ -38,7 +39,7 @@ function CardTitle({ children }: { children: React.ReactNode }) {
 }
 
 export function targetPath(type: 'Agent' | 'Flow', name: string): string {
-  return type === 'Flow' ? `/flows/${encodeURIComponent(name)}` : `/agents/${encodeURIComponent(name)}`;
+  return type === 'Flow' ? `/flows/${encodeURIComponent(name)}` : linkRoutes.agent(name);
 }
 
 export function SolutionOverviewTab({ overview, solutionLabels, checking, onCheck, onChanged, onManageEntryPoints }: SolutionOverviewTabProps) {

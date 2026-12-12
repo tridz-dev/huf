@@ -134,6 +134,9 @@ class NormalizedGatewayEvent:
 	kind: str = "message"
 	reaction_emoji: str = ""  # empty on a removed reaction
 	reaction_to: str = ""  # provider id of the message reacted to
+	# The unscrubbed inbound message when it carries a location / contact cards. Never part of raw_payload: ingest
+	# writes it to WhatsApp Inbound Detail before the scrubbed diagnostic copy is stored, then drops it.
+	detail_source: Mapping[str, Any] | None = None
 
 	def __post_init__(self) -> None:
 		for name in ("provider_event_id", "sender_id", "conversation_id"):

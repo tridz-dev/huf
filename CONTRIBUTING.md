@@ -71,6 +71,8 @@ Only real tests start with `test_`. Frappe's runner collects every `test_*.py` f
 
 `bench run-tests` ignores `conftest.py`. The conftests in this repo (for example `huf/ai/tests/conftest.py`, `huf/ai/decision/tests/conftest.py`, `huf/huf/doctype/flow_definition/conftest.py`) are plain pytest shims. They mock `frappe` in `sys.modules` so that the module can be imported without a bench. Do not move these files or merge them into one global `huf/conftest.py`, because a global file would fake `frappe` for every test in the app.
 
+Plain `pytest` inside a bench virtualenv with no site bound: tests that need a site (`RuntimeError: object is not bound`, `AttributeError: session`) are skipped cleanly by `scripts/pytest_frappe_site.py` instead of failing; run them with `bench --site <site> run-tests`. Set `HUF_TEST_SITE=<site>` to bind a site for the pytest session instead. A unittest class can declare `requires_site = True` to be skipped without a site.
+
 ## 5. Workspace rule
 
 Plans, findings, progress notes, logs, and spike or probe scripts never go in this repo. `scripts/check_repo_layout.py` blocks them in pre-commit and in the Repo layout CI check. Keep them in the workspace track (`workspace/Tracks/<Track>/`).

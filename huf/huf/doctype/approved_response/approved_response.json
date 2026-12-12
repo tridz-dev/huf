@@ -1,0 +1,48 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-02 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "agent",
+  "question",
+  "question_hash",
+  "answer",
+  "column_break_ar",
+  "status",
+  "ttl_days",
+  "expires_on",
+  "approved_by",
+  "approved_at",
+  "source_feedback"
+ ],
+ "fields": [
+  {"fieldname": "agent", "fieldtype": "Link", "in_list_view": 1, "label": "Agent", "options": "Agent", "reqd": 1, "search_index": 1},
+  {"fieldname": "question", "fieldtype": "Small Text", "in_list_view": 1, "label": "Question", "reqd": 1},
+  {"fieldname": "question_hash", "fieldtype": "Data", "label": "Question Hash", "read_only": 1, "search_index": 1},
+  {"fieldname": "answer", "fieldtype": "Long Text", "label": "Answer", "reqd": 1},
+  {"fieldname": "column_break_ar", "fieldtype": "Column Break"},
+  {"default": "Active", "fieldname": "status", "fieldtype": "Select", "in_list_view": 1, "label": "Status", "options": "Active\nWithdrawn\nExpired"},
+  {"fieldname": "ttl_days", "fieldtype": "Int", "label": "TTL (days)"},
+  {"fieldname": "expires_on", "fieldtype": "Datetime", "label": "Expires On", "read_only": 1},
+  {"fieldname": "approved_by", "fieldtype": "Link", "label": "Approved By", "options": "User", "reqd": 1},
+  {"fieldname": "approved_at", "fieldtype": "Datetime", "label": "Approved At", "read_only": 1},
+  {"fieldname": "source_feedback", "fieldtype": "Link", "label": "Source Feedback", "options": "Agent Run Feedback", "read_only": 1}
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-02 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Approved Response",
+ "owner": "Administrator",
+ "permissions": [
+  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "System Manager", "write": 1},
+  {"create": 1, "read": 1, "write": 1, "role": "Huf Reviewer"}
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

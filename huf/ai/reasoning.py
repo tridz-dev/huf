@@ -271,3 +271,39 @@ def build_reasoning_kwargs(resolution: ReasoningResolution) -> Dict[str, Any]:
         kwargs["reasoning_summary"] = resolved["reasoning_summary"]
 
     return kwargs
+
+
+def merge_thinking_block_fragments(fragments: list) -> list:
+	"""Fold streamed thinking-block deltas into whole blocks that Anthropic accepts on replay.
+
+	Streaming yields one fragment per delta (text pieces, then a signature-only piece), but a
+	replayed assistant turn must carry whole blocks and every ``thinking`` block must hold text.
+	Redacted blocks pass through untouched; thinking blocks with no text are dropped.
+	"""
+
+	def _get(block, key):
+		return block.get(key) if isinstance(block, dict) else getattr(block, key, None)
+
+	merged: list = []
+	current = None
+	for block in fragments or []:
+		if _get(block, "type") == "redacted_thinking":
+			current = None
+			merged.append(block if isinstance(block, dict) else {"type": "redacted_thinking", "data": _get(block, "data")})
+			continue
+		if current is None:
+			current = {"type": "thinking", "thinking": "", "signature": None}
+			merged.append(current)
+		current["thinking"] += str(_get(block, "thinking") or "")
+		if _get(block, "signature"):
+			current["signature"] = _get(block, "signature")
+			current = None  # a signature closes the block
+	result = []
+	for block in merged:
+		if block.get("type") == "thinking":
+			if not block["thinking"]:
+				continue
+			if not block["signature"]:
+				block = {k: v for k, v in block.items() if k != "signature"}
+		result.append(block)
+	return result

@@ -248,12 +248,12 @@ HUF routes all chat/completion inference through [LiteLLM](https://docs.litellm.
 Version constraints in `pyproject.toml`:
 
 ```toml
-litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.83.8
+litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113
 ```
 
 - `>=1.74.7` ensures providers such as **Moonshot AI** are present in LiteLLM’s provider registry.
 - `!=1.82.7,!=1.82.8` excludes the compromised PyPI releases from March 2026.
-- `<1.83.8` caps the version because LiteLLM `1.83.8+` restricts installs to Python `<3.14`, and `1.90+` builds the `litellm-rust` extension with PyO3 that currently only supports up to Python 3.13. Frappe v16 requires Python 3.14, so newer LiteLLM releases cannot be installed cleanly until LiteLLM ships Python 3.14-compatible wheels ([upstream issue](https://github.com/BerriAI/litellm/issues/33116)).
+- `<1.113` is the ceiling. It must include Frappe v16's exact pin (`litellm==1.103.2`), so raise it when Frappe raises its pin. LiteLLM 1.103.2 supports Python `>=3.10,<3.15` and 1.112.0 supports `<3.16`, and ships prebuilt cp310-abi3 wheels (verified on Linux x86_64).
 
 Regional or self-hosted endpoints can be configured via the **API Base URL** field on any AI Provider, including hosted providers such as Moonshot China (`https://api.moonshot.cn/v1`).
 
@@ -367,7 +367,7 @@ bench restart
 
 HUF was affected as a downstream consumer. We responded immediately:
 
-- Blocked both compromised versions in our dependency constraints (`litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.83.8`)
+- Blocked both compromised versions in our dependency constraints (`litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113`)
 - Added install-time detection in `huf/install.py` — if a compromised version is already present in your environment, HUF will surface a critical alert on startup
 
 If you are running either of those LiteLLM versions, upgrade immediately.

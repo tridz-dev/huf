@@ -39,10 +39,18 @@ export interface KnowledgeSourceDoc {
 	knowledge_type: KnowledgeType;
 	scope: KnowledgeScope;
 
+	// Knowledge Ingestion Decision
+	ingestion_decision_policy?: string | null;
+	ingestion_decision_mode?: 'Off' | 'Shadow' | 'Enforce' | null;
+	ingestion_tag_field?: string | null;
+
 	// Vector settings (sqlite_vec, chroma, pgvector, redis, and zvec)
 
 	embedding_model?: string | null;
 	vector_dimension?: number | null;
+	embedding_dimensions?: number | null;
+	/** Read-only note about how search runs (e.g. exact scan on large embeddings). */
+	search_note?: string | null;
 	embedding_provider?: string | null;
 
 	// Chroma connection settings (chroma only)
@@ -81,6 +89,8 @@ export interface KnowledgeSourceDoc {
 	total_chunks: number;
 	total_inputs: number;
 	index_size_bytes: number;
+	embedding_tokens?: number | null;
+	embedding_cost?: number | null;
 	error_message?: string | null;
 
 	disabled: number; // 0 or 1
@@ -122,5 +132,6 @@ export interface KnowledgeInputDoc {
 	chunks_created: number;
 	character_count: number;
 	processed_at?: string | null;
+	metadata_json?: string | null;
 	error_message?: string | null;
 }

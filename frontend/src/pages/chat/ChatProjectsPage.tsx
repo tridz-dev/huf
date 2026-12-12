@@ -18,13 +18,17 @@ export function ChatProjectsPage() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<HufProject[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const result = await listProjects();
       setProjects(result);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -38,10 +42,7 @@ export function ChatProjectsPage() {
     navigate(`/chat/projects/${project.name}`);
   };
 
-  const handleCreated = async (project: HufProject) => {
-    await refresh();
-    navigate(`/chat/projects/${project.name}`);
-  };
+  const handleCreated = handleSelect;
 
   return (
     <ChatShellFrame>
@@ -55,9 +56,16 @@ export function ChatProjectsPage() {
         </div>
 
         <div className="flex-1 px-6 py-5">
-          {loading ? (
+          {loadFailed && (
+            <div className="mb-4 flex items-center gap-3">
+              <p role="alert" className="text-ui-text text-destructive">Could not load projects.</p>
+              <Button variant="outline" size="sm" onClick={refresh}>Retry</Button>
+            </div>
+          )}
+          {loading && projects.length === 0 && (
             <p className="text-[13px] text-steel-soft">Loading projects...</p>
-          ) : projects.length === 0 ? (
+          )}
+          {!loading && !loadFailed && projects.length === 0 && (
             <div className="flex h-full items-center justify-center">
               <EmptyState
                 variant="create"
@@ -70,7 +78,8 @@ export function ChatProjectsPage() {
                 }}
               />
             </div>
-          ) : (
+          )}
+          {projects.length > 0 && (
             <div className="mx-auto max-w-[720px]">
               <ProjectList projects={projects} onSelect={handleSelect} />
             </div>

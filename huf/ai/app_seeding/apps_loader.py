@@ -16,6 +16,7 @@ from pathlib import Path
 import frappe
 
 from .app_capabilities import collect_app_capability_warnings, validate_app_capabilities
+from .huf_version_gate import check_required_huf_version  # noqa: F401
 from .scanner import find_seed_dirs, find_www_template_dir, get_seed_files
 
 APPS_FOLDER = "apps"
@@ -462,6 +463,10 @@ def upsert_huf_app(data: dict, source_app: str, source_file: str) -> tuple:
 	"""
 	normalized, error = validate_manifest(data)
 	if error:
+		_record_invalid_manifest(data, error, source_app, source_file)
+		return False, error
+
+	if error := check_required_huf_version(normalized["required_huf_version"]):
 		_record_invalid_manifest(data, error, source_app, source_file)
 		return False, error
 

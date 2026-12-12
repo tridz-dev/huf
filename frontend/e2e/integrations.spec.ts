@@ -24,6 +24,21 @@ test.describe('Integrations, Knowledge & MCP', () => {
   });
 
   test('knowledge sources page renders', async ({ page }) => {
+    // The library list reads a { items, total, has_more, summary } payload;
+    // the generic `message: []` method mock has no `items`, which crashed the page.
+    await page.route('**/api/method/huf.ai.knowledge.api.library.get_library**', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          message: {
+            items: [],
+            total: 0,
+            has_more: false,
+            summary: { total: 0, ready: 0, updating: 0, attention: 0, empty: 0, broken: 0, paused: 0 },
+          },
+        }),
+      }),
+    );
     await goto(page, '/knowledge');
     await waitForContent(page);
     await expect(page.getByPlaceholder('Search knowledge sources...')).toBeVisible();

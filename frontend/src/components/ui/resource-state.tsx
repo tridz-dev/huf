@@ -54,7 +54,7 @@ export function ErrorState({
       className={cn('flex flex-col items-center justify-center text-center p-10', className)}
     >
       <AlertCircle className="h-[22px] w-[22px] text-steel-soft" />
-      <h3 className="text-[15px] font-medium text-ink mt-3">{title}</h3>
+      <h2 className="text-[15px] font-medium text-ink mt-3">{title}</h2>
       {message && (
         <p className="font-body text-[13px] text-steel mt-1 max-w-[40ch] text-pretty">{message}</p>
       )}

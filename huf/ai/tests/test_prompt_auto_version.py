@@ -6,8 +6,12 @@
 Runs against an in-memory stand-in for ``frappe`` so it needs no bench.
 """
 
+import importlib.util
 import itertools
+import sys
 import unittest
+import types
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -50,8 +54,14 @@ class _Doc(SimpleNamespace):
 			self._fake.store(self)
 
 
+class _QueryDeadlockError(Exception):
+	pass
+
+
 class FakeFrappe:
 	"""Tiny subset of frappe: tables as dicts, filters as equality maps."""
+
+	QueryDeadlockError = _QueryDeadlockError
 
 	def __init__(self):
 		self.tables = {}
@@ -102,7 +112,7 @@ class FakeFrappe:
 			return [r[pluck] for r in rows]
 		return [SimpleNamespace(**r) for r in rows]
 
-	def get_value(self, doctype, filters, fieldname="name", as_dict=False):
+	def get_value(self, doctype, filters, fieldname="name", as_dict=False, **_kwargs):
 		rows = self._rows(doctype, filters)
 		if not rows:
 			return None
@@ -146,6 +156,64 @@ def _seed_prompt(fake, doctype="Agent Prompt", **extra):
 		**extra,
 	}
 	fake.add(doctype, "P1", **fields)
+
+
+def _load_prompt_api(fake):
+	"""Load the real API module with only its Frappe boundary stubbed."""
+	frappe = types.ModuleType("frappe")
+	frappe._ = lambda text: text
+	frappe.whitelist = lambda **_kwargs: lambda function: function
+	frappe.PermissionError = type("PermissionError", (Exception,), {})
+	frappe.session = SimpleNamespace(user="Administrator")
+	frappe.get_doc = fake.get_doc
+	frappe.get_all = fake.get_all
+	frappe.db = fake
+	frappe.throw = fake.throw
+	utils = types.ModuleType("frappe.utils")
+	utils.cint = lambda value: int(value or 0)
+	frappe.utils = utils
+	permissions = types.ModuleType("huf.permissions")
+	permissions.has_capability = lambda user, capability: (
+		user == "Administrator" and capability == "agent.create"
+	)
+	path = Path(__file__).resolve().parents[1] / "prompt_api.py"
+	spec = importlib.util.spec_from_file_location("huf.ai._f34_prompt_api_test", path)
+	module = importlib.util.module_from_spec(spec)
+	with patch.dict(
+		sys.modules,
+		{"frappe": frappe, "frappe.utils": utils, "huf.permissions": permissions},
+	):
+		spec.loader.exec_module(module)
+	return module
+
+
+def _seed_versioned_lineage(fake, doctype):
+	_seed_prompt(fake, doctype=doctype, is_latest=0, previous_version=None, prompt_group="GROUP-A")
+	fake.add(
+		doctype,
+		"P2",
+		title="Greeter",
+		prompt_body="v2 body",
+		version=2,
+		is_latest=1,
+		is_active=1,
+		is_system=0,
+		visibility="Private",
+		prompt_group="GROUP-A",
+		previous_version="P1",
+	)
+	fake.add(
+		doctype,
+		"UNRELATED",
+		title="Other",
+		prompt_body="other body",
+		version=1,
+		is_latest=1,
+		is_active=1,
+		is_system=0,
+		visibility="Private",
+		prompt_group="GROUP-B",
+	)
 
 
 class PromptVersioningTest(unittest.TestCase):
@@ -325,3 +393,102 @@ class ControllerDoesNotVersionTest(unittest.TestCase):
 			source = inspect.getsource(module)
 			self.assertNotIn("create_version", source)
 			self.assertNotIn("on_update", source)
+
+
+class PromptApiLatestVersionTest(unittest.TestCase):
+	"""Direct version endpoints only advance the persisted latest row."""
+
+	def setUp(self):
+		self.fake = FakeFrappe()
+		self.patches = [
+			patch.object(versioning, "frappe", self.fake),
+			patch.object(versioning, "_", self.fake._),
+			patch.object(versioning, "cint", lambda value: int(value or 0)),
+		]
+		for patcher in self.patches:
+			patcher.start()
+			self.addCleanup(patcher.stop)
+		self.api = _load_prompt_api(self.fake)
+
+	def _version(self, doctype, name, body):
+		if doctype == "Agent Prompt":
+			return self.api.create_new_version(name, body)
+		return self.api.create_new_summary_version(name, body)
+
+	def _fork(self, doctype, name):
+		if doctype == "Agent Prompt":
+			return self.api.fork_prompt(name)
+		return self.api.fork_summary_prompt(name)
+
+	def test_stale_open_form_uses_fresh_persisted_latest_flag(self):
+		for doctype in ("Agent Prompt", "Agent Summary Prompt"):
+			with self.subTest(doctype=doctype):
+				fake = FakeFrappe()
+				versioning.frappe = fake
+				self.api.frappe.get_doc = fake.get_doc
+				self.api.frappe.db = fake
+				self.api.frappe.get_all = fake.get_all
+				self.api.frappe.throw = fake.throw
+				_seed_prompt(fake, doctype=doctype, prompt_group="GROUP-A")
+				opened_snapshot = fake.get_doc(doctype, "P1")
+				self.assertEqual(opened_snapshot.is_latest, 1)
+
+				# A concurrent save advances the persisted row after this form loaded it.
+				created = versioning.save_prompt_changes(doctype, "P1", {"prompt_body": "v2 body"})
+				persisted_latest = fake.tables[doctype][created["name"]]
+				self.assertEqual(persisted_latest["version"], 2)
+				self.assertEqual(fake.tables[doctype]["P1"]["is_latest"], 0)
+				before = {name: dict(row) for name, row in fake.tables[doctype].items()}
+
+				with self.assertRaisesRegex(_Throw, "Only the latest version"):
+					self._version(doctype, "P1", "stale submitted body")
+
+				self.assertEqual(fake.tables[doctype], before)
+				self.assertEqual(len(fake.tables[doctype]), 2)
+				self.assertEqual(sum(bool(row["is_latest"]) for row in fake.tables[doctype].values()), 1)
+
+	def test_latest_endpoint_and_explicit_fork_remain_available(self):
+		for doctype in ("Agent Prompt", "Agent Summary Prompt"):
+			with self.subTest(doctype=doctype):
+				fake = FakeFrappe()
+				versioning.frappe = fake
+				self.api.frappe.get_doc = fake.get_doc
+				self.api.frappe.db = fake
+				self.api.frappe.get_all = fake.get_all
+				self.api.frappe.throw = fake.throw
+				_seed_versioned_lineage(fake, doctype)
+
+				result = self._version(doctype, "P2", "v3 body")
+				latest = [row for row in fake.tables[doctype].values() if row.get("prompt_group") == "GROUP-A" and row.get("is_latest")]
+				self.assertEqual(result["version"], 3)
+				self.assertEqual(len(latest), 1)
+				self.assertEqual(latest[0]["name"], result["name"])
+				self.assertEqual(fake.tables[doctype]["UNRELATED"]["is_latest"], 1)
+
+				before = {name: dict(row) for name, row in fake.tables[doctype].items()}
+				forked = self._fork(doctype, "P1")
+				fork = fake.tables[doctype][forked["name"]]
+				self.assertEqual((fork["version"], fork["forked_from"], fork["is_latest"]), (1, "P1", 1))
+				self.assertNotEqual(fork["prompt_group"], "GROUP-A")
+				for name, row in before.items():
+					self.assertEqual(fake.tables[doctype][name], row)
+
+class PromptRowConflictTest(unittest.TestCase):
+	def test_stale_lock_returns_validation_and_preserves_unrelated_deadlocks(self):
+		fake = FakeFrappe()
+		for errno in (1020, 1213, None):
+			with self.subTest(errno=errno):
+				wrapped = _QueryDeadlockError()
+				if errno is not None:
+					wrapped.__cause__ = RuntimeError(errno)
+				with patch.object(versioning, "frappe", fake), patch.object(
+					fake.db, "get_value", side_effect=wrapped
+				) as locking_read:
+					if errno == 1020:
+						with self.assertRaisesRegex(_Throw, "This prompt changed while you were editing"):
+							versioning._lock_latest_row("Agent Prompt", "prompt")
+					else:
+						with self.assertRaises(_QueryDeadlockError) as raised:
+							versioning._lock_latest_row("Agent Prompt", "prompt")
+						self.assertIs(raised.exception, wrapped)
+				locking_read.assert_called_once_with("Agent Prompt", "prompt", "is_latest", for_update=True)

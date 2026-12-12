@@ -19,7 +19,12 @@ export interface InspectorItem {
   kind: 'call' | 'source' | 'metric';
   label: string;
   detail?: string;
+  /** Raw arguments the model sent and the tool result, shown on expand. */
+  args?: string;
+  result?: string;
   failed?: boolean;
+  /** Waiting for a human decision: neither failed nor done. */
+  pending?: boolean;
 }
 
 export interface TryMessage {
@@ -62,8 +67,18 @@ export function Inspector({ items }: { items: InspectorItem[] }) {
     <ul aria-label="Run details" className="mt-2 flex flex-wrap gap-1.5">
       {items.map((it, i) => (
         <li key={`${it.kind}-${i}`} title={it.detail}
-          className={cn('rounded-full px-2 py-0.5 text-meta', it.failed ? 'bg-destructive-tint text-destructive' : CHIP[it.kind])}>
-          {it.kind === 'source' ? `Read: ${it.label}` : it.label}
+          className={cn('rounded-full px-2 py-0.5 text-meta', it.failed ? 'bg-destructive-tint text-destructive' : it.pending ? 'bg-paper-deep text-steel italic' : CHIP[it.kind])}>
+          {(() => {
+            const text = it.kind === 'source' ? `Read: ${it.label}` : it.pending ? `${it.label} (awaiting approval)` : it.label;
+            if (!it.args && !it.result) return text;
+            return (
+              <details>
+                <summary className="cursor-pointer">{text}</summary>
+                {it.args && <pre data-testid="tool-args" className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-all text-left not-italic">args: {it.args}</pre>}
+                {it.result && <pre data-testid="tool-result" className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-all text-left not-italic">result: {it.result}</pre>}
+              </details>
+            );
+          })()}
         </li>
       ))}
     </ul>

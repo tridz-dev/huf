@@ -131,7 +131,7 @@ test.describe('Solutions list and navigation', () => {
     await goto(page, '/solutions');
     await expect(page.getByRole('heading', { name: 'Group what your WhatsApp numbers do' })).toBeVisible();
     for (const name of ['Answer questions', 'Take orders', 'Support & handoff', 'Bookings', 'Send updates', 'Team & internal']) {
-      await expect(page.getByRole('button', { name: new RegExp(`^${name.replace('&', '\\&')}`) })).toBeVisible();
+      await expect(page.getByRole('button', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })).toBeVisible();
     }
     await expect(page.getByRole('button', { name: 'I already have an agent or flow' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start blank' })).toBeVisible();

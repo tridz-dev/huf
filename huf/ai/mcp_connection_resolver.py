@@ -25,6 +25,10 @@ import frappe
 import requests
 from frappe import _
 
+from huf.ai.mcp_support import oauth_security as sec
+from huf.ai.mcp_support import registration as reg
+from huf.ai.mcp_support import scope_selection as scopes
+
 
 DEFAULT_TIMEOUT = 15
 USER_AGENT = "HUF-MCP-Client/1.0"
@@ -43,7 +47,8 @@ class MCPDiscoveryError(Exception):
 # --------------------------------------------------------------------------- #
 
 @frappe.whitelist()
-def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | None = None) -> dict:
+def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | None = None,
+						   client_issuer: str | None = None) -> dict:
     """
     Resolve MCP connection metadata from a server URL.
 
@@ -53,6 +58,8 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
         client_id: Optional pre-registered OAuth client id. When given, Dynamic
             Client Registration is skipped and a registration_endpoint is not
             required (e.g. Meta's WhatsApp Business MCP server).
+        client_issuer: Authorization server the given client_id was auto-registered with; when
+            discovery lands on a different issuer the client_id is discarded and registered again.
 
     Returns:
         dict with keys:
@@ -89,12 +96,8 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
 
         # 3. Validate resource matches
         resource = resource_metadata.get("resource")
-        if resource and _canonical_resource(resource) != _canonical_resource(server_url):
-            # Some providers use the exact URL; tolerate trailing-slash differences.
-            if not _resources_match(resource, server_url):
-                return _error_result(
-                    f"Protected resource mismatch: expected {server_url}, got {resource}."
-                )
+        if resource and not _resources_match(resource, server_url):
+            return _error_result(f"Protected resource mismatch: expected {server_url}, got {resource}.")
 
         authorization_servers = resource_metadata.get("authorization_servers") or []
         if not authorization_servers:
@@ -124,17 +127,25 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
 
         # 6. Determine client registration method and obtain client_id
         client_id = (client_id or "").strip() or None
-        registration = None
+        if client_id and client_issuer and not reg.same_issuer(client_issuer, auth_server_url):
+            client_id = None  # credentials are bound to the issuer that granted them
+        registration = client_secret = None
         registration_method = "pre_registered" if client_id else "manual"
         registration_endpoint = auth_server_metadata.get("registration_endpoint")
+        scope = " ".join(scopes.select_scopes(probe["challenges"], resource_metadata, auth_server_metadata))
 
+        if not client_id and reg.supports_cimd(auth_server_metadata) and frappe.conf.get("host_name") and callback_url == _get_redirect_uri():
+            site = urllib.parse.urlparse(callback_url)
+            client_id = reg.cimd_client_id(f"{site.scheme}://{site.netloc}")
+            registration_method = reg.CIMD_METHOD
         if not client_id and registration_endpoint:
             registration = _register_client(
-                registration_endpoint, callback_url, auth_server_metadata
+                registration_endpoint, callback_url, auth_server_metadata, scope
             )
             if registration and registration.get("client_id"):
                 client_id = registration["client_id"]
-                registration_method = "dynamic_registration"
+                registration_method = reg.DCR_METHOD
+                registration, client_secret = sec.split_registration(registration)
 
         if not client_id:
             return _error_result(
@@ -152,8 +163,10 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
             "token_endpoint": auth_server_metadata.get("token_endpoint"),
             "registration_endpoint": registration_endpoint,
             "scopes_supported": auth_server_metadata.get("scopes_supported", []),
+            "scope": scope,
             "client_registration_method": registration_method,
             "client_id": client_id,
+            "client_secret": client_secret,
             "discovery_status": "Ready",
             "discovery_error": None,
             "metadata_json": json.dumps({
@@ -185,8 +198,11 @@ def discover_mcp_server(server_name: str) -> dict:
             return {"error": "Server URL is not set."}
 
         callback_url = _get_redirect_uri(server)
+        stored_method = getattr(server, "oauth_client_registration_method", None)
+        stored_issuer = getattr(server, "oauth_authorization_server", None)
         result = resolve_mcp_connection(
-            server.server_url, callback_url, client_id=getattr(server, "oauth_client_id", None)
+            server.server_url, callback_url, client_id=getattr(server, "oauth_client_id", None),
+            client_issuer=stored_issuer if stored_method in reg.AUTO_METHODS else None,
         )
 
         if result.get("discovery_status") != "Ready":
@@ -194,6 +210,17 @@ def discover_mcp_server(server_name: str) -> dict:
             server.oauth_discovery_error = result.get("discovery_error")
             server.save()
             return result
+
+        if reg.issuer_changed(stored_method, stored_issuer, result.get("authorization_server")):
+            # The old credentials, endpoints and scope belong to the previous authorization server.
+            for field in ("oauth_client_id", "oauth_client_secret", "oauth_authorization_endpoint",
+                          "oauth_token_endpoint", "oauth_registration_endpoint", "oauth_scope",
+                          "oauth_access_token", "oauth_refresh_token"):
+                setattr(server, field, "")
+            # Never send the old issuer's tokens anywhere: the user must connect again.
+            server.oauth_status = "Not Connected"
+        elif stored_method in reg.AUTO_METHODS and result.get("client_id") == server.oauth_client_id:
+            result["client_registration_method"] = stored_method  # same issuer, same client: keep its origin
 
         # Persist discovered metadata
         server.oauth_discovery_status = "Ready"
@@ -217,8 +244,10 @@ def discover_mcp_server(server_name: str) -> dict:
             server.oauth_registration_endpoint = result.get("registration_endpoint")
         if not server.oauth_client_id:
             server.oauth_client_id = result.get("client_id")
-        if not server.oauth_scope and result.get("scopes_supported"):
-            server.oauth_scope = " ".join(result["scopes_supported"])
+            if result.get("client_secret") and not server.oauth_client_secret:
+                server.oauth_client_secret = result["client_secret"]
+        if not server.oauth_scope and result.get("scope"):
+            server.oauth_scope = result["scope"]
 
         server.save()
 
@@ -244,12 +273,12 @@ def _probe_mcp_endpoint(server_url: str) -> dict:
     Make an unauthenticated request to the MCP endpoint and capture status + challenges.
     """
     try:
-        response = requests.get(
-            server_url,
-            headers={"Accept": "application/json", "User-Agent": USER_AGENT},
-            timeout=DEFAULT_TIMEOUT,
-            allow_redirects=True,
+        response = sec.safe_request(
+            "GET", server_url, follow_redirects=True,
+            headers={"Accept": "application/json", "User-Agent": USER_AGENT}, timeout=DEFAULT_TIMEOUT,
         )
+    except sec.UnsafeURL:
+        raise MCPDiscoveryError("Invalid or unsafe MCP server URL.")
     except requests.exceptions.Timeout:
         raise MCPDiscoveryError("Connection to MCP server timed out.")
     except requests.exceptions.ConnectionError as exc:
@@ -269,75 +298,7 @@ def _probe_mcp_endpoint(server_url: str) -> dict:
     }
 
 
-def _parse_www_authenticate(header: str) -> list[dict]:
-    """
-    Parse WWW-Authenticate header into challenge dicts.
-
-    Handles quoted values and multiple challenges. RFC 7235-style.
-    """
-    tokens = _tokenize_www_authenticate(header)
-    challenges = []
-    current_scheme = None
-    current_params = {}
-
-    def flush():
-        nonlocal current_scheme, current_params
-        if current_scheme:
-            challenges.append({"scheme": current_scheme, **current_params})
-            current_scheme = None
-            current_params = {}
-
-    for token in tokens:
-        if "=" not in token:
-            # New challenge scheme
-            flush()
-            current_scheme = token
-            continue
-
-        key, _, value = token.partition("=")
-        key = key.strip().lower()
-        value = value.strip()
-        if value.startswith('"') and value.endswith('"'):
-            value = value[1:-1]
-        current_params[key] = value
-
-    flush()
-    return challenges
-
-
-def _tokenize_www_authenticate(header: str) -> list[str]:
-    """Tokenize a WWW-Authenticate header, preserving quoted strings."""
-    tokens = []
-    i = 0
-    n = len(header)
-    while i < n:
-        # Skip separators
-        if header[i] in " \t,":
-            i += 1
-            continue
-
-        if header[i] == '"':
-            # Quoted string
-            j = i + 1
-            while j < n and header[j] != '"':
-                if header[j] == "\\" and j + 1 < n:
-                    j += 2
-                else:
-                    j += 1
-            tokens.append(header[i : j + 1])
-            i = j + 1
-            continue
-
-        # Unquoted token
-        j = i
-        while j < n and header[j] not in " \t,":
-            j += 1
-        token = header[i:j]
-        if token:
-            tokens.append(token)
-        i = j
-
-    return tokens
+_parse_www_authenticate = sec.parse_www_authenticate
 
 
 def _discover_resource_metadata(server_url: str, probe: dict) -> Optional[dict]:
@@ -355,7 +316,7 @@ def _discover_resource_metadata(server_url: str, probe: dict) -> Optional[dict]:
     # From challenge
     for challenge in probe.get("challenges", []):
         if challenge.get("scheme", "").lower() == "bearer":
-            resource_metadata_url = challenge.get("resource_metadata") or challenge.get("resource")
+            resource_metadata_url = challenge.get("resource_metadata")
             if resource_metadata_url:
                 candidate_urls.append(resource_metadata_url)
 
@@ -380,23 +341,16 @@ def _discover_authorization_server(auth_server_url: str) -> Optional[dict]:
     """
     Discover Authorization Server Metadata (RFC 8414) or OpenID Discovery.
     """
-    parsed = urllib.parse.urlparse(auth_server_url)
-    origin = f"{parsed.scheme}://{parsed.netloc}"
-
-    candidate_urls = [
-        f"{origin}/.well-known/oauth-authorization-server{parsed.path or ''}",
-        f"{origin}/.well-known/oauth-authorization-server",
-        f"{origin}/.well-known/openid-configuration{parsed.path or ''}",
-        f"{origin}/.well-known/openid-configuration",
-    ]
-
-    for url in candidate_urls:
-        if not _is_safe_url(url):
-            continue
+    for url in sec.as_discovery_urls(auth_server_url):
         metadata = _fetch_json(url)
-        if metadata and isinstance(metadata, dict):
-            if metadata.get("authorization_endpoint") and metadata.get("token_endpoint"):
-                return metadata
+        if not (isinstance(metadata, dict) and metadata.get("authorization_endpoint") and metadata.get("token_endpoint")):
+            continue
+        try:
+            sec.check_as_metadata(metadata, auth_server_url)
+        except sec.UnsafeURL as exc:
+            frappe.logger("huf").warning(f"Rejected authorization server metadata at {url}: {exc}")
+            continue
+        return metadata
 
     return None
 
@@ -420,13 +374,14 @@ def _validate_capabilities(metadata: dict) -> dict:
     return {"error": None}
 
 
-def _register_client(registration_endpoint: str, callback_url: str, auth_server_metadata: dict) -> Optional[dict]:
+def _register_client(registration_endpoint: str, callback_url: str, auth_server_metadata: dict,
+					 scope: str | None = None) -> Optional[dict]:
     """
     Perform Dynamic Client Registration (RFC 7591).
 
     Returns registration response dict or None on failure.
     """
-    if not _is_safe_url(registration_endpoint):
+    if not registration_endpoint.startswith("https://") or not _is_safe_url(registration_endpoint):
         return None
 
     payload = {
@@ -435,18 +390,14 @@ def _register_client(registration_endpoint: str, callback_url: str, auth_server_
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
-        "scope": " ".join(auth_server_metadata.get("scopes_supported", [])),
+        "application_type": "web",
+        "scope": scope if scope is not None else " ".join(auth_server_metadata.get("scopes_supported", [])),
     }
 
     try:
-        response = requests.post(
-            registration_endpoint,
-            json=payload,
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "User-Agent": USER_AGENT,
-            },
+        response = sec.safe_request(
+            "POST", registration_endpoint, json=payload,
+            headers={"Accept": "application/json", "Content-Type": "application/json", "User-Agent": USER_AGENT},
             timeout=DEFAULT_TIMEOUT,
         )
         response.raise_for_status()
@@ -489,10 +440,7 @@ def _is_safe_url(url: str) -> bool:
     return is_valid
 
 
-def _canonical_resource(url: str) -> str:
-    """Normalize resource URL for comparison."""
-    parsed = urllib.parse.urlparse(url.rstrip("/"))
-    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}".lower()
+_canonical_resource = sec.canonical_resource
 
 
 def _resources_match(a: str, b: str) -> bool:
@@ -506,18 +454,12 @@ def _resources_match(a: str, b: str) -> bool:
 
 def _fetch_json(url: str) -> Optional[dict]:
     """Fetch JSON from a safe URL. Returns None on any failure."""
-    if not _is_safe_url(url):
-        return None
     try:
-        response = requests.get(
-            url,
-            headers={"Accept": "application/json", "User-Agent": USER_AGENT},
-            timeout=DEFAULT_TIMEOUT,
-            allow_redirects=True,
+        response = sec.safe_request(
+            "GET", url, follow_redirects=True,
+            headers={"Accept": "application/json", "User-Agent": USER_AGENT}, timeout=DEFAULT_TIMEOUT,
         )
-        if response.status_code != 200:
-            return None
-        return response.json()
+        return response.json() if response.status_code == 200 else None
     except Exception:
         return None
 
@@ -542,12 +484,4 @@ def _error_result(message: str, status: str = "Failed") -> dict:
 
 def _get_redirect_uri(server=None) -> str:
     """Build the absolute OAuth callback URL for this site."""
-    if server and getattr(server, "oauth_redirect_uri", None):
-        return server.oauth_redirect_uri
-
-    site_url = frappe.utils.get_url()
-    parsed = urllib.parse.urlparse(site_url)
-    if parsed.port:
-        site_url = f"{parsed.scheme}://{parsed.hostname}"
-
-    return f"{site_url}/mcp-oauth-callback"
+    return sec.redirect_uri(getattr(server, "oauth_redirect_uri", None), frappe.utils.get_url(), frappe.conf.get("host_name"))

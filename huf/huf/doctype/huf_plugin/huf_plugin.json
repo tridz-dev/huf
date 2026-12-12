@@ -1,0 +1,171 @@
+{
+ "actions": [],
+ "autoname": "field:plugin_id",
+ "creation": "2026-12-02 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "plugin_id",
+  "plugin_type",
+  "version",
+  "source",
+  "status",
+  "status_message",
+  "column_break_a",
+  "source_app",
+  "trust_level",
+  "installed_by",
+  "installed_at",
+  "manifest_hash",
+  "section_break_caps",
+  "granted_capabilities",
+  "requested_grants",
+  "manifest",
+  "section_break_items",
+  "items"
+ ],
+ "fields": [
+  {
+   "fieldname": "plugin_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Plugin ID",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "plugin_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Type",
+   "options": "skill\nintegration_package\nfrappe_app",
+   "reqd": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Version"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "app\nupload\ncatalogue\ngit",
+   "default": "app"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Installed\nDisabled\nError\nPending Approval",
+   "default": "Installed"
+  },
+  {
+   "fieldname": "status_message",
+   "fieldtype": "Small Text",
+   "label": "Status Message"
+  },
+  {
+   "fieldname": "column_break_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "source_app",
+   "fieldtype": "Data",
+   "label": "Source App",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "trust_level",
+   "fieldtype": "Select",
+   "label": "Trust Level",
+   "options": "\nCore\nTrusted App\nDeclarative",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Declarative plugins are data-only and run inside the restricted boundary."
+  },
+  {
+   "fieldname": "installed_by",
+   "fieldtype": "Link",
+   "label": "Installed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "installed_at",
+   "fieldtype": "Datetime",
+   "label": "Installed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "manifest_hash",
+   "fieldtype": "Data",
+   "label": "Manifest Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_caps",
+   "fieldtype": "Section Break",
+   "label": "Manifest"
+  },
+  {
+   "fieldname": "granted_capabilities",
+   "fieldtype": "JSON",
+   "label": "Granted Capabilities"
+  },
+  {
+   "fieldname": "requested_grants",
+   "fieldtype": "JSON",
+   "label": "Requested Grants",
+   "read_only": 1,
+   "description": "Extra grants (e.g. MCP servers) requested after install; pending until approved."
+  },
+  {
+   "fieldname": "manifest",
+   "fieldtype": "JSON",
+   "label": "Manifest",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_items",
+   "fieldtype": "Section Break",
+   "label": "Created Records"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "HUF Plugin Item",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-02 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "HUF Plugin",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "plugin_id"
+}

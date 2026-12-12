@@ -6,6 +6,7 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 from frappe.utils import add_days, now, now_datetime
 
 
@@ -72,7 +73,7 @@ class MemoryRecord(Document):
     def queue_knowledge_projection(self):
         self.db_set("projection_status", "Queued", update_modified=False)
         self.db_set("projection_error", None, update_modified=False)
-        frappe.enqueue("huf.huf.doctype.memory_record.memory_record.project_memory_to_knowledge", queue="default", memory_record=self.name, job_id=f"project_memory_to_knowledge_{self.name}", deduplicate=True, enqueue_after_commit=True)
+        enqueue_job(KIND_KNOWLEDGE, "huf.huf.doctype.memory_record.memory_record.project_memory_to_knowledge", memory_record=self.name, job_id=f"project_memory_to_knowledge_{self.name}", deduplicate=True, enqueue_after_commit=True)
         return {"status": "queued", "memory_record": self.name}
 
     @frappe.whitelist()

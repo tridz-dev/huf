@@ -1,0 +1,26 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": ["operation_id", "tool", "selected", "risk_kind"],
+ "fields": [
+  {"fieldname": "operation_id", "fieldtype": "Data", "in_list_view": 1, "label": "Operation ID", "reqd": 1},
+  {"fieldname": "tool", "fieldtype": "Link", "in_list_view": 1, "label": "Tool", "options": "Agent Tool Function"},
+  {"default": "1", "fieldname": "selected", "fieldtype": "Check", "in_list_view": 1, "label": "Selected"},
+  {"fieldname": "risk_kind", "fieldtype": "Select", "in_list_view": 1, "label": "Risk", "options": "\nread\nwrite\ndestructive"}
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "OpenAPI Import Tool",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -292,13 +292,24 @@ class TestFaissBackend(unittest.TestCase):
 		self.assertIsNone(query_obj.filters)
 		self.assertEqual(query_obj.similarity_top_k, 5)
 
-	def test_search_ignores_filters(self):
-		"""Caller filters are ignored: FAISS cannot evaluate metadata filters."""
+	def test_search_with_filters_raises_by_default(self):
+		"""FAISS cannot evaluate metadata filters, so a non-empty filter fails loudly."""
+		from huf.ai.knowledge.filters import UnsupportedFilterError
+
+		self._initialize()
+		self.backend.add_chunks(self._chunks(1))
+		with self.assertRaises(UnsupportedFilterError):
+			self.backend.search("test query", filters={"input_id": "other"})
+		self.mock_vector_store.query.assert_not_called()
+
+	def test_search_ignores_filters_in_warn_ignore_mode(self):
+		"""Legacy mode (site_config warn_ignore) keeps the old ignore behaviour."""
 		self._initialize()
 		self.backend.add_chunks(self._chunks(1))
 		self.mock_vector_store.query.return_value = SimpleNamespace(ids=["0"], similarities=[0.25])
 
-		results = self.backend.search("test query", filters={"input_id": "other"})
+		with patch.object(frappe, "conf", {"knowledge_filter_unsupported_mode": "warn_ignore"}):
+			results = self.backend.search("test query", filters={"input_id": "other"})
 
 		self.assertEqual(len(results), 1)
 		query_obj = self.mock_vector_store.query.call_args[0][0]
@@ -401,7 +412,15 @@ class TestFaissBackend(unittest.TestCase):
 		self.assertEqual(stats["vector_dimension"], 1536)
 		self.assertEqual(stats["index_type"], "flat")
 		self.assertEqual(stats["chunk_count"], 2)
+		self.assertEqual(stats["input_count"], 1)
 		self.assertEqual(stats["faiss_ntotal"], 2)
+
+	def test_get_stats_counts_distinct_inputs(self):
+		"""input_count feeds Knowledge Source.total_inputs, so it counts inputs, not chunks."""
+		self._initialize()
+		self.backend.add_chunks(self._chunks(2, input_id="a") + self._chunks(1, input_id="b"))
+
+		self.assertEqual(self.backend.get_stats()["input_count"], 2)
 
 	def test_health_check(self):
 		"""Health check verifies initialization and the persist directory."""

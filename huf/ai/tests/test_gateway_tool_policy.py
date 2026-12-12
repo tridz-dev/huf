@@ -184,7 +184,7 @@ def make_tool(monkeypatch, fk, flag=False):
 
 	monkeypatch.setattr(sdk_tools, "get_function_from_name", lambda *a, **k: fn)
 	monkeypatch.setattr(sdk_tools, "_check_tool_permission", lambda *a, **k: {"allowed": True})
-	monkeypatch.setattr(sdk_tools, "frappe", SimpleNamespace(session=fk.session, db=SimpleNamespace(get_value=lambda *a, **k: None), PermissionError=PermissionError, logger=lambda *a: SimpleNamespace(debug=lambda *x: None), get_traceback=lambda: "", log=lambda *a: None))
+	monkeypatch.setattr(sdk_tools, "frappe", SimpleNamespace(session=fk.session, flags={}, db=SimpleNamespace(get_value=lambda *a, **k: None), PermissionError=PermissionError, logger=lambda *a: SimpleNamespace(debug=lambda *x: None), get_traceback=lambda: "", log=lambda *a: None))
 	tool = sdk_tools.create_function_tool(
 		"slack_send_message", "d", "x.y", {"type": "object", "properties": {}}, tool_type="Custom Function",
 		requires_confirmation=flag,

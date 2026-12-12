@@ -41,6 +41,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from huf.ai.graph.agg.ops import bind_agg_ops
 from huf.ai.graph.expressions import evaluate_predicate as eval_row_predicate
 
 # --------------------------------------------------------------------------------------------------
@@ -796,6 +797,8 @@ def op_concat(input: dict, limits: Limits) -> TransformResult:
 # Registry (I3: the static, complete, invocable operation set)
 # --------------------------------------------------------------------------------------------------
 
+_agg_ops = bind_agg_ops(TransformResult, _check_rows_limit, _check_output_bytes, ERR_BAD_INPUT)
+
 REGISTRY: dict[str, Callable[[dict, Limits], TransformResult]] = {
 	"select": op_select,
 	"filter": op_filter,
@@ -808,6 +811,10 @@ REGISTRY: dict[str, Callable[[dict, Limits], TransformResult]] = {
 	"batch": op_batch,
 	"distinct": op_distinct,
 	"coalesce": op_coalesce,
+	"coalesce_non_empty": _agg_ops["coalesce_non_empty"],
+	"concat_lists": _agg_ops["concat_lists"],
+	"merge_object": _agg_ops["merge_object"],
+	"branch_map": _agg_ops["branch_map"],
 	"lower": op_lower,
 	"upper": op_upper,
 	"trim": op_trim,

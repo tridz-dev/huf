@@ -35,6 +35,7 @@ interface GeneralTabProps {
   showAddNewPrompt?: boolean;
   /** True when protected fields must be read-only (system agent + non-admin). */
   locked?: boolean;
+  onPromptCreated?: (option: AgentPromptOption) => void;
 }
 
 export function GeneralTab({
@@ -48,6 +49,7 @@ export function GeneralTab({
   loadingPrompts,
   showAddNewPrompt = true,
   locked = false,
+  onPromptCreated,
 }: GeneralTabProps) {
   const watchEnablePromptCaching = form.watch('enable_prompt_caching');
   const watchPromptCacheMode = form.watch('prompt_cache_mode');
@@ -105,6 +107,7 @@ export function GeneralTab({
         provider: watchProvider,
         search: modelSearch,
         limit: 50,
+        modality: 'Text',
       })
         .then((res) => {
           const items = Array.isArray(res) ? res : res.items;
@@ -194,6 +197,7 @@ export function GeneralTab({
         provider: watchProvider,
         search: '',
         limit: 50,
+        modality: 'Text',
       });
 
       const items = Array.isArray(refreshed) ? refreshed : refreshed.items;
@@ -419,6 +423,7 @@ export function GeneralTab({
                       min={0}
                       max={2}
                       step={0.1}
+                      aria-label="Temperature"
                       value={[field.value]}
                       onValueChange={(vals) => field.onChange(vals[0])}
                     />
@@ -444,6 +449,7 @@ export function GeneralTab({
                       min={0}
                       max={1}
                       step={0.05}
+                      aria-label="Top P"
                       value={[field.value]}
                       onValueChange={(vals) => field.onChange(vals[0])}
                     />
@@ -469,7 +475,7 @@ We generally recommend altering this or temperature but not both.`}
                       When enabled, agent runs execute synchronously and return a direct response.
                       When disabled (default), runs are queued to avoid holding web workers during
                       long LLM and tool calls. Enable only for trusted calls that require an
-                      immediate response.
+                      immediate response. Also enables token streaming in chat for this agent.
                     </FormDescription>
                   </div>
                   <FormControl>
@@ -556,6 +562,7 @@ We generally recommend altering this or temperature but not both.`}
           loadingPrompts={loadingPrompts}
           showAddNew={showAddNewPrompt}
           locked={locked}
+          onPromptCreated={onPromptCreated}
         />
       )}
 

@@ -152,6 +152,8 @@ export function InstructionsTextarea<TFieldValues extends FieldValues = FieldVal
               variant="secondary"
               onClick={handleExpand}
               disabled={disabled}
+              aria-label="Expand instructions"
+              title="Expand instructions"
             >
               <Expand className="w-4 h-4" />
             </Button>

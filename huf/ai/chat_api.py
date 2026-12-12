@@ -2,8 +2,9 @@ import json
 
 import frappe
 from frappe import _
-from frappe.rate_limiter import rate_limit
+from huf.rate_limit_compat import compat_rate_limit
 
+from huf.ai import guest_run
 from huf.ai.agent.integration import run_agent_sync
 from huf.ai.agent.access import assert_agent_access
 from .conversation_manager import ConversationManager
@@ -24,7 +25,7 @@ def _as_bool(value) -> bool:
 
 
 @frappe.whitelist(allow_guest=True)
-@rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True)
+@compat_rate_limit(key="agent_name", limit=20, seconds=60, ip_based=True, user_based=True)
 def run_agent_sync_chat(
     agent_name: str,
     prompt: str = None,
@@ -74,13 +75,17 @@ def run_agent_sync_chat(
     check entirely and delegates straight to ``run_agent_sync``, which
     performs the identical check itself — so the invariant still holds
     end-to-end, but only because both copies are kept in sync by hand. The
-    ``@rate_limit`` decorator above is applied directly to this entrypoint
+    ``@compat_rate_limit`` decorator above (keyed by user on Frappe v16, IP-only
+    on v15 where ``user_based`` is unavailable) is applied directly to this entrypoint
     (rather than relying solely on the one inside ``run_agent_sync``)
     because the ``create_new=True`` branch does real work (creating a new
     Agent Conversation) before ever calling ``run_agent_sync``, so gating
     only the inner call would let a flooding Guest caller spam conversation
     creation without ever tripping the limiter.
     """
+    from huf.ai.agent.agent_form_api import reject_reserved_run_markers
+    reject_reserved_run_markers(run_kind, channel_id)
+
     if not agent_name:
         frappe.throw(_("Agent Name is required"))
 
@@ -100,6 +105,7 @@ def run_agent_sync_chat(
         if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
             frappe.throw(_("You are not authorized to use this agent."), frappe.PermissionError)
 
+        guest_run.mark_guest_run(agent_name)
         conv_manager = ConversationManager(
             agent_name=agent_name,
             channel=channel_id,

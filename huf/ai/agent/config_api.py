@@ -43,6 +43,7 @@ from frappe.utils import get_datetime
 AGENT_SECTIONS: dict[str, tuple[str, ...]] = {
 	"general": (
 		"agent_name",
+		"allowed_models",
 		"agent_modality",
 		"provider",
 		"model",
@@ -82,6 +83,7 @@ AGENT_SECTIONS: dict[str, tuple[str, ...]] = {
 	"tools": ("agent_tool", "agent_mcp_server"),
 	"knowledge": ("agent_knowledge",),
 	"skills": ("agent_skill",),
+	"decisions": ("decision_bindings",),
 	"permissions": (
 		"allow_all_users",
 		"allow_guest",
@@ -196,14 +198,25 @@ def _assert_revision(agent_doc, expected_modified: str) -> None:
 
 
 def _section_response(agent_doc, section: str) -> dict:
+	values = {
+		field: _serialize_value(agent_doc.get(field))
+		for field in _get_section_fields(section)
+	}
+	if "last_run" in values and "total_run" in values:
+		from huf.ai.agent.run_stats import live_run_stats, reconcile_stats
+
+		try:
+			live_total, live_last = live_run_stats(agent_doc.name)
+			values["total_run"], values["last_run"] = reconcile_stats(
+				values["total_run"], values["last_run"], live_total, live_last
+			)
+		except Exception:  # noqa: BLE001 - header stats must never break the editor
+			frappe.log_error(title="Agent run stats", message=frappe.get_traceback())
 	return {
 		"name": agent_doc.name,
 		"section": section,
 		"modified": str(agent_doc.modified),
-		"values": {
-			field: _serialize_value(agent_doc.get(field))
-			for field in _get_section_fields(section)
-		},
+		"values": values,
 	}
 
 

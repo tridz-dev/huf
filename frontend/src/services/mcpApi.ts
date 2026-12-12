@@ -295,13 +295,15 @@ export async function syncMCPTools(serverName: string): Promise<{
     success: boolean;
     tool_count?: number;
     tools?: string[];
+    /** Enabled tools an agent cannot run until "Requires Approval" is cleared. */
+    requires_approval?: string[];
     error?: string;
 }> {
     try {
         const response = await call.post('huf.ai.mcp_client.sync_mcp_server_tools', {
             server_name: serverName,
         });
-        return response.message as { success: boolean; tool_count?: number; tools?: string[]; error?: string };
+        return response.message as { success: boolean; tool_count?: number; tools?: string[]; requires_approval?: string[]; error?: string };
     } catch (error) {
         handleFrappeError(error);
         throw error;

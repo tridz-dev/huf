@@ -44,7 +44,7 @@ describe('AutomationFormPage create redirect', () => {
       </MemoryRouter>,
     );
     await userEvent.type(screen.getByPlaceholderText('e.g. Weekly usage digest'), 'Digest');
-    await userEvent.click(screen.getByRole('tab', { name: 'Task' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Action' }));
     await userEvent.type(
       screen.getByPlaceholderText('What should the agent do when this automation runs?'),
       'Summarise',

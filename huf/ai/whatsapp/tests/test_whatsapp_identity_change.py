@@ -13,7 +13,7 @@ from unittest.mock import patch
 from huf.ai import gateway_service as gs
 from huf.ai.gateway_adapters.types import GatewayInboundRequest
 from huf.ai.gateway_adapters.whatsapp import WhatsAppGatewayAdapter
-from huf.ai.whatsapp import sender_identity as si
+from huf.ai.whatsapp.support import sender_identity as si
 
 CREDS = {"phone_number_id": "106540352242922", "access_token": "t", "webhook_verify_token": "v", "app_secret": "s"}
 PHONE, OLD_PHONE = "919876543210", "919000000001"

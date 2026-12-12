@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import type { GatewayDoc } from '@/services/gatewayApi';
+import { WhatsAppUnsupportedAndRetention } from './WhatsAppUnsupportedAndRetention';
 import { uploadPublicFile } from '@/services/whatsappApi';
 import { cn } from '@/lib/utils';
 
@@ -154,6 +155,7 @@ export function WhatsAppChannelSettings({ gateway, onChange }: WhatsAppChannelSe
             onChange={(e) => onChange({ inbound_sender_limit: toInt(e.target.value) })}
           />
         </Field>
+        <WhatsAppUnsupportedAndRetention gateway={gateway} onChange={onChange} />
       </Section>
 
       <Section title="Replies" description="How the agent's answers look and what happens when sending fails.">
@@ -201,7 +203,7 @@ export function WhatsAppChannelSettings({ gateway, onChange }: WhatsAppChannelSe
         </FieldRow>
         <Field
           label="Message when the agent fails"
-          hint="Sent to the customer when the agent can't answer (at most once every 10 minutes). Leave empty to send nothing."
+          hint="Sent to the customer when the agent can't answer (once per failed message). Leave empty to send the standard apology, translated into the customer's language. Turn on the switch below to send nothing."
           size="sm"
         >
           <Textarea
@@ -210,6 +212,12 @@ export function WhatsAppChannelSettings({ gateway, onChange }: WhatsAppChannelSe
             onChange={(e) => onChange({ error_reply_text: e.target.value })}
           />
         </Field>
+        <SwitchRow
+          label="Do not send an error reply"
+          hint="Stay silent when the agent fails instead of sending any message. The failure is still logged."
+          checked={Boolean(gateway.suppress_error_reply)}
+          onChange={(on) => onChange({ suppress_error_reply: flag(on) })}
+        />
         <Field label="Send attempts" hint="Retries for a reply that hits a temporary WhatsApp error." size="sm">
           <Input
             type="number"

@@ -58,7 +58,7 @@ export type BackendNodeType =
     | 'trigger.webhook' | 'trigger.schedule' | 'trigger.doc-event' | 'trigger.unset' | 'trigger.gateway' | 'trigger.whatsapp' | 'trigger.telegram'
     | 'agent.run' | 'tool.call' | 'router.llm' | 'router.decision' | 'member.set' | 'wait' | 'human.approval'
     | 'condition' | 'transform' | 'foreach' | 'validate' | 'output'
-    | 'state.get' | 'state.set' | 'state.delete' | 'doc.create' | 'code.run' | 'stop' | 'doc.get' | 'doc.update' | 'flow.call' | 'send.message' | 'split';
+    | 'state.get' | 'state.set' | 'state.delete' | 'doc.create' | 'code.run' | 'stop' | 'doc.get' | 'doc.update' | 'flow.call' | 'send.message' | 'split' | 'parallel';
 
 export interface BackendNode {
     id: string;
@@ -310,9 +310,9 @@ export async function getTriggerDoctypeInfo(doctype: string): Promise<{ doctype:
 }
 
 /** Publish a flow (status Active): its triggers start firing. */
-export async function publishFlow(flowId: string): Promise<{ flow_id: string; status: string }> {
+export async function publishFlow(flowId: string, note?: string): Promise<{ flow_id: string; status: string }> {
     try {
-        const result = await call.post('huf.ai.flow.api.publish_flow', { flow_id: flowId });
+        const result = await call.post('huf.ai.flow.api.publish_flow', note ? { flow_id: flowId, note } : { flow_id: flowId });
         return result.message as { flow_id: string; status: string };
     } catch (error) {
         handleFrappeError(error, `Error publishing flow ${flowId}`);

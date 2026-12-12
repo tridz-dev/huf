@@ -8,6 +8,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.flow import engine as flow_engine, state as flow_state
+from huf.ai.flow.engine_parts import state_nodes
 from huf.ai.graph.executor import GraphContext
 
 
@@ -93,9 +94,12 @@ class TestRules(unittest.TestCase):
 class TestNodes(unittest.TestCase):
 	def setUp(self):
 		self.fake = FakeBackend()
-		p = patch.object(flow_engine, "flow_state", self.fake_module())
-		p.start()
-		self.addCleanup(p.stop)
+		# The node bodies live in engine_parts.state_nodes (``engine`` only re-exports them), so that is where the
+		# store must be swapped; patching ``engine.flow_state`` alone would let them hit the real DB.
+		for module in (flow_engine, state_nodes):
+			p = patch.object(module, "flow_state", self.fake_module())
+			p.start()
+			self.addCleanup(p.stop)
 
 	def fake_module(self):
 		fake = self.fake
@@ -218,7 +222,7 @@ class TestFlowStateStore(IntegrationTestCase):
 
 	def test_ordinary_huf_users_have_no_doctype_access(self):
 		roles = {p.role for p in frappe.get_meta("Flow State").permissions if p.read}
-		self.assertEqual(roles, {"System Manager", "Huf Manager"})
+		self.assertEqual(roles, {"System Manager", "Huf Manager", "Huf Admin"})
 
 	def test_nodes_end_to_end_against_db(self):
 		run = _Run(self.flow)

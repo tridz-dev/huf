@@ -31,4 +31,7 @@ _SKILL_DIR = os.path.join(
 
 def get_knowledge_skill_manifest() -> dict:
 	"""Return the SKILL.md-parsed manifest for the bundled knowledge skill."""
-	return _parse_skill_manifest(_SKILL_DIR)
+	manifest = _parse_skill_manifest(_SKILL_DIR)
+	# The record is keyed by the hook's skill_name; keep it stable.
+	manifest["name"] = SKILL_NAME
+	return manifest

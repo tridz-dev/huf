@@ -146,7 +146,7 @@ services:
     volumes:
       - sites:/home/frappe/frappe-bench/sites
       - logs:/home/frappe/frappe-bench/logs
-    command: ["bench", "worker", "--queue", "short,default"]
+    command: ["bench", "worker", "--queue", "short,default,code-execution"]
     depends_on:
       seed-init:
         condition: service_completed_successfully

@@ -194,7 +194,7 @@ class TestAISwitchRuns(IntegrationTestCase):
 	def test_stream_refused_when_the_programme_cap_is_too_small(self):
 		with (
 			patch("huf.ai.run_budget.ai_policy", return_value={"enabled": True, "spend_cap_usd": 0.001}),
-			patch("huf.ai.agent.integration.estimate_run_cost", return_value=1.0),
+			patch("huf.ai.run_budget.estimate_run_cost", return_value=1.0),
 		):
 			self.assert_stream_refused("exceeds remaining budget")
 
@@ -212,7 +212,7 @@ class TestAISwitchRuns(IntegrationTestCase):
 		with (
 			patch.dict(frappe.local.conf, {"huf_ai_disabled": 0}),
 			patch("huf.ai.run_budget.ai_policy", return_value={"enabled": True, "spend_cap_usd": 7.0}),
-			patch("huf.ai.agent.integration.estimate_run_cost", return_value=0.0),
+			patch("huf.ai.run_budget.estimate_run_cost", return_value=0.0),
 			patch("frappe.enqueue"),
 		):
 			chunks = self.stream(provider_stream)

@@ -4,11 +4,12 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from typing import List
 
-from .scanner import find_seed_dirs, get_seed_files
+from .scanner import find_seed_dirs, get_integration_dirs, get_seed_files
 from .loaders import (
     upsert_prompt,
     upsert_tool,
     upsert_knowledge,
+    upsert_decision_policy,
     upsert_agent,
     upsert_trigger,
     upsert_event_alias,
@@ -25,17 +26,47 @@ class SeedResult:
     warnings: List[str] = field(default_factory=list)
 
 # Load order matters for dependency resolution.
+# decision_policies load before agents so Agent.decision_bindings Link refs
+# (policy) resolve on import; see huf/ai/app_seeding/loaders.py upsert_decision_policy.
 # Apps load last so a manifest may later reference agents/capabilities
 # seeded by the same provider app.
 LOAD_ORDER = [
     ("event_aliases", upsert_event_alias),
     ("prompts", upsert_prompt),
     ("tools", upsert_tool),
+    # Directory-based Integration Packages (T08-PR10); handled by _seed_integrations.
+    ("integrations", None),
     ("knowledge", upsert_knowledge),
+    ("decision_policies", upsert_decision_policy),
     ("agents", upsert_agent),
     ("triggers", upsert_trigger),
     ("apps", upsert_huf_app)
 ]
+
+def _seed_integrations(app_name: str, huf_dir: Path, result: "SeedResult") -> None:
+    """Install ``huf/integrations/<id>/`` packages shipped by an installed app (Trusted App).
+
+    Inert unless ``huf_plugin_registry_enabled`` and ``huf_openapi_import_enabled`` are on.
+    """
+    from huf.ai.plugins import integration_package as ip
+
+    dirs = get_integration_dirs(huf_dir)
+    if not dirs or not ip.is_enabled():
+        return
+    for pkg in dirs:
+        try:
+            res = ip.install_from_app_dir(app_name, pkg)
+            if res.get("skipped"):
+                continue
+            result.seeded += 1
+            result.warnings.extend(f"{s['operation_id']}: {s['reason']}" for s in res.get("skipped_ops", []) or [])
+        except Exception as e:
+            result.skipped += 1
+            result.errors.append(f"Failed to seed integration {pkg.name}: {e}")
+            result.skipped_records.append(
+                {"app": app_name, "file": f"huf/integrations/{pkg.name}", "record": pkg.name, "error": str(e), "missing_refs": []}
+            )
+
 
 def seed_app(app_name: str, huf_dir: Path) -> SeedResult:
     result = SeedResult(app=app_name, seeded=0, skipped=0, errors=[])
@@ -43,6 +74,9 @@ def seed_app(app_name: str, huf_dir: Path) -> SeedResult:
     frappe.flags.in_seeding = True
     try:
         for type_folder, loader_fn in LOAD_ORDER:
+            if type_folder == "integrations":
+                _seed_integrations(app_name, huf_dir, result)
+                continue
             files = get_seed_files(huf_dir, type_folder)
             for file_path in files:
                 try:
@@ -62,7 +96,7 @@ def seed_app(app_name: str, huf_dir: Path) -> SeedResult:
                         else:
                             result.skipped += 1
                             # Use a fallback name if the key isn't standard across all types
-                            item_name = item.get('name') or item.get('app_id') or item.get('title') or item.get('agent_name') or item.get('tool_name') or item.get('source_name') or file_path.name
+                            item_name = item.get('name') or item.get('app_id') or item.get('title') or item.get('agent_name') or item.get('tool_name') or item.get('source_name') or item.get('policy_name') or file_path.name
 
                             if isinstance(error, dict) and error.get("reason") == "missing_refs":
                                 missing_refs = error.get("missing_refs", [])

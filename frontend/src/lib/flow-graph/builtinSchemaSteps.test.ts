@@ -14,20 +14,22 @@ const step = (backend_type: string, cfg: Record<string, unknown> = {}) =>
 describe('knowledge.search and handoff are built-in steps', () => {
   it('are never reported as a missing app, and have titles, forms and palette entries', () => {
     setAppNodeTypes([]);
-    for (const [type, title] of [['knowledge.search', 'Search knowledge'], ['handoff', 'Hand to a person']]) {
+    for (const [type, title] of [['knowledge.search', 'Search knowledge'], ['handoff', 'Hand to a person'], ['llm.extract', 'Extract data']]) {
       expect(missingAppStep(type)).toBeNull();
       expect(getAppNodeType(type)?.label).toBe(title);
       expect(actionLabel(actionCardId({ type: 'unknown', backend_type: type }))).toBe(title);
       expect(findActionOption(type)?.name).toBe(title);
     }
-    expect(appActionOptions([]).map((o) => o.id)).toEqual(['knowledge.search', 'handoff']);
+    expect(appActionOptions([]).map((o) => o.id)).toEqual(['knowledge.search', 'handoff', 'llm.extract']);
     expect(Object.keys(getAppNodeType('handoff')!.config_schema.properties!)).toContain('timeout_next');
+    expect(Object.keys(getAppNodeType('llm.extract')!.config_schema.properties!)).toContain('fields');
   });
 
   it('asks for the search text and source, and nothing for a handoff', () => {
     setAppNodeTypes([]);
     expect(validateNode(step('knowledge.search'), []).map((i) => i.field).sort()).toEqual(['knowledge_source', 'query']);
     expect(validateNode(step('handoff'), [])).toEqual([]);
+    expect(validateNode(step('llm.extract'), []).map((i) => i.field)).toEqual(['text']);
   });
 });
 

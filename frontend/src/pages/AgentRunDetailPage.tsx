@@ -10,6 +10,8 @@ import type { AgentRunDoc } from '@/services/agentRunApi';
 import { getAgentRuns } from '@/services/agentRunApi';
 import { checkCacheableModels } from '@/services/agentApi';
 import { db } from '@/lib/frappe-sdk';
+import { RunKnowledgeCard } from '@/components/knowledge/run/RunKnowledgeCard';
+import { hasKnowledge, useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { calculateDuration, formatTimeAgo } from '@/utils/time';
@@ -17,27 +19,18 @@ import { getAgentRunStatusVariant } from '@/utils/status';
 import { getRunContextMetrics } from '@/services/runContextMetricsApi';
 import type { RunContextMetricsResponse } from '@/types/runContextMetrics.types';
 import { ContextBar } from '@/components/ui/context-bar';
-import {
-  ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  SortingState,
-  useReactTable,
-} from '@tanstack/react-table';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { DecisionCostRows } from '@/components/decision/DecisionCostParts';
+import { RunDecisionsSection } from '@/components/decision/RunDecisionsSection';
+import { ColumnDef, flexRender, getCoreRowModel, getSortedRowModel, SortingState, useReactTable } from '@tanstack/react-table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
-import { RunCostBreakdown, RunCostRows, fetchRunPricingSnapshot } from '@/components/executions/RunCostSection';
+import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
+import { RunTraceSection } from '@/components/trace/RunTraceSection';
+import { RunCostBreakdown, fetchRunPricingSnapshot } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
-interface AgentRunDetail extends AgentRunDoc {
+import { linkRoutes } from '@/lib/link-routes';
+interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
   flow_id?: string | null;
   prompt?: string;
   response?: string;
@@ -53,7 +46,7 @@ interface AgentRunDetail extends AgentRunDoc {
   pricing_snapshot?: unknown;
   round_count?: number | null;
   execution_mode?: 'sync' | 'stream' | null;
-  provider_path?: 'litellm' | 'legacy_fallback' | null;
+  provider_path?: 'litellm' | 'legacy_fallback' | 'subscription_cli' | null;
 }
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
@@ -81,6 +74,7 @@ function AgentRunDetailPage() {
   const [isSilentDegradation, setIsSilentDegradation] = useState(false);
   const [contextMetrics, setContextMetrics] = useState<RunContextMetricsResponse | null>(null);
   const [flowLabel, setFlowLabel] = useState<string | null>(null);
+  const { data: runKnowledge } = useRunKnowledge(runId);
 
   useEffect(() => {
     if (!runId) {
@@ -336,10 +330,11 @@ function AgentRunDetailPage() {
         <div className="rounded-lg border border-line bg-panel p-5">
           <div className="flex flex-wrap items-center gap-3 pb-4">
             <h2 className="text-[17px] font-[600] text-ink">{isFlowStep ? 'Flow step run' : 'Agent run'}</h2>
-            <Badge variant={getAgentRunStatusVariant(run.status)}>{status}</Badge>
-            <span className="text-[13px] text-steel" data-testid="agent-run-source">
+            <Badge variant={status.toLowerCase() === 'waiting authentication' ? 'pill-warning' : getAgentRunStatusVariant(run.status)}>{status}</Badge>
+            <span className="text-ui-text text-steel" data-testid="agent-run-source">
               {isFlowStep ? flowLabel || 'Flow step' : run.agent || 'Unknown agent'}
             </span>
+            {run.runtime && <Badge variant="chip">Runtime: {run.runtime}</Badge>}
           </div>
 
           <div className="grid gap-x-10 gap-y-4 md:grid-cols-2">
@@ -363,7 +358,7 @@ function AgentRunDetailPage() {
                   <DefinitionRow
                     label="Agent"
                     value={
-                      <Link to={`/agents/${run.agent}`} className="hover:text-signal">
+                      <Link to={linkRoutes.agent(run.agent)} className="hover:text-signal">
                         {run.agent || 'Unknown'}
                       </Link>
                     }
@@ -393,6 +388,8 @@ function AgentRunDetailPage() {
                 value={
                   run.provider_path === 'legacy_fallback' ? (
                     <span className="text-warning">Fallback provider (cache and cost not recorded)</span>
+                  ) : run.provider_path === 'subscription_cli' ? (
+                    'Subscription CLI'
                   ) : run.provider_path === 'litellm' ? (
                     'Standard'
                   ) : (
@@ -403,23 +400,14 @@ function AgentRunDetailPage() {
             </DefinitionColumn>
 
             <DefinitionColumn heading="Tokens & Cost">
-              <DefinitionRow
-                label="Input"
-                value={typeof run.input_tokens === 'number' ? run.input_tokens.toLocaleString() : 'Not available'}
-              />
-              <DefinitionRow
-                label="Output"
-                value={typeof run.output_tokens === 'number' ? run.output_tokens.toLocaleString() : 'Not available'}
-              />
-              <DefinitionRow
-                label="Cached"
-                value={typeof run.cached_tokens === 'number' ? run.cached_tokens.toLocaleString() : 'Not available'}
-              />
-              <RunCostRows run={run} />
+              <RunUsageRows run={run} />
+              <DecisionCostRows run={run} />
             </DefinitionColumn>
           </div>
           <RunCostBreakdown run={run} />
         </div>
+
+        {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}
 
         {contextMetrics?.segment_tokens && (
           <Card>
@@ -473,12 +461,20 @@ function AgentRunDetailPage() {
           </Card>
         )}
 
+        <RunDecisionsSection
+          agentRunName={run.name}
+          title="Decisions"
+          description="Decision policies applied during this run."
+        />
+
         <div className="grid gap-4 md:grid-cols-2">
           <CopyableTextPanel title="Prompt" content={humanizeToolPrompt(run.prompt)} emptyText="No prompt recorded." />
           <CopyableTextPanel title="Response" content={run.response} emptyText="No response recorded." />
         </div>
 
-        {/* Agent Orchestration Table */}
+        {runId && <RunTraceSection runName={runId} runDoctype="Agent Run" />}
+
+        {/* Agent Orchestration Table (fallback view kept until the trace tree replaces it) */}
         {childRuns.length > 0 && (
           <Card>
             <CardHeader>

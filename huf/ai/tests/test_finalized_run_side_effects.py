@@ -22,7 +22,7 @@ class TestFinalizedRunSideEffects(unittest.TestCase):
 		self.assertLess(block.index("if not _finalized_here:"), block.index("sub_agent_completed"))
 
 	def test_sync_memory_extraction_gated_on_guard_result(self):
-		src = inspect.getsource(ai._execute_agent_run)
+		src = inspect.getsource(ai._execute_agent_run_impl)
 		self.assertIn("_finalized_here = _guarded_finish_started_run(", src)
 		self.assertIn("if _finalized_here and should_extract_memory(", src)
 

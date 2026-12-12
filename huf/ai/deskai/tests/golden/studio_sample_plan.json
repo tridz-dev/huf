@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "app": {"title": "Library", "slug": "library-desk", "show_on_desktop": true, "navigation": "sidebar"},
+  "pages": [
+    {
+      "id": "today", "title": "Today", "route": "/", "guest_access": false,
+      "layout": [
+        {"kind": "page_header", "title": "Today", "subtitle": "Books out on loan and what needs you",
+         "primary_action": {"action": "issue_book"}},
+        {"kind": "stat_cards", "cards": [
+          {"label": "On loan", "binding": "open_loans", "tone": "blue"},
+          {"label": "Returned", "binding": "returned_loans", "tone": "green"},
+          {"label": "In catalog", "binding": "catalog_books"}
+        ]},
+        {"kind": "data_table", "binding": "open_loans", "title": "On loan",
+         "columns": [
+           {"field": "book", "label": "Book"},
+           {"field": "borrower", "label": "Borrower"},
+           {"field": "due_date", "label": "Due", "kind": "date"},
+           {"field": "status", "label": "Status", "kind": "badge"}
+         ],
+         "row_action": "return_book",
+         "empty": {"title": "Nothing on loan", "caption": "Issued books appear here.", "cta": "issue_book"}}
+      ]
+    },
+    {
+      "id": "catalog", "title": "Catalog", "route": "/catalog", "guest_access": false,
+      "layout": [
+        {"kind": "page_header", "title": "Catalog", "subtitle": "Every active book",
+         "primary_action": {"route": "/", "label": "Back to today"}},
+        {"kind": "data_table", "binding": "catalog_books",
+         "columns": [
+           {"field": "title", "label": "Title"},
+           {"field": "author", "label": "Author"},
+           {"field": "accession_number", "label": "Accession"}
+         ],
+         "empty": {"title": "No books yet", "caption": "Active books appear here."}}
+      ]
+    },
+    {
+      "id": "loans", "title": "Loans", "route": "/loans", "guest_access": false,
+      "layout": [
+        {"kind": "page_header", "title": "Loans", "subtitle": "Returned loans stay as history"},
+        {"kind": "data_table", "binding": "returned_loans", "title": "Returned",
+         "columns": [
+           {"field": "book", "label": "Book"},
+           {"field": "borrower", "label": "Borrower"},
+           {"field": "issued_on", "label": "Issued", "kind": "date"},
+           {"field": "returned_on", "label": "Returned", "kind": "date"},
+           {"field": "status", "label": "Status", "kind": "badge"}
+         ]}
+      ]
+    }
+  ],
+  "bindings": [
+    {"id": "open_loans", "kind": "document_list", "doctype": "Loan",
+     "fields": ["book", "borrower", "issued_on", "due_date", "status"],
+     "filters": [["status", "=", "On Loan"]], "sort": {"field": "due_date", "order": "ASC"}, "limit": 30},
+    {"id": "returned_loans", "kind": "document_list", "doctype": "Loan",
+     "fields": ["book", "borrower", "issued_on", "returned_on", "status"],
+     "filters": [["status", "=", "Returned"]], "sort": {"field": "returned_on", "order": "DESC"}, "limit": 30},
+    {"id": "catalog_books", "kind": "document_list", "doctype": "Book",
+     "fields": ["title", "author", "accession_number"],
+     "filters": [["active", "=", 1]], "sort": {"field": "title", "order": "ASC"}, "limit": 30}
+  ],
+  "actions": [
+    {"id": "issue_book", "kind": "issue_book", "doctype": "Loan", "fields": ["book", "borrower", "issued_on", "due_date"]},
+    {"id": "return_book", "kind": "return_book", "doctype": "Loan", "fields": ["returned_on"]}
+  ]
+}

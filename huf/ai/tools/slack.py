@@ -3,7 +3,6 @@ Slack integration tools for sending messages and managing channels.
 Uses HUF Integration Settings for credential management.
 """
 
-import hashlib
 import json
 import re
 import time
@@ -67,15 +66,12 @@ _USER_TOKEN_MSG = (
 
 _CHANNEL_ID_RE = re.compile(r"^[CGDUW][A-Z0-9]{8,}$")
 _CHANNEL_CACHE_TTL = 300  # seconds
+# Keyed by the raw token, in memory only (never logged, persisted or exposed).
 _CHANNEL_CACHE: dict[str, tuple[float, list[dict]]] = {}
 
 
 class SlackChannelError(Exception):
 	"""A channel could not be resolved; the message is safe to show to users."""
-
-
-def _cache_key(token: str) -> str:
-	return hashlib.sha256(token.encode()).hexdigest()[:16]
 
 
 def fetch_channels(token: str, force: bool = False, timeout: float = 30, deadline: float | None = None) -> list[dict]:
@@ -85,8 +81,7 @@ def fetch_channels(token: str, force: bool = False, timeout: float = 30, deadlin
 	listing stops with a plain "taking too long" error instead of hanging the screen.
 	Raises SlackChannelError with a plain message when Slack refuses (for example a missing scope).
 	"""
-	key = _cache_key(token)
-	cached = _CHANNEL_CACHE.get(key)
+	cached = _CHANNEL_CACHE.get(token)
 	if cached and not force and cached[0] > time.monotonic():
 		return cached[1]
 
@@ -113,7 +108,7 @@ def fetch_channels(token: str, force: bool = False, timeout: float = 30, deadlin
 		cursor = ((data.get("response_metadata") or {}).get("next_cursor") or "").strip()
 		if not cursor:
 			break
-	_CHANNEL_CACHE[key] = (time.monotonic() + _CHANNEL_CACHE_TTL, channels)
+	_CHANNEL_CACHE[token] = (time.monotonic() + _CHANNEL_CACHE_TTL, channels)
 	return channels
 
 
@@ -137,7 +132,7 @@ def resolve_channel(channel: str, token: str) -> str:
 
 
 def _cached_channel_name(channel_id: str, token: str) -> str | None:
-	cached = _CHANNEL_CACHE.get(_cache_key(token))
+	cached = _CHANNEL_CACHE.get(token)
 	if not cached:
 		return None
 	return next((c.get("name") for c in cached[1] if c.get("id") == channel_id), None)

@@ -20,7 +20,7 @@ from huf.ai.prompts.versioning import create_version
 from huf.permissions import has_capability
 
 
-def _require(capability: str) -> None:
+def require_capability(capability: str) -> None:
 	"""Throw a PermissionError if the current user lacks *capability*."""
 	if not has_capability(frappe.session.user, capability):
 		frappe.throw(
@@ -49,7 +49,7 @@ def create_new_version(prompt_name, prompt_body, title=None, description=None):
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	current = frappe.get_doc("Agent Prompt", prompt_name)
 
 	if current.is_system:
@@ -79,7 +79,7 @@ def fork_prompt(prompt_name, title=None):
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	source = frappe.get_doc("Agent Prompt", prompt_name)
 
 	forked = frappe.get_doc({
@@ -118,7 +118,7 @@ def detach_from_template(agent_name):
 
 	Requires: agent.edit
 	"""
-	_require("agent.edit")
+	require_capability("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if (agent.prompt_mode or "Local") != "Template":
@@ -161,7 +161,7 @@ def save_as_template(agent_name, title, category=None, visibility="Private", des
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if not agent.instructions:
@@ -201,7 +201,7 @@ def attach_template(agent_name, prompt_name, lock_version=0):
 
 	Requires: agent.edit
 	"""
-	_require("agent.edit")
+	require_capability("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 	prompt = frappe.get_doc("Agent Prompt", prompt_name)
 
@@ -234,7 +234,7 @@ def get_version_history(prompt_name):
 
 	Requires: agent.use
 	"""
-	_require("agent.use")
+	require_capability("agent.use")
 	return _get_version_history("Agent Prompt", prompt_name)
 
 
@@ -262,7 +262,7 @@ def create_new_summary_version(prompt_name, prompt_body, title=None, description
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	current = frappe.get_doc("Agent Summary Prompt", prompt_name)
 
 	if current.is_system:
@@ -292,7 +292,7 @@ def fork_summary_prompt(prompt_name, title=None):
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	source = frappe.get_doc("Agent Summary Prompt", prompt_name)
 
 	forked = frappe.get_doc({
@@ -331,7 +331,7 @@ def detach_from_summary_template(agent_name):
 
 	Requires: agent.edit
 	"""
-	_require("agent.edit")
+	require_capability("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if (agent.summary_prompt_mode or "Local") != "Template":
@@ -373,7 +373,7 @@ def save_as_summary_template(agent_name, title, category=None, visibility="Priva
 
 	Requires: agent.create
 	"""
-	_require("agent.create")
+	require_capability("agent.create")
 	agent = frappe.get_doc("Agent", agent_name)
 
 	if not agent.summary_prompt:
@@ -413,7 +413,7 @@ def attach_summary_template(agent_name, prompt_name, lock_version=0):
 
 	Requires: agent.edit
 	"""
-	_require("agent.edit")
+	require_capability("agent.edit")
 	agent = frappe.get_doc("Agent", agent_name)
 	prompt = frappe.get_doc("Agent Summary Prompt", prompt_name)
 
@@ -435,7 +435,7 @@ def get_summary_version_history(prompt_name):
 
 	Requires: agent.use
 	"""
-	_require("agent.use")
+	require_capability("agent.use")
 	return _get_version_history("Agent Summary Prompt", prompt_name)
 
 

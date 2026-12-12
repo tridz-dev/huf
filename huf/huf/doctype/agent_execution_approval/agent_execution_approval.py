@@ -79,6 +79,10 @@ def _execution_module(execution_kind: str | None):
 		from huf.ai.tools import ssh_execution as module
 
 		return module
+	if kind == "docker_exec":
+		from huf.ai.tools.execution import docker_approval as module
+
+		return module
 	frappe.throw(
 		_("Unsupported execution kind: {0}").format(execution_kind or "(blank)"),
 		frappe.ValidationError,

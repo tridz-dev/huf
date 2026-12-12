@@ -1273,6 +1273,178 @@ class TestUnsupportedReplyOncePer24h(FakeGraphCase):
 		self.assertEqual(len(self._replies()), 1)
 
 
+class TestUnsupportedFlowCta(FakeGraphCase):
+	"""Optional per-gateway ``unsupported_reply_flow``: the once-per-24h reply becomes a Flow call-to-action."""
+
+	MODE = "bridge"
+
+	def setUp(self):
+		super().setUp()
+		self._need_bridge()
+		self.gw = self.bridge_gateway
+
+	def _flow(self, fid="FLOW1", name="huf_unsupported_demo_t1", status="PUBLISHED"):
+		return frappe.get_doc(
+			{"doctype": "WhatsApp Flow Cache", "gateway": self.gw.name, "flow_id": fid, "flow_name": name, "status": status}
+		).insert(ignore_permissions=True)
+
+	def _configure(self, flow, cta=None):
+		self.gw.reload()
+		self.gw.unsupported_reply_flow = flow
+		if cta is not None:
+			self.gw.unsupported_reply_flow_cta = cta
+		self.gw.save(ignore_permissions=True)
+
+	def _unsupported(self, wamid, utype="unknown", code=131051):
+		payload = fake.inbound_text_webhook(self.server.phone_id, SENDER, wamid, "")
+		msg = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+		msg.pop("text")
+		msg["type"] = "unsupported"
+		msg["unsupported"] = {"type": utype}
+		msg["errors"] = [{"code": code, "title": "Message type is not currently supported"}]
+		result = self._deliver_webhook(self.gw, payload)
+		self.assertTrue(result["success"], result)
+		return frappe.get_doc(
+			"Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.gw.name, "provider_event_id": wamid}, pluck="name")[0]
+		)
+
+	def _flows(self):
+		return [m for m in self.server.sent if (m.get("interactive") or {}).get("type") == "flow"]
+
+	def _texts(self):
+		return [m for m in self.server.sent if m.get("type") == "text"]
+
+	def test_default_is_unchanged_plain_text(self):
+		self._flow()
+		event = self._unsupported("wamid.U1")
+		self.assertEqual(event.error_message, gateway_service.UNSUPPORTED_REPLY_NOTE)
+		self.assertEqual(len(self._texts()), 1)
+		self.assertEqual(self._flows(), [])
+
+	def test_flow_set_sends_one_flow_cta_instead_of_text(self):
+		self._flow()
+		self._configure("huf_unsupported_demo_t1", cta="Open form")
+		event = self._unsupported("wamid.U1")
+		self.assertEqual(event.status, "Recorded")
+		self.assertEqual(event.error_message, gateway_service.UNSUPPORTED_REPLY_NOTE)
+		self.assertEqual(len(self._flows()), 1)
+		self.assertEqual(self._texts(), [])
+		params = self._flows()[0]["interactive"]["action"]["parameters"]
+		self.assertEqual((params["flow_id"], params["flow_cta"]), ("FLOW1", "Open form"))
+		self.assertNotIn("mode", params)  # PUBLISHED: no draft mode
+		self.assertTrue(self._flows()[0]["interactive"]["body"]["text"])
+		event.reload()
+		self.assertEqual(event.reply_status, "sent")
+		self.assertTrue(event.reply_message_id)
+
+	def test_flow_cta_is_sent_when_the_webhook_runs_as_guest(self):
+		"""Real webhooks run as Guest, which has no WhatsApp Message create permission: the gateway's own
+		reply must still go out as the Flow (found live: it silently fell back to plain text)."""
+		self._flow()
+		self._configure("FLOW1")
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self._unsupported("wamid.U1")
+		frappe.set_user("Administrator")
+		self.assertEqual((len(self._flows()), len(self._texts())), (1, 0))
+
+	def test_flow_can_be_named_by_id(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._flows()), 1)
+
+	def test_default_cta_label(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self.assertTrue(self._flows()[0]["interactive"]["action"]["parameters"]["flow_cta"])
+
+	def test_draft_flow_is_sent_in_draft_mode(self):
+		self._flow(status="DRAFT")
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(self._flows()[0]["interactive"]["action"]["parameters"]["mode"], "draft")
+
+	def test_token_is_signed_with_event_and_sender_and_expires(self):
+		from huf.ai.channels import wa_flows
+
+		self._flow()
+		self._configure("FLOW1")
+		event = self._unsupported("wamid.U1")
+		token = self._flows()[0]["interactive"]["action"]["parameters"]["flow_token"]
+		ok = wa_flows.verify_flow_token(token, sender=SENDER)
+		self.assertEqual((ok["flow_id"], ok["event"]), ("FLOW1", event.name))
+		self.assertIsNone(wa_flows.verify_flow_token(token, sender="15550000000"))
+		self.assertIsNone(wa_flows.verify_flow_token(token[:-1] + ("0" if token[-1] != "0" else "1"), sender=SENDER))
+		later = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=25)
+		self.assertIsNone(wa_flows.verify_flow_token(token, sender=SENDER, now=later))
+		self.assertNotIn(SENDER, token)
+
+	def test_second_within_24h_sends_nothing(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		second = self._unsupported("wamid.U2")
+		self.assertIn("within 24h", second.error_message)
+		self.assertEqual(len(self._flows()), 1)
+		self.assertEqual(self._texts(), [])
+
+	def test_follow_ons_stay_silent_and_do_not_consume_the_cta(self):
+		self._flow()
+		self._configure("FLOW1")
+		for i, utype in enumerate(("edit", "reaction", "poll_update", "pin")):
+			self._unsupported(f"wamid.F{i}", utype=utype)
+		self.assertEqual(self.server.sent, [])
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._flows()), 1)
+
+	def test_after_24h_a_new_flow_cta_is_sent(self):
+		self._flow()
+		self._configure("FLOW1")
+		first = self._unsupported("wamid.U1")
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25)
+		frappe.db.set_value("Gateway Event", first.name, "creation", old, update_modified=False)
+		self._unsupported("wamid.U2")
+		self.assertEqual(len(self._flows()), 2)
+
+	def test_replay_is_a_noop(self):
+		self._flow()
+		self._configure("FLOW1")
+		self._unsupported("wamid.U1")
+		self._unsupported("wamid.U1")
+		self.assertEqual(len(self._flows()), 1)
+
+	def test_unknown_or_unsendable_flow_falls_back_to_the_plain_text(self):
+		self._configure("no_such_flow")
+		self._unsupported("wamid.U1")
+		self.assertEqual((len(self._texts()), len(self._flows())), (1, 0))
+		self.server.sent.clear()
+		self._flow(fid="OLD", name="old_flow", status="DEPRECATED")
+		self._configure("old_flow")
+		first = self._unsupported("wamid.U2")
+		self.assertIn("within 24h", first.error_message)  # the earlier plain reply already counts
+		frappe.db.set_value("Gateway Event", frappe.get_all("Gateway Event", filters={"gateway": self.gw.name, "provider_event_id": "wamid.U1"}, pluck="name")[0], "creation", frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-25), update_modified=False)
+		self._unsupported("wamid.U3")
+		self.assertEqual((len(self._texts()), len(self._flows())), (1, 0))
+
+	def test_opted_out_sender_gets_no_flow(self):
+		self._flow()
+		self._configure("FLOW1")
+		frappe.db.set_value(
+			"Gateway Access Entry", {"gateway": self.gw.name, "external_id": SENDER}, "state", gateway_service.ENTRY_STATE_OPTED_OUT
+		)
+		self._unsupported("wamid.U1")
+		self.assertEqual(self._flows(), [])
+
+	def test_cta_over_the_meta_limit_is_refused_on_save(self):
+		self.gw.reload()
+		self.gw.unsupported_reply_flow = "FLOW1"
+		self.gw.unsupported_reply_flow_cta = "x" * 21
+		with self.assertRaises(frappe.ValidationError):
+			self.gw.save(ignore_permissions=True)
+
+
 class TestFakeGraphServerEnforcesSchema(unittest.TestCase):
 	"""The fake must itself reject what Meta rejects, otherwise the tests above prove nothing."""
 

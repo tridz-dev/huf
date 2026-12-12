@@ -13,13 +13,14 @@ import { setPhoneFlowView, usePhoneFlowView } from '@/components/flow/phone/useP
 import { FLOW_PANEL_ATTR } from '@/components/flow/canvas/KeepSelectedVisible';
 import { StepPanelResizer } from '@/components/flow/panel/StepPanelResizer';
 import { useStepPanelLayout } from '@/components/flow/panel/useStepPanelLayout';
+import { NodeAnnotationsProvider } from '@/components/flow/annotations/NodeAnnotationsContext';
 import { useViewport } from '@/lib/ui/responsive';
 
 export function FlowCanvasPage() {
   const { flowId } = useParams<{ flowId: string }>();
   const navigate = useNavigate();
   const { isPhone, width: windowWidth } = useViewport();
-  const { setActiveFlow, activeFlow, selectedNodeId, selectedEdgeId, setSelectedNode, setSelectedEdge } = useFlowContext();
+  const { setActiveFlow, activeFlow, selectedNodeId, selectedEdgeId, setSelectedNode, setSelectedEdge, error: flowError } = useFlowContext();
   const [showRightSidebar, setShowRightSidebar] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -78,6 +79,21 @@ export function FlowCanvasPage() {
 
   const sidebarTitle = selectedNodeId ? 'Step settings' : selectedEdgeId ? 'Connection settings' : 'Flow settings';
 
+  if (!activeFlow && flowError) {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-6" data-testid="flow-load-error">
+        <div className="text-center" role="alert">
+          <div className="font-body text-foreground mb-1">This flow could not be opened.</div>
+          <div className="font-body text-steel-soft mb-4">{flowError}</div>
+          <Button type="button" variant="outline" onClick={() => navigate('/flows')}>
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Back to flows
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (!activeFlow) {
     return (
       <div className="flex h-full w-full items-center justify-center">
@@ -90,6 +106,7 @@ export function FlowCanvasPage() {
 
   const showSteps = isPhone && phoneView === 'steps';
   return (
+    <NodeAnnotationsProvider flowId={activeFlow.id} onSelectNode={setSelectedNode} onShowPanel={() => { if (!sheetMode) setShowRightSidebar(true); }}>
     <div ref={rootRef} className="flex h-full w-full flex-col overflow-hidden" data-testid="flow-page" data-layout={isPhone ? 'phone' : layout.mode}>
       {isPhone && <PhoneBanner />}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -154,5 +171,6 @@ export function FlowCanvasPage() {
         </Sheet>
       )}
     </div>
+    </NodeAnnotationsProvider>
   );
 }
