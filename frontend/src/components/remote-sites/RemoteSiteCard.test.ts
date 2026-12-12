@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { compactSummary } from './RemoteSiteCard';
-import type { AgentRemoteSite } from '@/services/remoteSitesApi';
+import type { AgentRemoteSite } from '@/services/remote-sites/remoteSitesApi';
 
 const row = (o: Partial<AgentRemoteSite>): AgentRemoteSite => ({
   agent: 'A', agent_name: 'A', credential: 'C', enabled: 1, tool_mode: 'read_write', require_write_approval: 1,

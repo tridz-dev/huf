@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { HANDLED_ERROR_CODES, defaultKeyLabel, errorTitle, probeFromSaved } from './RemoteSiteWizardPage';
+import { HANDLED_ERROR_CODES, errorTitle } from '@/components/remote-sites/wizardErrors';
+import { defaultKeyLabel } from '@/components/remote-sites/KeyStep';
+import { probeFromSaved } from '@/components/remote-sites/ResultStep';
 import { canRemoveSite, lastCheckedText, revokeConfirmText, siteBadgeRedundant, unbindFailedText } from './RemoteSitesManagePage';
 
 describe('errorTitle', () => {
@@ -43,7 +45,7 @@ describe('canRemoveSite', () => {
 });
 
 describe('backend error codes', () => {
-  const src = readFileSync(resolve(__dirname, '../../../huf/api/remote_sites.py'), 'utf8');
+  const src = readFileSync(resolve(__dirname, '../../../../huf/api/remote_sites.py'), 'utf8');
   const block = src.slice(src.indexOf('FRIENDLY_MESSAGES = {'), src.indexOf('UNKNOWN_MESSAGE'));
   const backend = [...block.matchAll(/^\t"([a-z_]+)":/gm)].map((m) => m[1]).concat('unknown_adapter');
 

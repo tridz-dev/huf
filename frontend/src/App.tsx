@@ -81,8 +81,8 @@ const AgentProcedureDetailPageWrapper = lazy(
 const BatchJobsPage = lazy(() => import('./pages/BatchJobsPage'));
 const McpDetailsPageWrapper = lazy(() => import('./pages/McpDetailsPageWrapper'));
 const McpListingPage = lazy(() => import('./pages/McpListingPage'));
-const RemoteSiteWizardPage = lazy(() => import('./pages/RemoteSiteWizardPage'));
-const RemoteSitesManagePage = lazy(() => import('./pages/RemoteSitesManagePage'));
+const RemoteSiteWizardPage = lazy(() => import('./pages/remote-sites/RemoteSiteWizardPage'));
+const RemoteSitesManagePage = lazy(() => import('./pages/remote-sites/RemoteSitesManagePage'));
 const MeetingsPage = lazy(() => import('./pages/MeetingsPage'));
 const MeetingRecorderPage = lazy(() => import('./pages/MeetingRecorderPage'));
 const MeetingDetailPageWrapper = lazy(() => import('./pages/MeetingDetailPageWrapper'));

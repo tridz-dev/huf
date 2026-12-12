@@ -32,7 +32,7 @@ import { AgentCreateCard, type AgentCreateValues } from '@/components/agent/crea
 import { AgentTryPanel } from '@/components/agent/try/AgentTryPanel';
 import { DeleteAgentFlow } from '@/components/agent/delete/DeleteAgentFlow';
 import { ProcedureBindingsTab } from '@/components/agent/ProcedureBindingsTab';
-import { RemoteSiteCard } from '@/components/agent/RemoteSiteCard';
+import { RemoteSiteCard } from '@/components/remote-sites/RemoteSiteCard';
 import { useAttachableSources } from '@/components/agent/knowledge/useAttachableSources';
 import { AccessTabContainer } from '@/components/agent/form/AccessTabContainer';
 import { ProviderModelDialogs } from '@/components/agent/form/ProviderModelDialogs';

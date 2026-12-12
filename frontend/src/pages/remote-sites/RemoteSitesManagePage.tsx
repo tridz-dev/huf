@@ -13,7 +13,7 @@ import {
   unbindAgent,
   type RemoteCredential,
   type RemoteSiteRow,
-} from '@/services/remoteSitesApi';
+} from '@/services/remote-sites/remoteSitesApi';
 
 const TIER_LABEL: Record<string, string> = { 'read-only': 'Read only', data: 'Data', designer: 'Designer', builder: 'Builder (blocked)' };
 

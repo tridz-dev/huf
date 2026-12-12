@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
-import { getAgentRemoteSites, unbindAgent, type AgentRemoteSite } from '@/services/remoteSitesApi';
+import { getAgentRemoteSites, unbindAgent, type AgentRemoteSite } from '@/services/remote-sites/remoteSitesApi';
 
 /** One clean summary sentence pair for the compact Setup line. */
 export function compactSummary(r: AgentRemoteSite): string {

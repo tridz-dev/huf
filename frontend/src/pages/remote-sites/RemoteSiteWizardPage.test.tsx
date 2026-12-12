@@ -4,11 +4,11 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import RemoteSiteWizardPage from './RemoteSiteWizardPage';
-import * as api from '@/services/remoteSitesApi';
+import * as api from '@/services/remote-sites/remoteSitesApi';
 
 vi.mock('@/layouts/PageFrame', () => ({ PageFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@/services/gatewayApi', () => ({ getAvailableAgents: vi.fn().mockResolvedValue([]) }));
-vi.mock('@/services/remoteSitesApi', () => ({
+vi.mock('@/services/remote-sites/remoteSitesApi', () => ({
   addRemoteSite: vi.fn(),
   bindAgentToCredential: vi.fn(),
   getCodeReportsNotice: vi.fn().mockResolvedValue(''),
