@@ -11,7 +11,7 @@ import { Loader } from '@/components/ai-elements/loader';
 import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
-import { ProposeProcedureAction } from './ProposeProcedureAction';
+import { ProposeProcedureAction, MIN_TOOL_CALLS_FOR_PROCEDURE } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
 import { ChatErrorCard, StoppedNotice, isStoppedByUser } from './ChatErrorCard';
@@ -281,7 +281,7 @@ export function ChatMessage({
                     {isAssistant && isEmpty && (message.runStatus === 'Started' || message.runStatus === 'Queued') && (
                         <RunningLine />
                     )}
-                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
+                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (message.tools?.length ?? 0) >= MIN_TOOL_CALLS_FOR_PROCEDURE && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />
                         </div>
