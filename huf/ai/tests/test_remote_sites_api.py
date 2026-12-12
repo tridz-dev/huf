@@ -348,7 +348,7 @@ def test_a_different_label_adds_a_second_key(fx):
 
 def test_new_endpoints_need_the_right_permission(fx):
 	fx.allowed = False
-	for fn, args in [(api.recheck, ("c",)), (api.revoke_credential, ("c",))]:
+	for fn, args in [(api.recheck, ("c",)), (api.revoke_credential, ("c",)), (api.remove_remote_site, ("s",))]:
 		with pytest.raises(Denied):
 			fn(*args)
 
@@ -431,3 +431,31 @@ def test_agent_card_needs_read_on_the_agent(fx):
 	api.frappe.has_permission = lambda dt, ptype, name: False
 	with pytest.raises(Thrown):
 		api.get_agent_remote_sites("a")
+
+
+def _wire_remove(fx, monkeypatch, creds):
+	fx.sites["s"] = {"site_url": "https://s.example.com"}
+	deleted = []
+	rows = [{"name": n, "revoked": r} for n, r in creds]
+	api.frappe.get_all = lambda dt, **kw: rows
+	api.frappe.delete_doc = lambda dt, name, **kw: deleted.append((dt, name))
+	return deleted
+
+
+def test_remove_remote_site_refuses_while_a_key_is_live(fx, monkeypatch):
+	deleted = _wire_remove(fx, monkeypatch, [("old", 1), ("live", 0)])
+	with pytest.raises(Thrown, match="not revoked"):
+		api.remove_remote_site("s")
+	assert deleted == []
+
+
+def test_remove_remote_site_deletes_revoked_keys_then_site(fx, monkeypatch):
+	deleted = _wire_remove(fx, monkeypatch, [("a", 1), ("b", 1)])
+	out = api.remove_remote_site("s")
+	assert deleted == [("Remote Credential", "a"), ("Remote Credential", "b"), ("Remote Site", "s")]
+	assert out == {"site": "s", "removed_credentials": 2}
+
+
+def test_remove_remote_site_unknown_site(fx):
+	with pytest.raises(Thrown, match="Site not found"):
+		api.remove_remote_site("nope")

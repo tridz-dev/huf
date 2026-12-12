@@ -8,6 +8,7 @@ import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import {
   listRemoteSites,
   recheckCredential,
+  removeRemoteSite,
   revokeCredential,
   unbindAgent,
   type RemoteCredential,
@@ -22,6 +23,44 @@ function siteOk(site: RemoteSiteRow): boolean {
 }
 
 /** The key row already says "Needs attention" when it is the site's only key, so the site badge would repeat it. */
+/** A site can be removed only when none of its keys is live (no keys, or all revoked). */
+export function canRemoveSite(site: RemoteSiteRow): boolean {
+  return site.credentials.every((c) => !!c.revoked);
+}
+
+function RemoveSite({ site, onChanged }: { site: RemoteSiteRow; onChanged: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const remove = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await removeRemoteSite(site.name);
+      onChanged();
+    } catch (e) {
+      setMessage(getFrappeErrorMessage(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {confirm ? (
+        <>
+          <span>Remove this site and its revoked keys?</span>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>Yes, remove</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
+        </>
+      ) : (
+        <Button size="sm" variant="destructive-ghost" onClick={() => setConfirm(true)}>Remove site</Button>
+      )}
+      {message && <p role="status" className="text-destructive">{message}</p>}
+    </div>
+  );
+}
+
 export function siteBadgeRedundant(site: RemoteSiteRow): boolean {
   const only = site.credentials.length === 1 ? site.credentials[0] : null;
   return !!only && !only.revoked && !!only.error_code && !siteOk(site);
@@ -170,6 +209,7 @@ export default function RemoteSitesManagePage() {
             <Button asChild size="sm" variant="outline">
               <Link to={`/mcp/connect-site?site=${encodeURIComponent(site.name)}`}>Add another key</Link>
             </Button>
+            {canRemoveSite(site) && <RemoveSite site={site} onChanged={() => void load()} />}
           </section>
         ))}
         {sites && sites.length > 0 && (

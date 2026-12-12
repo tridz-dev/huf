@@ -421,6 +421,22 @@ def revoke_credential(credential: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
+def remove_remote_site(site: str) -> dict:
+	"""Remove a site that has no live key: its revoked keys and their derived server rows go with it."""
+	_require_manager()
+	if not frappe.db.exists("Remote Site", site):
+		frappe.throw(_("Site not found."), frappe.DoesNotExistError)
+	creds = frappe.get_all("Remote Credential", filters={"site": site}, fields=["name", "revoked"], limit_page_length=0)
+	if any(not c.get("revoked") for c in creds):
+		frappe.throw(_("This site still has a key that is not revoked. Revoke every key first, then remove the site."))
+	for c in creds:
+		# Deleting a credential retires its derived MCP Server row (Remote Credential.on_trash).
+		frappe.delete_doc("Remote Credential", c["name"], ignore_permissions=True)
+	frappe.delete_doc("Remote Site", site, ignore_permissions=True)
+	return {"site": site, "removed_credentials": len(creds)}
+
+
+@frappe.whitelist(methods=["POST"])
 def unbind_agent(agent: str, credential: str) -> dict:
 	"""Remove one agent's use of one key (needs write access to the agent)."""
 	if not frappe.db.exists("Agent", agent):

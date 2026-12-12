@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { defaultKeyLabel, errorTitle } from './RemoteSiteWizardPage';
-import { siteBadgeRedundant } from './RemoteSitesManagePage';
+import { canRemoveSite, siteBadgeRedundant } from './RemoteSitesManagePage';
 
 describe('errorTitle', () => {
   it('blames the address, not the key, for network codes', () => {
@@ -28,5 +28,14 @@ describe('siteBadgeRedundant', () => {
     expect(siteBadgeRedundant(site([{ revoked: 0, error_code: 'bad_key' }]))).toBe(true);
     expect(siteBadgeRedundant(site([{ revoked: 0, error_code: 'bad_key' }, { revoked: 0, error_code: '' }]))).toBe(false);
     expect(siteBadgeRedundant(site([]))).toBe(false);
+  });
+});
+
+describe('canRemoveSite', () => {
+  const site = (credentials: unknown[]) => ({ credentials }) as never;
+  it('allows removal only when no key is live', () => {
+    expect(canRemoveSite(site([]))).toBe(true);
+    expect(canRemoveSite(site([{ revoked: 1 }, { revoked: 1 }]))).toBe(true);
+    expect(canRemoveSite(site([{ revoked: 1 }, { revoked: 0 }]))).toBe(false);
   });
 });

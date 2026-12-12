@@ -105,6 +105,10 @@ export async function revokeCredential(credential: string): Promise<void> {
   await call.post(`${BASE}.revoke_credential`, { credential });
 }
 
+export async function removeRemoteSite(site: string): Promise<void> {
+  await call.post(`${BASE}.remove_remote_site`, { site });
+}
+
 export async function unbindAgent(agent: string, credential: string): Promise<void> {
   await call.post(`${BASE}.unbind_agent`, { agent, credential });
 }
