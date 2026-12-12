@@ -379,6 +379,48 @@ def _append_followup(doc, state: str, result):
 			role="system",
 		)
 	frappe.get_doc(row).insert(ignore_permissions=True)
+	_append_visible_reply(doc, state, payload)
+
+
+def _visible_text(doc, state, payload) -> str:
+	try:
+		action = (json.loads(doc.summary or "{}") or {}).get("action")
+	except (ValueError, TypeError, AttributeError):
+		action = None
+	what = f"The action ({action})" if action else f"The action ({doc.tool})"
+	if state == "executed":
+		return f"{what} was approved and has been done."
+	if state == "denied":
+		return f"{what} was denied. It was not run."
+	error = ""
+	result = payload.get("result")
+	if isinstance(result, dict):
+		error = str(result.get("error") or "")[:300]
+	return f"{what} was approved but failed." + (f" {error}" if error else "") + " Please check and try again if needed."
+
+
+def _append_visible_reply(doc, state, payload):
+	"""A plain assistant message in the chat, so the earlier "pending approval, please confirm" text is
+	followed by the outcome (RFS-110). Chat conversations only; never for expiry/cancel."""
+	if state not in ("executed", "denied", "failed"):
+		return
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "Agent Message",
+				"conversation": doc.conversation,
+				"conversation_index": _next_index(doc.conversation),
+				"is_agent_message": 1,
+				"kind": "Message",
+				"role": "agent",
+				"content": _visible_text(doc, state, payload),
+				"agent": getattr(doc, "agent", None) or None,
+				"agent_run": getattr(doc, "agent_run", None) or None,
+				"status": "Completed",
+			}
+		).insert(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(title="tool_confirmation: visible follow-up failed")
 
 
 # ------------------------------------------------------------------ API

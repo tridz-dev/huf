@@ -33,3 +33,31 @@ def test_publish_happens_after_the_row_is_committed():
 	), patch.object(tc, "_grant_field", return_value={}):
 		tc.park("remote_site:create_document", {"doctype": "ToDo"}, "RUN-1", "CONV-1", "AG", "call_1")
 	assert order == ["commit", ("publish", True)]
+
+
+def _decided(**over):
+	return types.SimpleNamespace(
+		name="ATC-1", tool="remote_site:create_document", conversation="CONV-1", agent="AG",
+		agent_run="RUN-1", tool_call_id="call_1", reason=None, summary='{"action": "Create Customer"}', **over,
+	)
+
+
+def _followup(state, result=None):
+	rows = []
+	frappe = MagicMock()
+	frappe.get_doc.side_effect = lambda r: rows.append(r) or MagicMock()
+	with patch.object(tc, "frappe", frappe), patch.object(tc, "_next_index", return_value=3):
+		tc._append_followup(_decided(), state, result)
+	return rows
+
+
+def test_followup_adds_a_visible_assistant_message_for_each_outcome():
+	for state, word in (("executed", "done"), ("denied", "denied"), ("failed", "failed")):
+		rows = _followup(state, {"error": "boom"})
+		visible = rows[-1]
+		assert len(rows) == 2 and visible["role"] == "agent" and visible["kind"] == "Message"
+		assert visible["agent_run"] == "RUN-1" and word in visible["content"]
+
+
+def test_no_visible_message_when_the_row_expires():
+	assert len(_followup("expired", {})) == 1
