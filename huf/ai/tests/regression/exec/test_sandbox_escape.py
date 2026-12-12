@@ -63,19 +63,25 @@ class TestImportPolicy:
 
 
 class TestModuleAttributeChains:
-	@pytest.mark.xfail(strict=True, reason="BUG R1#3: public attribute chains from an allowed module reach sys.modules['os']")
+	def test_from_import_of_disallowed_module_blocked(self):
+		res = run("from re import enum\nprint('ESCAPED')\n", allowed_modules=["re"])
+		assert res.exit_status == "Error" and "ESCAPED" not in res.stdout
+
+	def test_allowed_submodule_and_functions_still_work(self):
+		res = run("import json\nprint(json.decoder.JSONDecoder().decode('[1]'), json.dumps({}))\n", allowed_modules=["json"])
+		assert res.exit_status == "Ok" and res.stdout.split()[0] == "[1]"
+
 	def test_re_enum_sys_modules_os_unreachable(self):
 		code = "import re\nm = re.enum.sys.modules['os']\nprint('ESCAPED', m.getpid())\n"
 		res = run(code, allowed_modules=["re"])
 		assert "ESCAPED" not in res.stdout
 
 	@pytest.mark.parametrize("module", STDLIB_CANDIDATES)
-	def test_no_attribute_chain_from_allowed_module_reaches_os_sys_subprocess(self, module, request):
+	def test_no_attribute_chain_from_allowed_module_reaches_os_sys_subprocess(self, module):
 		found = find_module_chain(module)
 		if not found:
 			return  # nothing public leads out of this module on this interpreter
 		chain, target = found
-		request.applymarker(pytest.mark.xfail(strict=True, reason=f"BUG R1#3: {module}.{'.'.join(chain)} reaches {target}"))
 		expr = f"{module}.{'.'.join(chain)}"
 		probes = {
 			"sys": f"print('ESCAPED', {expr}.modules['os'].getpid())",

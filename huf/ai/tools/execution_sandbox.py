@@ -105,6 +105,7 @@ import time
 import traceback
 from dataclasses import asdict, dataclass
 
+from huf.ai.tools.execution.module_guard import check_attr_result, check_fromlist
 from huf.ai.tools.execution.workspace_dir import (  # noqa: F401
 	MAX_SHARED_DIR_FILES,
 	DirCapExceeded,
@@ -152,10 +153,8 @@ WORKDIR_PAYLOAD_KEY = "workdir"
 
 
 #: Attribute names blocked even though RestrictedPython's underscore rule does
-#: not catch them. ``str.format`` / ``"{0.__class__}".format(x)`` is a classic
-#: sandbox escape; Frappe lists these in ``UNSAFE_ATTRIBUTES`` for the same
-#: reason. f-strings and ``str()`` keep working (they do not route through
-#: attribute access), so legitimate formatting is unaffected.
+#: not catch them: ``"{0.__class__}".format(x)`` is a classic sandbox escape
+#: (Frappe's ``UNSAFE_ATTRIBUTES`` lists them too). f-strings and ``str()`` are unaffected.
 _DENIED_ATTRS = frozenset({"format", "format_map"})
 
 
@@ -372,13 +371,13 @@ def _safe_getitem(obj, key):
 	return operator.getitem(obj, key)
 
 
-def _make_getattr(safer_getattr):
-	"""Wrap ``safer_getattr`` to deny a small set of escape-hatch attributes."""
+def _make_getattr(safer_getattr, allowed_modules=None):
+	"""Wrap ``safer_getattr``: deny escape-hatch attributes and modules outside the import allowlist."""
 
 	def _getattr(obj, name):
 		if isinstance(name, str) and name in _DENIED_ATTRS:
 			raise AttributeError(f"access to attribute {name!r} is not permitted")
-		return safer_getattr(obj, name)
+		return check_attr_result(safer_getattr(obj, name), allowed_modules)
 
 	return _getattr
 
@@ -658,7 +657,7 @@ def _make_safe_import(allowed_modules: list[str] | None):
 			raise ImportError(
 				f"Import of module '{name}' is not permitted by execution profile policy"
 			)
-		return __import__(name, globals, locals, fromlist, level)
+		return check_fromlist(__import__(name, globals, locals, fromlist, level), fromlist, allowed_modules)
 
 	return _safe_import
 
@@ -696,7 +695,7 @@ def _build_globals(
 
 	globals_dict = {
 		"__builtins__": builtins_dict,
-		"_getattr_": _make_getattr(safer_getattr),
+		"_getattr_": _make_getattr(safer_getattr, allowed_modules),
 		"_getitem_": _safe_getitem,
 		"_write_": full_write_guard,
 		"_getiter_": iter,
