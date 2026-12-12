@@ -23,6 +23,7 @@ class AIModel(Document):
 	def validate(self):
 		"""Validate modalities and that both input and output prices are set when custom pricing is enabled."""
 		self._validate_modalities()
+		self._sync_price_source()
 
 		if not self.get("use_custom_pricing"):
 			return
@@ -39,6 +40,31 @@ class AIModel(Document):
 			frappe.throw(
 				_("Custom pricing is enabled. Please also set 'Input Cost per 1M Tokens'.")
 			)
+
+	def _sync_price_source(self):
+		"""Keep ``price_source`` and the legacy ``use_custom_pricing`` flag consistent.
+
+		Older API clients only know the checkbox: turning it on (with the source
+		still on Automatic) means Custom.
+		"""
+		source = self.get("price_source") or "Automatic"
+		if (
+			source == "Automatic"
+			and self.get("use_custom_pricing")
+			and (self.is_new() or self.has_value_changed("use_custom_pricing"))
+		):
+			source = "Custom"
+		elif (
+			source == "Custom"
+			and not self.get("use_custom_pricing")
+			and not self.is_new()
+			and self.has_value_changed("use_custom_pricing")
+			and not self.has_value_changed("price_source")
+		):
+			# The legacy checkbox was switched off while the source stayed on Custom.
+			source = "Automatic"
+		self.price_source = source
+		self.use_custom_pricing = 1 if source == "Custom" else 0
 
 	def _validate_modalities(self):
 		"""Normalize and validate the comma-separated modalities value."""
@@ -121,22 +147,20 @@ def get_models_by_modality(doctype, txt, searchfield, start, page_len, filters):
 def get_effective_pricing(model_name: str) -> dict:
 	"""Return the pricing Huf would apply to runs of this AI Model.
 
-	Rates are USD per 1M tokens. ``source`` is one of "custom", "litellm",
-	"local_no_pricing" or "none" (unpriced). ``litellm_rates`` is always
-	computed (None when LiteLLM does not know the model) so the UI can show a
-	comparison against custom prices.
+	Rates are USD per 1M tokens. ``source`` is one of "custom", "genai_prices",
+	"litellm", "local_no_pricing" or "none" (unpriced). ``litellm_rates`` and
+	``genai_rates`` are always computed (None when that list does not know the
+	model) so the UI can compare sources; ``genai_stale`` is true when the
+	genai-prices list was not synced in the last 14 days (Automatic then uses
+	LiteLLM).
 	"""
 	frappe.has_permission("AI Model", "read", model_name, throw=True)
 
 	from huf.ai import cost_calculator as cc
 
-	provider = brand = None
-	try:
-		provider = frappe.db.get_value("AI Model", model_name, "provider")
-		if provider:
-			brand = frappe.db.get_value("AI Provider", provider, "provider_brand")
-	except Exception:
-		pass
+	model_meta = cc.get_model_price_meta(model_name)
+	price_source = model_meta["price_source"]
+	provider, brand = model_meta.get("provider"), model_meta.get("brand")
 
 	litellm_name = model_name
 	try:
@@ -150,22 +174,50 @@ def get_effective_pricing(model_name: str) -> dict:
 	pricing = cc.get_model_pricing(model_name)
 	custom_rates = cc.get_custom_rates(pricing)
 
+	from huf.ai import price_sync
+
+	genai_found = price_sync.get_genai_entry(model_name, provider, brand, extra_names=(litellm_name,))
+	genai_rates = genai_found["rates"] if genai_found else None
+	sync_meta = price_sync.get_sync_meta()
+	genai_fresh = bool(sync_meta.get("fresh"))
+
+	available = {"genai_prices": genai_rates, "litellm": litellm_rates}
+	source, rates = "none", None
 	if custom_rates is not None:
 		source, rates = "custom", custom_rates
-	elif litellm_rates is not None:
-		source, rates = "litellm", litellm_rates
-	elif cc._is_local_model(model_name) or litellm_name.startswith(("ollama/", "ollama_chat/")):
-		source = "local_no_pricing"
-		rates = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
 	else:
-		source = "none"
-		rates = {"input": None, "output": None, "cache_read": None, "cache_write": None}
+		for candidate in cc.price_list_order(price_source, genai_fresh):
+			if available[candidate] is not None:
+				source, rates = candidate, available[candidate]
+				break
+	if rates is None:
+		if cc._is_local_model(model_name) or litellm_name.startswith(("ollama/", "ollama_chat/")):
+			source = "local_no_pricing"
+			rates = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
+		else:
+			source = "none"
+			rates = {"input": None, "output": None, "cache_read": None, "cache_write": None}
+
+	if source == "custom":
+		version = "custom"
+	elif source == "genai_prices":
+		version = price_sync.pricing_version(sync_meta)
+	else:
+		version = cc._litellm_pricing_version()
 
 	return {
 		"source": source,
 		"rates": rates,
 		"litellm_rates": litellm_rates,
-		"pricing_version": "custom" if source == "custom" else cc._litellm_pricing_version(),
+		"pricing_version": version,
+		"price_source": price_source,
+		"custom_rates": custom_rates,
+		"genai_rates": genai_rates,
+		"genai_tiered": bool(genai_found and genai_found["tiered"]),
+		"genai_tier_threshold": genai_found["threshold"] if genai_found else None,
+		"genai_synced_at": sync_meta.get("last_synced_at"),
+		"genai_stale": not genai_fresh,
+		"genai_status": sync_meta.get("last_status"),
 		"litellm_version": cc._litellm_version(),
 		"custom_overrides_litellm": bool(custom_rates is not None and litellm_rates is not None),
 	}

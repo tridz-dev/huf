@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
-import { getEffectivePricing } from '@/services/providerApi';
+import { Button } from '@/components/ui/button';
+import { getEffectivePricing, syncPricesNow } from '@/services/providerApi';
 import type { EffectivePricing, EffectivePricingRates } from '@/types/agent.types';
+import { useTimeAgo } from '@/utils/time';
 
 function sourceBadge(pricing: EffectivePricing) {
   const version = pricing.litellm_version ? ` v${String(pricing.litellm_version).replace(/^v/, '')}` : '';
   switch (pricing.source) {
     case 'custom':
       return { label: 'Your override', variant: 'pill-info' as const };
+    case 'genai_prices':
+      return { label: 'genai-prices list', variant: 'pill-neutral' as const };
     case 'litellm':
       return { label: `LiteLLM bundled${version}`, variant: 'pill-neutral' as const };
     case 'local_no_pricing':
@@ -41,32 +46,85 @@ function RatesGrid({ rates, muted }: { rates: EffectivePricingRates; muted?: boo
   );
 }
 
+function SourceCard({
+  title,
+  active,
+  rates,
+  emptyText,
+  note,
+}: {
+  title: string;
+  active: boolean;
+  rates: EffectivePricingRates | null | undefined;
+  emptyText: string;
+  note?: string;
+}) {
+  return (
+    <div
+      className={`space-y-1.5 rounded-md border p-2.5 ${active ? 'border-ink bg-paper' : 'border-line'}`}
+      aria-current={active ? 'true' : undefined}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-ink">{title}</span>
+        {active && <Badge variant="pill-info">In use</Badge>}
+      </div>
+      {rates ? <RatesGrid rates={rates} muted={!active} /> : <p className="text-xs text-steel-soft">{emptyText}</p>}
+      {rates && note && <p className="text-[11px] text-steel-soft">{note}</p>}
+    </div>
+  );
+}
+
 /** Shows the price that will actually be applied to runs of a saved AI Model. */
 export function EffectivePricePanel({ modelName }: { modelName: string }) {
   const [pricing, setPricing] = useState<EffectivePricing | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  const load = useCallback(
+    async (isCancelled: () => boolean = () => false) => {
+      setFailed(false);
+      try {
+        const result = await getEffectivePricing(modelName);
+        if (!isCancelled()) setPricing(result ?? null);
+      } catch {
+        if (!isCancelled()) setFailed(true);
+      } finally {
+        if (!isCancelled()) setLoading(false);
+      }
+    },
+    [modelName],
+  );
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setFailed(false);
-    getEffectivePricing(modelName)
-      .then((result) => {
-        if (!cancelled) setPricing(result ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    void load(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [modelName]);
+  }, [load]);
+
+  const handleSync = async () => {
+    setSyncing(true);
+    try {
+      const result = await syncPricesNow();
+      if (result?.ok) {
+        toast.success(`Price list updated (${result.model_count ?? 0} models)`);
+      } else {
+        toast.error(result?.status || "Couldn't update the price list");
+      }
+      await load();
+    } catch {
+      toast.error("Couldn't update the price list");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const badge = pricing ? sourceBadge(pricing) : null;
+  const synced = pricing?.genai_synced_at;
+  const syncedAgo = useTimeAgo(synced);
 
   return (
     <div className="space-y-3 rounded-md border border-line bg-paper-deep/40 p-3">
@@ -84,30 +142,58 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
 
       {!loading && pricing && (
         <>
-          {pricing.source === 'none' ? (
+          {pricing.source === 'none' && (
             <p className="text-xs text-steel-soft">
-              No price is known for this model, so its cost is not counted. Turn on custom pricing below to set one.
+              No price is known for this model, so its cost is not counted. Choose Custom prices below to set one.
             </p>
-          ) : pricing.source === 'local_no_pricing' ? (
-            <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
-          ) : (
-            <>
-              <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
-              <RatesGrid rates={pricing.rates} />
-            </>
           )}
-          {pricing.custom_overrides_litellm && pricing.litellm_rates && (
-            <div className="space-y-1">
-              <p className="text-[11px] text-steel-soft">LiteLLM price list (not used, for comparison)</p>
-              <RatesGrid rates={pricing.litellm_rates} muted />
-            </div>
+          {pricing.source === 'local_no_pricing' && (
+            <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
+          )}
+          <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
+          <div className="grid gap-2 md:grid-cols-2">
+            <SourceCard
+              title="genai-prices list"
+              active={pricing.source === 'genai_prices'}
+              rates={pricing.genai_rates}
+              emptyText="This list has no price for the model"
+              note={pricing.genai_tiered ? 'Higher rates apply above a size threshold; the base rate is shown.' : undefined}
+            />
+            <SourceCard
+              title="LiteLLM bundled list"
+              active={pricing.source === 'litellm'}
+              rates={pricing.litellm_rates}
+              emptyText="This list has no price for the model"
+            />
+            {pricing.custom_rates && (
+              <SourceCard title="Your custom prices" active={pricing.source === 'custom'} rates={pricing.custom_rates} emptyText="" />
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-steel-soft">
+              {synced ? `Last synced ${syncedAgo}` : 'Not synced yet'}
+            </span>
+            <Button type="button" variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
+              {syncing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
+              Sync now
+            </Button>
+          </div>
+          {pricing.genai_stale && (
+            <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {synced
+                ? "The genai-prices list hasn't been refreshed in over 14 days, so Automatic is using the LiteLLM list."
+                : "The genai-prices list hasn't been synced yet, so Automatic is using the LiteLLM list."}
+            </p>
           )}
         </>
       )}
 
       <p className="text-xs text-steel-soft">
-        How cost is calculated: the amount billed by the provider is used first, then your override on this model,
-        then LiteLLM&apos;s bundled price list. If none apply, the run shows as Unpriced.
+        How cost is calculated: the amount billed by the provider is used first, then the price source chosen below.
+        Automatic uses the genai-prices list when it knows the model and is fresh, otherwise LiteLLM&apos;s bundled
+        list. If none apply, the run shows as Unpriced.
       </p>
     </div>
   );

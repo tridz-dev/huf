@@ -8,6 +8,7 @@ export type CostSource =
   | 'provider_reported'
   | 'custom'
   | 'litellm'
+  | 'genai_prices'
   | 'local_no_pricing'
   | 'mixed';
 
@@ -33,6 +34,12 @@ export function getCostSourceInfo(source?: string | null, litellmVersion?: strin
       return {
         label: 'LiteLLM price table',
         description: `LiteLLM's bundled price list${litellmVersion ? ` (v${String(litellmVersion).replace(/^v/, '')})` : ''}`,
+        variant: 'pill-neutral',
+      };
+    case 'genai_prices':
+      return {
+        label: 'genai-prices list',
+        description: 'Curated community price list, synced daily',
         variant: 'pill-neutral',
       };
     case 'local_no_pricing':

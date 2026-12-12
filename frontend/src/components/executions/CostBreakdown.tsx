@@ -5,6 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { formatUsd, getCostSourceInfo } from '@/lib/costLabels';
 import { linkRoutes } from '@/lib/link-routes';
 import { cn } from '@/lib/utils';
+import { parseServerDate } from '@/lib/serverTime';
 
 export interface PricingSnapshot {
   schema_version?: number;
@@ -47,13 +48,15 @@ function formatPriceList(version: string | null | undefined): string | null {
   const m = /^litellm==(.+)$/.exec(version);
   if (m) return `LiteLLM v${m[1]} bundled prices`;
   if (version === 'custom') return 'your price on the AI Model';
+  const g = /^genai-prices@(\d{4}-\d{2}-\d{2})/.exec(version);
+  if (g) return `genai-prices list (synced ${g[1]})`;
   return null;
 }
 
 function formatPricedAt(iso: string | null | undefined): string | null {
   if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleString();
+  const d = parseServerDate(iso);
+  return d ? d.toLocaleString() : null;
 }
 
 function Row({

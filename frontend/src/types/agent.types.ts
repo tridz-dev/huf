@@ -14,6 +14,7 @@ export type AIModel = {
   provider: string;
   modalities?: string;
   use_custom_pricing?: number;
+  price_source?: PriceSource;
   input_cost_per_1m_tokens?: number | null;
   output_cost_per_1m_tokens?: number | null;
   cached_input_cost_per_1m_tokens?: number | null;
@@ -372,10 +373,20 @@ export type EffectivePricingRates = {
   cache_write: number | null;
 };
 
+export type PriceSource = 'Automatic' | 'LiteLLM' | 'genai-prices' | 'Custom';
+
 export type EffectivePricing = {
-  source: 'custom' | 'litellm' | 'local_no_pricing' | 'none';
+  source: 'custom' | 'genai_prices' | 'litellm' | 'local_no_pricing' | 'none';
   rates: EffectivePricingRates;
   litellm_rates: EffectivePricingRates | null;
+  price_source?: PriceSource;
+  custom_rates?: EffectivePricingRates | null;
+  genai_rates?: EffectivePricingRates | null;
+  /** True when the genai-prices list was not synced in the last 14 days (or never). */
+  genai_stale?: boolean;
+  genai_synced_at?: string | null;
+  genai_tiered?: boolean;
+  genai_status?: string | null;
   pricing_version?: string | null;
   litellm_version?: string | null;
   custom_overrides_litellm: boolean;

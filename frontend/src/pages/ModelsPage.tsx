@@ -49,7 +49,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { AIModel, AIProvider } from '../types/agent.types';
+import type { AIModel, AIProvider, PriceSource } from '../types/agent.types';
+import { useTimeAgo } from '@/utils/time';
 import { LinkFieldControl } from '../components/ui/link-field-control';
 import { MultiSelectCombobox } from '../components/ui/multi-select-combobox';
 import { linkRoutes } from '../lib/link-routes';
@@ -66,7 +67,7 @@ interface ModelFormData {
   model_name: string;
   provider: string;
   modalities: string[];
-  use_custom_pricing: boolean;
+  price_source: PriceSource;
   input_cost_per_1m_tokens: string;
   output_cost_per_1m_tokens: string;
   cached_input_cost_per_1m_tokens: string;
@@ -80,7 +81,7 @@ const emptyFormData: ModelFormData = {
   model_name: '',
   provider: '',
   modalities: [],
-  use_custom_pricing: false,
+  price_source: 'Automatic',
   input_cost_per_1m_tokens: '',
   output_cost_per_1m_tokens: '',
   cached_input_cost_per_1m_tokens: '',
@@ -115,12 +116,45 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [selectedModel, setSelectedModel] = useState<AIModel | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [litellmVersion, setLitellmVersion] = useState<string | null>(null);
+  const [genaiSyncedAt, setGenaiSyncedAt] = useState<string | null>(null);
   const [loadingModel, setLoadingModel] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<ModelFormData>(emptyFormData);
   const [deleteTarget, setDeleteTarget] = useState<AIModel | null>(null);
   const access = useResourceAccess('model');
   const [deleting, setDeleting] = useState(false);
+
+  const genaiSyncedAgo = useTimeAgo(genaiSyncedAt);
+
+  const priceSourceOptions: Array<{ value: PriceSource; id: string; label: string; description: string }> = [
+    {
+      value: 'Automatic',
+      id: 'automatic',
+      label: 'Automatic',
+      description: "genai-prices list when available and fresh, otherwise LiteLLM's bundled list",
+    },
+    {
+      value: 'genai-prices',
+      id: 'genai',
+      label: 'genai-prices list',
+      description: `Curated community price list, synced daily${
+        genaiSyncedAt ? ` · last synced ${genaiSyncedAgo}` : ''
+      }`,
+    },
+    {
+      value: 'LiteLLM',
+      id: 'litellm',
+      label: 'LiteLLM bundled list',
+      description: `Prices shipped with LiteLLM${litellmVersion ? ` v${litellmVersion}` : ''}`,
+    },
+    {
+      value: 'Custom',
+      id: 'custom',
+      label: 'Custom prices',
+      description:
+        "Use the prices below (USD per 1M tokens), e.g. for negotiated rates or models the lists don't know. An amount billed by the provider still takes priority.",
+    },
+  ];
 
   const providerMap = useMemo(() => buildProviderNameMap(providers), [providers]);
 
@@ -174,6 +208,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   useEffect(() => {
     if (!editedModelName) {
       setLitellmVersion(null);
+      setGenaiSyncedAt(null);
       return;
     }
     let cancelled = false;
@@ -181,10 +216,14 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       .then((result) => {
         if (!cancelled) {
           setLitellmVersion(result?.litellm_version ? String(result.litellm_version).replace(/^v/, '') : null);
+          setGenaiSyncedAt(result?.genai_synced_at ?? null);
         }
       })
       .catch(() => {
-        if (!cancelled) setLitellmVersion(null);
+        if (!cancelled) {
+          setLitellmVersion(null);
+          setGenaiSyncedAt(null);
+        }
       });
     return () => {
       cancelled = true;
@@ -245,7 +284,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         modalities: details.modalities
           ? details.modalities.split(',').map((m) => m.trim()).filter(Boolean)
           : [],
-        use_custom_pricing: details.use_custom_pricing === 1,
+        price_source: details.use_custom_pricing === 1 ? 'Custom' : details.price_source || 'Automatic',
         input_cost_per_1m_tokens:
           details.input_cost_per_1m_tokens != null ? String(details.input_cost_per_1m_tokens) : '',
         output_cost_per_1m_tokens:
@@ -313,13 +352,14 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       model_name: formData.model_name.trim(),
       provider: formData.provider,
       modalities: formData.modalities.join(','),
-      use_custom_pricing: formData.use_custom_pricing ? 1 : 0,
+      price_source: formData.price_source,
+      use_custom_pricing: formData.price_source === 'Custom' ? 1 : 0,
       disable_ask_user: formData.disable_ask_user ? 1 : 0,
       disable_rich_elements: formData.disable_rich_elements ? 1 : 0,
       disable_document_artifacts: formData.disable_document_artifacts ? 1 : 0,
     };
 
-    if (formData.use_custom_pricing) {
+    if (formData.price_source === 'Custom') {
       const parseRate = (raw: string): number | null => {
         const trimmed = raw.trim();
         if (!trimmed) return null;
@@ -586,34 +626,22 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                   <Label id="price_source_label">Price source</Label>
                   <RadioGroup
                     aria-labelledby="price_source_label"
-                    value={formData.use_custom_pricing ? 'custom' : 'automatic'}
-                    onValueChange={(value) =>
-                      setFormData({ ...formData, use_custom_pricing: value === 'custom' })
-                    }
+                    value={formData.price_source}
+                    onValueChange={(value) => setFormData({ ...formData, price_source: value as PriceSource })}
                   >
-                    <div className="flex items-start gap-3">
-                      <RadioGroupItem value="automatic" id="price_source_automatic" className="mt-0.5" />
-                      <div className="space-y-0.5">
-                        <Label htmlFor="price_source_automatic">Automatic</Label>
-                        <p className="text-xs text-steel-soft">
-                          Amount billed by the provider when reported, otherwise LiteLLM&apos;s bundled price list
-                          {litellmVersion ? ` (v${litellmVersion})` : ''}
-                        </p>
+                    {priceSourceOptions.map((option) => (
+                      <div key={option.value} className="flex items-start gap-3">
+                        <RadioGroupItem value={option.value} id={`price_source_${option.id}`} className="mt-0.5" />
+                        <div className="space-y-0.5">
+                          <Label htmlFor={`price_source_${option.id}`}>{option.label}</Label>
+                          <p className="text-xs text-steel-soft">{option.description}</p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <RadioGroupItem value="custom" id="price_source_custom" className="mt-0.5" />
-                      <div className="space-y-0.5">
-                        <Label htmlFor="price_source_custom">Custom prices</Label>
-                        <p className="text-xs text-steel-soft">
-                          Use the prices below (USD per 1M tokens), e.g. for negotiated rates or models LiteLLM doesn&apos;t know. An amount billed by the provider still takes priority.
-                        </p>
-                      </div>
-                    </div>
+                    ))}
                   </RadioGroup>
                 </div>
 
-                {formData.use_custom_pricing && (
+                {formData.price_source === 'Custom' && (
                   <div className="space-y-3">
                     <div className="space-y-2">
                       <Label htmlFor="input_cost">Input cost per 1M tokens (USD)</Label>

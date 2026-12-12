@@ -37,7 +37,8 @@ Usage:
       cached_tokens=200,
       litellm_response=response,   # pass the raw litellm response for auto-fallback
   )
-  # source is one of: "provider_reported" | "custom" | "litellm" | "local_no_pricing" | "unknown"
+  # source is one of: "provider_reported" | "custom" | "genai_prices" | "litellm"
+  #                    | "local_no_pricing" | "unknown"
   # (calculate_cost keeps the legacy (float, str) shape; use calculate_cost_detailed
   # to tell unpriced apart from free.)
 """
@@ -144,6 +145,90 @@ def get_model_pricing(model_name: str) -> dict | None:
         frappe.logger("huf").debug(f"Model pricing cache operation failed: {exc!s}")
 
     return pricing
+
+
+def get_model_price_meta(model_name: str) -> dict:
+    """Price source choice plus provider/brand for an AI Model (Redis-cached like get_model_pricing).
+
+    ``price_source`` is "Automatic", "LiteLLM", "genai-prices" or "Custom"; a model
+    with the legacy ``use_custom_pricing`` flag is always Custom.
+    """
+    default = {"price_source": "Automatic", "provider": None, "brand": None}
+    if not model_name:
+        return default
+    cache_key = f"huf_model_price_meta:{model_name}"
+    try:
+        cached = frappe.cache().get_value(cache_key)
+        if cached:
+            return cached
+    except Exception as exc:  # best-effort pricing cache operation
+        frappe.logger("huf").debug(f"Model price meta cache operation failed: {exc!s}")
+    meta = dict(default)
+    try:
+        row = frappe.db.get_value(
+            "AI Model", model_name, ["price_source", "use_custom_pricing", "provider"], as_dict=True
+        )
+        if row:
+            meta["provider"] = row.get("provider")
+            if row.get("use_custom_pricing"):
+                meta["price_source"] = "Custom"
+            else:
+                meta["price_source"] = row.get("price_source") or "Automatic"
+            if meta["provider"]:
+                meta["brand"] = frappe.db.get_value("AI Provider", meta["provider"], "provider_brand")
+    except Exception:
+        return default
+    try:
+        frappe.cache().set_value(cache_key, meta, expires_in_sec=_PRICING_CACHE_TTL)
+    except Exception:
+        pass
+    return meta
+
+
+def get_price_source(model_name: str) -> str:
+    return get_model_price_meta(model_name)["price_source"]
+
+
+def price_list_order(price_source: str, genai_fresh: bool) -> list[str]:
+    """Price lists to try after custom pricing, in order, for a Price Source choice.
+
+    Shared by the run (calculate_cost_detailed) and the panel (get_effective_pricing)
+    so they always agree. "Custom" only reaches here when the model has no usable
+    custom rates, and then behaves like Automatic.
+    """
+    if price_source == "genai-prices":
+        return ["genai_prices"]
+    if price_source == "LiteLLM":
+        return ["litellm"]
+    return (["genai_prices"] if genai_fresh else []) + ["litellm"]
+
+
+def _genai_pricing(model_name: str, litellm_model, resp_model, model_meta: dict, input_tokens=None):
+    """``(pricing dict, found)`` from the genai-prices list, or None when unknown.
+
+    ``found`` is price_sync.get_genai_entry's result; its rates reflect a tier
+    only when ``input_tokens`` is given and above a stored tier start.
+    """
+    from huf.ai import price_sync
+
+    names = [n for n in (litellm_model, resp_model) if n]
+    found = price_sync.get_genai_entry(
+        model_name,
+        model_meta.get("provider"),
+        model_meta.get("brand"),
+        extra_names=names,
+        input_tokens=input_tokens,
+    )
+    if not found:
+        return None
+    rates = found["rates"]
+    pricing = {
+        "input_cost_per_1m_tokens": rates["input"],
+        "output_cost_per_1m_tokens": rates["output"],
+        "cached_input_cost_per_1m_tokens": rates["cache_read"],
+        "cached_input_write_cost_per_1m_tokens": rates["cache_write"],
+    }
+    return pricing, found
 
 
 def _calculate_from_custom_pricing(
@@ -374,6 +459,7 @@ class CostResult:
         default_factory=lambda: {"input": None, "output": None, "cache_read": None, "cache_write": None}
     )
     pricing_version: str | None = None
+    note: str | None = None
 
 
 def _empty_rates():
@@ -392,7 +478,10 @@ def calculate_cost_detailed(
 ) -> CostResult:
     """Price one call and report where the number came from.
 
-    Priority: provider_reported > custom > litellm > local_no_pricing > unknown.
+    Priority: provider_reported > custom > price list > local_no_pricing > unknown.
+    The price list follows the AI Model's Price Source: LiteLLM (LiteLLM only),
+    genai-prices (genai-prices only) or Automatic (genai-prices when it knows the
+    model and was synced in the last 14 days, otherwise LiteLLM).
     ``litellm_model`` is the LiteLLM-format name (e.g. ``openai/gpt-4o``) used
     for price-table lookups; it defaults to ``model_name``.
     """
@@ -444,50 +533,107 @@ def calculate_cost_detailed(
         errors.append(f"custom: {e!s}")
         _log_cost_error("Cost Calculator Custom", model_name, e)
 
-    # 3. LiteLLM price table
+    model_meta = {"price_source": "Automatic", "provider": None, "brand": None}
+    try:
+        model_meta = get_model_price_meta(model_name)
+    except Exception:
+        pass
+    price_source = model_meta.get("price_source") or "Automatic"
+    sync_meta: dict = {}
+    try:
+        from huf.ai import price_sync
+
+        sync_meta = price_sync.get_sync_meta()
+    except Exception as e:
+        errors.append(f"genai_prices: {e!s}")
+    order = price_list_order(price_source, bool(sync_meta.get("fresh")))
     lookup_model = litellm_model or model_name
     resp_model = _get(litellm_response, "model")
-    try:
-        names = [n for n in (lookup_model, resp_model, model_name) if n]
-        entry = _litellm_entry(*names)
-        litellm_cost = None
-        if litellm_response is not None:
-            try:
-                from litellm import completion_cost
 
-                litellm_cost = _num(completion_cost(completion_response=litellm_response))
-            except Exception as e:
-                # Expected for models LiteLLM cannot price; fall through quietly.
-                frappe.logger("huf").debug(f"completion_cost failed for '{model_name}': {e!s}")
-        if litellm_cost is None and entry is not None and lookup_model:
-            from litellm import cost_per_token
-
-            prompt_cost, completion_cost_ = cost_per_token(
-                model=lookup_model,
-                prompt_tokens=input_tokens,
-                completion_tokens=output_tokens,
-                cache_read_input_tokens=cached_tokens,
-                cache_creation_input_tokens=cache_creation_tokens,
+    # 3. genai-prices list (Automatic only while the synced copy is fresh)
+    if "genai_prices" in order:
+        try:
+            explicit = price_source == "genai-prices"
+            genai = _genai_pricing(
+                model_name,
+                litellm_model,
+                resp_model,
+                model_meta,
+                # Tier rates are applied only when the model is pinned to genai-prices.
+                input_tokens=input_tokens if explicit else None,
             )
-            litellm_cost = float(prompt_cost) + float(completion_cost_)
-        if litellm_cost == 0 and _is_local_model(model_name, litellm_response):
-            # A $0 LiteLLM entry for a self-hosted model (e.g. ollama/*) is
-            # better described as local than as a LiteLLM price.
+            if genai is not None:
+                genai_pricing, found = genai
+                over_tier = found["tiered"] and (
+                    found["threshold"] is None or input_tokens > found["threshold"]
+                )
+                if explicit or not over_tier:
+                    note = None
+                    if explicit and found["tiered"] and not found["tier_applied"] and found["threshold"] is None:
+                        note = "tiered: base rate applied"
+                    return CostResult(
+                        cost=_calculate_from_custom_pricing(
+                            genai_pricing,
+                            input_tokens=input_tokens,
+                            output_tokens=output_tokens,
+                            cached_tokens=cached_tokens,
+                            cache_creation_tokens=cache_creation_tokens,
+                        ),
+                        source="genai_prices",
+                        status="calculated",
+                        rates=found["rates"],
+                        pricing_version=price_sync.pricing_version(sync_meta),
+                        note=note,
+                    )
+                # Automatic, tiered model above its first tier: the base rate would
+                # under-bill, so fall through to LiteLLM.
+        except Exception as e:
+            errors.append(f"genai_prices: {e!s}")
+            _log_cost_error("Cost Calculator genai-prices", model_name, e)
+
+    # 4. LiteLLM price table (skipped when the model is pinned to genai-prices)
+    if "litellm" in order:
+        try:
+            names = [n for n in (lookup_model, resp_model, model_name) if n]
+            entry = _litellm_entry(*names)
             litellm_cost = None
-        if litellm_cost is not None and (litellm_cost > 0 or entry is not None):
-            return CostResult(
-                cost=litellm_cost,
-                source="litellm",
-                status="calculated",
-                rates=get_litellm_rates(*names) or _empty_rates(),
-                pricing_version=_litellm_pricing_version(),
-            )
-        clean_steps += 1
-    except Exception as e:
-        errors.append(f"litellm: {e!s}")
-        _log_cost_error("Cost Calculator Priority 2", model_name, e)
+            if litellm_response is not None:
+                try:
+                    from litellm import completion_cost
 
-    # 4. Local provider without pricing
+                    litellm_cost = _num(completion_cost(completion_response=litellm_response))
+                except Exception as e:
+                    # Expected for models LiteLLM cannot price; fall through quietly.
+                    frappe.logger("huf").debug(f"completion_cost failed for '{model_name}': {e!s}")
+            if litellm_cost is None and entry is not None and lookup_model:
+                from litellm import cost_per_token
+
+                prompt_cost, completion_cost_ = cost_per_token(
+                    model=lookup_model,
+                    prompt_tokens=input_tokens,
+                    completion_tokens=output_tokens,
+                    cache_read_input_tokens=cached_tokens,
+                    cache_creation_input_tokens=cache_creation_tokens,
+                )
+                litellm_cost = float(prompt_cost) + float(completion_cost_)
+            if litellm_cost == 0 and _is_local_model(model_name, litellm_response):
+                # A $0 LiteLLM entry for a self-hosted model (e.g. ollama/*) is
+                # better described as local than as a LiteLLM price.
+                litellm_cost = None
+            if litellm_cost is not None and (litellm_cost > 0 or entry is not None):
+                return CostResult(
+                    cost=litellm_cost,
+                    source="litellm",
+                    status="calculated",
+                    rates=get_litellm_rates(*names) or _empty_rates(),
+                    pricing_version=_litellm_pricing_version(),
+                )
+            clean_steps += 1
+        except Exception as e:
+            errors.append(f"litellm: {e!s}")
+            _log_cost_error("Cost Calculator Priority 2", model_name, e)
+
+    # 5. Local provider without pricing
     try:
         if _is_local_model(model_name, litellm_response):
             return CostResult(
@@ -502,7 +648,7 @@ def calculate_cost_detailed(
         errors.append(f"local: {e!s}")
         _log_cost_error("Cost Calculator Local", model_name, e)
 
-    # 5. Nothing could price it
+    # 6. Nothing could price it
     if errors and clean_steps == 0:
         return CostResult(
             cost=None,
@@ -718,5 +864,6 @@ def invalidate_model_pricing_cache(model_name: str):
         return
     try:
         frappe.cache().delete_key(f"huf_model_pricing:{model_name}")
+        frappe.cache().delete_key(f"huf_model_price_meta:{model_name}")
     except Exception as exc:  # best-effort pricing cache operation
         frappe.logger("huf").debug(f"Model pricing cache operation failed: {exc!s}")

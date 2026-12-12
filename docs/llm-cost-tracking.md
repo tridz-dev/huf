@@ -4,13 +4,24 @@ How Huf prices each agent run, where prices come from, and how to override them.
 
 ## Resolution order (per model call)
 
-1. **Provider-reported**: the amount the provider or gateway billed. Used when the response carries `usage.cost` (for example OpenRouter usage accounting).
-2. **Custom price**: the prices on the AI Model, when *Enable custom pricing* is on.
-3. **LiteLLM price table**: the price list bundled with the installed LiteLLM version, using cache-read and cache-write rates when the model has them.
-4. **Local model**: self-hosted providers (`is_local_llm`, `ollama/*`) cost 0.
-5. **Unpriced**: no source knows the model. The run is marked `unknown` / `unavailable`. It is **not** treated as free, and analytics reports it as an unpriced run.
+1. **Provider-reported**: the amount the provider or gateway billed (for example OpenRouter `usage.cost`). This always wins.
+2. **The AI Model's *Price source***:
+   - **Automatic** (the default): the genai-prices list when it knows the model and was synced within 14 days, otherwise LiteLLM's bundled list. A tiered model above its first tier threshold (for example more than 200k input tokens) falls through to LiteLLM.
+   - **genai-prices list**: only the synced list, applying tier rates when stored.
+   - **LiteLLM bundled list**: only the price list shipped with the installed LiteLLM version.
+   - **Custom prices**: the prices entered on the AI Model.
+3. **Local model**: self-hosted providers cost 0.
+4. **Unpriced**: no source knows the model. The run is marked `unknown` / `unavailable`. It is never treated as free, and analytics reports it as an unpriced run.
 
-Multi-round runs sum the rounds. The source is `mixed` when rounds used different sources. If any round is unpriced, the status is `unavailable` and the UI shows `≥ $x (partial)`.
+Multi-round runs sum the rounds. The source is `mixed` when rounds used different sources. Partial pricing shows as `≥ $x (partial)`.
+
+## genai-prices sync
+
+- `huf.ai.price_sync.sync_genai_prices` runs daily (scheduler), or on demand with **Sync now** on the model dialog (System Manager only, POST).
+- It downloads `pydantic/genai-prices` `prices/new_data/v2/data.json` with a 10s timeout and a 5 MB cap.
+- It validates the feed: at least 50 models, and unsafe or invalid regex rules are dropped and counted.
+- The compact result is stored in the *AI Price Sync* single DocType. On any failure the last good copy is kept and only the status is updated.
+- Nothing is fetched while a run is being priced.
 
 ## Cache tokens
 
@@ -35,10 +46,12 @@ Past runs can therefore be explained after prices change.
 - **Models → Configure**: the *Effective price* panel shows the rates that apply now and their source. When an override is on, LiteLLM's list is shown alongside for comparison.
 - **Analytics, Home and Executions**: totals show "· N unpriced" when some runs could not be priced.
 
-## Why there is no external price feed yet
+## Sources considered (December 2026)
 
-The research (December 2026) compared models.dev (used by opencode), pydantic/genai-prices, the LiteLLM cost map, OpenRouter `/api/v1/models`, Portkey, Helicone and Langfuse. t3code does not track cost. OpenAI, Anthropic and Google publish no machine-readable price list.
-
-Most of the inaccuracies we found were in how costs were labelled and calculated, not in stale prices. So this change fixes the pipeline and records which price list was used.
-
-**Planned follow-up**: a daily scheduled sync of genai-prices (curated, MIT, price history and tiers), cross-checked against models.dev. It would slot in after custom prices, with `price_synced_at` shown in the Effective price panel. The snapshot format already carries `pricing_version`, so old runs stay explainable.
+- **models.dev**, used by opencode: broadest coverage, community-maintained. A candidate cross-check source.
+- **pydantic/genai-prices**: curated, MIT licence, price history and tiers. Chosen as the synced list.
+- **LiteLLM cost map**: bundled with the pinned version, and refreshed only at process start when the remote map is enabled.
+- **OpenRouter**: `/api/v1/models` lists prices, and responses include `usage.cost` when usage accounting is on. Used as provider-reported cost.
+- **Portkey, Helicone, Langfuse**: viable but redundant with genai-prices.
+- **t3code**: does not track cost.
+- **OpenAI, Anthropic, Google**: publish no machine-readable list prices. Their admin cost APIs suit monthly reconciliation, not per-run pricing.
