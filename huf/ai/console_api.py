@@ -138,10 +138,18 @@ def run_prompt_sync(
 	if not frappe.db.exists("AI Model", model):
 		frappe.throw(_("Selected model does not exist."), frappe.ValidationError)
 
-	if temperature is not None:
+	if temperature not in (None, ""):
 		temperature = flt(temperature)
-	if max_tokens is not None:
+		if not 0 <= temperature <= 2:
+			frappe.throw(_("Temperature must be between 0 and 2."), frappe.ValidationError)
+	else:
+		temperature = None
+	if max_tokens not in (None, ""):
 		max_tokens = cint(max_tokens)
+		if not 1 <= max_tokens <= 200000:
+			frappe.throw(_("Max tokens must be between 1 and 200000."), frappe.ValidationError)
+	else:
+		max_tokens = None
 
 	messages = []
 	if system_prompt and system_prompt.strip():
@@ -384,12 +392,13 @@ def _parse_evaluation_json(raw: str) -> dict:
 
 	try:
 		data = json.loads(cleaned)
-	except json.JSONDecodeError as e:
+	except json.JSONDecodeError:
 		frappe.log_error(title="Console Evaluation", message=f"evaluate_run JSON parse failed. Raw: {raw!r}")
-		frappe.throw(_("Evaluation returned invalid JSON. Please try again."))
+		data = None
 
 	if not isinstance(data, dict):
-		frappe.throw(_("Evaluation returned an unexpected format."))
+		# Safe fallback (same spirit as the non-numeric score fallback): never pass on bad output.
+		return {"passed": False, "score": 0.0, "reasoning": "The evaluator returned an unreadable result, so this was not passed."}
 
 	passed = bool(data.get("passed"))
 	score = data.get("score")

@@ -50,29 +50,24 @@ class _RunBase(unittest.TestCase):
 
 
 class TestRunPromptParamBounds(_RunBase):
-	"""F11: temperature / max_tokens range checks. The product has none yet."""
+	"""F11: temperature must be in [0, 2] and max_tokens in [1, 200000]; None/blank use defaults."""
 
-	@unittest.expectedFailure
 	def test_rejects_negative_temperature(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.run_prompt(temperature=-0.1)
 
-	@unittest.expectedFailure
 	def test_rejects_temperature_above_2(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.run_prompt(temperature=2.1)
 
-	@unittest.expectedFailure
 	def test_rejects_zero_max_tokens(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.run_prompt(max_tokens=0)
 
-	@unittest.expectedFailure
 	def test_rejects_negative_max_tokens(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.run_prompt(max_tokens=-5)
 
-	@unittest.expectedFailure
 	def test_rejects_huge_max_tokens(self):
 		with self.assertRaises(frappe.ValidationError):
 			self.run_prompt(max_tokens=10**9)
@@ -84,6 +79,12 @@ class TestRunPromptParamBounds(_RunBase):
 			kwargs = self.completion.call_args.kwargs
 			self.assertEqual(kwargs["temperature"], float(temperature))
 			self.assertEqual(kwargs["max_tokens"], max_tokens)
+
+	def test_blank_params_use_defaults(self):
+		self.run_prompt(temperature="", max_tokens="")
+		kwargs = self.completion.call_args.kwargs
+		self.assertIsNone(kwargs["temperature"])
+		self.assertIsNone(kwargs["max_tokens"])
 
 	def test_none_params_not_validated_and_passed_as_none(self):
 		self.run_prompt()
@@ -221,15 +222,17 @@ class TestImprovePrompt(_HelperBase):
 
 
 class TestEvaluateRunErrors(_HelperBase):
-	def test_unparsable_json_raises(self):
+	def test_unparsable_json_falls_back_to_failed_result(self):
 		self.completion.return_value = "definitely not json"
-		with self.assertRaises(frappe.ValidationError):
-			console_api.evaluate_run("resp", "crit")
+		result = console_api.evaluate_run("resp", "crit")
+		self.assertIs(result["passed"], False)
+		self.assertEqual(result["score"], 0.0)
+		self.assertTrue(result["reasoning"])
 
-	def test_non_object_json_raises(self):
+	def test_non_object_json_falls_back_to_failed_result(self):
 		self.completion.return_value = json.dumps([1, 2])
-		with self.assertRaises(frappe.ValidationError):
-			console_api.evaluate_run("resp", "crit")
+		result = console_api.evaluate_run("resp", "crit")
+		self.assertEqual((result["passed"], result["score"]), (False, 0.0))
 
 	def test_non_numeric_score_falls_back_from_passed(self):
 		self.completion.return_value = json.dumps({"passed": True, "score": "high", "reasoning": "ok"})
