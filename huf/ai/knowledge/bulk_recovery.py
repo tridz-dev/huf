@@ -9,6 +9,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 from frappe.utils import now_datetime
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 from .bulk_runner import (
 	MAX_ATTEMPTS,
@@ -32,9 +33,10 @@ def _lock_live(ingestion_name: str) -> bool:
 
 def _reschedule_first_slice(ingestion_name: str) -> None:
 	"""Re-enqueue the runner for a lost/wedged enqueue on the first slice."""
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_ingestion,
-		queue="long",
+		legacy_queue="long",
 		timeout=1500,
 		enqueue_after_commit=True,
 		deduplicate=True,
@@ -51,9 +53,10 @@ def _reschedule_next_slice(ingestion_name: str) -> None:
 		frappe.db.get_value("Knowledge Ingestion", ingestion_name, "slice_seq") or 0
 	) + 1
 	frappe.db.set_value("Knowledge Ingestion", ingestion_name, {"slice_seq": next_slice})
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_ingestion,
-		queue="long",
+		legacy_queue="long",
 		timeout=1500,
 		enqueue_after_commit=True,
 		deduplicate=True,

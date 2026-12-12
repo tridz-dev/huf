@@ -2,6 +2,7 @@
 
 import frappe
 from frappe.utils.background_jobs import get_job_status
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 from rq.job import JobStatus
 
 # Fields whose value is embedded or labels the stored chunks. The title is
@@ -137,9 +138,9 @@ def finish_or_rerun(name) -> bool:
 	frappe.db.commit()
 	from huf.ai.knowledge.indexer import process_single_input
 
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		process_single_input,
-		queue="default",
 		knowledge_input=name,
 		job_id=_job_id(name, n),  # the running job still owns the base id
 		deduplicate=True,

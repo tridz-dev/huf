@@ -6,6 +6,7 @@ import os
 import frappe
 from frappe.model.document import Document
 from frappe import _
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 from huf.ai.knowledge.lifecycle.reindex_on_edit import mark_updating, queue_if_edited
 
@@ -133,9 +134,9 @@ class KnowledgeInput(Document):
 		"""Queue the input for processing."""
 		from huf.ai.knowledge.indexer import process_single_input
 
-		frappe.enqueue(
+		enqueue_job(
+			KIND_KNOWLEDGE,
 			process_single_input,
-			queue="default",
 			knowledge_input=self.name,
 			job_id=f"process_input_{self.name}",
 			deduplicate=True,

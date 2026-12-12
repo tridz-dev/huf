@@ -26,7 +26,7 @@ class TestResolveQueue(unittest.TestCase):
 		expected = {
 			"agent_run_interactive": "default", "agent_run_background": "default",
 			"code_execution": "code-execution", "flow_step": "default",
-			"knowledge": "default", "automation": "long", "housekeeping": "default",
+			"knowledge": "default", "ocr": "default", "automation": "long", "housekeeping": "default",
 		}
 		for kind, queue in expected.items():
 			self.assertEqual(self._resolve({}, kind), (queue, None))

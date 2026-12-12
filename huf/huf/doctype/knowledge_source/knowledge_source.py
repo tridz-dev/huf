@@ -6,6 +6,7 @@ import re
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 VECTOR_KNOWLEDGE_TYPES = {"sqlite_vec", "chroma", "pgvector", "redis", "zvec", "weaviate", "faiss", "pinecone", "qdrant", "couchbase", "elasticsearch", "opensearch"}
 EXTERNAL_NAME_TYPES = {"chroma", "pgvector", "redis", "weaviate", "pinecone", "qdrant", "couchbase", "elasticsearch", "opensearch"}
@@ -294,9 +295,10 @@ def rebuild_index(knowledge_source: str):
 	doc.status = "Rebuilding"
 	doc.save()
 
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		rebuild_knowledge_index,
-		queue="long",
+		legacy_queue="long",
 		knowledge_source=knowledge_source,
 		job_id=f"rebuild_index_{knowledge_source}",
 		deduplicate=True,

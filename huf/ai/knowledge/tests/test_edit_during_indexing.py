@@ -84,7 +84,7 @@ class World:
 		self.job = r.JobStatus.STARTED
 		extracted = types.SimpleNamespace(text=self.row["text"], character_count=3, title="t", metadata={})
 		pdoc = types.SimpleNamespace(character_count=3, trace=[])
-		with patch.object(indexer, "frappe", self.fake), patch.object(r, "frappe", self.fake), patch.object(
+		with patch.object(indexer, "frappe", self.fake), patch.object(r, "frappe", self.fake), patch("huf.ai.runtime.queues.frappe", self.fake), patch.object(
 			indexer, "_extract_text", lambda d: extracted
 		), patch.object(indexer, "get_backend", lambda kt: lambda: self.backend), patch.object(
 			indexer, "_build_backend_config", lambda s: {}
@@ -114,7 +114,7 @@ class TestEditDuringIndexing(unittest.TestCase):
 		w = self.w
 		eds = []
 		w.backend.add_chunks.side_effect = lambda c: (eds.append(w.user_edits()), 2)[1]
-		with patch.object(r, "frappe", w.fake):
+		with patch.object(r, "frappe", w.fake), patch("huf.ai.runtime.queues.frappe", w.fake):
 			out = w.run()
 		self.assertEqual(out["status"], "success")
 		eds[0].queue_processing.assert_not_called()  # deduplicate would have dropped it
@@ -135,7 +135,7 @@ class TestEditDuringIndexing(unittest.TestCase):
 	def test_edit_while_queued_needs_no_rerun(self):
 		w = self.w
 		w.job = r.JobStatus.QUEUED
-		with patch.object(r, "frappe", w.fake):
+		with patch.object(r, "frappe", w.fake), patch("huf.ai.runtime.queues.frappe", w.fake):
 			ed = w.user_edits()
 		ed.queue_processing.assert_not_called()
 		w.run()  # the queued job reads the edited row itself
@@ -149,7 +149,7 @@ class TestEditDuringIndexing(unittest.TestCase):
 		def get_doc(dt, name):
 			d = orig(dt, name)
 			if dt == "Knowledge Input":
-				with patch.object(r, "frappe", w.fake):
+				with patch.object(r, "frappe", w.fake), patch("huf.ai.runtime.queues.frappe", w.fake):
 					w.job = r.JobStatus.STARTED
 					w.user_edits()  # lands between get_doc and the Processing save
 			return d

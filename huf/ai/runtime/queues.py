@@ -6,6 +6,12 @@ queues exactly; operators opt in per site with ``huf_queue_map`` in site
 config, e.g. ``{"agent_run_interactive": "huf-interactive"}`` or
 ``{"code_execution": {"queue": "huf-code", "timeout": 900}}``.
 
+Kind ``knowledge`` covers knowledge ingestion, bulk imports, indexing and memory
+projection; ``ocr`` covers File-upload text extraction. Each call site passes its
+own ``legacy_queue`` (``long`` for bulk jobs, ``default`` otherwise), so an unset
+map changes nothing; a mapped queue replaces the legacy queue for every site of
+that kind.
+
 Site conf:
 - ``huf_queue_map``: JSON/dict kind -> queue name or {queue, timeout}.
 - ``huf_queue_strict``: 1 -> enqueue to a worker-less non-legacy queue throws;
@@ -24,6 +30,7 @@ KIND_AGENT_RUN_BACKGROUND = "agent_run_background"
 KIND_CODE_EXECUTION = "code_execution"
 KIND_FLOW_STEP = "flow_step"
 KIND_KNOWLEDGE = "knowledge"
+KIND_OCR = "ocr"
 KIND_AUTOMATION = "automation"
 KIND_HOUSEKEEPING = "housekeeping"
 
@@ -34,6 +41,7 @@ DEFAULT_QUEUE_MAP: dict[str, str] = {
 	KIND_CODE_EXECUTION: "code-execution",
 	KIND_FLOW_STEP: "default",
 	KIND_KNOWLEDGE: "default",
+	KIND_OCR: "default",
 	KIND_AUTOMATION: "long",
 	KIND_HOUSEKEEPING: "default",
 }
