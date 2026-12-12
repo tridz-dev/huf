@@ -917,6 +917,14 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 doc_id = existing_queued[0]
                 doc = frappe.get_doc("Agent Tool Call", doc_id)
 
+                if not error and result is not None:
+                    # A tool that raised comes back as an "Error executing tool ..." string
+                    # (or an error payload); record it as Failed, not Completed.
+                    from huf.ai.providers.litellm import _tool_result_error_text, _tool_result_failed
+
+                    if _tool_result_failed(result):
+                        error = _tool_result_error_text(result)
+
                 update_data = {}
 
                 if result is not None:

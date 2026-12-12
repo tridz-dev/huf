@@ -2907,7 +2907,11 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
                                             if tool_call_doc:
                                                 tc_doc = frappe.get_doc("Agent Tool Call", tool_call_doc)
-                                                tc_doc.status = "Completed"
+                                                if _tool_result_failed(result_content):
+                                                    tc_doc.status = "Failed"
+                                                    tc_doc.error_message = _tool_result_error_text(result_content)
+                                                else:
+                                                    tc_doc.status = "Completed"
                                                 # JSON field: store valid JSON (dict)
                                                 if isinstance(result_content, (dict, list)):
                                                     tc_doc.tool_result = result_content
