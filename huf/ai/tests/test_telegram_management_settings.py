@@ -146,3 +146,41 @@ class TestListGatewayUsersPermission(unittest.TestCase):
 		):
 			out = _raw(m.list_gateway_users)("G")
 		self.assertEqual(out["users"], [{"name": "a@x.com", "full_name": "a@x.com"}])
+
+
+class TestSuppressErrorReplySetting(unittest.TestCase):
+	def test_allow_listed_as_check_in_the_replies_group(self):
+		self.assertEqual(FIELD_SPECS["suppress_error_reply"], {"type": "check", "group": "replies"})
+		self.assertIn("suppress_error_reply", EDITABLE_FIELDS)
+
+	def test_coercion_to_zero_or_one(self):
+		spec = FIELD_SPECS["suppress_error_reply"]
+		for raw, want in ((True, 1), (False, 0), (1, 1), (0, 0), ("1", 1), ("0", 0), ("on", 1), ("off", 0)):
+			self.assertEqual(coerce_value(spec, raw), want, repr(raw))
+		for bad in ("maybe", "abc", [], {}):
+			with self.assertRaises(ValueError, msg=repr(bad)):
+				coerce_value(spec, bad)
+
+	def test_validate_updates_accepts_the_key_and_still_rejects_unknown_ones(self):
+		clean, skipped, errors = validate_updates({"suppress_error_reply": True, "error_reply_text": "Back soon"}, INFO)
+		self.assertEqual(clean, {"suppress_error_reply": 1, "error_reply_text": "Back soon"})
+		self.assertEqual((skipped, errors), ([], []))
+		_, _, errors = validate_updates({"suppress_error_reply": "maybe", "bot_token": "x"}, INFO)
+		self.assertEqual(sorted(e["field"] for e in errors), ["bot_token", "suppress_error_reply"])
+
+	def test_missing_doctype_field_is_skipped_not_an_error(self):
+		info = {k: v for k, v in INFO.items() if k != "suppress_error_reply"}
+		clean, skipped, errors = validate_updates({"suppress_error_reply": 1}, info)
+		self.assertEqual((clean, errors), ({}, []))
+		self.assertEqual(skipped[0]["field"], "suppress_error_reply")
+
+	def test_error_reply_text_may_be_empty_and_is_length_capped(self):
+		spec = FIELD_SPECS["error_reply_text"]
+		self.assertEqual(coerce_value(spec, ""), "")
+		with self.assertRaises(ValueError):
+			coerce_value(spec, "x" * 501)
+
+	def test_build_settings_defaults_unset_flag_to_zero(self):
+		out = build_settings({"suppress_error_reply": None, "error_reply_text": None}, {"suppress_error_reply": {"options": []}, "error_reply_text": {"options": []}})
+		self.assertEqual(out["values"]["suppress_error_reply"], 0)
+		self.assertEqual(out["values"]["error_reply_text"], "")
