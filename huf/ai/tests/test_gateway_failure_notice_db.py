@@ -59,7 +59,11 @@ class TestGatewayFailureNoticeDb(IntegrationTestCase):
 				{
 					"doctype": "Integration Settings",
 					"service": "telegram",
-					"credentials": [{"key": "access_token", "value": "tok"}, {"key": "fallback_reply_text", "value": row_text}],
+					"credentials": [
+						{"key": "token", "value": "tok"},
+						{"key": "fallback_reply_text", "value": row_text},
+						{"key": "webhook_secret", "value": "whsec-test"},
+					],
 				}
 			).insert(ignore_permissions=True)
 			self._docs.append(("Integration Settings", doc.name))
