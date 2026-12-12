@@ -12,6 +12,7 @@ import { ConversationAnalyticsPane } from "@/components/chat/analytics/Conversat
 import { useConversationAnalyticsPane } from "@/components/chat/analytics/useConversationAnalyticsPane";
 import { useConversationGate } from "@/components/chat/shell/useConversationGate";
 import { isInactiveStatus } from "@/components/chat/shell/conversationGate";
+import { CONVERSATION_STATUS_EVENT } from "@/components/chat/shell/statusEvent";
 import { ConversationNotFound } from "@/components/chat/shell/ConversationNotFound";
 import { InactiveConversationBanner } from "@/components/chat/shell/InactiveConversationBanner";
 import {
@@ -102,6 +103,18 @@ function ChatPage() {
             navigate(`/chat/${last}`, { replace: true });
         }
     }, [routeChatId, location.search, navigate]);
+
+    // Header archive/trash: leave the chat on every width. The rail does this
+    // too on desktop, but it is unmounted behind the drawer on mobile.
+    useEffect(() => {
+        if (!chatId) return;
+        const onStatus = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; status: string }>).detail;
+            if (detail?.conversationId === chatId && isInactiveStatus(detail.status)) navigate("/chat/new");
+        };
+        window.addEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+        return () => window.removeEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+    }, [chatId, navigate]);
 
     // Remember the open conversation; forget one that no longer opens.
     useEffect(() => {
@@ -228,14 +241,9 @@ function ChatPage() {
     useKeyboardShortcut(
         { key: "Escape" },
         (event) => {
-            if (event.defaultPrevented) return;
-            if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
-            // An inline artifact card in fullscreen (owned by ArtifactRenderer) takes Esc first.
-            const exitFullscreen = document.querySelector<HTMLElement>('button[aria-label="Exit fullscreen"]');
-            if (exitFullscreen) {
-                exitFullscreen.click();
-                return;
-            }
+            // A fullscreen artifact card (ArtifactRenderer) or a menu/dialog already took this Esc.
+            if (event.defaultPrevented) return false;
+            if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"],[role="listbox"]')) return false;
             if (artifactPane.isOpen) artifactPane.close();
             if (analyticsPane.isOpen) analyticsPane.close();
         },
