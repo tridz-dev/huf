@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 import {
   sendMessage,
   streamingAvailable,
-  setStreamingAvailable,
+  refreshStreamingAvailability,
 } from "@/services/streamChatApi";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
@@ -490,7 +490,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 setDesktopFailure({ error, text });
                 return;
             }
-            if (streamingAvailable) setStreamingAvailable(false);
+            // One failed send must not turn streaming off for the whole session (B-07):
+            // re-probe the endpoint instead and keep the flag unless the ping itself fails.
+            if (streamingAvailable) void refreshStreamingAvailability();
             isCreatingConversationRef.current = false;
             onStatusChange('error');
             const errorText = error instanceof Error ? error.message : 'An error occurred';
@@ -723,7 +725,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     isCreatingConversationRef.current = false;
                     return;
                 }
-                if (streamingAvailable && !(error instanceof DesktopRunError)) setStreamingAvailable(false);
+                if (streamingAvailable && !(error instanceof DesktopRunError)) void refreshStreamingAvailability();
                 isCreatingConversationRef.current = false;
                 onStatusChange('error');
                 const errorText = error instanceof Error ? error.message : 'Failed to send file';
