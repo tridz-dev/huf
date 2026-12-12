@@ -143,7 +143,8 @@ def _attach_unpriced_runs(breakdowns, start, end, dimension: str) -> None:
     if counts is None:
         return
     for breakdown in breakdowns:
-        breakdown["unpriced_runs"] = counts.get(breakdown.get("dimension"), 0)
+        # Live count vs. rollup run_count can drift at window edges; never exceed it.
+        breakdown["unpriced_runs"] = min(counts.get(breakdown.get("dimension"), 0), breakdown.get("run_count") or 0)
 
 
 def _add_derived_rates(row: dict) -> None:
