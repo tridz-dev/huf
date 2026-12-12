@@ -43,7 +43,7 @@ class TestRegistration(unittest.TestCase):
 		from huf.huf.doctype.knowledge_source.knowledge_source import VECTOR_KNOWLEDGE_TYPES
 
 		self.assertLessEqual({"elasticsearch", "opensearch"}, VECTOR_KNOWLEDGE_TYPES)
-		path = os.path.join(os.path.dirname(__file__), "..", "indexer.py")
+		path = os.path.join(os.path.dirname(__file__), "..", "ingestion", "backend_config.py")
 		with open(path) as fh:
 			src = fh.read()
 		self.assertIn('"elasticsearch", "opensearch")', src)
