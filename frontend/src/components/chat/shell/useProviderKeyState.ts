@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getConversation } from '@/services/chatApi';
-import { getAgent } from '@/services/agentApi';
+import { getAgent, getChatAgents } from '@/services/agentApi';
 import { getProviderStatus } from '@/services/hubApi';
-import { DEFAULT_COLD_START_AGENT } from '../useChatAgentIdentity';
+import { resolveDefaultChatAgent } from './defaultAgent';
 import { PROVIDER_KEY_MISSING_EVENT } from './providerKey';
 
 /**
@@ -19,7 +19,8 @@ export function useProviderKeyState(chatId: string | null, agentParam: string | 
     setMissing(null);
     (async () => {
       try {
-        let agentName = agentParam ?? DEFAULT_COLD_START_AGENT;
+        let agentName = agentParam || (await resolveDefaultChatAgent(getChatAgents));
+        if (!agentName) return;
         if (chatId) {
           const conversation = await getConversation(chatId);
           if (!conversation?.agent) return;

@@ -37,7 +37,7 @@ import type { AgentDoc } from "@/types/agent.types";
 import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { ConversationDataPanel } from "@/components/conversation/ConversationDataPanel";
 import { getProject } from "@/services/projectApi";
-import { DEFAULT_COLD_START_AGENT } from "./useChatAgentIdentity";
+import { resolveDefaultChatAgent } from "./shell/defaultAgent";
 import { draftAutomationFromConversation } from "@/services/automationApi";
 import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
 import { DesktopPermissionModeControl } from "./desktop/DesktopPermissionModeControl";
@@ -187,7 +187,7 @@ export function ChatWindowHeader({
                         return;
                     }
                 } else {
-                    agentName = searchParams.get('agent') ?? DEFAULT_COLD_START_AGENT;
+                    agentName = searchParams.get('agent') || (await resolveDefaultChatAgent(getChatAgents));
                 }
 
                 if (agentName) {

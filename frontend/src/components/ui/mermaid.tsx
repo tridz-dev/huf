@@ -49,6 +49,7 @@ export function Mermaid({ chart, className }: MermaidProps) {
 	}, []);
 
 	useEffect(() => {
+		let cancelled = false;
 		const render = async () => {
 			if (!chart || !chart.trim()) {
 				setError('No chart content provided');
@@ -66,17 +67,21 @@ export function Mermaid({ chart, className }: MermaidProps) {
 
 				// Render the mermaid diagram
 				const { svg: renderedSvg } = await mermaid.render(id, chart.trim());
-				setSvg(renderedSvg);
+				if (!cancelled) setSvg(renderedSvg);
 			} catch (e) {
+				if (cancelled) return;
 				const errorMessage = e instanceof Error ? e.message : 'Failed to render diagram';
 				setError(errorMessage);
 				setSvg('');
 			} finally {
-				setIsLoading(false);
+				if (!cancelled) setIsLoading(false);
 			}
 		};
 
 		render();
+		return () => {
+			cancelled = true;
+		};
 	}, [chart, uniqueId, dark]);
 
 	if (isLoading) {
