@@ -156,7 +156,8 @@ def _build_probe_client(credential):
 		url = site.site_url + path
 		ips, error = resolve_public_ips(url)
 		if error:
-			raise ProbeError("ssrf_blocked", error)
+			code = "dns_error" if error.startswith("Cannot resolve hostname") else "ssrf_blocked"
+			raise ProbeError(code, error)
 		response = _send(
 			"GET", url, ips, trust_env=False, headers=headers, timeout=15, allow_redirects=False,
 			verify=effective_tls_verify(site.tls_verify),
@@ -193,6 +194,25 @@ def _build_probe_client(credential):
 		return asyncio.run(_execute_mcp_tool_via_sdk(server, name, args))
 
 	return RemoteProbeClient(rest_get, call_tool)
+
+
+def reject_if_bad_key(credential_name):
+	"""After a failed live call: ask the remote who the key is. If it rejects the key, mark the credential and
+	site as needing attention and return the plain bad_key text; otherwise None (the failure was something else)."""
+	try:
+		credential = frappe.get_doc("Remote Credential", credential_name)
+		_build_probe_client(credential).whoami()
+		return None
+	except ProbeError as exc:
+		if exc.code != "bad_key":
+			return None
+	except Exception:
+		return None
+	apply_probe_error(credential, "bad_key")
+	frappe.db.commit()
+	from huf.api.remote_sites import friendly_message
+
+	return friendly_message("bad_key")
 
 
 def run_probe_for(credential, extra_doctypes=()):
@@ -319,21 +339,21 @@ def filter_server_names(agent_doc, names):
 
 
 def has_permission_mcp_server(doc, ptype=None, user=None):
-	"""Managed rows: never usable when the credential is not bindable; non-managers need an enabled binding."""
+	"""Frappe treats a falsy hook result as a denial, so "no opinion" must be True. Managed rows: never usable when the credential is not bindable; non-managers need an enabled binding."""
 	managed = getattr(doc, "managed_by_credential", None)
 	if not managed:
-		return None
+		return True
 	user = user or frappe.session.user
 	cred = _cred_info(managed)
 	if not cred or policy.check_bindable(cred.get("tier"), cred.get("escalation_capable"), cred.get("revoked")):
 		return False
 	if set(frappe.get_roles(user)) & set(MANAGER_ROLES):
-		return None
+		return True
 	if ptype not in (None, "read"):
 		return False
 	for agent in _bound_agents(managed):
 		if frappe.has_permission("Agent", "read", agent, user=user):
-			return None
+			return True
 	return False
 
 

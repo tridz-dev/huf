@@ -16,6 +16,8 @@ export interface ToolConfirmationSummary {
   template: string | null;
   channel: string | null;
   sample: string | null;
+  /** Plain details for calls that are not messages (remote site writes). */
+  details?: string | null;
 }
 
 export interface ToolConfirmation {
@@ -152,6 +154,7 @@ export function normalize(o: Record<string, any>): ToolConfirmation { // eslint-
       template: s.template ?? null,
       channel: s.channel ?? null,
       sample: s.sample ?? null,
+      details: s.details ?? null,
     },
     expires_at: o.expires_at ?? null,
     conversation: o.conversation ?? null,

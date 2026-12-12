@@ -24,6 +24,7 @@ function siteOk(site: RemoteSiteRow): boolean {
 function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: RemoteCredential; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmUnbind, setConfirmUnbind] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
@@ -69,9 +70,17 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
               <li key={a.agent} className="flex flex-wrap items-center gap-2">
                 <Link className="underline" to={`/agents/${encodeURIComponent(a.agent)}`}>{a.agent_name}</Link>
                 <span className="text-steel">{a.tool_mode === 'read_write' ? 'read and write' : 'read only'}</span>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => unbindAgent(a.agent, cred.name))}>
-                  Unbind
-                </Button>
+                {confirmUnbind === a.agent ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>Unbind this agent? It loses this site's tools now.</span>
+                    <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setConfirmUnbind(null); void run(() => unbindAgent(a.agent, cred.name)); }}>Yes, unbind</Button>
+                    <Button size="sm" variant="outline" onClick={() => setConfirmUnbind(null)}>Cancel</Button>
+                  </span>
+                ) : (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmUnbind(a.agent)}>
+                    Unbind
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

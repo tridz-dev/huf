@@ -69,6 +69,20 @@ def park_call(agent_doc, server_name, tool_name, arguments, run_ctx, tool_call_i
 	return json.dumps(request, default=str)
 
 
+def consume_draft_grant(agent_doc, server_name, tool_name, arguments, run_ctx):
+	"""True (once) when the Try panel approved exactly this remote call for this draft run (grant bound to the
+	same payload a parked row stores, so a changed argument or binding is not covered)."""
+	from huf.ai import draft_approvals
+
+	credential, fingerprint = binding.current_binding_fingerprint(agent_doc, server_name)
+	if not fingerprint:
+		return False
+	bound = policy.bound_call(server_name, tool_name, arguments, credential, fingerprint)
+	return draft_approvals.consume(
+		policy.approval_tool_name(tool_name), bound, (run_ctx or {}).get("agent_run_id")
+	)
+
+
 def card(bound):
 	return policy.approval_card(bound)
 

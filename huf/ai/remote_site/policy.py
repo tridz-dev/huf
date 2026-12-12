@@ -305,15 +305,16 @@ def approval_card(bound):
 	args = (bound or {}).get("arguments") or {}
 	doctype = args.get("doctype")
 	name = args.get("name")
-	verb = str((bound or {}).get("tool") or "").replace("_", " ")
+	verb = str((bound or {}).get("tool") or "").replace("_", " ").strip().capitalize()
 	target = " ".join(x for x in (doctype, name) if x)
 	sample = approval_arguments_text(args)
 	return {
 		"action": f"{verb} on the remote site" + (f": {target}" if target else ""),
 		"recipient_count": None,
 		"template": None,
-		"channel": "remote Frappe site",
-		"sample": sample,
+		"channel": None,
+		"sample": None,
+		"details": sample,
 	}
 
 

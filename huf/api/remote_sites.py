@@ -22,6 +22,7 @@ FRIENDLY_MESSAGES = {
 	"unreachable": "We cannot reach this site. Check the address for typos and that the site is running, then try again.",
 	"roles_failed": "We could not read this user's roles from your site, so we cannot tell what the key can do. Make sure the user can open its own User record, then check again.",
 	"not_frappe": "We reached a server but could not find the connection point. Use only the site address, without anything after .com.",
+	"dns_error": "We cannot find this site. The address may have a typo, or its DNS record is missing. Check the address and try again.",
 	"ssrf_blocked": "Huf is not allowed to connect to that address. Use the public https address of your site.",
 	"mcp_failed": "Your site's MCP connection did not answer correctly. Check that MCP is enabled and the site is on version 16 or later.",
 	"builder_blocked": "This key can change your site's structure or permissions (for example it belongs to an administrator or can edit DocTypes, roles or scripts). Agents cannot use it. Create a limited user on your site and use that key instead.",
@@ -54,7 +55,9 @@ def _credential_status(row):
 	"""Public view of a credential row: tier badge and bindability, no key or secret."""
 	problem = policy.check_bindable(row.get("tier"), row.get("escalation_capable"), row.get("revoked"))
 	if not row.get("tier"):
-		code = "not_tested"
+		# A failed probe stores its error code in probe_reasons: show that, not "not checked yet".
+		last = (row.get("probe_reasons") or "").strip()
+		code = last if row.get("probed_at") and last in FRIENDLY_MESSAGES else "not_tested"
 	elif row.get("revoked"):
 		code = "revoked"
 	elif problem:
@@ -72,7 +75,7 @@ def _credential_status(row):
 		"friendly_message": friendly_message(code) if code else "",
 		"remote_user": row.get("remote_user") or "",
 		"remote_roles": [r for r in (row.get("remote_roles") or "").split("\n") if r],
-		"probed_at": str(row.get("probed_at") or ""),
+		"probed_at": str(row.get("probed_at") or "").split(".")[0],
 		"revoked": 1 if row.get("revoked") else 0,
 	}
 
@@ -115,7 +118,10 @@ def add_remote_site(url: str, site_name: str | None = None) -> dict:
 	existing = frappe.db.get_value("Remote Site", {"site_url": root}, ["name", "site_name", "site_url"], as_dict=True)
 	if existing:
 		return {"name": existing.name, "site_name": existing.site_name, "site_url": existing.site_url, "created": 0}
-	name = (site_name or "").strip() or root.split("://", 1)[1].split(":", 1)[0]
+	host = root.split("://", 1)[1]
+	name = (site_name or "").strip() or host.split(":", 1)[0]
+	if not (site_name or "").strip() and frappe.db.exists("Remote Site", name) and ":" in host:
+		name = host  # a second port on the same host keeps its port in the default name
 	if frappe.db.exists("Remote Site", name):
 		frappe.throw(_("A site named {0} already exists. Choose another friendly name.").format(name))
 	doc = frappe.get_doc({"doctype": "Remote Site", "site_name": name, "site_url": root, "enabled": 1}).insert()
@@ -281,15 +287,22 @@ def bind_agent(
 
 def _ensure_tools_synced(credential):
 	"""A freshly derived MCP Server has no tool rows, so the bound agent would see no remote tools (RFS-098).
-	Sync them once; a failure is logged and leaves the binding in place (the owner can sync from the MCP Server form)."""
-	try:
-		server = frappe.db.get_value("Remote Credential", credential, "mcp_server")
-		if server and not frappe.db.count("MCP Server Tool", {"parent": server}):
-			from huf.ai.mcp_client import sync_mcp_server_tools
+	Sync them once; a failed sync is raised, never swallowed, so a bound agent cannot silently have zero tools."""
+	server = frappe.db.get_value("Remote Credential", credential, "mcp_server")
+	if not server or frappe.db.count("MCP Server Tool", {"parent": server}):
+		return
+	from huf.ai.mcp_client import sync_mcp_server_tools
 
-			sync_mcp_server_tools(server)
+	try:
+		result = sync_mcp_server_tools(server)
 	except Exception:
 		frappe.log_error(title="Remote site tool sync failed", message=frappe.get_traceback())
+		result = None
+	if not isinstance(result, dict) or not result.get("success"):
+		frappe.throw(
+			_("The agent was connected, but we could not load the site's tools. Check the site, then use Check again."),
+			title=_("Tools not loaded"),
+		)
 
 
 @frappe.whitelist()
@@ -301,7 +314,7 @@ def get_code_reports_notice() -> dict:
 
 
 def _credential_fields():
-	return ["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at"]
+	return ["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at", "probe_reasons"]
 
 
 def _bindings_for(credentials=None, agent=None):
@@ -432,7 +445,7 @@ def list_remote_sites() -> list[dict]:
 	)
 	creds = frappe.get_all(
 		"Remote Credential",
-		fields=["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at"],
+		fields=["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at", "probe_reasons"],
 		order_by="label asc",
 		limit_page_length=0,
 	)
@@ -454,7 +467,7 @@ def list_credentials(site: str) -> list[dict]:
 	rows = frappe.get_all(
 		"Remote Credential",
 		filters={"site": site},
-		fields=["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at"],
+		fields=["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at", "probe_reasons"],
 		order_by="label asc",
 		limit_page_length=0,
 	)

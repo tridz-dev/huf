@@ -212,7 +212,7 @@ def test_changed_arguments_fail_the_hash_and_never_execute():
 
 def test_summary_card_for_remote_row_names_doctype_and_document():
 	card = tc.build_summary("remote_site:update_document", _bound(), "u@example.com")
-	assert "update document" in card["action"] and "Customer C-1" in card["action"]
+	assert "update document" in card["action"].lower() and "Customer C-1" in card["action"]
 
 
 def test_assert_decision_allowed_routes_remote_rows_to_remote_recheck():
@@ -275,7 +275,8 @@ def test_fingerprint_recomputed_immediately_before_execution():
 def test_card_shows_full_arguments_and_oversize_is_refused_not_truncated():
 	big = {"doctype": "Note", "name": "N", "data": {"content": "x" * 5000}}
 	card = policy.approval_card(policy.bound_call(SERVER, "update_document", big, "CRED", FP))
-	assert "x" * 5000 in card["sample"]
+	assert "x" * 5000 in card["details"]
+	assert card["sample"] is None and card["channel"] is None
 	huge = {"doctype": "Note", "data": {"content": "x" * 9000}}
 	with patch.object(binding, "check_call", return_value=None), patch.object(tc, "park") as park:
 		out = json.loads(approval.park_call(_agent(), SERVER, "create_document", huge, {}))
@@ -289,3 +290,24 @@ def test_check_report_type_policy():
 	assert policy.check_report_type("Script Report", "Lead", True) is None
 	assert policy.check_report_type(None, "Lead", True)
 	assert policy.check_report_type("Query Report", None, True)
+
+
+def test_try_panel_grant_covers_exactly_the_parked_remote_call(monkeypatch):
+	"""RFS-105: the grant key the Try panel gets for a parked remote write is consumed once by the re-run."""
+	import types as _t
+
+	from huf import ai as _ai  # noqa: F401
+	from huf.ai import draft_approvals as da
+	from huf.ai.remote_site import approval
+
+	bound = _bound()
+	monkeypatch.setattr(approval.binding, "current_binding_fingerprint", lambda a, s: (bound["credential"], bound["binding"]))
+	key = da.grant_key("remote_site:" + bound["tool"], bound)
+	da.set_grants("RUN1", [{"tool": "remote_site:" + bound["tool"], "grant_key": key}])
+	try:
+		ctx = {"agent_run_id": "RUN1"}
+		args = bound["arguments"]
+		assert approval.consume_draft_grant(None, bound["server"], bound["tool"], args, ctx) is True
+		assert approval.consume_draft_grant(None, bound["server"], bound["tool"], args, ctx) is False  # once
+	finally:
+		da.clear_grants()

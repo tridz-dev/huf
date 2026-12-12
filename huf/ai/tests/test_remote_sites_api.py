@@ -260,7 +260,7 @@ def test_ensure_tools_synced_only_when_server_has_no_tools(monkeypatch):
 	from huf.ai import mcp_client
 
 	synced = []
-	monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", lambda name: synced.append(name))
+	monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", lambda name: synced.append(name) or {"success": True})
 	counts = {"empty-srv": 0, "full-srv": 13}
 	db = types.SimpleNamespace(
 		get_value=lambda dt, name, field=None: {"c1": "empty-srv", "c2": "full-srv"}.get(name),
@@ -272,18 +272,46 @@ def test_ensure_tools_synced_only_when_server_has_no_tools(monkeypatch):
 	assert synced == ["empty-srv"]
 
 
-def test_ensure_tools_synced_failure_does_not_break_binding(monkeypatch):
+def test_ensure_tools_synced_failure_is_surfaced(monkeypatch):
+	"""RFS-105: a failed sync (exception or success False) must not leave a bound agent with zero tools silently."""
 	from huf.ai import mcp_client
 
-	def boom(name):
-		raise RuntimeError("remote down")
+	logged, thrown = [], []
 
-	logged = []
-	monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", boom)
+	def throw(msg, exc=None, title=None):
+		thrown.append(msg)
+		raise Thrown(msg)
+
 	db = types.SimpleNamespace(get_value=lambda *a, **k: "srv", count=lambda *a, **k: 0)
-	monkeypatch.setattr(api, "frappe", types.SimpleNamespace(db=db, log_error=lambda **k: logged.append(k), get_traceback=lambda: "tb"))
+	monkeypatch.setattr(
+		api, "frappe",
+		types.SimpleNamespace(db=db, log_error=lambda **k: logged.append(k), get_traceback=lambda: "tb", throw=throw),
+	)
+	monkeypatch.setattr(api, "_", lambda s: s)
+	for behaviour in (RuntimeError("remote down"), {"success": False, "error": "x"}):
+		def sync(name, b=behaviour):
+			if isinstance(b, Exception):
+				raise b
+			return b
+
+		monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", sync)
+		with pytest.raises(Thrown):
+			api._ensure_tools_synced("c1")
+	monkeypatch.setattr(mcp_client, "sync_mcp_server_tools", lambda name: {"success": True, "tool_count": 3})
 	api._ensure_tools_synced("c1")
-	assert logged
+	assert len(thrown) == 2
+
+
+def test_dns_error_has_its_own_plain_message():
+	assert "cannot find" in api.friendly_message("dns_error").lower()
+	assert api.friendly_message("dns_error") != api.friendly_message("ssrf_blocked")
+
+
+def test_failed_probe_code_shown_instead_of_not_checked():
+	row = {"name": "c", "site": "s", "label": "l", "tier": "", "probed_at": "2026-12-12 10:00:00.123456", "probe_reasons": "bad_key"}
+	out = api._credential_status(row)
+	assert out["error_code"] == "bad_key" and out["probed_at"] == "2026-12-12 10:00:00"
+	assert api._credential_status({**row, "probed_at": None, "probe_reasons": ""})["error_code"] == "not_tested"
 
 
 def test_save_credential_refuses_to_replace_a_live_label_without_replace(fx):

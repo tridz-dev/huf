@@ -378,10 +378,20 @@ def _create_mcp_function_tool(
                 args_dict = json.loads(args_json or "{}")
                 if (held := gate_mcp_call(server_name, original_tool_name, args_dict, ctx)) is not None:
                     return held
+                draft_granted = False
                 if force_approval and getattr(mcp_server, "managed_by_credential", None) and agent_doc is not None:
-                    # Gated write on a managed remote site: park it as a real approval (RFS-082).
                     from huf.ai.remote_site import approval as remote_approval
                     from huf.ai.tools.support.run_context import _frappe_run_context_dict
+
+                    # Try-panel "Approve and run": the grant covers exactly this call, once (RFS-105).
+                    draft_granted = remote_approval.consume_draft_grant(
+                        agent_doc, server_name, original_tool_name, args_dict, _frappe_run_context_dict(ctx)
+                    )
+                if (
+                    force_approval and not draft_granted
+                    and getattr(mcp_server, "managed_by_credential", None) and agent_doc is not None
+                ):
+                    # Gated write on a managed remote site: park it as a real approval (RFS-082).
 
                     # RFS-087: a doomed create/update goes back to the model; no confirmation is created.
                     rejected, note = await remote_approval.prevalidate_call(
@@ -406,7 +416,7 @@ def _create_mcp_function_tool(
                         agent_doc, mcp_server, original_tool_name, args_dict,
                         _frappe_run_context_dict(ctx), getattr(ctx, "tool_call_id", None),
                     )
-                if force_approval:
+                if force_approval and not draft_granted:
                     # Binding policy: writes and call_method need a human approval (T4.3).
                     return json.dumps({
                         "success": False,
@@ -419,6 +429,7 @@ def _create_mcp_function_tool(
                     server_name=server_name,
                     tool_name=original_tool_name,
                     arguments=args_dict,
+                    approved=draft_granted,
                     agent=agent_doc,
                 )
                 if getattr(mcp_server, "managed_by_credential", None):
@@ -819,6 +830,16 @@ async def execute_with_mcp_session(
             unauthorized = mcp_server.auth_type == "oauth" and await _is_unauthorized_error(
                 e, mcp_server, headers
             )
+            managed = getattr(mcp_server, "managed_by_credential", None)
+            if managed and (
+                _has_status_code(e, "401") or _has_status_code(e, "403") or _is_generic_mcp_error(e)
+            ):
+                # mcp>=2 hides the HTTP status: ask the remote directly, so a rejected key reads as plain bad_key.
+                from huf.ai.remote_site import binding as _remote_binding
+
+                bad_key_text = _remote_binding.reject_if_bad_key(managed)
+                if bad_key_text:
+                    raise Exception(bad_key_text)
             if unauthorized and "Authorization" not in headers:
                 # Never signed in: nothing to refresh. Say so plainly.
                 raise Exception(_NEEDS_OAUTH_MESSAGE)

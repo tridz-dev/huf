@@ -157,7 +157,7 @@ def test_permission_non_manager_needs_binding_and_is_read_only(monkeypatch, worl
 	_perm(monkeypatch, world, ["Huf User"], False)
 	assert binding.has_permission_mcp_server(doc, "read") is False
 	_perm(monkeypatch, world, ["Huf User"], True)
-	assert binding.has_permission_mcp_server(doc, "read") is None
+	assert binding.has_permission_mcp_server(doc, "read") is True
 	assert binding.has_permission_mcp_server(doc, "write") is False
 
 
@@ -166,7 +166,7 @@ def test_permission_requires_readable_bound_agent(monkeypatch, world):
 	_perm(monkeypatch, world, ["Huf User"], True, readable=[])
 	assert binding.has_permission_mcp_server(doc, "read") is False
 	_perm(monkeypatch, world, ["Huf User"], True, readable=["A1"])
-	assert binding.has_permission_mcp_server(doc, "read") is None
+	assert binding.has_permission_mcp_server(doc, "read") is True
 
 
 def test_query_conditions_scoped_to_readable_agents(monkeypatch, world):
@@ -181,7 +181,7 @@ def test_query_conditions_scoped_to_readable_agents(monkeypatch, world):
 
 def test_permission_ignores_plain_servers(monkeypatch, world):
 	_perm(monkeypatch, world, ["Huf User"], False)
-	assert binding.has_permission_mcp_server(types.SimpleNamespace(managed_by_credential=None), "read") is None
+	assert binding.has_permission_mcp_server(types.SimpleNamespace(managed_by_credential=None), "read") is True
 
 
 # -- T5.2 RFS-068/070: probe outcome recording and derived server state --------------------------------
@@ -336,3 +336,30 @@ def test_desk_edit_enforces_code_report_rule(world, monkeypatch):
 	with pytest.raises(Exception):
 		binding.validate_agent_bindings(_Agent([_bind("C-SALES", allow_code_reports=1, code_reports_ack=0)]))
 	binding.validate_agent_bindings(_Agent([_bind("C-SALES", allow_code_reports=1, code_reports_ack=1)]))
+
+
+def test_permission_hook_never_returns_none(monkeypatch, world):
+	"""Frappe treats a falsy hook result as a deny, so every allow path must be True (RFS-105)."""
+	_perm(monkeypatch, world, ["System Manager"], True)
+	assert binding.has_permission_mcp_server(types.SimpleNamespace(managed_by_credential="C-SALES"), "write") is True
+	assert binding.has_permission_mcp_server(types.SimpleNamespace(managed_by_credential=None), "read") is True
+
+
+def test_dns_failure_maps_to_dns_error_not_ssrf(monkeypatch):
+	from huf.ai.outbound import ssrf
+	from huf.ai.remote_site import probe
+
+	monkeypatch.setattr(ssrf, "resolve_public_ips", lambda url: (None, "Cannot resolve hostname: nope.example"))
+	monkeypatch.setattr(binding, "frappe", types.SimpleNamespace(
+		get_doc=lambda *a, **k: types.SimpleNamespace(site_url="https://nope.example"),
+	))
+	cred = types.SimpleNamespace(site="s", get_password=lambda f=None, *a, **k: "x")
+	client = binding._build_probe_client(cred)
+	with pytest.raises(probe.ProbeError) as caught:
+		client.whoami()
+	assert caught.value.code == "dns_error"
+	monkeypatch.setattr(ssrf, "resolve_public_ips", lambda url: (None, "Address 10.0.0.1 is not public"))
+	client = binding._build_probe_client(cred)
+	with pytest.raises(probe.ProbeError) as caught:
+		client.whoami()
+	assert caught.value.code == "ssrf_blocked"

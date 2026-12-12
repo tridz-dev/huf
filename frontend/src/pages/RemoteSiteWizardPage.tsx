@@ -47,6 +47,7 @@ type ErrorNext = { step: number | null; linkText: string; failedCheck: number };
 /** Where each error code sends the user (step index, null = stay) and which checklist line failed. */
 const ERROR_NEXT: Record<string, ErrorNext> = {
   unreachable: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
+  dns_error: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
   ssrf_blocked: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
   not_frappe: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
   tls_error: { step: 0, linkText: 'Change the site address', failedCheck: 0 },
@@ -496,7 +497,7 @@ function ResultStep({
                 <strong>User:</strong> {probe.remote_user || 'the key user'}
                 {probe.user_full_name ? ` (${probe.user_full_name})` : ''}
               </li>
-              {probe.remote_roles?.length ? <li><strong>Roles:</strong> {probe.remote_roles.join(', ')}</li> : null}
+              <li><strong>Roles:</strong> {probe.remote_roles?.length ? probe.remote_roles.join(', ') : 'not visible with this key'}</li>
               <DoctypeList label="This key can read" items={probe.readable_doctypes} />
               <DoctypeList label="Can write" items={probe.writable_doctypes} />
             </ul>

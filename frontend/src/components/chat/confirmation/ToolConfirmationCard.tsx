@@ -104,6 +104,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 					{summary.recipient_count !== null && (<><dt className="text-steel">Recipients</dt><dd>{summary.recipient_count}</dd></>)}
 					{summary.template && (<><dt className="text-steel">Template</dt><dd>{summary.template}</dd></>)}
 					{summary.channel && (<><dt className="text-steel">Channel</dt><dd>{summary.channel}</dd></>)}
+					{summary.details && (<><dt className="text-steel">Details</dt><dd className="whitespace-pre-wrap">{summary.details}</dd></>)}
 					{summary.sample && (<><dt className="text-steel">Sample</dt><dd className="whitespace-pre-wrap">{summary.sample}</dd></>)}
 				</dl>
 				{state === 'pending' && expiry !== null && (
