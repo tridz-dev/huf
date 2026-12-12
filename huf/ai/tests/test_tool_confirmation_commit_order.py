@@ -78,3 +78,15 @@ def test_denied_leaves_a_run_that_is_not_success_alone():
 	with patch.object(tc, "frappe", frappe):
 		tc._mark_run_denied(_decided())
 	frappe.db.set_value.assert_not_called()
+
+
+def test_grant_is_issued_only_for_draft_rows():
+	real = types.SimpleNamespace(name="ATC-9", state="pending", tool="t", raw_args="{}", agent="AG")
+	assert tc._grant_field(real) == {}
+	draft = types.SimpleNamespace(name="draft-abc", state="pending", tool="t", raw_args="{}", agent="AG")
+	with patch("huf.ai.draft_approvals.issue_nonce", return_value="n") as nonce, patch(
+		"huf.ai.draft_approvals.grant_key", return_value="k"
+	):
+		assert tc._grant_field(real) == {}
+		assert tc._grant_field(draft)["grant_nonce"] == "n"
+		nonce.assert_called_once()
