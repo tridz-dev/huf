@@ -233,7 +233,10 @@ export function ChatMessage({
     const showBody = !hasTools || (!isToolRecord && !isEmpty);
 
     return (
-        <div className="flex flex-col group relative w-full gap-2">
+        <article
+            className="flex flex-col group relative w-full gap-2"
+            aria-label={isUser ? 'You' : message.error ? 'Assistant error' : 'Assistant'}
+        >
             {hasTools && (
                 <div className="flex w-full flex-col gap-px">
                     {procedureGroups.map((group) => {
@@ -506,6 +509,6 @@ export function ChatMessage({
                         )}
                     </Message>
             )}
-        </div>
+        </article>
     );
 }

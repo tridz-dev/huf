@@ -469,7 +469,14 @@ export function ChatMessageList({
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
             <div className="relative flex min-h-0 flex-1 flex-col">
-            <div className="flex-1 overflow-y-auto min-h-0" ref={scrollContainerRef}>
+            <div
+                className="flex-1 overflow-y-auto min-h-0 focus-visible:outline-none"
+                ref={scrollContainerRef}
+                role="log"
+                aria-label="Conversation"
+                aria-live="off"
+                tabIndex={0}
+            >
                 <div className={cn(
                     "flex justify-center",
                     artifactPaneOpen ? "py-[18px]" : (isColdStart ? "py-7" : "py-5")
