@@ -67,6 +67,7 @@ export function ChatProjectsPage() {
           ) : projects.length === 0 ? (
             <div className="flex h-full items-center justify-center">
               <EmptyState
+                headingLevel={2}
                 variant="create"
                 icon={Folder}
                 title="No projects yet"

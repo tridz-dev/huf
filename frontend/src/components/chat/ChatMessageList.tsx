@@ -28,6 +28,7 @@ import { useChatScrollToBottom } from './useChatScrollToBottom';
 import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
+import { submitWithStoreRetry } from './feedbackRetry';
 import { lastUserText } from './composer/inputGuards';
 import { dropSupersededMarkers, isLastUserTurn } from './regenerateTurn';
 import { useCancelledRuns } from './composer/cancelledRuns';
@@ -421,13 +422,15 @@ export function ChatMessageList({
             }
 
             try {
-                await createAgentRunFeedback({
-                    agent: agentName,
-                    feedback: feedbackType,
-                    comments: options?.comments,
-                    conversation: chatId ?? undefined,
-                    agent_message: options?.agentMessageId,
-                });
+                await submitWithStoreRetry(() =>
+                    createAgentRunFeedback({
+                        agent: agentName,
+                        feedback: feedbackType,
+                        comments: options?.comments,
+                        conversation: chatId ?? undefined,
+                        agent_message: options?.agentMessageId,
+                    }),
+                );
                 toast.success('Thanks for the feedback!');
                 return true;
             } catch (error) {

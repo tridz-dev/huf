@@ -68,6 +68,8 @@ export interface EmptyStateProps extends VariantProps<typeof emptyStateVariants>
    */
   secondaryAction?: EmptyStateAction;
   className?: string;
+  /** Heading level for the title; pages whose heading is an h1 pass 2 so levels do not skip. */
+  headingLevel?: 2 | 3;
 }
 
 export function EmptyState({
@@ -79,7 +81,9 @@ export function EmptyState({
   action,
   secondaryAction,
   className,
+  headingLevel = 3,
 }: EmptyStateProps) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const resolvedVariant = variant ?? 'create';
   const resolvedDescription =
     description ??
@@ -90,7 +94,7 @@ export function EmptyState({
   return (
     <div className={cn(emptyStateVariants({ variant: resolvedVariant }), className)}>
       {Icon && <Icon className="h-[22px] w-[22px] text-steel-soft" />}
-      {title && <h3 className="text-[15px] font-medium text-ink mt-3">{title}</h3>}
+      {title && <Heading className="text-[15px] font-medium text-ink mt-3">{title}</Heading>}
       {resolvedDescription && (
         <p className="font-body text-[13px] text-steel mt-1 max-w-[30ch] text-pretty">
           {resolvedDescription}

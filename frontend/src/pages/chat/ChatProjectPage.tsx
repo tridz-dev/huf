@@ -110,6 +110,7 @@ export default function ChatProjectPage() {
             </div>
           ) : chats.length === 0 ? (
             <EmptyState
+              headingLevel={2}
               variant="create"
               icon={MessagesSquare}
               title="No conversations yet."

@@ -56,7 +56,7 @@ export function ChatShellFrame({
   useDialogFocus(isMobile && sidebarOpen, drawerRef);
 
   return (
-    <section className="flex h-full overflow-hidden relative">
+    <div className="flex h-full overflow-hidden relative">
       <a
         href="#chat-main-content"
         onClick={(event) => {
@@ -125,6 +125,6 @@ export function ChatShellFrame({
       </main>
 
       {rightPane}
-    </section>
+    </div>
   );
 }
