@@ -72,3 +72,36 @@ class TestPGVectorIndexParams(unittest.TestCase):
 			params = self.backend._get_connection_params()
 		self.assertTrue(params["use_halfvec"])
 		self.assertIn("hnsw_kwargs", params)
+
+
+class TestPGVectorReAdd(unittest.TestCase):
+	def _backend(self):
+		backend = PGVectorBackend()
+		backend._initialized = True
+		backend.knowledge_source = "KS-1"
+		backend.vector_store = MagicMock()
+		return backend
+
+	def test_add_chunks_deletes_existing_ids_in_scope(self):
+		backend = self._backend()
+		chunks = [{"chunk_id": "c1", "text": "a"}, {"text": "no id"}, {"chunk_id": "c2", "text": "b"}]
+		with patch.object(frappe.local, "site", "test_site", create=True), patch(
+			"huf.ai.knowledge.backends.llamaindex_base.LlamaIndexBackend.add_chunks", return_value=3
+		) as base_add:
+			self.assertEqual(backend.add_chunks(chunks), 3)
+		kwargs = backend.vector_store.delete_nodes.call_args.kwargs
+		self.assertEqual(kwargs["node_ids"], ["c1", "c2"])
+		scope = {f.key: f.value for f in kwargs["filters"].filters}
+		self.assertEqual(scope, {"site_name": "test_site", "knowledge_source": "KS-1"})
+		base_add.assert_called_once()
+
+	def test_add_chunks_without_ids_does_not_delete(self):
+		backend = self._backend()
+		with patch("huf.ai.knowledge.backends.llamaindex_base.LlamaIndexBackend.add_chunks", return_value=1):
+			backend.add_chunks([{"text": "x"}])
+		backend.vector_store.delete_nodes.assert_not_called()
+
+	def test_empty_add_is_a_noop(self):
+		backend = self._backend()
+		self.assertEqual(backend.add_chunks([]), 0)
+		backend.vector_store.delete_nodes.assert_not_called()

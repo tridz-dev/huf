@@ -340,10 +340,19 @@ class RedisBackend(RedisFilterMixin, KnowledgeBackend):
 		)
 
 		try:
-			result = self.redis_client.ft(self.index_name).search(query)
-			for doc in result.docs:
-				self.redis_client.delete(doc.id)
-			return len(result.docs)
+			# One search returns at most one page, so keep reading page 0 (the deleted keys drop
+			# out of the index) until nothing is left. Stop if a page brings no key we have not
+			# already deleted, so a key that cannot be removed never loops forever.
+			deleted_ids: set = set()
+			while True:
+				docs = self.redis_client.ft(self.index_name).search(query).docs
+				fresh = [doc.id for doc in docs if doc.id not in deleted_ids]
+				if not fresh:
+					break
+				for doc_id in fresh:
+					self.redis_client.delete(doc_id)
+				deleted_ids.update(fresh)
+			return len(deleted_ids)
 		except Exception as exc:
 			frappe.logger().warning(f"Redis delete_chunks error for {input_id}: {exc!s}")
 			# Propagate: swallowing would let add_chunks append duplicates on re-index.

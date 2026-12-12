@@ -80,12 +80,6 @@ class TestPgvectorConformance(BackendConformance, unittest.TestCase):
 		"equality_filter": True, "unknown_filter": "empty", "get_chunks": True,
 		"delete_idempotent": True, "score_descending": True,
 	}
-	known_failures = {  # noqa: RUF012
-		"readd_idempotent": (
-			"pgvector inserts a second row for an existing chunk_id instead of replacing it; "
-			"the indexer deletes by input before re-adding, so only direct add_chunks callers see it"
-		),
-	}
 
 	@classmethod
 	def setUpClass(cls):

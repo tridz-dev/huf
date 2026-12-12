@@ -247,6 +247,17 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 				}
 			)
 
+		# Re-adding an existing chunk_id replaces it: drop the old vectors first (after embedding
+		# succeeded, so a failed embed never deletes anything).
+		incoming_ids = {record["chunk_id"] for record in records}
+		stale = {
+			positional_id
+			for positional_id, record in self._chunk_store.items()
+			if record.get("chunk_id") in incoming_ids
+		}
+		if stale:
+			self._rebuild_index(keep_ids=set(self._chunk_store) - stale)
+
 		self._ensure_index_trained([record["embedding"] for record in records])
 
 		# The adapter assigns sequential positional ids (str(ntotal), ...).

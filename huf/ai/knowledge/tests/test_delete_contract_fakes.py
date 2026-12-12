@@ -71,10 +71,9 @@ class TestRedisDeleteContract(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			RedisBackend().delete_chunks("x")
 
-	@unittest.skip("REAL BUG: redis delete_chunks reads one page of 10000 docs, so an input with more chunks keeps the rest")
 	def test_input_larger_than_one_search_page_is_fully_deleted(self):
 		b = self._backend({f"a{i}": "IN-A" for i in range(10_005)})
-		b.delete_chunks("IN-A")
+		self.assertEqual(b.delete_chunks("IN-A"), 10_005)
 		self.assertEqual(b.redis_client.docs, {})
 
 
