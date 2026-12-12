@@ -61,6 +61,17 @@ function RemoveSite({ site, onChanged }: { site: RemoteSiteRow; onChanged: () =>
   );
 }
 
+/** Confirmation text before a revoke, naming the agents that lose the key. */
+export function revokeConfirmText(agentNames: string[]): string {
+  const who = agentNames.length ? ` and disconnects these agents: ${agentNames.join(', ')}` : '';
+  return `Revoke this key? Huf deletes it${who}. The key still works on your site until you generate new keys there.`;
+}
+
+/** Error text for agents a revoke could not disconnect. */
+export function unbindFailedText(agentNames: string[]): string {
+  return `The key is revoked, but these agents could not be disconnected: ${agentNames.join(', ')}. Disconnect them yourself so they stop pointing at it.`;
+}
+
 export function siteBadgeRedundant(site: RemoteSiteRow): boolean {
   const only = site.credentials.length === 1 ? site.credentials[0] : null;
   return !!only && !only.revoked && !!only.error_code && !siteOk(site);
@@ -143,8 +154,14 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
           </Button>
           {confirmRevoke ? (
             <span className="flex items-center gap-2">
-              <span>Revoke this key? Agents lose access now.</span>
-              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(() => revokeCredential(cred.name))}>Yes, revoke</Button>
+              <span>{revokeConfirmText((cred.agents ?? []).map((a) => a.agent_name || a.agent))}</span>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(async () => {
+                const r = await revokeCredential(cred.name);
+                if (r.unbind_failed.length) {
+                  const names = r.unbind_failed.map((id) => cred.agents?.find((a) => a.agent === id)?.agent_name || id);
+                  setMessage(unbindFailedText(names));
+                }
+              })}>Yes, revoke</Button>
               <Button size="sm" variant="outline" onClick={() => setConfirmRevoke(false)}>Cancel</Button>
             </span>
           ) : (
