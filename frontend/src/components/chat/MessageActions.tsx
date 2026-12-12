@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BarChart2, RefreshCw, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { useHref } from 'react-router-dom';
+import { Activity, RefreshCw, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -13,12 +13,17 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { OverflowMenu } from '@/components/patterns/OverflowMenu';
 import { CopyButton } from './CopyButton';
 
 interface MessageActionsProps {
   content: string;
   agentMessageId?: string;
   agentRunId?: string;
+  /** Model that produced the answer, shown in the `model · time` micro line. */
+  model?: string;
+  /** When the answer was created (ISO or Frappe datetime), shown in the micro line. */
+  createdAt?: string;
   onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void;
   /** Re-runs the user turn that produced this response. Omitted when the source turn is unknown. */
   onRegenerate?: () => void;
@@ -26,10 +31,29 @@ interface MessageActionsProps {
   regenerateDisabled?: boolean;
 }
 
-export function MessageActions({ content, agentMessageId, agentRunId, onFeedback, onRegenerate, regenerateDisabled }: MessageActionsProps) {
+/** `3:42 PM` for today, `Dec 12, 3:42 PM` otherwise; empty when the value is not a date. */
+export function formatMessageTime(value: string | undefined, now: Date = new Date()): string {
+  if (!value) return '';
+  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return '';
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (date.toDateString() === now.toDateString()) return time;
+  return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
+export function MessageActions({
+  content,
+  agentMessageId,
+  agentRunId,
+  model,
+  createdAt,
+  onFeedback,
+  onRegenerate,
+  regenerateDisabled,
+}: MessageActionsProps) {
   const [commentDialogOpen, setCommentDialogOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
-
+  const detailsHref = useHref(`/executions/${agentRunId ?? ''}`);
 
   const handleSubmitComment = () => {
     const trimmed = commentText.trim();
@@ -38,62 +62,46 @@ export function MessageActions({ content, agentMessageId, agentRunId, onFeedback
     setCommentDialogOpen(false);
   };
 
+  const micro = [model, formatMessageTime(createdAt)].filter(Boolean).join(' \u00b7 ');
+
   return (
     <>
-      <div className="mt-3 flex items-center gap-1 text-muted-foreground">
-        <CopyButton content={content} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="text-steel-soft hover:text-ink"
-          onClick={() => onFeedback('Thumbs Up', { agentMessageId })}
-          aria-label="Mark response helpful"
-        >
-          <ThumbsUp className="size-[15px]" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="text-steel-soft hover:text-ink"
-          onClick={() => setCommentDialogOpen(true)}
-          aria-label="Mark response not helpful"
-        >
-          <ThumbsDown className="size-[15px]" />
-        </Button>
+      <div className="flex items-center gap-0.5 text-muted-foreground">
+        <CopyButton content={content} className="size-6" />
         {onRegenerate && (
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="text-steel-soft hover:text-ink"
+            className="size-6 text-steel-soft hover:text-ink"
             onClick={onRegenerate}
             disabled={regenerateDisabled}
             aria-label="Regenerate response"
             title="Regenerate response"
           >
-            <RefreshCw className="size-[15px]" />
+            <RefreshCw className="size-[14px]" />
           </Button>
         )}
-        {agentRunId && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="text-steel-soft hover:text-ink"
-            asChild
-            aria-label="View context & cache metrics"
-          >
-            <Link
-              to={`/executions/${agentRunId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="View context & cache metrics"
-            >
-              <BarChart2 className="size-[15px]" />
-            </Link>
-          </Button>
+        <OverflowMenu
+          size="icon-sm"
+          label="More actions"
+          className="size-6 text-steel-soft hover:text-ink"
+          items={[
+            { label: 'Helpful', icon: ThumbsUp, onSelect: () => onFeedback('Thumbs Up', { agentMessageId }) },
+            { label: 'Not helpful', icon: ThumbsDown, onSelect: () => setCommentDialogOpen(true) },
+            ...(agentRunId
+              ? [{
+                  label: 'Run details',
+                  icon: Activity,
+                  onSelect: () => window.open(detailsHref, '_blank', 'noopener,noreferrer'),
+                }]
+              : []),
+          ]}
+        />
+        {micro && (
+          <span className="ml-1.5 truncate font-mono text-micro text-steel-soft" data-testid="message-micro">
+            {micro}
+          </span>
         )}
       </div>
 

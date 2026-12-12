@@ -8,6 +8,8 @@ export type MessageType = {
     content: string;
   }[];
   kind?: string;
+  /** When the persisted message was created (Frappe datetime), shown in the action row. */
+  createdAt?: string;
   generatedImage?: string;
   generatedAudio?: string;
   generatedVideo?: string;

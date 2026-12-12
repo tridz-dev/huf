@@ -65,6 +65,8 @@ interface ChatMessageProps {
     message: MessageType;
     /** Model name shown in the assistant action row, e.g. "gpt-4-turbo". */
     agentModel?: string;
+    /** Keep the action row visible without hover/focus (the latest answer). */
+    showActionsAtRest?: boolean;
     showToolExecutionDetails?: boolean;
     status: 'submitted' | 'streaming' | 'ready' | 'error';
     loadingType?: LoadingType;
@@ -84,6 +86,8 @@ interface ChatMessageProps {
 
 export function ChatMessage({
     message,
+    agentModel,
+    showActionsAtRest = false,
     showToolExecutionDetails = true,
     status,
     loadingType = 'default',
@@ -286,7 +290,7 @@ export function ChatMessage({
                 </div>
             )}
             {showBody && (
-                    <Message from={message.from} className={cn(isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
+                    <Message from={message.from} className={cn("relative", isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
                         <MessageContent
                             className={cn(
                                 isUser
@@ -450,16 +454,21 @@ export function ChatMessage({
                                 </>
                             )}
                         </MessageContent>
-                        {/* Actions for assistant messages — hidden at rest, revealed on hover
-                            (matches the user-message action row below) so a finished answer
-                            reads as plain prose, not a permanent 5-icon toolbar. */}
-                        {message.from === 'assistant' && message.versions[0]?.content && (!hasTools || !isToolRecord) && (
-                            <div className="flex flex-wrap items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        {/* Action row: absolutely positioned under the message so it never changes the
+                            turn spacing (U-02). Revealed on hover and keyboard focus (not hover-only);
+                            the latest answer keeps it visible at rest. */}
+                        {isAssistant && !isEmpty && !isToolRecord && !message.error && (
+                            <div className={cn(
+                                "absolute left-0 top-full -mt-1 z-[1] flex items-center gap-1 transition-opacity focus-within:opacity-100 group-hover:opacity-100",
+                                showActionsAtRest ? "opacity-100" : "opacity-0"
+                            )}>
                                 <MessageActions
                                     content={message.versions[0].content}
                                     onFeedback={onFeedback}
                                     agentMessageId={message.versions[0].id}
                                     agentRunId={runId}
+                                    model={agentModel}
+                                    createdAt={message.createdAt}
                                     onRegenerate={handleRegenerate}
                                     regenerateDisabled={isBusy}
                                 />
@@ -469,9 +478,9 @@ export function ChatMessage({
                             </div>
                         )}
                         {/* Actions for user messages */}
-                        {message.from === 'user' && message.versions[0]?.content && (
-                            <div className="opacity-0 transition-opacity group-hover:opacity-100 flex items-center gap-2 text-muted-foreground self-end">
-                                <CopyButton content={message.versions[0].content} />
+                        {isUser && message.versions[0]?.content && (
+                            <div className="absolute right-0 top-full -mt-1 z-[1] flex items-center gap-1 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                <CopyButton content={message.versions[0].content} what="message" className="size-6" />
                                 {message.injected_memories && message.injected_memories.length > 0 && (
                                     <MemoryContextBadge memoryRecordNames={message.injected_memories} />
                                 )}

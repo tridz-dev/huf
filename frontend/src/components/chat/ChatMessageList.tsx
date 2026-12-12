@@ -398,6 +398,16 @@ export function ChatMessageList({
         chatInputRef.current?.send(userContent);
     }, []);
 
+    // The latest finished answer keeps its action row visible (others reveal on hover/focus).
+    const lastAnswerIndex = (() => {
+        for (let i = shownMessages.length - 1; i >= 0; i--) {
+            const m = shownMessages[i];
+            if (m.from === 'assistant' && m.kind !== 'Tool Result' && !m.error && !!m.versions[0]?.content?.trim()) return i;
+            if (m.from === 'user') return -1;
+        }
+        return -1;
+    })();
+
     // Don't show loading state if we already have messages (e.g., during transition)
     const shouldShowLoading = initialLoading && shownMessages.length === 0;
     const isColdStart = isNewChat && shownMessages.length === 0;
@@ -465,6 +475,7 @@ export function ChatMessageList({
                                         key={message.key}
                                         message={message}
                                         agentModel={agentModel ?? undefined}
+                                        showActionsAtRest={index === lastAnswerIndex}
                                         showToolExecutionDetails={showToolExecutionDetails}
                                         status={status}
                                         loadingType={loadingType}

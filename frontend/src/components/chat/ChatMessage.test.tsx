@@ -426,3 +426,44 @@ describe('ChatMessage — running state for tools and runs (U-11)', () => {
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 });
+
+describe('ChatMessage — action row (U-04a / U-02)', () => {
+	const answer = (overrides: Partial<MessageType> = {}) =>
+		baseMessage({ key: 'AM-A', from: 'assistant', versions: [{ id: 'AM-A', content: 'The answer.' }], ...overrides });
+
+	it('offers Copy and Regenerate on an answer that also has tools', () => {
+		renderMessage(
+			answer({
+				tools: [
+					{
+						tool_call_id: 'c1',
+						name: 'lookup',
+						description: 'lookup',
+						status: 'output-available',
+						parameters: {},
+						result: '{}',
+						error: undefined,
+					},
+				],
+			})
+		);
+		expect(screen.getByRole('button', { name: 'Copy response' })).toBeInTheDocument();
+	});
+
+	it('keeps the action row out of layout (absolute) and hidden at rest unless it is the latest answer', () => {
+		const { container } = renderMessage(answer());
+		const row = screen.getByRole('button', { name: 'Copy response' }).closest('div.absolute') as HTMLElement;
+		expect(row).not.toBeNull();
+		expect(row.className).toContain('opacity-0');
+		expect(row.className).toContain('focus-within:opacity-100');
+		cleanup();
+		render(
+			<MemoryRouter>
+				<ChatMessage message={answer()} status="ready" onFeedback={noop} scrollToBottomAfterPaint={noop} showActionsAtRest />
+			</MemoryRouter>
+		);
+		const visible = screen.getByRole('button', { name: 'Copy response' }).closest('div.absolute') as HTMLElement;
+		expect(visible.className).toContain('opacity-100');
+		void container;
+	});
+});

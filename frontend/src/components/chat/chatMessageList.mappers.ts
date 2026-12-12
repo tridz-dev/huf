@@ -676,6 +676,7 @@ export function mergeConversationItemsIntoMessages(
       from: item.isAgent ? 'assistant' : 'user',
       agentRunId: item.agentRun,
       kind: item.kind,
+      createdAt: item.createdAt,
       generatedImage: item.generatedImage,
       generatedAudio: item.generatedAudio,
       generatedVideo: item.generatedVideo,
