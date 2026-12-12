@@ -221,6 +221,19 @@ export function ChatWindowHeader({
         };
     }, [chatId, searchParams, hostRefreshKey]);
 
+    // Rename (rail row, overflow menu) and auto-naming dispatch this event;
+    // without a listener the header kept showing the stale title (B-12).
+    useEffect(() => {
+        const onTitleUpdated = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; title: string }>).detail;
+            if (detail && detail.conversationId === chatId) {
+                setConversationTitle(detail.title);
+            }
+        };
+        window.addEventListener('huf:conversation-title-updated', onTitleUpdated);
+        return () => window.removeEventListener('huf:conversation-title-updated', onTitleUpdated);
+    }, [chatId]);
+
     const showOpenSidebarBtn = !!onToggleSidebar;
 
     const model = conversationModel || agent?.model;

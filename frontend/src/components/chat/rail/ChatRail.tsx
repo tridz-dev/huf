@@ -214,6 +214,11 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
       setSelectedConversationTitle(title);
     }
 
+    // Keep a pinned row's label in step with the rename as well.
+    setPinnedChats((prev) =>
+      prev.map((chat) => (chat.id === conversationId ? { ...chat, title } : chat))
+    );
+
     try {
       const conversationDoc = await getConversation(conversationId);
       if (!conversationDoc) return;
@@ -221,6 +226,7 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
       const conversationItem: ChatListItem = {
         id: conversationId,
         title,
+        project: conversationDoc.project ?? undefined,
         agent: conversationDoc.agent || '',
         timestamp: conversationDoc.last_activity || conversationDoc.modified,
         host: hostFromConversation(conversationDoc),

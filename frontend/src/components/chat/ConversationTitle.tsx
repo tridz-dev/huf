@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import React, { useState, useRef, forwardRef, useImperativeHandle, useEffect } from "react";
 import { toast } from 'sonner';
 import { updateConversationTitle } from "@/services/chatApi";
+import { dispatchConversationTitleUpdated } from "./useConversationTitleFallback";
 import { useTypewriterText } from "@/hooks/useTypewriterText";
 
 const conversationTitleVariants = cva(
@@ -148,6 +149,7 @@ const ConversationTitle = forwardRef<ConversationTitleRef, ConversationTitleProp
     async function updateTitle(nextValue:string){
         try{
             await updateConversationTitle(conversationId, nextValue)
+            dispatchConversationTitleUpdated({ conversationId, title: nextValue, animate: false })
             toast.success("Conversation title updated")
         }catch(error){
             toast.error('Failed to update conversation title', {
