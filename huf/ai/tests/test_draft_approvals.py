@@ -55,6 +55,24 @@ class TestDraftApprovals(IntegrationTestCase):
 		other_tool = json.loads(tool_policy.check_tool_call("send_other", dict(ARGS), "RUN-1", True))
 		self.assertEqual(other_tool["state"], "pending")
 
+	def test_remote_write_grant_uses_parked_tool_name_and_is_consumed_once(self):
+		from types import SimpleNamespace
+
+		args = {"doctype": "ToDo", "values": {"description": "x"}}
+		doc = SimpleNamespace(
+			state="pending", raw_args=json.dumps(args), tool="remote_site:create_document", name="C1",
+			summary="{}", expires_at=None, conversation=None, error=None, reason=None,
+			get=lambda k, d=None: None,
+		)
+		payload = tc._grant_field(doc)
+		self.assertEqual(payload["grant_tool"], "remote_site:create_document")
+		da.set_grants("RUN-1", [{"tool": payload["grant_tool"], "grant_key": payload["grant_key"]}])
+		self.assertTrue(da.consume("remote_site:create_document", args, "RUN-1"))
+		self.assertFalse(da.consume("remote_site:create_document", args, "RUN-1"))
+		# the model-facing name never matches: matching stays exact
+		da.set_grants("RUN-1", [{"tool": "create_document", "grant_key": payload["grant_key"]}])
+		self.assertFalse(da.consume("remote_site:create_document", args, "RUN-1"))
+
 	def test_cleared_grant_no_longer_applies(self):
 		da.set_grants("RUN-1", [{"tool": "send_campaign", "grant_key": self._park(None)["grant_key"]}])
 		da.clear_grants()

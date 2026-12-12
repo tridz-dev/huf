@@ -143,7 +143,10 @@ def _grant_field(doc) -> dict:
 	try:
 		from huf.ai import draft_approvals
 
-		return {"grant_key": draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))}
+		return {
+			"grant_key": draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args)),
+			"grant_tool": doc.tool,
+		}
 	except Exception:
 		return {}
 

@@ -76,7 +76,9 @@ export function toolCallFailed(c: ToolCallLike): boolean {
 export function approvalGrant(c: ToolCallLike & { tool: string }): DraftApprovedCall | null {
   const o = resultObject(c);
   const hash = o && typeof o.grant_key === 'string' ? o.grant_key : '';
-  return toolCallPending(c) && hash ? { tool: c.tool, grant_key: hash } : null;
+  // The grant is keyed on the parked row's own tool name (e.g. `remote_site:create_document`), not the model-facing one.
+  const tool = o && typeof o.grant_tool === 'string' && o.grant_tool ? o.grant_tool : c.tool;
+  return toolCallPending(c) && hash ? { tool, grant_key: hash } : null;
 }
 
 function approvalDetail(c: DraftToolCall): string {
