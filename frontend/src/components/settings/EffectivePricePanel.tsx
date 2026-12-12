@@ -37,11 +37,18 @@ function formatTokens(n: number): string {
 function tierNote(pricing: EffectivePricing): string | undefined {
   if (!pricing.genai_tiered) return undefined;
   const threshold = pricing.genai_tier_threshold;
-  const limit = threshold != null ? `${formatTokens(threshold)} input tokens` : 'a size threshold';
-  if (pricing.price_source === 'genai-prices') {
-    return `Tiered pricing: calls above ${limit} use the higher tier rate.`;
+  const source = pricing.price_source;
+  if (source === 'genai-prices') {
+    if (threshold == null) {
+      return "Tiered pricing: the tier start isn't known for this model, so the base rate is used.";
+    }
+    return `Tiered pricing: calls above ${formatTokens(threshold)} input tokens use the higher tier rate.`;
   }
-  return `Tiered pricing: above ${limit}, Automatic bills these calls from LiteLLM's list (genai-prices tier rates if LiteLLM has no price).`;
+  if (!source || source === 'Automatic') {
+    const limit = threshold != null ? `${formatTokens(threshold)} input tokens` : 'a size threshold';
+    return `Tiered pricing: above ${limit}, Automatic bills these calls from LiteLLM's list (genai-prices tier rates if LiteLLM has no price).`;
+  }
+  return undefined;
 }
 
 function RatesGrid({ rates, muted }: { rates: EffectivePricingRates; muted?: boolean }) {
