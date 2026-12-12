@@ -24,7 +24,7 @@ import { useRunStop } from './composer/useRunStop';
 import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
-import { isImeEnter, micErrorMessage } from './composer/inputGuards';
+import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/inputGuards';
 import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
 import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
@@ -556,6 +556,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
     const handleDesktopRetry = useCallback(async () => {
         if (!desktopFailure || isSubmitting) return;
+    const formRef = useRef<HTMLFormElement>(null);
+    // Esc stops generation unless a menu, dialog, pane or other field owns the key.
+    useEffect(() => {
+        if (!canStop) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (!shouldEscStop({ key: e.key, defaultPrevented: e.defaultPrevented, canStop, paneOpen: artifactPaneOpen, target: e.target, composerEl: formRef.current })) return;
+            e.preventDefault();
+            handleStop();
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [canStop, artifactPaneOpen, handleStop]);
+
         setDesktopBannerBusy(true);
         try {
             await sendTextMessage(desktopFailure.text);
@@ -1265,7 +1278,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     }}
                 />
             )}
-            <form onSubmit={handleSubmit}>
+            <form ref={formRef} onSubmit={handleSubmit}>
                 <div
                     onDragOver={handleDragOver}
                     onDragLeave={handleDragLeave}
