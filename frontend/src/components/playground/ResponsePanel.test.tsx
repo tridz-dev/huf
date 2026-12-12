@@ -34,7 +34,7 @@ describe('ResponsePanel', () => {
       />,
     );
     expect(screen.getByText('The answer')).toBeVisible();
-    expect(screen.getByText('ok · 1.23s · 15 tok · $0.0012')).toBeVisible();
+    expect(screen.getByText('ok · 1.23s · 15 tok · $0.001230')).toBeVisible();
   });
 
   it('formats cost >= $1 with two decimals', () => {
@@ -46,7 +46,7 @@ describe('ResponsePanel', () => {
     const { rerender } = render(<ResponsePanel title="R" state={slot({ result: { success: true, response: 'x' } })} />);
     expect(screen.getByText('ok')).toBeVisible();
     rerender(<ResponsePanel title="R" state={slot({ result: { success: true, response: 'x', cost: 0, inputTokens: 0, outputTokens: 0 } })} />);
-    expect(screen.getByText('ok · $0.0000')).toBeVisible();
+    expect(screen.getByText('ok · $0.00')).toBeVisible();
   });
 
   it('renders a failure outcome as held with the raw error payload', () => {

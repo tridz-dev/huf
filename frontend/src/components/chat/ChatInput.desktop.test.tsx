@@ -10,7 +10,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { createRef } from 'react';
 
 const sendMessage = vi.fn();
-vi.mock('@/services/streamChatApi', () => ({
+vi.mock('@/services/streamChatApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/streamChatApi')>()),
   sendMessage: (...a: unknown[]) => sendMessage(...a),
   streamingAvailable: true,
   setStreamingAvailable: vi.fn(),
