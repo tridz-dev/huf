@@ -36,7 +36,6 @@ MAX_EXECUTION_TIMEOUT_S = 3600  # hard ceiling for the model-supplied timeout_se
 _PENDING_EXECUTION_PREFIX = "huf_pending_ssh_execution"
 
 
-
 class PendingExecutionExpired(Exception):
 	"""The Redis hold for a parked SSH execution expired before approval."""
 
@@ -143,7 +142,9 @@ def _validate_agent_and_connection(agent_doc: Any, connection_name: str):
 def _authorize_ssh_target(host: str, port: int, network_policy: str | None) -> str | None:
 	"""Return None when SSH target is permitted by network policy, else reason."""
 	if not network_policy:
-		return None
+		if frappe.conf.get("huf_ssh_allow_unrestricted_network"):
+			return None
+		return "SSH denied: no network policy is set (set huf_ssh_allow_unrestricted_network in site config to opt out)"
 
 	from huf.ai.tools.code_execution import _rule_host_matches, _rule_port_matches
 

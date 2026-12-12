@@ -18,6 +18,7 @@ def _policy(*rules):
 def env(monkeypatch):
 	"""Patched ssh_execution namespace; returns the FakeFrappe holding docs and created rows."""
 	fake = FakeFrappe(docs={("SSH Connection", "conn-1"): conn_doc()})
+	fake.conf["huf_ssh_allow_unrestricted_network"] = 1  # the opt-out; fail-closed tests clear it
 	monkeypatch.setattr(ssh, "frappe", fake)
 	monkeypatch.setattr(ssh, "has_capability", lambda user, cap: True)
 	monkeypatch.setattr(ssh, "now_datetime", lambda: 0)
@@ -76,9 +77,29 @@ class TestConnectionGating:
 
 
 class TestNetworkPolicy:
-	def test_no_policy_allows_any_target(self, env):
-		# characterizes current default (R1#6): absent policy is not a denial
+	@pytest.mark.parametrize("policy", [None, ""])
+	def test_no_policy_fails_closed_by_default(self, env, policy):
+		env.conf.clear()
+		assert "no network policy" in ssh._authorize_ssh_target("203.0.113.9", 2222, policy)
+
+	@pytest.mark.parametrize("flag", [0, None, ""])
+	def test_falsy_opt_out_stays_closed(self, env, flag):
+		env.conf["huf_ssh_allow_unrestricted_network"] = flag
+		assert "no network policy" in ssh._authorize_ssh_target("h", 22, None)
+
+	def test_opt_out_flag_allows_any_target(self, env):
 		assert ssh._authorize_ssh_target("203.0.113.9", 2222, None) is None
+
+	def test_opt_out_does_not_loosen_a_named_policy(self, env):
+		env.conf["huf_ssh_allow_unrestricted_network"] = 1
+		env.docs[("Network Access Policy", "p")] = _policy({"host_or_cidr": "elsewhere"})
+		assert "not allowed" in ssh._authorize_ssh_target("h", 22, "p")
+
+	def test_run_without_policy_denied_before_any_row_is_created(self, env):
+		env.conf.clear()
+		with pytest.raises(frappe.PermissionError, match="no network policy"):
+			ssh.run_ssh_command("conn-1", "id", agent_doc())
+		assert env.created == []
 
 	def test_missing_policy_doc_denies(self, env):
 		assert "not found" in ssh._authorize_ssh_target("h", 22, "ghost")
