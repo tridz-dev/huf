@@ -114,7 +114,7 @@ describe('a final server error', () => {
 		const user = userEvent.setup();
 		const onUpdated = vi.fn();
 		vi.mocked(call.post).mockRejectedValue({ exc_type: 'ValidationError', message: `${code}: nope` });
-		vi.mocked(db.getDoc).mockResolvedValue({ state: 'denied' });
+		vi.mocked(db.getDoc).mockResolvedValue({ state: 'denied' } as never);
 		render(<ToolConfirmationCard confirmation={pending} now={() => T0} onUpdated={onUpdated} />);
 		await user.click(screen.getByRole('button', { name: 'Deny' }));
 		await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ state: 'denied' })));
