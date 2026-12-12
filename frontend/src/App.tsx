@@ -775,30 +775,8 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/mcp/connect-site"
-            element={
-              <ProtectedRoute createResource="mcp">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <RemoteSiteWizardPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/mcp/remote-sites"
-            element={
-              <ProtectedRoute createResource="mcp">
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <RemoteSitesManagePage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/mcp/connect-site" element={<ProtectedRoute createResource="mcp"><UnifiedLayout><Suspense fallback={<PageLoader />}><RemoteSiteWizardPage /></Suspense></UnifiedLayout></ProtectedRoute>} />
+          <Route path="/mcp/remote-sites" element={<ProtectedRoute createResource="mcp"><UnifiedLayout><Suspense fallback={<PageLoader />}><RemoteSitesManagePage /></Suspense></UnifiedLayout></ProtectedRoute>} />
           <Route
             path="/mcp/:mcpId"
             element={
