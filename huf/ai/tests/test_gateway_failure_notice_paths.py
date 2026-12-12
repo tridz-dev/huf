@@ -98,10 +98,10 @@ class _Env(unittest.TestCase):
 
 class TestParity(_Env):
 	def test_custom_text_is_byte_identical_on_both_paths(self):
-		for text in ("Back soon.", "  Back soon.  ", "Ünïcode ✓ _ * [ `"):
+		for i, text in enumerate(("Back soon.", "  Back soon.  ", "Ünïcode ✓ _ * [ `")):
 			gw = _gw(error_reply_text=text)
-			self.hook(gw, _ev("A"))
-			self.fallback(gw, _ev("B"))
+			self.hook(gw, _ev(f"A{i}"))
+			self.fallback(gw, _ev(f"B{i}"))
 			self.assertEqual(self.sent[-1], self.sent[-2], repr(text))
 			self.assertEqual(self.sent[-1], text.strip())
 
@@ -177,7 +177,7 @@ class TestOnceAndErrors(_Env):
 		self.delivery = None
 		self.assertTrue(self.hook(_gw(), _ev("A")))
 		self.assertTrue(self.fallback(_gw(), _ev("B")))
-		self.assertEqual(self.recorded, [None])  # fallback records None; the hook's record is skipped safely
+		self.assertEqual(self.recorded, [None, None])  # both paths record; a missing id is passed through, not an error
 
 	def test_no_conversation_no_notice(self):
 		self.assertFalse(self.hook(_gw(), _ev("A", conversation_id=None)))
@@ -190,10 +190,10 @@ class TestUnaffectedKinds(_Env):
 		self.assertTrue(self.fallback(gw, _ev("A"), kind="attachment"))
 		self.assertEqual(self.sent, [gs._FALLBACK_TEXTS["en"]["attachment"]])
 
-	def test_busy_notice_ignores_suppress_and_custom_text(self):
-		gw = _gw(suppress_error_reply=1, error_reply_text="Custom")
-		self.assertTrue(self.fallback(gw, _ev("A"), kind="busy"))
-		self.assertEqual(self.sent, [gs._FALLBACK_TEXTS["en"]["busy"]])
+	def test_unknown_kind_is_safe_and_sends_nothing(self):
+		# Busy-exhausted events use the "error" kind; there is no separate "busy" text.
+		self.assertFalse(self.fallback(_gw(), _ev("A"), kind="busy"))
+		self.assertEqual(self.sent, [])
 
 	def test_error_and_attachment_claims_are_independent(self):
 		self.assertTrue(self.fallback(_gw(), _ev("A"), kind="attachment"))
