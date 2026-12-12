@@ -27,10 +27,11 @@ class RemoteCredential(Document):
 				frappe.throw(_("The tier is set by the connection test and cannot be edited."))
 
 	def _reset_probe_on_key_change(self):
-		"""A new key may belong to a different remote user: drop the tier and the derived server until re-tested."""
+		"""A new key (or a credential brought back from revoked) may belong to a different remote user: drop the tier and the derived server until re-tested."""
 		if self.flags.from_probe or self.is_new():
 			return
-		if self.has_value_changed("api_key") or self.has_value_changed("api_secret") or self.has_value_changed("site"):
+		unrevoked = self.has_value_changed("revoked") and not self.revoked
+		if unrevoked or any(self.has_value_changed(f) for f in ("api_key", "api_secret", "site")):
 			self.tier = ""
 			self.escalation_capable = 0
 			self.flags.retire_server = True

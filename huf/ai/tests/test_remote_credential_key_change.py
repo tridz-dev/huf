@@ -53,3 +53,17 @@ def test_empty_tier_is_not_bindable_until_reprobed():
 	from huf.ai.remote_site import policy
 
 	assert "not been tested" in policy.check_bindable("", 0, 0)
+
+
+def test_unrevoking_clears_tier_until_reprobed():
+	doc = _cred({"revoked"})
+	doc.revoked = 0
+	doc.validate()
+	assert doc.tier == "" and doc.escalation_capable == 0 and doc.flags.retire_server is True
+
+
+def test_revoking_does_not_wipe_tier_here():
+	doc = _cred({"revoked"})
+	doc.revoked = 1
+	doc.validate()
+	assert doc.tier == "read-only"
