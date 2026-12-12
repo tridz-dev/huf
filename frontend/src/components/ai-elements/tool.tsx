@@ -76,7 +76,7 @@ function ApprovalActions({
           event.stopPropagation();
           onApprove?.();
         }}
-        className="rounded-[5px] bg-foreground px-2 py-[3px] text-[11px] font-medium text-background hover:opacity-90"
+        className="rounded-[5px] bg-foreground px-2 py-[3px] text-meta font-medium text-background hover:opacity-90"
       >
         Allow
       </button>
@@ -86,7 +86,7 @@ function ApprovalActions({
           event.stopPropagation();
           onDeny?.();
         }}
-        className="rounded-[5px] border border-line px-2 py-[3px] text-[11px] font-medium text-foreground hover:bg-muted/60"
+        className="rounded-[5px] border border-line px-2 py-[3px] text-meta font-medium text-foreground hover:bg-muted/60"
       >
         Deny
       </button>
@@ -141,19 +141,19 @@ export const ToolHeader = ({
         ) : isInFlight(state) ? null : (
           <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[state])} />
         )}
-        <span className="truncate font-mono text-[11.5px] text-foreground">
+        <span className="truncate font-mono text-meta text-foreground">
           {title ?? type.split("-").slice(1).join("-")}
         </span>
         <span className="shrink-0 text-muted-foreground/50">&middot;</span>
         {isInFlight(state) ? (
           <StatusDot status="running" className="shrink-0" />
         ) : (
-          <span className={cn("shrink-0 text-[11px]", toneClass)}>
+          <span className={cn("shrink-0 text-meta", toneClass)}>
             {STATUS_LABELS[state]}
           </span>
         )}
         {durationMs !== undefined && (
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          <span className="shrink-0 font-mono text-meta text-muted-foreground">
             {formatDuration(durationMs)}
           </span>
         )}
@@ -168,7 +168,7 @@ export const ToolHeader = ({
             event.stopPropagation();
             onRetry();
           }}
-          className="shrink-0 text-[12px] text-destructive hover:underline underline-offset-2"
+          className="shrink-0 text-xs text-destructive hover:underline underline-offset-2"
         >
           Retry
         </button>
@@ -280,16 +280,16 @@ function ToolPayload({
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
     <div className={cn("space-y-1 py-1", className)} data-tool-payload={label.toLowerCase()}>
-      <div className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="font-mono text-eyebrow uppercase tracking-wide text-muted-foreground">{label}</div>
       {structured ? (
         <JsonViewer
           value={structured}
-          className="max-h-64 overflow-auto rounded-md [&_pre]:p-3 [&_pre]:text-[12px]"
+          className="max-h-64 overflow-auto rounded-md [&_pre]:p-3 [&_pre]:text-xs"
         />
       ) : (
         <pre
           className={cn(
-            "m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md px-3 py-2 font-mono text-[12px]",
+            "m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md px-3 py-2 font-mono text-xs",
             tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted/50 text-foreground"
           )}
         >
@@ -438,15 +438,15 @@ export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, c
     >
       <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-[7px] py-0 -ml-[7px] text-left leading-[22px] transition-colors hover:bg-muted/60">
         <Layers2Icon className="size-[13px] shrink-0 text-muted-foreground" />
-        <span className="shrink-0 text-[12.5px] font-medium text-foreground">
+        <span className="shrink-0 text-xs font-medium text-foreground">
           {calls.some((call) => isInFlight(call.state)) ? "Running" : "Ran"} {calls.length} tools
         </span>
         {calls.some((call) => isInFlight(call.state)) && <StatusDot status="running" className="shrink-0" />}
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground">
           {nameSummary}
         </span>
         {totalDurationMs !== undefined && (
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          <span className="shrink-0 font-mono text-meta text-muted-foreground">
             {formatDuration(totalDurationMs)}
           </span>
         )}
@@ -512,7 +512,7 @@ function ToolGroupCallRow({
     <Collapsible className="not-prose w-full">
       <div className="flex min-w-0 items-center gap-2 leading-[18px]">
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 rounded-[5px] py-[2px] text-left transition-colors hover:bg-muted/60">
-          <span className="w-4 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
+          <span className="w-4 shrink-0 text-right font-mono text-eyebrow text-muted-foreground">
             {index + 1}
           </span>
           {isApprovalNeeded ? (
@@ -522,19 +522,19 @@ function ToolGroupCallRow({
           ) : (
             <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
           )}
-          <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
+          <span className="max-w-[40%] shrink-0 truncate font-mono text-xs text-foreground">
             {call.name}
           </span>
           <span
             className={cn(
-              "min-w-0 flex-1 truncate font-mono text-[11px]",
+              "min-w-0 flex-1 truncate font-mono text-meta",
               isApprovalNeeded ? "text-warning" : call.errorText ? "text-destructive" : "text-muted-foreground"
             )}
           >
             {summary}
           </span>
           {!isApprovalNeeded && call.durationMs !== undefined && (
-            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+            <span className="shrink-0 font-mono text-meta text-muted-foreground">
               {formatDuration(call.durationMs)}
             </span>
           )}
@@ -620,18 +620,18 @@ export const ProcedureRunRow = ({
       <div className="flex min-w-0 items-center gap-1.5">
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-[7px] py-0 -ml-[7px] text-left leading-[22px] transition-colors hover:bg-muted/60">
           <Layers2Icon className="size-[13px] shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate text-[12.5px] font-medium text-foreground">
+          <span className="min-w-0 truncate text-xs font-medium text-foreground">
             Ran &ldquo;{procedureName}
             {version !== undefined ? ` v${version}` : ""}&rdquo;
           </span>
           <span className="shrink-0 text-muted-foreground/50">&middot;</span>
-          <span className="shrink-0 text-[12px] text-muted-foreground">
+          <span className="shrink-0 text-xs text-muted-foreground">
             {stepCount} step{stepCount === 1 ? "" : "s"}
           </span>
           {durationMs !== undefined && (
             <>
               <span className="shrink-0 text-muted-foreground/50">&middot;</span>
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              <span className="shrink-0 font-mono text-meta text-muted-foreground">
                 {formatDuration(durationMs)}
               </span>
             </>
@@ -645,7 +645,7 @@ export const ProcedureRunRow = ({
               event.stopPropagation();
               onOpenGraph();
             }}
-            className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline underline-offset-2"
+            className="shrink-0 text-meta text-muted-foreground hover:text-foreground hover:underline underline-offset-2"
           >
             View graph
           </button>

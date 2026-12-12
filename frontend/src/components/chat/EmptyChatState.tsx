@@ -24,7 +24,7 @@ export function ColdStartHero({
             <ChatAvatar
                 variant="listing_ai"
                 color={agentColor || DEFAULT_AGENT_COLOR}
-                className="h-[34px] w-[34px] rounded-full text-[12px] font-medium"
+                className="h-[34px] w-[34px] rounded-full text-xs font-medium"
             >
                 {getInitials(displayName)}
             </ChatAvatar>
@@ -32,9 +32,9 @@ export function ColdStartHero({
                 without it this column grows to the description's intrinsic width and
                 overflows the 620px measure instead of letting `truncate` clip. */}
             <div className="flex min-w-0 flex-col gap-px">
-                <div className="text-[17px] font-semibold tracking-[-0.015em]">{displayName}</div>
+                <div className="text-subtitle font-semibold tracking-[-0.015em]">{displayName}</div>
                 {agentDescription && (
-                    <div className="truncate text-[12px] text-steel">{agentDescription}</div>
+                    <div className="truncate text-xs text-steel">{agentDescription}</div>
                 )}
             </div>
         </div>
@@ -54,13 +54,13 @@ export function StarterPromptGrid({
 
     return (
         <div className="flex flex-col gap-1.5">
-            <div className="text-[11px] text-steel-soft">Try</div>
+            <div className="text-meta text-steel-soft">Try</div>
             <div className="flex flex-col gap-[5px]">
                 {starterPrompts.slice(0, 3).map((prompt) => (
                     <button
                         key={prompt.name || prompt.prompt_text}
                         type="button"
-                        className="flex h-8 items-center gap-[9px] rounded-[9px] border border-line px-[11px] text-[13px] text-left hover:bg-paper"
+                        className="flex h-8 items-center gap-[9px] rounded-[9px] border border-line px-[11px] text-ui-text text-left hover:bg-paper"
                         onClick={() => onSendStarter(prompt.prompt_text)}
                     >
                         <MessageSquare className="h-[15px] w-[15px] shrink-0 text-steel-soft" />

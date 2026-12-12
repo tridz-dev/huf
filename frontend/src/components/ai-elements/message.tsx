@@ -56,7 +56,7 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit flex-col gap-2 overflow-hidden text-[15px] leading-[1.65]",
+      "is-user:dark flex w-fit flex-col gap-2 overflow-hidden text-body-text leading-[1.65]",
       "group-[.is-user]:ml-auto group-[.is-user]:rounded-tl-[16px] group-[.is-user]:rounded-tr-[16px] group-[.is-user]:rounded-br-[16px] group-[.is-user]:rounded-bl-[4px] group-[.is-user]:bg-line group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
       "group-[.is-assistant]:text-foreground",
       className

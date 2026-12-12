@@ -23,7 +23,7 @@ export function OutputsCard({ artifacts, onOpenArtifact, activeArtifactName }: O
 
   return (
     <div className="flex flex-col gap-1 rounded-md border border-line p-2.5">
-      <div className="flex items-center gap-2 text-[12px] text-steel">
+      <div className="flex items-center gap-2 text-xs text-steel">
         <span className="font-medium text-ink">Outputs</span>
         {artifacts.length}
       </div>
@@ -42,7 +42,7 @@ export function OutputsCard({ artifacts, onOpenArtifact, activeArtifactName }: O
               })
             }
             className={cn(
-              'flex h-chat-row w-full items-center gap-2 rounded-sm px-1 text-left text-[13px]',
+              'flex h-chat-row w-full items-center gap-2 rounded-sm px-1 text-left text-ui-text',
               isActive ? 'bg-paper-deep text-ink' : 'text-steel'
             )}
           >

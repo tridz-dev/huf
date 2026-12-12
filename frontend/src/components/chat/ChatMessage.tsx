@@ -54,7 +54,7 @@ function resolveVideoSrc(src: string): string {
 /** Shown while a run is still working and has no answer text yet (U-11). */
 export function RunningLine({ label = 'Working...' }: { label?: string }) {
     return (
-        <div className="flex items-center gap-2 py-1 text-[12px] text-steel" role="status" aria-live="polite">
+        <div className="flex items-center gap-2 py-1 text-xs text-steel" role="status" aria-live="polite">
             <Loader size={13} />
             <Shimmer duration={1.4}>{label}</Shimmer>
         </div>
@@ -303,7 +303,7 @@ export function ChatMessage({
                                     defaultOpen={false}
                                     className="border-l-2 border-line pl-[9px]"
                                 >
-                                    <ReasoningTrigger className="gap-[7px] text-[12px] text-steel data-[state=open]:[&_.reasoning-chevron]:rotate-180">
+                                    <ReasoningTrigger className="gap-[7px] text-xs text-steel data-[state=open]:[&_.reasoning-chevron]:rotate-180">
                                         <BrainIcon className="size-[14px]" />
                                         {message.reasoningStreaming ? (
                                             <Shimmer duration={1}>Thinking...</Shimmer>
@@ -325,7 +325,7 @@ export function ChatMessage({
                                 />
                             )}
                             {showLoading && stillRunning && onCheckStatus && (
-                                <p className="mt-1 text-[12.5px] text-steel" data-testid="still-running-hint">
+                                <p className="mt-1 text-xs text-steel" data-testid="still-running-hint">
                                     Still running &mdash;{' '}
                                     <button
                                         type="button"
