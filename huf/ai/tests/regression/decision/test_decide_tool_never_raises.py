@@ -45,13 +45,11 @@ def test_malformed_candidates_return_error_dict(bad):
 	assert out["status"] == "error" and out["answer"] is None
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F5: non-iterable candidates (int) raise TypeError out of run_decide")
 def test_non_iterable_candidates_do_not_raise():
 	assert decide(PICK, candidates=5)["status"] == "error"
 
 
 @pytest.mark.parametrize("exc_name", ["ValueError", "RuntimeError", "DoesNotExistError", "ValidationError"])
-@pytest.mark.xfail(strict=True, reason="BUG R2#F5: service.run_policy exceptions propagate although run_decide 'never raises'")
 def test_service_exception_returns_error_dict(exc_name):
 	import frappe
 

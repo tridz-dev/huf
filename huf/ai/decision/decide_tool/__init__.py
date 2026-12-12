@@ -232,6 +232,8 @@ def run_decide(
 			request_candidates = _coerce_candidates(candidates)
 		except ValueError as exc:
 			return _error(str(exc))
+		except TypeError:
+			return _error("'candidates' must be a list of objects with an 'id'")
 		if shape.max_candidates:
 			request_candidates = request_candidates[: shape.max_candidates]
 		if not request_candidates:
@@ -239,17 +241,21 @@ def run_decide(
 		candidate_source = CandidateSource.MODEL_SUPPLIED_CANDIDATES
 	# else: fixed-option policy -- candidates ignored regardless of what was passed.
 
-	result = service.run_policy(
-		policy=policy,
-		state=state,
-		candidates=request_candidates,
-		candidate_source=candidate_source,
-		candidate_resolver_id="decide_tool" if candidate_source is not None else None,
-		mode=bound.mode,
-		surface=SURFACE,
-		origin=origin,
-		latency_budget_ms=bound.latency_budget_ms,
-	)
+	try:
+		result = service.run_policy(
+			policy=policy,
+			state=state,
+			candidates=request_candidates,
+			candidate_source=candidate_source,
+			candidate_resolver_id="decide_tool" if candidate_source is not None else None,
+			mode=bound.mode,
+			surface=SURFACE,
+			origin=origin,
+			latency_budget_ms=bound.latency_budget_ms,
+		)
+	except Exception as exc:  # run_decide never raises; the model sees no internals
+		frappe.logger("huf").warning(f"decide tool: run_policy failed for {policy!r}: {exc!s}")
+		return _error("the decision could not be made")
 
 	trace_mode = bound.mode
 	if bound.mode == "Shadow":
