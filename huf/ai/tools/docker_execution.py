@@ -401,6 +401,11 @@ def _handle_action(**kwargs):
         if compose_error:
             return {"success": False, "error": f"Rejected by isolation policy: {compose_error}"}
 
+    from huf.ai.tools.execution import docker_approval
+
+    if docker_approval.needs_approval(action, kwargs) and not docker_approval.is_approved():
+        return docker_approval.park(action, kwargs, agent_doc)
+
     if ssh_connection:
         cmd_str = "docker " + shlex.join(args)
         result = _run_via_ssh_connection(ssh_connection, cmd_str, timeout=timeout)

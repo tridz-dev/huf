@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from huf.ai.tools.docker_execution import handle_action
+from huf.ai.tools.execution.docker_approval import approved_execution
 
 class TestDockerExecution(unittest.TestCase):
 
@@ -86,16 +87,17 @@ class TestDockerExecution(unittest.TestCase):
     def test_run_container(self, mock_run):
         mock_run.return_value = {"success": True, "output": "hash1234"}
         
-        res = handle_action(
-            action="run_container", 
-            image="nginx", 
-            name="web", 
-            ports="80:80, 443:443",
-            environment="APP_ENV=test,PORT=80",
-            volumes="/tmp/data:/data:ro",
-            network="bridge",
-            command="nginx -g 'daemon off;'",
-        )
+        with approved_execution():  # mounts need a human approval; this covers argv construction
+            res = handle_action(
+                action="run_container", 
+                image="nginx", 
+                name="web", 
+                ports="80:80, 443:443",
+                environment="APP_ENV=test,PORT=80",
+                volumes="/tmp/data:/data:ro",
+                network="bridge",
+                command="nginx -g 'daemon off;'",
+            )
         
         mock_run.assert_called_once()
         expected_cmd = ["docker", "run", "-d", "--name", "web", "-p", "80:80", "-p", "443:443", "-e", "APP_ENV=test", "-e", "PORT=80", "-v", "/tmp/data:/data:ro", "--network", "bridge", "nginx", "nginx", "-g", "daemon off;"]
@@ -106,13 +108,14 @@ class TestDockerExecution(unittest.TestCase):
         mock_ssh.return_value = {"success": True, "output": "some output"}
         
         with patch("huf.ai.tools.docker_execution._check_ssh_connection", return_value=None):
-            res = handle_action(
-                action="stop_container",
-                container="web",
-                ssh_connection="Test Server",
-                confirm_destructive=True,
-                agent_doc=object(),
-            )
+            with approved_execution():
+                res = handle_action(
+                    action="stop_container",
+                    container="web",
+                    ssh_connection="Test Server",
+                    confirm_destructive=True,
+                    agent_doc=object(),
+                )
         
         mock_ssh.assert_called_once_with("Test Server", "docker stop web", timeout=60)
         self.assertTrue(res["success"])

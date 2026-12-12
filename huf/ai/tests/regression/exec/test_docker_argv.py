@@ -7,6 +7,7 @@ import pytest
 
 from huf.ai.runtime import isolation as iso
 from huf.ai.tools import docker_execution as dx
+from huf.ai.tools.execution.docker_approval import approved_execution
 
 from ._fakes import FakeFrappe
 
@@ -28,7 +29,8 @@ def docker(monkeypatch):
 	monkeypatch.setattr(dx.subprocess, "run", run)
 
 	def call(**kw):
-		return dx._handle_action(**kw)
+		with approved_execution():  # these tests cover argv policy; parking is in test_docker_approval
+			return dx._handle_action(**kw)
 
 	state.call = call
 	return state

@@ -70,7 +70,10 @@ class TestWrapperStrict(unittest.TestCase):
 			mock.patch.object(docker_execution, "frappe") as fr,
 		):
 			fr.conf.get.return_value = kw.pop("allow", None)
-			res = docker_execution.handle_action(action="run_container", image=kw.pop("image", "img"), **kw)
+			from huf.ai.tools.execution.docker_approval import approved_execution
+
+			with approved_execution():  # network/mounts need an approval; this exercises the argv policy
+				res = docker_execution.handle_action(action="run_container", image=kw.pop("image", "img"), **kw)
 		return res, run, at
 
 	def test_strict_blocks_soft_escape_and_enforces_tier(self):

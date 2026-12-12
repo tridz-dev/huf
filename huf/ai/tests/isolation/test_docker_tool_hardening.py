@@ -88,7 +88,10 @@ class TestHandleActionEnforcement(unittest.TestCase):
 			mock.patch.object(docker_execution, "_agent_profile", return_value=None),
 			mock.patch.object(docker_execution, "frappe"),
 		):
-			res = docker_execution.handle_action(action="run_container", image="img", **kw)
+			from huf.ai.tools.execution.docker_approval import approved_execution
+
+			with approved_execution():  # mounts/network need an approval; this exercises the argv policy
+				res = docker_execution.handle_action(action="run_container", image="img", **kw)
 		return res, run
 
 	def test_enforced_privileged_blocked_before_subprocess(self):
