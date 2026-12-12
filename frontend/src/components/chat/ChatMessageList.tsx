@@ -398,10 +398,10 @@ export function ChatMessageList({
         async (
             feedbackType: 'Thumbs Up' | 'Thumbs Down',
             options?: { agentMessageId?: string; comments?: string }
-        ) => {
+        ): Promise<boolean> => {
             if (!agentName) {
                 toast.error('Select an agent before submitting feedback');
-                return;
+                return false;
             }
 
             try {
@@ -413,8 +413,11 @@ export function ChatMessageList({
                     agent_message: options?.agentMessageId,
                 });
                 toast.success('Thanks for the feedback!');
+                return true;
             } catch (error) {
                 console.error(error);
+                toast.error('Could not send feedback. Please try again.');
+                return false;
             }
         },
         [agentName, chatId]

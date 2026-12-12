@@ -24,7 +24,7 @@ export function CopyButton({ content, className, what = 'response' }: { content:
     try {
       if (!(await copyText(content))) throw new Error('Copy failed');
       setCopied(true);
-      toast.success(`${what.charAt(0).toUpperCase()}${what.slice(1)} copied`);
+      toast.success('Copied');
     } catch (error) {
       console.error(error);
       toast.error(`Unable to copy ${what}`);

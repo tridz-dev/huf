@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useHref } from 'react-router-dom';
 import { Activity, RefreshCw, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,11 @@ interface MessageActionsProps {
   model?: string;
   /** When the answer was created (ISO or Frappe datetime), shown in the micro line. */
   createdAt?: string;
-  onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void;
+  /** Resolves to `false` when the feedback could not be saved (the pressed state is then not kept). */
+  onFeedback: (
+    feedback: 'Thumbs Up' | 'Thumbs Down',
+    options?: { agentMessageId?: string; comments?: string }
+  ) => void | boolean | Promise<boolean | void>;
   /** Re-runs the user turn that produced this response. Omitted when the source turn is unknown. */
   onRegenerate?: () => void;
   /** True while a turn is already in flight, to prevent overlapping runs. */
@@ -54,10 +58,25 @@ export function MessageActions({
   const [commentDialogOpen, setCommentDialogOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
   const detailsHref = useHref(`/executions/${agentRunId ?? ''}`);
+  // The feedback already saved for this answer, and the one being saved (so a repeat click
+  // never posts twice).
+  const [sent, setSent] = useState<'Thumbs Up' | 'Thumbs Down' | null>(null);
+  const inFlightRef = useRef(false);
+
+  const sendFeedback = async (type: 'Thumbs Up' | 'Thumbs Down', comments?: string) => {
+    if (sent === type || inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const ok = await onFeedback(type, comments === undefined ? { agentMessageId } : { agentMessageId, comments });
+      if (ok !== false) setSent(type);
+    } finally {
+      inFlightRef.current = false;
+    }
+  };
 
   const handleSubmitComment = () => {
     const trimmed = commentText.trim();
-    onFeedback('Thumbs Down', { agentMessageId, comments: trimmed || ""});
+    void sendFeedback('Thumbs Down', trimmed || '');
     setCommentText('');
     setCommentDialogOpen(false);
   };
@@ -87,8 +106,18 @@ export function MessageActions({
           label="More actions"
           className="size-6 text-steel-soft hover:text-ink"
           items={[
-            { label: 'Helpful', icon: ThumbsUp, onSelect: () => onFeedback('Thumbs Up', { agentMessageId }) },
-            { label: 'Not helpful', icon: ThumbsDown, onSelect: () => setCommentDialogOpen(true) },
+            {
+              label: sent === 'Thumbs Up' ? 'Helpful (sent)' : 'Helpful',
+              icon: ThumbsUp,
+              disabled: sent === 'Thumbs Up',
+              onSelect: () => void sendFeedback('Thumbs Up'),
+            },
+            {
+              label: sent === 'Thumbs Down' ? 'Not helpful (sent)' : 'Not helpful',
+              icon: ThumbsDown,
+              disabled: sent === 'Thumbs Down',
+              onSelect: () => setCommentDialogOpen(true),
+            },
             ...(agentRunId
               ? [{
                   label: 'Run details',
@@ -98,6 +127,17 @@ export function MessageActions({
               : []),
           ]}
         />
+        {sent && (
+          <span
+            role="img"
+            aria-label={sent === 'Thumbs Up' ? 'Marked helpful' : 'Marked not helpful'}
+            className="inline-flex size-6 items-center justify-center text-ink"
+            data-testid="feedback-pressed"
+            data-feedback={sent}
+          >
+            {sent === 'Thumbs Up' ? <ThumbsUp className="size-[14px] fill-current" /> : <ThumbsDown className="size-[14px] fill-current" />}
+          </span>
+        )}
         {micro && (
           <span className="ml-1.5 truncate font-mono text-micro text-steel-soft" data-testid="message-micro">
             {micro}

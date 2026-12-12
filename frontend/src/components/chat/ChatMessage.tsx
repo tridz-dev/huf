@@ -70,7 +70,7 @@ interface ChatMessageProps {
     showToolExecutionDetails?: boolean;
     status: 'submitted' | 'streaming' | 'ready' | 'error';
     loadingType?: LoadingType;
-    onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void;
+    onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void | boolean | Promise<boolean | void>;
     scrollToBottomAfterPaint: (instant?: boolean) => void;
     /** Content of the user turn that produced this assistant message, if known. */
     precedingUserMessage?: string;
