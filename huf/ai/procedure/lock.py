@@ -33,6 +33,10 @@ class ProcedureRunLock:
 		self._owner: str | None = None
 
 	@property
+	def owner(self) -> str | None:
+		return self._owner
+
+	@property
 	def acquired(self) -> bool:
 		return self._owner is not None
 
@@ -55,12 +59,17 @@ def acquire_run_lock(run_name: str, ttl: int = RUN_LOCK_TTL) -> str | None:
 	return None
 
 
-def extend_run_lock(run_name: str, owner: str, ttl: int = RUN_LOCK_TTL) -> None:
-	"""Refresh the lease if it still belongs to this holder."""
+def extend_run_lock(run_name: str, owner: str, ttl: int = RUN_LOCK_TTL) -> bool | None:
+	"""Refresh the lease if it still belongs to this holder.
+
+	Returns False when the lease is no longer ours, True when renewed, None when unknown (redis error).
+	"""
 	try:
-		frappe.cache().eval(_RENEW_LEASE, 1, _run_lock_key(run_name), owner, ttl)
+		renewed = frappe.cache().eval(_RENEW_LEASE, 1, _run_lock_key(run_name), owner, ttl)
+		return None if renewed is None else bool(renewed)
 	except (RuntimeError, OSError, AttributeError, KeyError, RedisError) as exc:
 		frappe.logger("huf").debug(f"Procedure run lock heartbeat failed for {run_name}: {exc!s}")
+		return None
 
 
 def release_run_lock(run_name: str, owner: str) -> None:
@@ -72,4 +81,6 @@ def release_run_lock(run_name: str, owner: str) -> None:
 
 
 def _run_lock_key(run_name: str) -> str:
-	return f"agent_procedure_run_lock_{run_name}"
+	# Raw redis calls bypass Frappe's site prefix, so scope the key to the site explicitly.
+	site = getattr(frappe.local, "site", None) or ""
+	return f"agent_procedure_run_lock_{site}_{run_name}"

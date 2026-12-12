@@ -98,9 +98,6 @@ def test_lock_keys_are_per_run(cache):
 	assert lock._run_lock_key("A") != lock._run_lock_key("B")
 
 
-@pytest.mark.xfail(
-	strict=True, reason="BUG R4#2: extend_run_lock is never called by the runner; leases die at 600s mid-run"
-)
 def test_runner_heartbeats_its_lease():
 	src = (Path(__file__).parents[3] / "graph" / "procedure_runtime.py").read_text()
 	called = {
@@ -111,9 +108,6 @@ def test_runner_heartbeats_its_lease():
 	assert "extend_run_lock" in called
 
 
-@pytest.mark.xfail(
-	strict=True, reason="BUG R4#9: lock key lacks a site prefix; sites sharing one redis collide"
-)
 def test_lock_key_is_site_scoped(monkeypatch):
 	keys = []
 	for site in ("a.example", "b.example"):
