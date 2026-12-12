@@ -10,7 +10,8 @@ import ConversationTitle, { type ConversationTitleRef } from '../ConversationTit
 import ConversationMenu from '../ConversationMenu';
 import { partitionRailChats } from './railLists';
 import { DesktopHostBadge } from '../desktop/DesktopHostBadge';
-import { isPlaceholderTitle, usePlaceholderSnippet } from '../shell/placeholderTitle';
+import { isPlaceholderTitle } from '../shell/placeholderTitle';
+import { usePlaceholderSnippet } from '../shell/usePlaceholderSnippet';
 
 export interface ChatRailHistoryProps {
   selectedChatId: string | null;
