@@ -52,6 +52,12 @@ def _exc_with_retry_after(exc_cls, seconds, header_name="Retry-After"):
 
 
 class TestComputeBackoffDelay(unittest.TestCase):
+    def setUp(self):
+        # These assert the un-jittered schedule; jitter is covered in test_provider_resilience.py.
+        patcher = patch("huf.ai.providers.resilience.jitter_enabled", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_doubles_from_one_second(self):
         exc = _make_exc(RateLimitError)
         self.assertEqual(litellm_module._compute_rate_limit_backoff_delay(0, exc), 1)
@@ -95,6 +101,9 @@ class TestExtractRetryAfterSeconds(unittest.TestCase):
 
 class TestRetryAfterRateLimitOr5xx(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        jitter = patch("huf.ai.providers.resilience.jitter_enabled", return_value=False)
+        jitter.start()
+        self.addAsyncCleanup(jitter.stop)
         # Never actually sleep in tests.
         self._sleep_patcher = patch("asyncio.sleep", new=AsyncMock(return_value=None))
         self._sleep_patcher.start()

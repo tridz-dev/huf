@@ -27,6 +27,7 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
+from huf.ai.providers import resilience
 from huf.ai.providers.stream_usage import completion_retrying_timeout, drain_trailing_usage
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
@@ -274,7 +275,7 @@ async def _litellm_completion_with_retry(**completion_kwargs):
 # attempts so a persistently rate-limited/unavailable provider still fails
 # within a bounded time instead of hanging a run indefinitely.
 
-_RATE_LIMIT_MAX_ATTEMPTS = 5
+_RATE_LIMIT_MAX_ATTEMPTS = 5  # default; site config huf_llm_retry_max_attempts (1..8) overrides
 _RATE_LIMIT_BASE_DELAY_SECONDS = 1
 _RATE_LIMIT_MAX_DELAY_SECONDS = 60
 
@@ -296,7 +297,9 @@ def _extract_retry_after_seconds(exc: Exception) -> float | None:
             for key in ("Retry-After", "retry-after"):
                 value = headers.get(key)
                 if value is not None:
-                    return float(value)
+                    parsed = resilience.parse_retry_after(value)
+                    if parsed is not None:
+                        return parsed
         except (AttributeError, TypeError, ValueError):
             continue
     return None
@@ -305,13 +308,10 @@ def _extract_retry_after_seconds(exc: Exception) -> float | None:
 def _compute_rate_limit_backoff_delay(attempt: int, exc: Exception) -> float:
     """Delay (seconds) before retry `attempt` (0-indexed) after `exc`.
 
-    Honors a `Retry-After` header when present; otherwise doubles from
-    `_RATE_LIMIT_BASE_DELAY_SECONDS`, capped at `_RATE_LIMIT_MAX_DELAY_SECONDS`.
+    Honors a `Retry-After` header (never sleeping less than it) when present; otherwise
+    doubles from 1s, capped at 60s. Jittered by default (see `resilience.backoff_delay`).
     """
-    retry_after = _extract_retry_after_seconds(exc)
-    if retry_after is not None and retry_after >= 0:
-        return min(retry_after, _RATE_LIMIT_MAX_DELAY_SECONDS)
-    return min(_RATE_LIMIT_BASE_DELAY_SECONDS * (2 ** attempt), _RATE_LIMIT_MAX_DELAY_SECONDS)
+    return resilience.backoff_delay(attempt, _extract_retry_after_seconds(exc))
 
 
 async def _retry_after_rate_limit_or_5xx(completion_kwargs: dict, first_exc: Exception):
@@ -325,10 +325,11 @@ async def _retry_after_rate_limit_or_5xx(completion_kwargs: dict, first_exc: Exc
     most recent exception is re-raised.
     """
     last_exc = first_exc
-    for attempt in range(1, _RATE_LIMIT_MAX_ATTEMPTS):
+    total_attempts = resilience.max_attempts()
+    for attempt in range(1, total_attempts):
         delay = _compute_rate_limit_backoff_delay(attempt - 1, last_exc)
         logger.warning(
-            f"LiteLLM rate-limit/5xx error (attempt {attempt + 1}/{_RATE_LIMIT_MAX_ATTEMPTS}): "
+            f"LiteLLM rate-limit/5xx error (attempt {attempt + 1}/{total_attempts}): "
             f"{last_exc}. Retrying in {delay}s"
         )
         await asyncio.sleep(delay)
@@ -1924,6 +1925,15 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         f"Failed to estimate cacheable prefix tokens for {normalized_model}: {e!s}"
                     )
 
+            # Opt-in circuit breaker (huf_llm_breaker_enabled): refuse before calling a failing provider.
+            _breaker_open_for = resilience.remaining_open_seconds(provider, normalized_model)
+            if _breaker_open_for:
+                raise ProviderUnavailableError(
+                    resilience.circuit_open_message(provider, _breaker_open_for),
+                    log_message=f"Circuit open for {provider}/{normalized_model}; {_breaker_open_for}s remaining",
+                    kind=resilience.CIRCUIT_OPEN_KIND,
+                )
+
             # LiteLLM call
             try:
                 try:
@@ -2007,7 +2017,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     response = await _retry_after_rate_limit_or_5xx(completion_kwargs, e)
                 except (RateLimitError, InternalServerError) as backoff_exc:
                     _raise_provider_unavailable(
-                        f"{raw_msg} (exhausted {_RATE_LIMIT_MAX_ATTEMPTS} attempts with backoff: {backoff_exc})",
+                        f"{raw_msg} (exhausted {resilience.max_attempts()} attempts with backoff: {backoff_exc})",
                         normalized_model,
                         provider,
                         getattr(backoff_exc, "status_code", None),
@@ -2064,7 +2074,9 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     break
                 else:
                     raw_msg = _empty_response_message(normalized_model)
-                    raise ProviderUnavailableError(raw_msg, log_message=raw_msg)
+                    raise ProviderUnavailableError(raw_msg, log_message=raw_msg, kind="unknown")
+
+            resilience.record_success(provider, normalized_model)
 
             # Extract response
             choice = response.choices[0].message
@@ -2149,7 +2161,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     message=f"Tool-call loop detected for model '{normalized_model}'",
                     title="LiteLLM Tool Loop"
                 )
-                raise ProviderUnavailableError(msg)
+                raise ProviderUnavailableError(msg, kind="unknown")
 
             for tool_call in choice.tool_calls:
                 if is_run_cancelled(run_id):
@@ -2236,7 +2248,9 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             cost=total_cost,
         )
 
-    except ProviderUnavailableError:
+    except ProviderUnavailableError as e:
+        if e.kind != resilience.CIRCUIT_OPEN_KIND:
+            resilience.record_failure(provider, locals().get("normalized_model"), e.kind)
         raise
     except (frappe.DoesNotExistError, frappe.PermissionError, frappe.ValidationError) as e:
         frappe.logger("huf").warning(f"Expected failure: {e!s}")
@@ -2371,6 +2385,18 @@ async def get_simple_completion_with_usage(
         logger.warning(f"LiteLLM simple completion failed: {e!s}\n{frappe.get_traceback()}")
 
     return result
+
+
+def _stream_error_kind(exc) -> str:
+    """Breaker failure kind for a litellm exception raised before the stream opened."""
+    from huf.ai.providers.errors import classify_status
+
+    if isinstance(exc, litellm.Timeout):
+        return "timeout"
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        return "unknown"  # local/unclassified errors never count as an outage
+    return classify_status(status, "")
 
 
 async def run_stream(agent, enhanced_prompt, provider, model, context=None):
@@ -2793,6 +2819,17 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     messages[_dynamic_idx] = target
                     dynamic_marker_applied = True
 
+
+            # Opt-in circuit breaker (huf_llm_breaker_enabled); mid-stream failures never count.
+            _stream_opened = False
+            _breaker_open_for = resilience.remaining_open_seconds(provider, normalized_model)
+            if _breaker_open_for:
+                yield {
+                    "type": "error",
+                    "error": resilience.circuit_open_message(provider, _breaker_open_for),
+                    "public": True,
+                }
+                return
             try:
                 # Check if cacheable prefix meets model's minimum token threshold
                 # (mirrors run()'s equivalent check; once set, the flag persists
@@ -2867,6 +2904,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                         stream = await _litellm_completion_with_retry(**completion_kwargs)
                     else:
                         raise e
+
+                _stream_opened = True
+                resilience.record_success(provider, normalized_model)
 
                 # Buffer for tool calls and thinking blocks
                 current_tool_calls = {}
@@ -3212,10 +3252,14 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     break
 
             except InternalServerError as e:
+                if not _stream_opened:
+                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except RateLimitError as e:
+                if not _stream_opened:
+                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
@@ -3224,10 +3268,14 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except APIError as e:
+                if not _stream_opened:
+                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except Exception as e:
+                if not _stream_opened:
+                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
                 frappe.log_error(
                     message=f"LiteLLM streaming round error: {str(e)}\n\n{frappe.get_traceback()}",
                     title="LiteLLM Streaming"
