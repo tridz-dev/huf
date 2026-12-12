@@ -730,5 +730,17 @@ export function mergeConversationItemsIntoMessages(
     ? prev.filter((msg) => !apiMessageIds.has(msg.key) && !adoptedRunBubbles.has(msg.key))
     : prev.filter(shouldPreserveTempMessage);
 
-  return [...mergeToolCallGroups(mapped), ...remainingTempMessages];
+  // A live bubble keeps its tools until its run is persisted. Once the persisted "Tool Result" rows carry the same
+  // calls (the refresh after an approval decision), showing both renders the same "Ran N tools" group twice: strip
+  // the calls the persisted messages already hold, and drop the bubble when nothing else is left in it.
+  const merged = mergeToolCallGroups(mapped);
+  const persistedCallIds = new Set(merged.flatMap((m) => (m.tools ?? []).map((t) => t.tool_call_id)));
+  const dedupedTemp = remainingTempMessages.flatMap((msg) => {
+    if (!msg.tools?.length || isPendingRunMessage(msg)) return [msg];
+    const tools = msg.tools.filter((t) => !persistedCallIds.has(t.tool_call_id));
+    if (tools.length === msg.tools.length) return [msg];
+    if (tools.length) return [{ ...msg, tools }];
+    return messageContent(msg).trim() ? [{ ...msg, tools: undefined }] : [];
+  });
+  return [...merged, ...dedupedTemp];
 }

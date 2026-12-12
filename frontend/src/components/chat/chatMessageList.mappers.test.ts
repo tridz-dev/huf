@@ -567,3 +567,29 @@ describe('mergeConversationItemsIntoMessages: streamed bubble and persisted repl
     expect(next.map((m) => m.key).sort()).toEqual(['AM-9', 'AR-1']);
   });
 });
+
+describe('mergeConversationItemsIntoMessages with a live tool bubble', () => {
+  const tool = (id: string) => ({ tool_call_id: id, name: 'frappe_get_record', description: 'x', status: 'output-available' as const, parameters: {} });
+  const row = (id: string, tc: string) =>
+    ({ id, conversation: 'C', content: 'res', isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: 'frappe_get_record', toolCallId: tc, toolStatus: 'Completed' }) as unknown as ChatMessage;
+  const live = (content: string): MessageType[] => [
+    { key: 'AR-1', from: 'assistant', versions: [{ id: 'AR-1', content }], tools: [tool('tc1'), tool('tc2')] } as MessageType,
+  ];
+
+  it('shows a run\'s tool calls once when the persisted rows arrive after an approval refresh', () => {
+    const next = mergeConversationItemsIntoMessages(live(''), [row('M1', 'tc1'), row('M2', 'tc2')], false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    expect(next.flatMap((m) => m.tools ?? []).map((t) => t.tool_call_id)).toEqual(['tc1', 'tc2']);
+  });
+
+  it('keeps the live bubble text but not its duplicate tools', () => {
+    const next = mergeConversationItemsIntoMessages(live('Working on it'), [row('M1', 'tc1'), row('M2', 'tc2')], false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    expect(next.some((m) => m.key === 'AR-1' && !m.tools)).toBe(true);
+  });
+
+  it('keeps live calls the persisted rows do not have yet', () => {
+    const next = mergeConversationItemsIntoMessages(live(''), [row('M1', 'tc1')], false);
+    expect(next.find((m) => m.key === 'AR-1')?.tools?.map((t) => t.tool_call_id)).toEqual(['tc2']);
+  });
+});
