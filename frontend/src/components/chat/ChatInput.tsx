@@ -1089,7 +1089,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         : 'Call ended';
 
         return (
-            <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+            <div className="mx-auto w-full max-w-chat-wide flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
                 <div
                     key={voiceCall.status}
                     className="flex items-center gap-2.5 rounded-chat-bubble border border-input bg-panel px-[13px] py-[11px] transition-colors duration-300 animate-drop motion-reduce:animate-none"
@@ -1152,7 +1152,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
 
     return (
-        <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+        <div className={cn("mx-auto w-full max-w-chat-wide flex-none pb-4 animate-drop motion-reduce:animate-none", artifactPaneOpen ? "px-[22px]" : "px-[26px]")}>
             {desktopFailure && (
                 <DesktopRunBanner
                     error={desktopFailure.error}
