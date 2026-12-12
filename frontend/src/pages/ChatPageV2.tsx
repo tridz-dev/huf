@@ -10,6 +10,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardShortcut } from "@/lib/shortcuts/useKeyboardShortcut";
 import { ConversationAnalyticsPane } from "@/components/chat/analytics/ConversationAnalyticsPane";
 import { useConversationAnalyticsPane } from "@/components/chat/analytics/useConversationAnalyticsPane";
+import { useConversationGate } from "@/components/chat/shell/useConversationGate";
+import { isInactiveStatus } from "@/components/chat/shell/conversationGate";
+import { ConversationNotFound } from "@/components/chat/shell/ConversationNotFound";
+import { InactiveConversationBanner } from "@/components/chat/shell/InactiveConversationBanner";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
@@ -23,6 +27,7 @@ function ChatPage() {
     const [searchParams] = useSearchParams();
 
     const isMobile = useIsMobile();
+    const { gate, reload: reloadGate } = useConversationGate(chatId);
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
     const artifactPane = useArtifactPane();
@@ -235,24 +240,35 @@ function ChatPage() {
                 ) : null
             }
         >
-            <ChatWindow
-                chatId={chatId}
-                onConversationCreated={handleConversationCreated}
-                onToggleSidebar={isMobile ? toggleSidebar : undefined}
-                railCollapsed={!sidebarOpen}
-                onExpandRail={toggleSidebar}
-                artifactPaneOpen={artifactAvailable}
-                onToggleArtifactPane={
-                    artifactAvailable || conversationArtifacts.length > 0
-                        ? handleToggleArtifactPane
-                        : undefined
-                }
-                artifacts={conversationArtifacts}
-                onOpenArtifact={artifactPane.open}
-                activeArtifactName={artifactPane.currentArtifact?.name}
-                analyticsPaneOpen={analyticsAvailable}
-                onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
-            />
+            {gate.kind === "notfound" || gate.kind === "error" ? (
+                <ConversationNotFound variant={gate.kind} onRetry={reloadGate} />
+            ) : (
+                <div className="flex h-full flex-col">
+                    {chatId && gate.kind === "ok" && isInactiveStatus(gate.status) && (
+                        <InactiveConversationBanner conversationId={chatId} status={gate.status} />
+                    )}
+                    <div className="min-h-0 flex-1">
+                <ChatWindow
+                    chatId={chatId}
+                    onConversationCreated={handleConversationCreated}
+                    onToggleSidebar={isMobile ? toggleSidebar : undefined}
+                    railCollapsed={!sidebarOpen}
+                    onExpandRail={toggleSidebar}
+                    artifactPaneOpen={artifactAvailable}
+                    onToggleArtifactPane={
+                        artifactAvailable || conversationArtifacts.length > 0
+                            ? handleToggleArtifactPane
+                            : undefined
+                    }
+                    artifacts={conversationArtifacts}
+                    onOpenArtifact={artifactPane.open}
+                    activeArtifactName={artifactPane.currentArtifact?.name}
+                    analyticsPaneOpen={analyticsAvailable}
+                    onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
+                />
+                    </div>
+                </div>
+            )}
         </ChatShellFrame>
     );
 }

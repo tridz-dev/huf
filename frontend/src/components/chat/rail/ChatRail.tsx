@@ -182,6 +182,17 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
     [selectedChatId, navigate]
   );
 
+  // The header menu and the trashed/archived banner change status outside the
+  // rail's own menus; treat those like a row-menu status change.
+  useEffect(() => {
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{ conversationId: string; status: string }>).detail;
+      if (detail) handleStatusChange(detail.conversationId, detail.status);
+    };
+    window.addEventListener('huf:conversation-status-changed', onStatus);
+    return () => window.removeEventListener('huf:conversation-status-changed', onStatus);
+  }, [handleStatusChange]);
+
   useEffect(() => {
     let cancelled = false;
 

@@ -209,6 +209,13 @@ export function ChatRailHistory({
     onStatusChange?.(conversationId, status);
   };
 
+  // Status changes made from the header menu / restore banner.
+  useEffect(() => {
+    const onStatus = () => refresh();
+    window.addEventListener('huf:conversation-status-changed', onStatus);
+    return () => window.removeEventListener('huf:conversation-status-changed', onStatus);
+  }, [refresh]);
+
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Point scrollRef at the rail's own scroll container so the infinite-scroll
