@@ -87,3 +87,27 @@ def test_disabled_managed_server_is_refused():
 		out = asyncio.run(mcp_client.execute_mcp_tool("S1", "get_document", {}, agent=object()))
 	assert out["success"] is False
 	sdk.assert_not_awaited()
+
+
+def _denied_run(agent, probe):
+	with patch.object(mcp_client.frappe, "has_permission", return_value=False), patch.object(
+		binding, "managed_credential_of", return_value="C1"
+	), patch.object(binding, "enabled_bound_credentials", return_value={"C1"}), patch.object(
+		binding.frappe.db, "get_value", return_value=probe
+	):
+		return asyncio.run(mcp_client.execute_mcp_tool("S1", "get_document", {}, agent=agent))
+
+
+def test_needs_attention_bad_key_keeps_plain_message_on_every_call():
+	from huf.api.remote_sites import friendly_message
+
+	probe = {"probe_reasons": "bad_key", "revoked": 0}
+	for _ in range(3):
+		out = _denied_run(object(), probe)
+		assert out == {"error": friendly_message("bad_key"), "success": False}
+
+
+def test_other_denials_stay_permission_denied():
+	for probe in ({"probe_reasons": "", "revoked": 0}, {"probe_reasons": "bad_key", "revoked": 1}):
+		assert "Permission denied" in _denied_run(object(), probe)["error"]
+	assert "Permission denied" in _denied_run(None, {"probe_reasons": "bad_key", "revoked": 0})["error"]

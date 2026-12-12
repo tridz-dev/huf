@@ -215,6 +215,20 @@ def reject_if_bad_key(credential_name):
 	return friendly_message("bad_key")
 
 
+def bad_key_message_for(agent_doc, server_name):
+	"""The plain bad_key text when this agent is bound to a managed server whose credential the remote rejected
+	(Needs attention). The server stays unusable; this only keeps the message the same on every call in a run."""
+	managed = managed_credential_of(server_name)
+	if not managed or agent_doc is None or managed not in enabled_bound_credentials(agent_doc):
+		return None
+	probe = frappe.db.get_value("Remote Credential", managed, ["probe_reasons", "revoked"], as_dict=True)
+	if not probe or probe.get("revoked") or probe.get("probe_reasons") != "bad_key":
+		return None
+	from huf.api.remote_sites import friendly_message
+
+	return friendly_message("bad_key")
+
+
 def run_probe_for(credential, extra_doctypes=()):
 	"""Probe, store and return ``{tier, escalation_capable, reasons, remote_user}`` or a visible error."""
 	try:

@@ -504,6 +504,11 @@ async def execute_mcp_tool(
     """
     try:
         if not frappe.has_permission("MCP Server", "read", server_name):
+            from huf.ai.remote_site import binding as remote_binding_mod
+
+            bad_key_text = remote_binding_mod.bad_key_message_for(agent, server_name)
+            if bad_key_text:
+                return {"error": bad_key_text, "success": False}
             return {"error": f"Permission denied: You do not have access to MCP Server {server_name}", "success": False}
 
         mcp_server = frappe.get_doc("MCP Server", server_name)
