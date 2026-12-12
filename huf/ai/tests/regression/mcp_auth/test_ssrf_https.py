@@ -76,6 +76,38 @@ def test_dns_rebinding_between_check_and_connect_is_not_followed(env):
     assert env.net.private_connects() == []
 
 
+@pytest.mark.parametrize("target", [
+    "http://169.254.169.254/latest/meta-data", "http://10.0.0.5/x", "https://internal.corp/x", "http://[::1]/x",
+])
+def test_safe_request_refuses_redirect_to_private_target_per_hop(env, target):
+    from huf.ai.mcp_support import oauth_security as sec
+
+    start_url = "https://auth.example.com/start"
+    env.net.route("GET", start_url, status=302, headers={"Location": target})
+    env.net.route("GET", target, {"secret": "x"})
+    with pytest.raises(sec.UnsafeURL):
+        sec.safe_request("GET", start_url, follow_redirects=True)
+    assert env.net.urls() == [start_url] and env.net.private_connects() == []
+
+
+def test_safe_request_follows_public_redirect_and_resolves_each_hop(env):
+    from huf.ai.mcp_support import oauth_security as sec
+
+    env.net.route("GET", "https://auth.example.com/a", status=302, headers={"Location": "https://other.example.net/b"})
+    env.net.route("GET", "https://other.example.net/b", {"ok": 1})
+    resp = sec.safe_request("GET", "https://auth.example.com/a", follow_redirects=True)
+    assert resp.status_code == 200
+    assert env.dns.lookups.count("other.example.net") >= 1  # the redirect target was resolved and checked itself
+
+
+def test_safe_request_does_not_follow_redirects_by_default(env):
+    from huf.ai.mcp_support import oauth_security as sec
+
+    env.net.route("GET", "https://auth.example.com/a", status=302, headers={"Location": "https://other.example.net/b"})
+    assert sec.safe_request("GET", "https://auth.example.com/a").status_code == 302
+    assert env.net.urls() == ["https://auth.example.com/a"]
+
+
 @pytest.mark.parametrize("endpoint", ["http://127.0.0.1:8000/token", "https://internal.corp/token"])
 def test_code_exchange_refuses_private_token_endpoint(env, endpoint):
     w = env.world()

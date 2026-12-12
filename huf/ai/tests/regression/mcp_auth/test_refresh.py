@@ -159,6 +159,7 @@ def test_auto_refresh_job_selects_only_connected_expiring_servers_and_survives_f
 
 @pytest.mark.parametrize("failure", [
     requests.ConnectionError("down"), requests.Timeout("slow"), (503, {"error": "temporarily_unavailable"}),
+    (500, {"error": "server_error"}), (502, {}), (429, {"error": "slow_down"}),
 ])
 def test_transient_refresh_failure_keeps_status_connected(conn, failure):
     env, w, server = conn
@@ -168,7 +169,19 @@ def test_transient_refresh_failure_keeps_status_connected(conn, failure):
         env.net.route("POST", TOKEN, failure)
     with pytest.raises(Exception):
         mcp_oauth.refresh_oauth_token(server.name)
+    assert server.oauth_status == "Connected" and server.oauth_refresh_token == "OLD-RT"
+
+
+def test_invalid_grant_after_transient_failure_expires_token(conn):
+    env, w, server = conn
+    env.net.route("POST", TOKEN, {"error": "temporarily_unavailable"}, status=503)
+    with pytest.raises(Exception):
+        mcp_oauth.refresh_oauth_token(server.name)
     assert server.oauth_status == "Connected"
+    env.net.route("POST", TOKEN, {"error": "invalid_grant"}, status=400)
+    with pytest.raises(Exception):
+        mcp_oauth.refresh_oauth_token(server.name)
+    assert server.oauth_status == "Token Expired"
 
 
 def test_refresh_request_includes_canonical_resource(conn):
