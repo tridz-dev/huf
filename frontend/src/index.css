@@ -33,8 +33,8 @@
     /* Text & lines */
     --ink:        #1D1D1F;
     --ink-soft:   #2A2F36;
-    --steel:      #6E6E73;
-    --steel-soft: #98989D;
+    --steel:      #5E5E63;
+    --steel-soft: #6A6A6F;
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -260,7 +260,7 @@
     --ink:        #F5F5F7;
     --ink-soft:   #D1D1D6;
     --steel:      #98989D;
-    --steel-soft: #636366;
+    --steel-soft: #8A8A8F;
     --line:       #38383A;
     --line-marketing: #38383A;
     --line-dark:  #545458;
@@ -346,8 +346,8 @@
     --panel:      #FFFFFF;
     --ink:        #1D1D1F;
     --ink-soft:   #2A2F36;
-    --steel:      #6E6E73;
-    --steel-soft: #98989D;
+    --steel:      #5E5E63;
+    --steel-soft: #6A6A6F;
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
