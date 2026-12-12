@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { RunRowCost } from '@/components/cost/RunRowCost';
 import { Activity, ArrowUpDown, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
@@ -257,9 +258,9 @@ function ExecutionsRunsTab() {
       {
         accessorKey: 'cost',
         header: 'Cost',
-        cell: ({ row }) => {
-          return <RunCostCell cost={row.original.cost} totals={row.original} />;
-        },
+        cell: ({ row }) => (
+          <RunCostCell cost={row.original.cost} totals={row.original} amount={<RunRowCost run={row.original} />} />
+        ),
       },
       {
         accessorKey: 'cached_tokens',

@@ -27,6 +27,7 @@ import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
 import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
+import { RunCostBreakdown, RunCostRows, fetchRunPricingSnapshot } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 import { linkRoutes } from '@/lib/link-routes';
 interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
@@ -41,6 +42,8 @@ interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
   cache_creation_tokens?: number | null;
   cost?: number | null;
   cost_source?: string | null;
+  cost_calculation_status?: string | null;
+  pricing_snapshot?: unknown;
   round_count?: number | null;
   execution_mode?: 'sync' | 'stream' | null;
   provider_path?: 'litellm' | 'legacy_fallback' | 'subscription_cli' | null;
@@ -48,8 +51,9 @@ interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
 
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
   try {
-    const doc = await db.getDoc(doctype['Agent Run'], name);
-    return doc as AgentRunDetail;
+    const doc = (await db.getDoc(doctype['Agent Run'], name)) as AgentRunDetail;
+    doc.pricing_snapshot = await fetchRunPricingSnapshot(name);
+    return doc;
   } catch (error) {
     handleFrappeError(error, `Error fetching agent run ${name}`);
     return null;
@@ -396,11 +400,12 @@ function AgentRunDetailPage() {
             </DefinitionColumn>
 
             <DefinitionColumn heading="Tokens & Cost">
-              <RunUsageRows run={run} />
-              <DefinitionRow label="Cost source" value={run.cost_source || 'Not available'} />
+              <RunUsageRows run={run} omitMeteredCost />
+              {run.billing_mode !== 'subscription' && <RunCostRows run={run} />}
               <DecisionCostRows run={run} />
             </DefinitionColumn>
           </div>
+          <RunCostBreakdown run={run} />
         </div>
 
         {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}

@@ -15,7 +15,7 @@ import type { ProviderConnectionTestResult } from '../services/providerApi';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { AIProvider, AIModel } from '../types/agent.types';
+import type { AIProvider, AIModel, ProviderPriceSource } from '../types/agent.types';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { ProviderBrandSelect } from '@/components/providers/ProviderBrandSelect';
 import { ProviderBrandIcon } from '@/components/providers/ProviderBrandIcon';
@@ -24,6 +24,8 @@ import { PROVIDER_MODE_DEFAULTS, providerModeFromDetails, providerModePayload, v
 import { suggestBrandFromProviderName, resolveProviderBrand } from '@/utils/providerBrands';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions';
+import { ProviderBillingPanel } from '@/components/billing/ProviderBillingPanel';
+import { ProviderPriceSourceCard } from '@/components/settings/ProviderPriceSourceCard';
 
 interface AiProvidersPageProps {
   addProviderKey?: number;
@@ -81,19 +83,6 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [completedStarter, setCompletedStarter] = useState<StarterPath | null>(null);
   const [starterApiKey, setStarterApiKey] = useState('');
   const [starterSaving, setStarterSaving] = useState(false);
-  const [formData, setFormData] = useState({
-    provider_name: '',
-    api_key: '',
-    provider_brand: '',
-    is_local_llm: false,
-    api_base_url: '',
-    ...PROVIDER_MODE_DEFAULTS,
-  });
-  const [testingConnection, setTestingConnection] = useState(false);
-  const [connectionTest, setConnectionTest] = useState<ProviderConnectionTestResult | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<AIProvider | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
   const emptyFormData = {
     provider_name: '',
     api_key: '',
@@ -101,7 +90,13 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     is_local_llm: false,
     api_base_url: '',
     ...PROVIDER_MODE_DEFAULTS,
+    price_source: 'Use global default' as ProviderPriceSource,
   };
+  const [formData, setFormData] = useState({ ...emptyFormData });
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionTest, setConnectionTest] = useState<ProviderConnectionTestResult | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AIProvider | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const {
     items: providers,
@@ -208,6 +203,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         is_local_llm: details.is_local_llm === 1,
         api_base_url: details.api_base_url || '',
         ...providerModeFromDetails(details),
+        price_source: details.price_source || 'Use global default',
       });
     } catch (error) {
       toast.error('Failed to load provider details');
@@ -287,6 +283,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
           api_key: formData.api_key,
           provider_brand: providerBrand,
           ...providerModePayload(formData),
+          price_source: formData.price_source,
         });
         toast.success('Provider updated successfully');
       } else {
@@ -295,6 +292,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
           api_key: formData.api_key,
           provider_brand: providerBrand,
           ...providerModePayload(formData),
+          price_source: formData.price_source,
         });
         toast.success('Provider created successfully');
       }
@@ -677,6 +675,12 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   )}
                 </div>
               )}
+              <ProviderPriceSourceCard
+                value={formData.price_source}
+                onChange={(price_source) => setFormData({ ...formData, price_source })}
+                providerName={isEditing ? selectedProvider?.name : undefined}
+              />
+              {isEditing && selectedProvider && <ProviderBillingPanel provider={selectedProvider.name} />}
             </div>
           )}
 

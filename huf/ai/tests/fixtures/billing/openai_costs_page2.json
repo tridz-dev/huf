@@ -1,0 +1,17 @@
+{
+  "object": "page",
+  "has_more": false,
+  "next_page": null,
+  "data": [
+    {
+      "object": "bucket",
+      "start_time": 1797033600,
+      "end_time": 1797120000,
+      "results": [
+        {"amount": {"value": "1.5", "currency": "usd"}, "line_item": "gpt-4.1, output", "project_id": null},
+        {"amount": {"currency": "usd"}, "line_item": "broken"},
+        "not-a-dict"
+      ]
+    }
+  ]
+}
