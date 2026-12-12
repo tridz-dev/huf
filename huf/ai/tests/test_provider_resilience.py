@@ -10,7 +10,7 @@ Run: PYTHONPATH=. python3 -m unittest huf.ai.tests.test_provider_resilience -v
 import unittest
 from unittest.mock import patch
 
-from huf.ai.providers import resilience as r
+from huf.ai.resilience import provider as r
 
 
 class FakeCache:

@@ -27,7 +27,7 @@ import frappe
 import litellm
 from litellm import APIError, BadRequestError, ContextWindowExceededError, InternalServerError, RateLimitError
 from litellm.utils import trim_messages
-from huf.ai.providers import resilience
+from huf.ai.resilience import provider as resilience
 from huf.ai.providers.stream_usage import completion_retrying_timeout, drain_trailing_usage
 from huf.ai import run_delivery
 from huf.ai.conversation_manager import repair_message_sequence
@@ -297,9 +297,7 @@ def _extract_retry_after_seconds(exc: Exception) -> float | None:
             for key in ("Retry-After", "retry-after"):
                 value = headers.get(key)
                 if value is not None:
-                    parsed = resilience.parse_retry_after(value)
-                    if parsed is not None:
-                        return parsed
+                    return resilience.parse_retry_after(value)
         except (AttributeError, TypeError, ValueError):
             continue
     return None
@@ -325,11 +323,10 @@ async def _retry_after_rate_limit_or_5xx(completion_kwargs: dict, first_exc: Exc
     most recent exception is re-raised.
     """
     last_exc = first_exc
-    total_attempts = resilience.max_attempts()
-    for attempt in range(1, total_attempts):
+    for attempt in range(1, resilience.max_attempts()):
         delay = _compute_rate_limit_backoff_delay(attempt - 1, last_exc)
         logger.warning(
-            f"LiteLLM rate-limit/5xx error (attempt {attempt + 1}/{total_attempts}): "
+            f"LiteLLM rate-limit/5xx error (attempt {attempt + 1}/{resilience.max_attempts()}): "
             f"{last_exc}. Retrying in {delay}s"
         )
         await asyncio.sleep(delay)
@@ -1925,15 +1922,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         f"Failed to estimate cacheable prefix tokens for {normalized_model}: {e!s}"
                     )
 
-            # Opt-in circuit breaker (huf_llm_breaker_enabled): refuse before calling a failing provider.
-            _breaker_open_for = resilience.remaining_open_seconds(provider, normalized_model)
-            if _breaker_open_for:
-                raise ProviderUnavailableError(
-                    resilience.circuit_open_message(provider, _breaker_open_for),
-                    log_message=f"Circuit open for {provider}/{normalized_model}; {_breaker_open_for}s remaining",
-                    kind=resilience.CIRCUIT_OPEN_KIND,
-                )
-
+            if _open := resilience.circuit_open_error(provider, normalized_model):  # opt-in breaker
+                raise _open
             # LiteLLM call
             try:
                 try:
@@ -2077,7 +2067,6 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                     raise ProviderUnavailableError(raw_msg, log_message=raw_msg, kind="unknown")
 
             resilience.record_success(provider, normalized_model)
-
             # Extract response
             choice = response.choices[0].message
 
@@ -2249,9 +2238,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         )
 
     except ProviderUnavailableError as e:
-        if e.kind != resilience.CIRCUIT_OPEN_KIND:
-            resilience.record_failure(provider, locals().get("normalized_model"), e.kind)
-        raise
+        raise resilience.record_error(provider, locals().get("normalized_model"), e)
     except (frappe.DoesNotExistError, frappe.PermissionError, frappe.ValidationError) as e:
         frappe.logger("huf").warning(f"Expected failure: {e!s}")
     except Exception as e:  # boundary exception handler: unexpected system error boundary
@@ -2385,18 +2372,6 @@ async def get_simple_completion_with_usage(
         logger.warning(f"LiteLLM simple completion failed: {e!s}\n{frappe.get_traceback()}")
 
     return result
-
-
-def _stream_error_kind(exc) -> str:
-    """Breaker failure kind for a litellm exception raised before the stream opened."""
-    from huf.ai.providers.errors import classify_status
-
-    if isinstance(exc, litellm.Timeout):
-        return "timeout"
-    status = getattr(exc, "status_code", None)
-    if status is None:
-        return "unknown"  # local/unclassified errors never count as an outage
-    return classify_status(status, "")
 
 
 async def run_stream(agent, enhanced_prompt, provider, model, context=None):
@@ -2819,16 +2794,9 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     messages[_dynamic_idx] = target
                     dynamic_marker_applied = True
 
-
-            # Opt-in circuit breaker (huf_llm_breaker_enabled); mid-stream failures never count.
             _stream_opened = False
-            _breaker_open_for = resilience.remaining_open_seconds(provider, normalized_model)
-            if _breaker_open_for:
-                yield {
-                    "type": "error",
-                    "error": resilience.circuit_open_message(provider, _breaker_open_for),
-                    "public": True,
-                }
+            if _open := resilience.circuit_open_error(provider, normalized_model):  # opt-in breaker
+                yield {"type": "error", "error": _open.public_message, "public": True}
                 return
             try:
                 # Check if cacheable prefix meets model's minimum token threshold
@@ -2905,9 +2873,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     else:
                         raise e
 
-                _stream_opened = True
-                resilience.record_success(provider, normalized_model)
-
+                _stream_opened = resilience.record_success(provider, normalized_model)
                 # Buffer for tool calls and thinking blocks
                 current_tool_calls = {}
                 streaming_content = ""
@@ -3252,14 +3218,12 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                     break
 
             except InternalServerError as e:
-                if not _stream_opened:
-                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except RateLimitError as e:
-                if not _stream_opened:
-                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
@@ -3268,14 +3232,12 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except APIError as e:
-                if not _stream_opened:
-                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 raw_msg = f"LiteLLM error for model '{normalized_model}': {str(e)}"
                 yield {"type": "error", "error": _sanitize_provider_error_message(raw_msg, normalized_model), "public": True}
                 return
             except Exception as e:
-                if not _stream_opened:
-                    resilience.record_failure(provider, normalized_model, _stream_error_kind(e))
+                resilience.record_stream_failure(_stream_opened, provider, normalized_model, e)
                 frappe.log_error(
                     message=f"LiteLLM streaming round error: {str(e)}\n\n{frappe.get_traceback()}",
                     title="LiteLLM Streaming"

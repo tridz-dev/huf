@@ -1,6 +1,6 @@
 # LLM provider resilience
 
-How `huf/ai/providers/litellm.py` handles provider failures, and the knobs in `huf/ai/providers/resilience.py`.
+How `huf/ai/providers/litellm.py` handles provider failures, and the knobs in `huf/ai/resilience/provider.py`.
 
 ## What happens on a failed model request
 

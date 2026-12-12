@@ -172,9 +172,10 @@ def _release_probe(cache, key) -> None:
 		pass
 
 
-def record_success(provider, model, cache=None) -> None:
+def record_success(provider, model, cache=None) -> bool:
+	"""Close the breaker after a successful request. Always returns True (the call was served)."""
 	if not breaker_enabled():
-		return
+		return True
 	try:
 		cache = _cache(cache)
 		key = _key(provider, model)
@@ -183,6 +184,7 @@ def record_success(provider, model, cache=None) -> None:
 			_release_probe(cache, key)
 	except Exception:
 		pass
+	return True
 
 
 def record_failure(provider, model, kind, cache=None) -> bool:
@@ -220,3 +222,43 @@ def circuit_open_message(provider, remaining: int) -> str:
 		f"The AI provider {who} has been failing repeatedly, so new requests are paused. "
 		f"Please try again in about {max(1, int(remaining))} seconds."
 	)
+
+
+def circuit_open_error(provider, model):
+	"""A ``ProviderUnavailableError`` to raise when the breaker is open for provider+model, else None."""
+	remaining = remaining_open_seconds(provider, model)
+	if not remaining:
+		return None
+	from huf.ai.providers.unavailable import ProviderUnavailableError
+
+	return ProviderUnavailableError(
+		circuit_open_message(provider, remaining),
+		log_message=f"Circuit open for {provider}/{model}; {remaining}s remaining",
+		kind=CIRCUIT_OPEN_KIND,
+	)
+
+
+def record_error(provider, model, exc):
+	"""Count a ``ProviderUnavailableError`` (never the breaker's own) and return it for re-raising."""
+	kind = getattr(exc, "kind", None)
+	if kind != CIRCUIT_OPEN_KIND:
+		record_failure(provider, model, kind)
+	return exc
+
+
+def record_stream_failure(opened: bool, provider, model, exc) -> None:
+	"""Count a litellm exception raised before the stream opened; mid-stream failures never count."""
+	if opened:
+		return
+	import litellm
+
+	status = getattr(exc, "status_code", None)
+	if isinstance(exc, litellm.Timeout):
+		kind = "timeout"
+	elif status is None:
+		kind = "unknown"  # local/unclassified errors never count as an outage
+	else:
+		from huf.ai.providers.errors import classify_status
+
+		kind = classify_status(status, "")
+	record_failure(provider, model, kind)

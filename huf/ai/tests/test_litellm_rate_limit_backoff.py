@@ -54,7 +54,7 @@ def _exc_with_retry_after(exc_cls, seconds, header_name="Retry-After"):
 class TestComputeBackoffDelay(unittest.TestCase):
     def setUp(self):
         # These assert the un-jittered schedule; jitter is covered in test_provider_resilience.py.
-        patcher = patch("huf.ai.providers.resilience.jitter_enabled", return_value=False)
+        patcher = patch("huf.ai.resilience.provider.jitter_enabled", return_value=False)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -101,7 +101,7 @@ class TestExtractRetryAfterSeconds(unittest.TestCase):
 
 class TestRetryAfterRateLimitOr5xx(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        jitter = patch("huf.ai.providers.resilience.jitter_enabled", return_value=False)
+        jitter = patch("huf.ai.resilience.provider.jitter_enabled", return_value=False)
         jitter.start()
         self.addAsyncCleanup(jitter.stop)
         # Never actually sleep in tests.

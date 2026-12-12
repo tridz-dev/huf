@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.providers import litellm as litellm_module
-from huf.ai.providers import resilience
+from huf.ai.resilience import provider as resilience
 from huf.ai.providers.litellm import ProviderUnavailableError, run
 from huf.ai.tests.test_provider_error_contract import _make_agent, _make_provider_doc, _run_patches
 from huf.ai.tests.test_provider_resilience import Clock, FakeCache
