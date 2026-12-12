@@ -382,11 +382,43 @@ def _stored(name="b1", **kw):
 		{"tool_mode": "read_write"},
 		{"require_write_approval": 0},
 		{"credential": "C-ACCT"},
-		{"allowed_doctypes": "ToDo"},
 	],
 )
 def test_non_manager_cannot_loosen_a_binding(world, change):
 	assert binding.binding_loosening_error([_stored(**change)], {"b1": _OLD}, ["Agent User"])
+
+
+@pytest.mark.parametrize(
+	"old,new",
+	[("ToDo", "ToDo, Note"), ("ToDo", ""), ("ToDo,Note", "Task"), ("ToDo", "Note\nTask")],
+)
+def test_non_manager_cannot_widen_allowed_doctypes(world, old, new):
+	err = binding.binding_loosening_error(
+		[_stored(allowed_doctypes=new)], {"b1": {**_OLD, "allowed_doctypes": old}}, ["Agent User"]
+	)
+	assert err and "widen" in str(err)
+	assert binding.binding_loosening_error(
+		[_stored(allowed_doctypes=new)], {"b1": {**_OLD, "allowed_doctypes": old}}, ["Huf Manager"]
+	) is None
+
+
+@pytest.mark.parametrize(
+	"old,new",
+	[
+		("ToDo, Note", "ToDo"),  # narrowing
+		("", "ToDo"),  # unrestricted -> restricted
+		("ToDo,Note", "Note\r\nToDo"),  # order and line endings only
+		("ToDo\nNote", " todo , NOTE ,ToDo"),  # whitespace, case, duplicates
+		("", ""),
+	],
+)
+def test_non_manager_may_narrow_or_reformat_allowed_doctypes(world, old, new):
+	assert (
+		binding.binding_loosening_error(
+			[_stored(allowed_doctypes=new)], {"b1": {**_OLD, "allowed_doctypes": old}}, ["Agent User"]
+		)
+		is None
+	)
 
 
 def test_non_manager_cannot_add_or_reenable(world):

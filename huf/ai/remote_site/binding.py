@@ -254,6 +254,19 @@ def run_probe_for(credential, extra_doctypes=()):
 _SAFETY_FIELDS = ("credential", "enabled", "tool_mode", "require_write_approval", "allowed_doctypes")
 
 
+def _doctype_set(text):
+	"""Normalized allowlist: split on lines and commas, strip, lower-case (matching is case-insensitive), dedupe."""
+	return frozenset(d.strip().lower() for d in (text or "").replace("\n", ",").replace("\r", ",").split(",") if d.strip())
+
+
+def _widens_doctypes(new, old) -> bool:
+	"""True when the new allowlist permits more than the old one. An empty list means no Huf-side limit."""
+	new_set, old_set = _doctype_set(new), _doctype_set(old)
+	if not old_set:
+		return False  # already unrestricted: nothing left to widen
+	return not new_set or not new_set <= old_set
+
+
 def binding_loosening_error(rows, previous, roles):
 	"""Error text when a non-manager adds a binding or loosens a safety field; removing or tightening is allowed.
 
@@ -273,8 +286,8 @@ def binding_loosening_error(rows, previous, roles):
 			return _("Only a System Manager or Huf Manager can allow writes on a remote site.")
 		if int(old.get("require_write_approval") or 0) and not int(row.get("require_write_approval") or 0):
 			return _("Only a System Manager or Huf Manager can turn off write approval.")
-		if (row.get("allowed_doctypes") or "") != (old.get("allowed_doctypes") or ""):
-			return _("Only a System Manager or Huf Manager can change the allowed doctypes.")
+		if _widens_doctypes(row.get("allowed_doctypes"), old.get("allowed_doctypes")):
+			return _("Only a System Manager or Huf Manager can widen the allowed doctypes.")
 	return None
 
 
