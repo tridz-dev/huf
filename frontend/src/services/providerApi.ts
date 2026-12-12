@@ -456,9 +456,13 @@ export type PriceSyncResult = {
   last_synced_at?: string | null;
   model_count?: number | null;
   stale?: boolean;
+  /** True only when both genai-prices and models.dev synced (``ok`` mirrors genai-prices). */
+  combined_ok?: boolean;
+  genai?: { ok: boolean; status: string };
+  modelsdev?: { ok: boolean; status: string };
 };
 
-/** Refresh the genai-prices list now (System Manager only). */
+/** Refresh the genai-prices and models.dev lists now (System Manager only). */
 export async function syncPricesNow(): Promise<PriceSyncResult> {
   try {
     const response = (await call.post('huf.ai.price_sync.sync_prices_now')) as { message?: PriceSyncResult };

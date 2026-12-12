@@ -135,10 +135,14 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
     setSyncing(true);
     try {
       const result = await syncPricesNow();
-      if (result?.ok) {
-        toast.success(`Price list updated (${result.model_count ?? 0} models)`);
+      if (result?.combined_ok ?? result?.ok) {
+        toast.success(`Price lists updated (${result.model_count ?? 0} genai-prices models)`);
       } else {
-        toast.error(result?.status || "Couldn't update the price list");
+        const failed = [
+          result?.ok === false ? `genai-prices: ${result.status}` : '',
+          result?.modelsdev?.ok === false ? `models.dev: ${result.modelsdev.status}` : '',
+        ].filter(Boolean);
+        toast.error(failed.join(' · ') || "Couldn't update the price lists");
       }
       await load();
     } catch {
@@ -179,7 +183,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
             <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
           )}
           <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
-          <div className="grid gap-2 md:grid-cols-3">
+          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
             <SourceCard
               title="genai-prices list"
               active={pricing.source === 'genai_prices'}
@@ -206,8 +210,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-steel-soft">
-              {synced ? `Last synced ${syncedAgo}` : 'Not synced yet'}
-              {modelsdevSynced ? ` · models.dev ${modelsdevSyncedAgo}` : ''}
+              Last synced: genai-prices {synced ? syncedAgo : 'never'} · models.dev {modelsdevSynced ? modelsdevSyncedAgo : 'never'}
             </span>
             <Button type="button" variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
               {syncing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}

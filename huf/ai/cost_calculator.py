@@ -685,7 +685,11 @@ def calculate_cost_detailed(
 
             names = [n for n in (litellm_model, resp_model) if n]
             rates = price_sync.get_modelsdev_rates(
-                model_name, model_meta.get("provider"), model_meta.get("brand"), extra_names=names
+                model_name,
+                model_meta.get("provider"),
+                model_meta.get("brand"),
+                extra_names=names,
+                input_tokens=input_tokens,
             )
             if rates is not None:
                 return CostResult(

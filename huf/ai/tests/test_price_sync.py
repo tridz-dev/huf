@@ -590,7 +590,7 @@ class TestTierRates(unittest.TestCase):
 
 class TestLoadFeed(unittest.TestCase):
 	def setUp(self):
-		price_sync._memo.update(key=None, feed=None)
+		price_sync._memo.update(key=None, feed=None, failed=None)
 
 	def test_none_feed_is_not_memoised(self):
 		fake = MagicMock()
@@ -611,7 +611,7 @@ class TestLoadFeed(unittest.TestCase):
 			self.assertEqual(fake.db.get_single_value.call_count, 1)
 
 	def tearDown(self):
-		price_sync._memo.update(key=None, feed=None)
+		price_sync._memo.update(key=None, feed=None, failed=None)
 
 
 class TestSyncPriceSource(unittest.TestCase):
@@ -663,10 +663,6 @@ class TestProviderCacheInvalidation(unittest.TestCase):
 		with patch.object(ai_provider, "frappe", fake):
 			ai_provider.AIProvider.on_update(MagicMock())
 		fake.cache.return_value.delete_keys.assert_called_once_with("huf_model_price_meta:")
-
-
-if __name__ == "__main__":
-	unittest.main()
 
 
 # ---------------------------------------------------------------- models.dev
@@ -845,3 +841,129 @@ class TestModelsDevSync(unittest.TestCase):
 		self.assertIn("larger than 15 MB", result["status"])
 		result, _, _ = self._sync(self._feed(60), headers={"Content-Length": str(7 * 1024 * 1024)})
 		self.assertTrue(result["ok"], result)
+
+
+class TestModelsDevSnapshots(unittest.TestCase):
+	@staticmethod
+	def _compiled(ids):
+		raw = {"openai": {"models": {i: {"id": i, "cost": {"input": float(n), "output": 1}} for n, i in enumerate(ids, 1)}}}
+		return price_sync.compile_modelsdev(price_sync.parse_modelsdev(raw)[0])
+
+	def _input(self, ids, name):
+		found = price_sync.find_modelsdev_rates(self._compiled(ids), name, "openai")
+		return found["input"] if found else None
+
+	def test_unknown_dated_request_prefers_undated_id_regardless_of_order(self):
+		for ids in (
+			["gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-2024-08-06"],
+			["gpt-4o-2024-08-06", "gpt-4o-2024-05-13", "gpt-4o"],
+		):
+			self.assertEqual(self._input(ids, "gpt-4o-2024-11-20"), ids.index("gpt-4o") + 1)
+
+	def test_without_undated_id_latest_snapshot_wins(self):
+		for ids in (
+			["gpt-4o-2024-05-13", "gpt-4o-2024-08-06"],
+			["gpt-4o-2024-08-06", "gpt-4o-2024-05-13"],
+		):
+			expected = ids.index("gpt-4o-2024-08-06") + 1
+			self.assertEqual(self._input(ids, "gpt-4o-2024-11-20"), expected)
+			self.assertEqual(self._input(ids, "gpt-4o"), expected)
+
+	def test_exact_dated_id_still_wins(self):
+		ids = ["gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-2024-08-06"]
+		self.assertEqual(self._input(ids, "gpt-4o-2024-05-13"), 2)
+
+
+class TestModelsDevTiers(unittest.TestCase):
+	RAW = {
+		"google": {
+			"models": {
+				"gemini-pro": {"cost": {"input": 1.25, "output": 10, "cache_read": 0.31, "context_over_200k": {"input": 2.5, "output": 15}}},
+				"tiered": {
+					"cost": {
+						"input": 0.2,
+						"output": 1.2,
+						"tiers": [{"input": 0.4, "output": 1.8, "tier": {"type": "context", "size": 272000}}],
+						"context_over_200k": {"input": 9, "output": 9},
+					}
+				},
+				"plain": {"cost": {"input": 1, "output": 2}},
+			}
+		}
+	}
+
+	def _rates(self, name, tokens):
+		compiled = price_sync.compile_modelsdev(price_sync.parse_modelsdev(self.RAW)[0])
+		with patch.object(price_sync, "load_modelsdev", return_value=compiled):
+			return price_sync.get_modelsdev_rates(name, "google", input_tokens=tokens)
+
+	def test_context_over_200k_applies_only_above_200k(self):
+		self.assertEqual(self._rates("gemini-pro", None)["input"], 1.25)
+		self.assertEqual(self._rates("gemini-pro", 200_000)["input"], 1.25)
+		above = self._rates("gemini-pro", 200_001)
+		self.assertEqual((above["input"], above["output"]), (2.5, 15))
+		self.assertEqual(above["cache_read"], 0.31)  # not tiered: stays at its base rate
+
+	def test_explicit_tiers_win_over_context_over_200k(self):
+		self.assertEqual(self._rates("tiered", 250_000)["input"], 0.2)
+		self.assertEqual(self._rates("tiered", 272_001)["input"], 0.4)
+
+	def test_untiered_model_uses_base_rate(self):
+		self.assertEqual(self._rates("plain", 5_000_000)["input"], 1)
+
+
+class TestModelsDevLoadMemo(unittest.TestCase):
+	def setUp(self):
+		price_sync._modelsdev_memo.update(key=None, feed=None, failed=None)
+		price_sync._memo.update(key=None, feed=None, failed=None)
+
+	tearDown = setUp
+
+	def test_corrupt_json_parsed_once_per_sync(self):
+		fake = MagicMock()
+		fake.db.get_single_value.return_value = "{not json"
+		with patch.object(price_sync, "frappe", fake), \
+				patch.object(price_sync, "get_modelsdev_meta", return_value={"last_synced_at": "t1"}):
+			self.assertIsNone(price_sync.load_modelsdev())
+			self.assertIsNone(price_sync.load_modelsdev())
+			self.assertEqual(fake.db.get_single_value.call_count, 1)
+			price_sync.get_modelsdev_meta.return_value = {"last_synced_at": "t2"}
+			fake.db.get_single_value.return_value = json.dumps({"openai": {"gpt-4o": {"input": 1}}})
+			self.assertIsNotNone(price_sync.load_modelsdev())
+
+	def test_genai_corrupt_json_parsed_once_per_sync(self):
+		fake = MagicMock()
+		fake.db.get_single_value.return_value = "{not json"
+		with patch.object(price_sync, "frappe", fake), \
+				patch.object(price_sync, "get_sync_meta", return_value={"last_synced_at": "t1"}):
+			self.assertIsNone(price_sync.load_feed())
+			self.assertIsNone(price_sync.load_feed())
+			self.assertEqual(fake.db.get_single_value.call_count, 1)
+
+
+class TestSyncAll(unittest.TestCase):
+	def test_one_feed_raising_does_not_stop_the_other(self):
+		ok = {"ok": True, "status": "OK: 60 models"}
+		with patch.object(price_sync, "frappe", MagicMock()) as fake, \
+				patch.object(price_sync, "sync_genai_prices", side_effect=RuntimeError("boom")), \
+				patch.object(price_sync, "sync_modelsdev_prices", return_value=ok) as md:
+			result = price_sync.sync_all_prices()
+		md.assert_called_once()
+		fake.log_error.assert_called_once()
+		self.assertFalse(result["ok"])
+		self.assertFalse(result["genai"]["ok"])
+		self.assertIn("boom", result["genai"]["status"])
+		self.assertEqual(result["modelsdev"], ok)
+
+	def test_sync_prices_now_top_level_mirrors_genai(self):
+		genai = {"ok": True, "status": "OK", "model_count": 60}
+		both = {"ok": False, "genai": genai, "modelsdev": {"ok": False, "status": "Failed: x"}}
+		with patch.object(price_sync, "frappe", MagicMock()), patch.object(price_sync, "sync_all_prices", return_value=both):
+			result = price_sync.sync_prices_now()
+		self.assertTrue(result["ok"])
+		self.assertFalse(result["combined_ok"])
+		self.assertEqual(result["model_count"], 60)
+
+
+if __name__ == "__main__":
+	unittest.main()

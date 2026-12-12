@@ -70,7 +70,7 @@ PROVIDER_MAP = {
 	"together": ["together"],
 }
 
-_memo: dict = {"key": None, "feed": None}
+_memo: dict = {"key": None, "feed": None, "failed": None}
 _STRING_OPS = ("equals", "starts_with", "ends_with", "contains")
 
 
@@ -481,20 +481,23 @@ def load_feed() -> dict | None:
 		return None
 	if _memo["key"] == meta_key and _memo["feed"] is not None:
 		return _memo["feed"]
+	if _memo["failed"] == meta_key:
+		return None
 	try:
 		raw = frappe.db.get_single_value(DOCTYPE, "prices_json")
 		feed = compile_feed(json.loads(raw)) if raw else None
 	except Exception:
 		feed = None
+		# Corrupt data stays corrupt until the next sync: do not re-parse it on every call.
+		_memo["failed"] = meta_key
 	if feed is None:
-		# Do not remember a failed or empty read; the next lookup retries.
 		return None
 	_memo.update(key=meta_key, feed=feed)
 	return feed
 
 
 def _clear_cache():
-	_memo.update(key=None, feed=None)
+	_memo.update(key=None, feed=None, failed=None)
 	try:
 		frappe.cache().delete_key(_CACHE_KEY)
 	except Exception:
@@ -597,7 +600,9 @@ _MODELSDEV_ALIASES = {
 	"anthropic": ["anthropic", "google-vertex-anthropic"],
 }
 _DATE_SUFFIX = re.compile(r"[-@](\d{8}|\d{4}-\d{2}-\d{2})$")
-_modelsdev_memo: dict = {"key": None, "feed": None}
+_modelsdev_memo: dict = {"key": None, "feed": None, "failed": None}
+_LONG_CONTEXT_START = 200000
+_RATE_NAMES = ("input", "output", "cache_read", "cache_write")
 
 
 def _strip_date(name: str) -> str:
@@ -606,6 +611,33 @@ def _strip_date(name: str) -> str:
 
 def _is_price(value) -> bool:
 	return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
+def _modelsdev_tiers(cost: dict) -> dict:
+	"""Long-context tiers of a models.dev ``cost`` block: ``{rate: [[start, price], ...]}``.
+
+	Reads the explicit ``tiers`` list (``{"input": .., "tier": {"type": "context",
+	"size": N}}``) and, when that is absent, the older ``context_over_200k`` block
+	(rates above 200k input tokens). Anything unreadable is ignored (base rate).
+	"""
+	groups = []  # (start, {rate: price})
+	raw_tiers = cost.get("tiers")
+	if isinstance(raw_tiers, list):
+		for tier in raw_tiers:
+			spec = tier.get("tier") if isinstance(tier, dict) else None
+			size = spec.get("size") if isinstance(spec, dict) else None
+			kind = spec.get("type") if isinstance(spec, dict) else None
+			if kind not in (None, "context") or not _is_price(size):
+				continue
+			groups.append((size, tier))
+	if not groups and isinstance(cost.get("context_over_200k"), dict):
+		groups.append((_LONG_CONTEXT_START, cost["context_over_200k"]))
+	tiers: dict = {}
+	for start, block in groups:
+		for name in _RATE_NAMES:
+			if _is_price(block.get(name)):
+				tiers.setdefault(name, []).append([start, float(block[name])])
+	return {name: sorted(items) for name, items in tiers.items()}
 
 
 def parse_modelsdev(raw) -> tuple[dict, int]:
@@ -623,7 +655,10 @@ def parse_modelsdev(raw) -> tuple[dict, int]:
 			cost = model.get("cost") if isinstance(model, dict) else None
 			if not isinstance(cost, dict) or not _is_price(cost.get("input")):
 				continue
-			rates = {name: float(cost[name]) for name in ("input", "output", "cache_read", "cache_write") if _is_price(cost.get(name))}
+			rates = {name: float(cost[name]) for name in _RATE_NAMES if _is_price(cost.get(name))}
+			tiers = _modelsdev_tiers(cost)
+			if tiers:
+				rates["t"] = tiers
 			out[str(model.get("id") or key).lower()] = rates
 		if out:
 			providers[str(pid).lower()] = out
@@ -632,12 +667,23 @@ def parse_modelsdev(raw) -> tuple[dict, int]:
 
 
 def compile_modelsdev(feed: dict) -> dict:
-	"""Index a parsed models.dev feed: ``{provider: {"exact", "nodate"}}`` (date suffix stripped)."""
+	"""Index a parsed models.dev feed: ``{provider: {"exact", "nodate"}}`` (date suffix stripped).
+
+	``nodate`` maps a base name to one entry, deterministically: the undated id
+	if the feed has one, else the latest dated snapshot (never an older one when
+	a newer exists), whatever the feed order.
+	"""
 	compiled = {}
 	for pid, models in (feed or {}).items():
 		nodate: dict = {}
+		best: dict = {}
 		for model_id, rates in models.items():
-			nodate.setdefault(_strip_date(model_id), rates)
+			base = _strip_date(model_id)
+			stamp = "".join(ch for ch in model_id[len(base) :] if ch.isdigit())
+			rank = (not stamp, stamp, model_id)  # undated first, then the newest date
+			if base not in best or rank > best[base]:
+				best[base] = rank
+				nodate[base] = rates
 		compiled[pid] = {"exact": models, "nodate": nodate}
 	return compiled
 
@@ -711,31 +757,38 @@ def load_modelsdev() -> dict | None:
 		return None
 	if _modelsdev_memo["key"] == meta_key and _modelsdev_memo["feed"] is not None:
 		return _modelsdev_memo["feed"]
+	if _modelsdev_memo["failed"] == meta_key:
+		return None
 	try:
 		raw = frappe.db.get_single_value(DOCTYPE, "modelsdev_prices_json")
 		feed = compile_modelsdev(json.loads(raw)) if raw else None
 	except Exception:
 		feed = None
+		_modelsdev_memo["failed"] = meta_key
 	if feed is None:
 		return None
 	_modelsdev_memo.update(key=meta_key, feed=feed)
 	return feed
 
 
-def get_modelsdev_rates(model_name: str, provider, brand=None, extra_names=()):
-	"""USD-per-1M rates for the model from the synced models.dev copy, or None."""
+def get_modelsdev_rates(model_name: str, provider, brand=None, extra_names=(), input_tokens: int | None = None):
+	"""USD-per-1M rates for the model from the synced models.dev copy, or None.
+
+	Base rates, unless ``input_tokens`` is above a stored long-context tier start.
+	"""
 	feed = load_modelsdev()
 	if not feed:
 		return None
 	for name in (model_name, *extra_names):
 		raw = find_modelsdev_rates(feed, name, provider, brand)
 		if raw:
-			return _rates_from_entry({"r": raw})[0]
+			base = {key: value for key, value in raw.items() if key != "t"}
+			return _rates_from_entry({"r": base, "t": raw.get("t")}, input_tokens)[0]
 	return None
 
 
 def _clear_modelsdev_cache():
-	_modelsdev_memo.update(key=None, feed=None)
+	_modelsdev_memo.update(key=None, feed=None, failed=None)
 	try:
 		frappe.cache().delete_key(_MODELSDEV_CACHE_KEY)
 	except Exception:
@@ -790,8 +843,17 @@ def _modelsdev_public_meta() -> dict:
 
 def sync_all_prices() -> dict:
 	"""Sync both feeds (scheduled daily job). One failing feed does not stop the other."""
-	genai = sync_genai_prices()
-	modelsdev = sync_modelsdev_prices()
+	results = {}
+	for key, label, sync in (
+		("genai", "genai-prices", sync_genai_prices),
+		("modelsdev", "models.dev", sync_modelsdev_prices),
+	):
+		try:
+			results[key] = sync()
+		except Exception as exc:
+			frappe.log_error(title=f"{label} sync", message=frappe.get_traceback())
+			results[key] = {"ok": False, "status": f"Failed: {exc!s}"[:140]}
+	genai, modelsdev = results["genai"], results["modelsdev"]
 	return {"ok": genai["ok"] and modelsdev["ok"], "genai": genai, "modelsdev": modelsdev}
 
 
@@ -799,7 +861,9 @@ def sync_all_prices() -> dict:
 def sync_prices_now() -> dict:
 	"""Refresh both price lists immediately (System Manager only).
 
-	The top level keeps the genai-prices fields; ``genai`` and ``modelsdev`` hold each feed's result.
+	The top level keeps the genai-prices fields (``ok`` is the genai-prices result);
+	``combined_ok`` is true only when both feeds synced, and ``genai`` and
+	``modelsdev`` hold each feed's result.
 	"""
 	frappe.only_for("System Manager")
 	result = sync_all_prices()
@@ -808,4 +872,4 @@ def sync_prices_now() -> dict:
 			frappe.msgprint(
 				_("{0} sync failed: {1}").format(label, result[key]["status"]), indicator="red"
 			)
-	return {**result["genai"], "ok": result["ok"], "genai": result["genai"], "modelsdev": result["modelsdev"]}
+	return {**result["genai"], "combined_ok": result["ok"], "genai": result["genai"], "modelsdev": result["modelsdev"]}
