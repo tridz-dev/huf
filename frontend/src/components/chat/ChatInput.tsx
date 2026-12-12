@@ -24,6 +24,7 @@ import { useRunStop } from './composer/useRunStop';
 import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
+import { FailedRecordingBanner } from './composer/FailedRecordingBanner';
 import { clearDraft, draftKey, loadDraft, saveDraft } from './composer/draftStore';
 import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/inputGuards';
 import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
@@ -132,6 +133,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
     // control off). `text` is the message to send again on Retry.
     const [desktopFailure, setDesktopFailure] = useState<{ error: DesktopRunError; text: string } | null>(null);
+    // Recording whose transcription failed: kept so the same take can be retried or discarded.
+    const [failedRecording, setFailedRecording] = useState<Blob | null>(null);
     const [desktopBannerBusy, setDesktopBannerBusy] = useState(false);
     const [desktopBannerNote, setDesktopBannerNote] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -869,6 +872,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         onLoadingTypeChange?.('transcribing');
 
         const failTranscription = (title: string, description: string): never => {
+            setFailedRecording(blob);
             setMessages((prev) => prev.filter((m) => m.key !== assistantMessageId));
             onStatusChange('error');
             onLoadingTypeChange?.('default');
@@ -907,6 +911,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             );
         }
 
+        setFailedRecording(null);
         isAudioRecordingFlowRef.current = true;
         setMessages((prev) => {
             const idx = prev.findIndex((m) => m.key === assistantMessageId);
@@ -1001,6 +1006,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             throw agentErr;
         }
     }, [agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, persistOffForCreated]);
+
+    const handleRetryRecording = useCallback(() => {
+        if (failedRecording) void handleAudioRecorded(failedRecording).catch(() => undefined);
+    }, [failedRecording, handleAudioRecorded]);
 
     const handleTranscriptionChange = useCallback((text: string) => {
         if (isAudioRecordingFlowRef.current) {
@@ -1297,6 +1306,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         setDesktopFailure(null);
                         setDesktopBannerNote(null);
                     }}
+                />
+            )}
+            {failedRecording && (
+                <FailedRecordingBanner
+                    busy={isSubmitting}
+                    onRetry={handleRetryRecording}
+                    onDiscard={() => setFailedRecording(null)}
                 />
             )}
             <form ref={formRef} onSubmit={handleSubmit}>

@@ -205,4 +205,30 @@ test.describe('T-304 composer fixes', () => {
     await gotoApp(page, newChat(QUEUE_AGENT));
     await expect(composer(page)).toHaveValue('');
   });
+
+  test('V3-12: a failed transcription keeps the recording with Retry and Discard', async ({ page }) => {
+    await page.addInitScript(() => {
+      // Tiny silent stream so the recorder has something to record without a real microphone.
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext();
+        return ctx.createMediaStreamDestination().stream;
+      };
+    });
+    let calls = 0;
+    await page.route('**/upload_audio_and_transcribe_web**', (route) => {
+      calls += 1;
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ exc_type: 'ValidationError', _server_messages: '[]' }) });
+    });
+    await gotoApp(page, newChat(QUEUE_AGENT)); // voice_enabled=1
+    await page.getByTitle(/Record audio and transcribe/).click();
+    await page.waitForTimeout(800);
+    await page.getByTitle(/Stop recording|Record audio and transcribe/).first().click();
+    const banner = page.getByTestId('failed-recording-banner');
+    await expect(banner).toBeVisible({ timeout: 15_000 });
+    await banner.getByRole('button', { name: 'Retry' }).click();
+    await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Discard' }).click();
+    await expect(banner).toHaveCount(0);
+  });
 });
