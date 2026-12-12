@@ -419,7 +419,7 @@ def _host_for_new_conversation(execution_host, desktop_executor_id, desktop_leas
     return host_from_desktop_request(desktop_executor_id, desktop_lease_secret)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_conversation(
     agent: str,
     channel: str = "Chat",
@@ -503,7 +503,7 @@ def set_conversation_model_override(conversation: str, model_override: str | Non
     }
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def set_conversation_tools_enabled(conversation: str, enabled=1):
     """Turn tools on or off for one conversation (owner or System Manager only).
 
