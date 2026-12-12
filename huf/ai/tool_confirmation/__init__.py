@@ -205,6 +205,9 @@ def park(
 
 	args = flow_publish.bind_request(tool_name, canonical_args(args))  # may raise PublishRequestRejected
 	summary = build_summary(tool_name, args, user)  # may raise SummaryUnresolved: nothing is stored
+	# A Try-panel draft test keeps no inbox row: the card carries a one-shot grant, and a stored pending row
+	# beside it would let the same call run twice (grant, then Approve in the inbox).
+	is_draft = bool(agent_run_id) and frappe.db.get_value("Agent Run", agent_run_id, "run_kind") == "draft_test"
 	doc = frappe.get_doc(
 		{
 			"doctype": DOCTYPE,
@@ -221,7 +224,11 @@ def park(
 			"redacted_args": json.dumps(_redact(args), default=str),
 			"raw_args": json.dumps(args, default=str),
 		}
-	).insert(ignore_permissions=True)
+	)
+	if is_draft:
+		doc.name = f"draft-{doc.args_hash[:12]}"
+		return _serialize(doc)
+	doc.insert(ignore_permissions=True)
 	_publish("approval-requested", doc, agent_run_id)
 	return _serialize(doc)
 
