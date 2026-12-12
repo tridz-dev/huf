@@ -101,7 +101,7 @@ export function ChatShellFrame({
         </div>
       )}
 
-      <main id="chat-main-content" tabIndex={-1} className="flex-1 min-w-0 min-h-0 h-full relative outline-none">
+      <div id="chat-main-content" tabIndex={-1} className="flex-1 min-w-0 min-h-0 h-full relative outline-none">
         {/* Uncontrolled callers (the Projects/Artifacts/Scheduled placeholder
             pages) render no header of their own, so there is no "first item
             in the 40px header row" to host the expand control per spec 28.5.
@@ -122,7 +122,7 @@ export function ChatShellFrame({
         )}
 
         {children}
-      </main>
+      </div>
 
       {rightPane}
     </section>
