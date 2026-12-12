@@ -32,7 +32,7 @@ Fields: ai_model, field, active_source, active_rate, other_source, other_rate, d
 
 ### 2.4 Job
 
-`huf/ai/price_check.py` exposes `run_price_check()`; it runs after `sync_all_prices` inside try/except (a failure is logged and never breaks price sync).
+`huf/ai/price_sync/price_check.py` exposes `run_price_check()`; it runs after `sync_all_prices` inside try/except (a failure is logged and never breaks price sync).
 
 - Existing row still flagged: update last_seen and rates; keep status (Acknowledged stays Acknowledged).
 - No longer flagged: set Resolved, resolved_on.
@@ -99,7 +99,7 @@ Aggregate views derive the kind from the snapshots of the underlying runs via th
 
 ## 7. Frozen API for frontend
 
-Whitelisted methods in `huf/ai/price_check.py`; all System Manager only. Keys are fixed; adding keys is allowed, renaming or removing is not.
+Whitelisted methods in `huf/ai/price_sync/price_check.py`; all System Manager only. Keys are fixed; adding keys is allowed, renaming or removing is not.
 
 - `list_discrepancies(status=None, ai_model=None, include_resolved=0, limit=100, start=0)` (GET). Newest `last_seen` first; resolved rows hidden unless `status="Resolved"` or `include_resolved=1`; `limit` max 500. Returns a list of rows with exactly these fields:
   `name, ai_model, field, active_source, active_rate, other_source, other_rate, diff_pct, first_seen, last_seen, status, resolved_on, acknowledged_by, active_zero`.

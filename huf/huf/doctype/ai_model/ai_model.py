@@ -214,7 +214,7 @@ def get_effective_pricing(model_name: str) -> dict:
 
 	discount_rule = None
 	try:
-		from huf.ai import discounts
+		from huf.ai.cost_calculator import discounts
 
 		discount_rule = discounts.resolve_discount(provider, model_name)
 	except Exception:

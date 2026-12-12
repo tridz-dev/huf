@@ -21,7 +21,7 @@ _stub_env.install()
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 from huf.ai import cost_calculator as cc  # noqa: E402
-from huf.ai import discounts  # noqa: E402
+from huf.ai.cost_calculator import discounts  # noqa: E402
 from huf.ai.tests.test_cost_calculator_sources import custom, fake_litellm  # noqa: E402
 
 META = {"price_source": "Automatic", "provider": "OpenAI", "brand": "openai"}

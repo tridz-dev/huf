@@ -18,7 +18,7 @@ _stub_env.install()
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from huf.ai import price_check as pc  # noqa: E402
+from huf.ai.price_sync import price_check as pc  # noqa: E402
 
 import types  # noqa: E402
 

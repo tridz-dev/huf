@@ -142,7 +142,7 @@ def _apply_discount(
     provider = meta.get("provider") if isinstance(meta, dict) else None
     if not isinstance(provider, str):
         return
-    from huf.ai import discounts
+    from huf.ai.cost_calculator import discounts
 
     rule = discounts.resolve_discount(
         provider, model_name, priced_on or datetime.now(timezone.utc).date()

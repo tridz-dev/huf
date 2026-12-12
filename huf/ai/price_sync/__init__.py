@@ -412,7 +412,7 @@ def sync_all_prices() -> dict:
 			results[key] = {"ok": False, "status": f"Failed: {exc!s}"[:140]}
 	genai, modelsdev = results["genai"], results["modelsdev"]
 	try:
-		from huf.ai import price_check
+		from huf.ai.price_sync import price_check
 
 		price_check.run_price_check()
 	except Exception:

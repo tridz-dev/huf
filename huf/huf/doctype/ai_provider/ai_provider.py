@@ -47,7 +47,7 @@ class AIProvider(Document):
 				)
 
 	def on_update(self):
-		from huf.ai.discounts import invalidate_provider_discount
+		from huf.ai.cost_calculator.discounts import invalidate_provider_discount
 
 		invalidate_provider_discount(self.name)
 		# get_model_price_meta caches each model's provider brand.

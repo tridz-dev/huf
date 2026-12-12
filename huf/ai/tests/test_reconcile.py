@@ -214,7 +214,7 @@ class TestFrozenPayload(unittest.TestCase):
 		)
 
 	def test_list_discrepancies_fields(self):
-		from huf.ai import price_check
+		from huf.ai.price_sync import price_check
 
 		self.assertEqual(
 			price_check._LIST_FIELDS,
