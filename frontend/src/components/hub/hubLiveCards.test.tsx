@@ -100,14 +100,14 @@ describe('Hub home live run of a draft copy', () => {
 
 describe('Hub home approval card resolves live', () => {
 	const serialized = (state: string) => ({ ...request, state, conversation: 'C1' });
-	it('goes from Sending to the resolved state on the approval-resolved event and refreshes saved messages', async () => {
+	it('goes from Running to the resolved state on the approval-resolved event and refreshes saved messages', async () => {
 		const reload = vi.fn().mockResolvedValue(undefined);
 		render(<Harness reload={reload} />);
 		send(plain('t1', request));
 		send({ type: 'approval-requested', conversation_id: 'C1', confirmation: serialized('pending') });
 		expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
 		send({ type: 'approval-resolved', conversation_id: 'C1', confirmation: serialized('approved') });
-		expect(screen.getByTestId('confirmation-state').textContent).toBe('Sending…');
+		expect(screen.getByTestId('confirmation-state').textContent).toBe('Running…');
 		send({ type: 'approval-resolved', conversation_id: 'C1', confirmation: serialized('executed') });
 		expect(screen.getByTestId('confirmation-state').textContent).toBe('Approved and sent');
 		expect(reload).toHaveBeenCalledWith('C1');

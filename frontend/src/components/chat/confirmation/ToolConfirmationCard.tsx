@@ -27,7 +27,7 @@ function formatCountdown(ms: number): string {
 }
 
 const STATE_LABEL: Record<string, string> = {
-	approved: 'Sending…',
+	approved: 'Running…',
 	executed: 'Approved and sent',
 	denied: 'Denied',
 	expired: 'Expired',
