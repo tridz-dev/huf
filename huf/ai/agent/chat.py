@@ -16,6 +16,7 @@ from huf.ai import sdk_tools
 from huf.ai.agent.access import assert_agent_access
 from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, run_agent_sync
 from huf.ai.conversation_manager import ConversationManager
+from huf.permissions import can_read_file
 
 
 @frappe.whitelist()
@@ -797,6 +798,7 @@ def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, mode
         frappe.throw(_("agent is required"))
 
     agent_doc = frappe.get_doc("Agent", agent)
+    assert_agent_access(agent_doc, user=frappe.session.user)
 
     if not agent_doc.get("allow_file_upload"):
         return None, {"success": False, "error": _("File uploads are disabled for this agent.")}
@@ -882,7 +884,7 @@ def upload_file_attachment_web(filename: str, b64data: str, agent: str, model_ov
     except (ValueError, binascii.Error):
         frappe.throw(_("Invalid base64 data"))
 
-    _, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
+    _validated_agent, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
     if error:
         return error
 
@@ -918,7 +920,7 @@ def _load_staged_chat_file(file_id: str, agent: str):
 
     file_doc = frappe.get_doc("File", file_id)
 
-    if file_doc.owner != frappe.session.user:
+    if file_doc.owner != frappe.session.user or not can_read_file(file_doc):
         frappe.throw(_("You do not have permission to use this file."), frappe.PermissionError)
 
     if file_doc.attached_to_doctype == "Agent" and file_doc.attached_to_name != agent:
@@ -944,6 +946,17 @@ def prepare_message_with_file_web(
     if not file_id and (not b64data or not filename):
         frappe.throw(_("Either file_id or filename and file data are required"))
 
+    if not agent:
+        frappe.throw(_("agent is required"))
+
+    # Every path (staged file or inline bytes) needs access to the agent and an
+    # agent that accepts uploads; the inline path re-checks this in
+    # _validate_web_file_upload, the staged path would otherwise skip it.
+    agent_doc = frappe.get_doc("Agent", agent)
+    assert_agent_access(agent_doc, user=frappe.session.user)
+    if file_id and not agent_doc.get("allow_file_upload"):
+        return {"success": False, "error": _("File uploads are disabled for this agent.")}
+
     file_bytes = None
     if not file_id:
         if "," in b64data:
@@ -953,7 +966,7 @@ def prepare_message_with_file_web(
         except (ValueError, binascii.Error):
             frappe.throw(_("Invalid base64 data"))
 
-        _, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
+        _validated_agent, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
         if error:
             return error
 

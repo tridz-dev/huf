@@ -80,6 +80,15 @@ def _file_hash(file_path: str, algorithm: str = "sha256") -> str:
     return h.hexdigest()
 
 
+def _require_file_read(file_doc):
+    """Return ``file_doc`` only if the current user may read it (private files of other users are refused)."""
+    from huf.permissions import can_read_file
+
+    if not can_read_file(file_doc):
+        raise frappe.PermissionError(f"Not permitted to read File {file_doc.name}")
+    return file_doc
+
+
 def _resolve_file_doc(file_id: str | None = None, file_url: str | None = None):
     """
     Resolve a Frappe File document robustly.
@@ -95,17 +104,17 @@ def _resolve_file_doc(file_id: str | None = None, file_url: str | None = None):
 
     if file_id:
         try:
-            return frappe.get_doc("File", file_id)
+            return _require_file_read(frappe.get_doc("File", file_id))
         except frappe.DoesNotExistError:
             raise ValueError(f"File document '{file_id}' not found")
-        except (frappe.DoesNotExistError, frappe.DataError) as e:
+        except frappe.DataError as e:
             raise ValueError(f"Error loading File '{file_id}': {e}")
 
     if file_url:
         # Direct lookup by URL (handles both public and private paths)
         file_name = frappe.db.get_value("File", {"file_url": file_url}, "name")
         if file_name:
-            return frappe.get_doc("File", file_name)
+            return _require_file_read(frappe.get_doc("File", file_name))
 
         # Derive a file_name from the URL and look up the newest matching record.
         # Using order_by creation desc avoids returning stale uploads that share a name.
@@ -118,7 +127,7 @@ def _resolve_file_doc(file_id: str | None = None, file_url: str | None = None):
                 order_by="creation desc",
             )
             if file_name:
-                return frappe.get_doc("File", file_name)
+                return _require_file_read(frappe.get_doc("File", file_name))
 
         raise ValueError(f"Could not resolve File for URL '{file_url}'")
 
