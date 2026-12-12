@@ -43,6 +43,8 @@ def _manager(conversation_id="C1"):
 	m.tools = []
 	m.tool_sources = {}
 	m.tool_setup_warnings = []
+	m.agent_run_id = None
+	m.request_text = ""
 	return m
 
 
