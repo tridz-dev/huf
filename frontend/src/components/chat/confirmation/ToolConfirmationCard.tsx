@@ -14,6 +14,7 @@ import {
 	decideConfirmation,
 	parseExpiresAt,
 	confirmationErrorMessage,
+	fetchConfirmation,
 	getConfirmationErrorCode,
 	type ToolConfirmation,
 } from '@/services/toolConfirmation/toolConfirmationApi';
@@ -51,13 +52,14 @@ export interface ToolConfirmationCardProps {
 export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now = Date.now }: ToolConfirmationCardProps) {
 	const [busy, setBusy] = useState(false);
 	const [decideError, setDecideError] = useState<string | null>(null);
+	const [lockedMessage, setLockedMessage] = useState<string | null>(null);
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const [tick, setTick] = useState(() => now());
 	const expiry = parseExpiresAt(confirmation.expires_at);
 	const isPending = confirmation.state === 'pending';
 	const locallyExpired = isPending && expiry !== null && tick >= expiry;
 	const state = locallyExpired ? 'expired' : confirmation.state;
-	const actionable = state === 'pending' && !busy;
+	const actionable = state === 'pending' && !busy && !lockedMessage;
 
 	// A card that needs a decision must not sit below the assistant prose: bring it into view when it appears.
 	useEffect(() => {
@@ -92,7 +94,16 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 			// card must not claim approved/denied and stays actionable so the user can retry.
 			if (code === 'expired') onUpdated?.({ ...confirmation, state: 'expired' });
 			else if (code === 'execution_failed') onUpdated?.({ ...confirmation, state: 'failed' });
-			else setDecideError(text);
+			else if (code === 'already_decided' || code === 'not_found' || code === 'args_changed' || code === 'role_denied') {
+				// Final on the server: show its real state, or lock the card if that cannot be read.
+				try {
+					const real = await fetchConfirmation(confirmation.id, confirmation);
+					if (real.state === 'pending') setLockedMessage(text);
+					else onUpdated?.(real);
+				} catch {
+					setLockedMessage(code === 'already_decided' ? 'Someone already answered this.' : 'This request is gone. Ask the agent again.');
+				}
+			} else setDecideError(text);
 		} finally {
 			setBusy(false);
 		}
@@ -134,6 +145,9 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 					<ConfirmationAction disabled={!actionable} onClick={() => decide(true)}>Approve</ConfirmationAction>
 				</ConfirmationActions>
 			</ConfirmationRequest>
+			{lockedMessage && state === 'pending' && (
+				<p role="alert" data-testid="confirmation-locked" className="px-4 pb-3 text-micro text-destructive">{lockedMessage}</p>
+			)}
 			{decideError && state === 'pending' && (
 				<p role="alert" data-testid="confirmation-decide-error" className="px-4 pb-3 text-micro text-destructive">{decideError}</p>
 			)}
