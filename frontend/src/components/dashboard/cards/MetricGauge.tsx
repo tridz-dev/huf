@@ -75,11 +75,11 @@ export function MetricGauge({
         {note && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="ml-2 font-mono text-[11px] text-warning cursor-help">{note}</span>
+              <span className="ml-2 font-mono text-meta text-warning cursor-help">{note}</span>
             </TooltipTrigger>
             {noteInfo && (
               <TooltipContent>
-                <p className="max-w-xs font-mono text-[11px]">{noteInfo}</p>
+                <p className="max-w-xs font-mono text-meta">{noteInfo}</p>
               </TooltipContent>
             )}
           </Tooltip>

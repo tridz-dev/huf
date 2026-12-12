@@ -1,4 +1,4 @@
-import { formatCost } from '@/lib/costLabels';
+import { formatCost } from '@/lib/cost/costLabels';
 import { DefinitionRow } from '@/components/executions/RunDetailParts';
 import type { DecisionTotals } from '@/services/decision/decisionApi';
 

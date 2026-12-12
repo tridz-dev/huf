@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { unpricedNoteProps } from '@/lib/costLabels';
+import { unpricedNoteProps } from '@/lib/cost/costLabels';
 import { EmptyStat, GaugeRow, MetricGauge } from '@/components/dashboard';
 import { getExecutionAnalytics } from '@/services/executionAnalyticsApi';
 import type { ExecutionAnalyticsResponse } from '@/types/executionAnalytics.types';

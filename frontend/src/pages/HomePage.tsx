@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { unpricedNoteProps } from '@/lib/costLabels';
+import { unpricedNoteProps } from '@/lib/cost/costLabels';
 import { ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { PageFrame } from '../layouts/PageFrame';

@@ -21,6 +21,7 @@ _stub_env.install()
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 from huf.ai import cost_calculator as cc  # noqa: E402
+from huf.ai.cost_calculator import lookup as cc_lookup  # noqa: E402
 from huf.ai import price_sync  # noqa: E402
 from huf.ai.tests.test_cost_calculator_sources import KNOWN, fake_litellm  # noqa: E402
 
@@ -415,7 +416,7 @@ class TestPriceMeta(unittest.TestCase):
 		fake = MagicMock()
 		fake.cache.return_value.get_value.return_value = None
 		fake.db.get_value.side_effect = [row, "openai"]
-		with patch.object(cc, "frappe", fake):
+		with patch.object(cc_lookup, "frappe", fake):
 			return cc.get_model_price_meta("m")
 
 	def test_legacy_flag_means_custom(self):

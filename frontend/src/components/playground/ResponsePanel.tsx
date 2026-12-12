@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react';
-import { formatCost as formatCostLabel } from '@/lib/costLabels';
+import { formatCost as formatCostLabel } from '@/lib/cost/costLabels';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/dashboard';
 import { cn } from '@/lib/utils';

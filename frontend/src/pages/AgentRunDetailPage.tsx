@@ -27,7 +27,7 @@ import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
 import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
-import { CostBreakdown, parsePricingSnapshot } from '@/components/executions/CostBreakdown';
+import { RunCostBreakdown } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 import { linkRoutes } from '@/lib/link-routes';
 interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
@@ -403,9 +403,7 @@ function AgentRunDetailPage() {
               <DecisionCostRows run={run} />
             </DefinitionColumn>
           </div>
-          <div className="mt-4">
-            <CostBreakdown snapshot={parsePricingSnapshot(run.pricing_snapshot)} model={run.model} />
-          </div>
+          <RunCostBreakdown run={run} />
         </div>
 
         {runKnowledge && hasKnowledge(runKnowledge) && <RunKnowledgeCard knowledge={runKnowledge} />}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { UNPRICED_RUNS_HINT, unpricedNoteProps } from '@/lib/costLabels';
+import { UNPRICED_RUNS_HINT, unpricedNoteProps } from '@/lib/cost/costLabels';
 import { useNavigate } from 'react-router-dom';
 import { Activity, ArrowUpDown } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';

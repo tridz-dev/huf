@@ -1,7 +1,4 @@
-import { Badge } from '@/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { formatCost, getCostSourceInfo } from '@/lib/costLabels';
-import { parsePricingSnapshot } from './CostBreakdown';
+import { RunCostRows, type RunCostFields } from './RunCostSection';
 import { DefinitionRow } from './RunDetailParts';
 
 /** Run fields that describe subscription-backed runs. */
@@ -13,14 +10,10 @@ export interface SubscriptionRunFields {
 }
 
 interface RunUsageRowsProps {
-  run: SubscriptionRunFields & {
+  run: SubscriptionRunFields & RunCostFields & {
     input_tokens?: number | null;
     output_tokens?: number | null;
     cached_tokens?: number | null;
-    cost?: number | null;
-    cost_source?: string | null;
-    cost_calculation_status?: string | null;
-    pricing_snapshot?: string | null;
   };
 }
 
@@ -43,41 +36,8 @@ export function RunUsageRows({ run }: RunUsageRowsProps) {
           <DefinitionRow label="Metered cost" value="Not available" />
         </>
       ) : (
-        <DefinitionRow
-          label="Cost"
-          value={
-            typeof run.cost === 'number' || run.cost_source
-              ? formatCost(run.cost, run.cost_source, run.cost_calculation_status)
-              : 'Not available'
-          }
-        />
+        <RunCostRows run={run} />
       )}
-      <DefinitionRow label="Cost source" value={<CostSourceValue run={run} />} />
     </>
-  );
-}
-
-function CostSourceValue({ run }: { run: RunUsageRowsProps['run'] }) {
-  if (!run.cost_source) return <>Not available</>;
-  if (!run.pricing_snapshot && run.cost_source === 'provider_reported') {
-    // Runs recorded before cost sources were tracked were all labelled
-    // provider_reported; don't present that as a billed amount.
-    return <span className="text-steel">Not recorded (older run)</span>;
-  }
-  const info = getCostSourceInfo(
-    run.cost_source,
-    parsePricingSnapshot(run.pricing_snapshot)?.pricing_version,
-  );
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span>
-            <Badge variant={info.variant}>{info.label}</Badge>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>{info.description}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
   );
 }

@@ -61,10 +61,10 @@ function RatesGrid({ rates, muted }: { rates: EffectivePricingRates; muted?: boo
     ['Cache write', fmt(rates.cache_write, 'Input rate')],
   ];
   return (
-    <dl className={`grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4 font-mono text-[12px] ${muted ? 'text-steel-soft' : 'text-ink'}`}>
+    <dl className={`grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4 font-mono text-micro ${muted ? 'text-steel-soft' : 'text-ink'}`}>
       {cells.map(([label, value]) => (
         <div key={label}>
-          <dt className="whitespace-nowrap text-[10px] uppercase tracking-wide text-steel-soft">{label}</dt>
+          <dt className="whitespace-nowrap text-eyebrow uppercase text-steel-soft">{label}</dt>
           <dd className="whitespace-nowrap tabular-nums">{value}</dd>
         </div>
       ))}
@@ -95,7 +95,7 @@ function SourceCard({
         {active && <Badge variant="pill-info">In use</Badge>}
       </div>
       {rates ? <RatesGrid rates={rates} muted={!active} /> : <p className="text-xs text-steel-soft">{emptyText}</p>}
-      {rates && note && <p className="text-[11px] text-steel-soft">{note}</p>}
+      {rates && note && <p className="text-meta text-steel-soft">{note}</p>}
     </div>
   );
 }
