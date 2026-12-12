@@ -22,6 +22,7 @@ import {
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group';
 import {
   Select,
   SelectContent,
@@ -35,6 +36,7 @@ import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../co
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import {
   getModels,
+  getEffectivePricing,
   getModel,
   updateModel,
   createModel,
@@ -112,6 +114,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [configureModalOpen, setConfigureModalOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState<AIModel | null>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [litellmVersion, setLitellmVersion] = useState<string | null>(null);
   const [loadingModel, setLoadingModel] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<ModelFormData>(emptyFormData);
@@ -166,6 +169,27 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     debounceMs: 300,
     autoLoad: true,
   });
+
+  const editedModelName = isEditing ? selectedModel?.name : undefined;
+  useEffect(() => {
+    if (!editedModelName) {
+      setLitellmVersion(null);
+      return;
+    }
+    let cancelled = false;
+    getEffectivePricing(editedModelName)
+      .then((result) => {
+        if (!cancelled) {
+          setLitellmVersion(result?.litellm_version ? String(result.litellm_version).replace(/^v/, '') : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLitellmVersion(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editedModelName]);
 
   useEffect(() => {
     getProviders().then((data) => {
@@ -558,20 +582,35 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                 {isEditing && selectedModel && (
                   <EffectivePricePanel modelName={selectedModel.name} />
                 )}
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label htmlFor="use_custom_pricing">Enable custom pricing</Label>
-                    <p className="text-xs text-steel-soft">
-                      Use your own prices (USD per 1M tokens) instead of LiteLLM&apos;s list, e.g. for negotiated rates or models LiteLLM doesn&apos;t know. Prices only apply while this is on. An amount billed by the provider still takes priority.
-                    </p>
-                  </div>
-                  <Switch
-                    id="use_custom_pricing"
-                    checked={formData.use_custom_pricing}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, use_custom_pricing: checked })
+                <div className="space-y-2">
+                  <Label id="price_source_label">Price source</Label>
+                  <RadioGroup
+                    aria-labelledby="price_source_label"
+                    value={formData.use_custom_pricing ? 'custom' : 'automatic'}
+                    onValueChange={(value) =>
+                      setFormData({ ...formData, use_custom_pricing: value === 'custom' })
                     }
-                  />
+                  >
+                    <div className="flex items-start gap-3">
+                      <RadioGroupItem value="automatic" id="price_source_automatic" className="mt-0.5" />
+                      <div className="space-y-0.5">
+                        <Label htmlFor="price_source_automatic">Automatic</Label>
+                        <p className="text-xs text-steel-soft">
+                          Amount billed by the provider when reported, otherwise LiteLLM&apos;s bundled price list
+                          {litellmVersion ? ` (v${litellmVersion})` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <RadioGroupItem value="custom" id="price_source_custom" className="mt-0.5" />
+                      <div className="space-y-0.5">
+                        <Label htmlFor="price_source_custom">Custom prices</Label>
+                        <p className="text-xs text-steel-soft">
+                          Use the prices below (USD per 1M tokens), e.g. for negotiated rates or models LiteLLM doesn&apos;t know. An amount billed by the provider still takes priority.
+                        </p>
+                      </div>
+                    </div>
+                  </RadioGroup>
                 </div>
 
                 {formData.use_custom_pricing && (

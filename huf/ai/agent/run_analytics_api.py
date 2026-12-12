@@ -74,19 +74,17 @@ def _query_rollups(granularity: str, start, end) -> list[dict]:
     )
 
 
-def _count_unpriced_runs(start, end, dimension: str, entity: str | None) -> int:
-    """Count runs in the window whose cost could not be determined.
+def _unpriced_runs_query(select_columns, start, end):
+    """Base query over runs in the window whose cost could not be determined.
 
     An unpriced run is stored with cost 0 but is not free: its cost_source is
     "unknown" or its cost_calculation_status is "unavailable"/"failed". Read
     live from Agent Run (the rollup table does not carry this).
     """
-    from frappe.query_builder.functions import Count
-
     run = frappe.qb.DocType("Agent Run")
     query = (
         frappe.qb.from_(run)
-        .select(Count(run.name))
+        .select(*select_columns(run))
         .where(run.status.isin(list(TERMINAL_STATUSES)))
         .where(run.start_time >= start)
         .where(run.start_time <= end)
@@ -99,6 +97,14 @@ def _count_unpriced_runs(start, end, dimension: str, entity: str | None) -> int:
             | run.cost_calculation_status.isin(["unavailable", "failed"])
         )
     )
+    return run, query
+
+
+def _count_unpriced_runs(start, end, dimension: str, entity: str | None) -> int:
+    """Count unpriced runs in the window (optionally for one dimension entity)."""
+    from frappe.query_builder.functions import Count
+
+    run, query = _unpriced_runs_query(lambda r: [Count(r.name)], start, end)
     if entity:
         query = query.where(run[dimension] == entity)
     try:
@@ -107,6 +113,37 @@ def _count_unpriced_runs(start, end, dimension: str, entity: str | None) -> int:
     except Exception:
         frappe.log_error(title="Huf analytics: unpriced run count failed")
         return 0
+
+
+def _count_unpriced_runs_by_dimension(start, end, dimension: str) -> dict | None:
+    """Unpriced run counts keyed by dimension value, from one grouped query.
+
+    Empty dimension values are keyed "Unknown" to match the breakdown rows.
+    Returns None on failure so callers can leave the per-row key off.
+    """
+    from frappe.query_builder.functions import Count
+
+    run, query = _unpriced_runs_query(lambda r: [r[dimension], Count(r.name)], start, end)
+    try:
+        counts: dict = {}
+        for value, count in query.groupby(run[dimension]).run():
+            key = value or "Unknown"
+            counts[key] = counts.get(key, 0) + int(count or 0)
+        return counts
+    except Exception:
+        frappe.log_error(title="Huf analytics: per-dimension unpriced run count failed")
+        return None
+
+
+def _attach_unpriced_runs(breakdowns, start, end, dimension: str) -> None:
+    """Add `unpriced_runs` to each breakdown row (skipped entirely on error)."""
+    if not breakdowns:
+        return
+    counts = _count_unpriced_runs_by_dimension(start, end, dimension)
+    if counts is None:
+        return
+    for breakdown in breakdowns:
+        breakdown["unpriced_runs"] = counts.get(breakdown.get("dimension"), 0)
 
 
 def _add_derived_rates(row: dict) -> None:
@@ -264,6 +301,7 @@ def get_execution_analytics(
         _add_derived_rates(bucket)
     for breakdown in breakdown_by_dimension.values():
         _add_derived_rates(breakdown)
+    _attach_unpriced_runs(list(breakdown_by_dimension.values()), start, end, dimension)
     breakdowns_total_count = len(breakdown_by_dimension)
     return {
         "summary": summary,
