@@ -596,7 +596,7 @@ describe('mergeConversationItemsIntoMessages with a live tool bubble', () => {
 
 describe('mergeConversationItemsIntoMessages: approval follow-up order and ids', () => {
   const liveTool = (id: string, parameters: Record<string, unknown> = { name: 'A' }) =>
-    ({ tool_call_id: id, name: 'frappe_create_doc', description: 'x', status: 'output-available' as const, parameters });
+    ({ tool_call_id: id, name: 'frappe_create_doc', description: 'x', status: 'output-available' as const, parameters, result: undefined, error: undefined });
   const stored = (id: string, tc: string, args: string) =>
     ({ id, conversation: 'C', content: 'res', isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: 'frappe_create_doc', toolCallId: tc, toolArgs: args, toolStatus: 'Completed' }) as unknown as ChatMessage;
 
