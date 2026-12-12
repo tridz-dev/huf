@@ -50,6 +50,7 @@ export interface ToolConfirmationCardProps {
 
 export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now = Date.now }: ToolConfirmationCardProps) {
 	const [busy, setBusy] = useState(false);
+	const [decideError, setDecideError] = useState<string | null>(null);
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const [tick, setTick] = useState(() => now());
 	const expiry = parseExpiresAt(confirmation.expires_at);
@@ -76,6 +77,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 	const decide = async (approve: boolean) => {
 		if (!actionable) return;
 		setBusy(true);
+		setDecideError(null);
 		try {
 			const { confirmation: updated } = await decideConfirmation(confirmation.id, approve);
 			onUpdated?.(updated);
@@ -84,13 +86,13 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 			else toast.success(approve ? 'Approved.' : 'Denied.');
 		} catch (error) {
 			const code = getConfirmationErrorCode(error);
-			toast.error(confirmationErrorMessage(error));
-			// The request is no longer pending server-side: lock the card.
+			const text = confirmationErrorMessage(error);
+			toast.error(text);
+			// Only a server-confirmed outcome changes the card; any other failure never recorded a decision, so the
+			// card must not claim approved/denied and stays actionable so the user can retry.
 			if (code === 'expired') onUpdated?.({ ...confirmation, state: 'expired' });
-			else if (code === 'already_decided') onUpdated?.({ ...confirmation, state: 'approved' });
-			else if (code === 'args_changed' || code === 'role_denied' || code === 'not_found') {
-				onUpdated?.({ ...confirmation, state: 'denied' });
-			} else if (code === 'execution_failed') onUpdated?.({ ...confirmation, state: 'failed' });
+			else if (code === 'execution_failed') onUpdated?.({ ...confirmation, state: 'failed' });
+			else setDecideError(text);
 		} finally {
 			setBusy(false);
 		}
@@ -132,6 +134,9 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 					<ConfirmationAction disabled={!actionable} onClick={() => decide(true)}>Approve</ConfirmationAction>
 				</ConfirmationActions>
 			</ConfirmationRequest>
+			{decideError && state === 'pending' && (
+				<p role="alert" data-testid="confirmation-decide-error" className="px-4 pb-3 text-micro text-destructive">{decideError}</p>
+			)}
 			<ConfirmationAccepted><span className="sr-only">Approved</span></ConfirmationAccepted>
 			<ConfirmationRejected><span className="sr-only">Not approved</span></ConfirmationRejected>
 		</Confirmation>

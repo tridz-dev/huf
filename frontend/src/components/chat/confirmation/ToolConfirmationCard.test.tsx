@@ -104,6 +104,38 @@ describe('ToolConfirmationCard', () => {
 	});
 });
 
+describe('a failed decide request', () => {
+	it.each([
+		['confirmation_args_changed'],
+		['confirmation_role_denied'],
+		['confirmation_not_found'],
+		['confirmation_already_decided'],
+	])('%s does not mark the card decided and keeps it retryable', async (code) => {
+		const user = userEvent.setup();
+		const onUpdated = vi.fn();
+		vi.mocked(call.post).mockRejectedValue({ exc_type: 'ValidationError', message: `${code}: nope` });
+		render(<ToolConfirmationCard confirmation={pending} now={() => T0} onUpdated={onUpdated} />);
+		await user.click(screen.getByRole('button', { name: 'Deny' }));
+		await waitFor(() => expect(screen.getByTestId('confirmation-decide-error')).toBeTruthy());
+		expect(onUpdated).not.toHaveBeenCalled();
+		expect(screen.getByTestId('tool-confirmation-card').getAttribute('data-state')).toBe('pending');
+		expect((screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(false);
+		vi.mocked(call.post).mockResolvedValue({ message: { confirmation: { ...pending, state: 'denied' }, result: null } });
+		await user.click(screen.getByRole('button', { name: 'Deny' }));
+		await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ state: 'denied' })));
+		expect(screen.queryByTestId('confirmation-decide-error')).toBeNull();
+	});
+
+	it('a network failure shows an error and keeps the card pending', async () => {
+		const user = userEvent.setup();
+		vi.mocked(call.post).mockRejectedValue(new Error('Failed to fetch'));
+		render(<ToolConfirmationCard confirmation={pending} now={() => T0} />);
+		await user.click(screen.getByRole('button', { name: 'Approve' }));
+		await waitFor(() => expect(screen.getByTestId('confirmation-decide-error').textContent).toContain('Could not record'));
+		expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false);
+	});
+});
+
 describe('expiry parsing and sending state', () => {
 	it('parses ISO with offset as an absolute instant', () => {
 		expect(parseExpiresAt('2026-11-17T10:15:00+00:00')).toBe(Date.UTC(2026, 10, 17, 10, 15));
