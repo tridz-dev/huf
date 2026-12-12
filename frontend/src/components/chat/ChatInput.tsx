@@ -21,6 +21,7 @@ import { cacheAgentNameForChat } from './useChatAgentIdentity';
 import { useVoiceCall } from '@/hooks/useVoiceCall';
 import { VoiceCallOverlay } from './VoiceCallOverlay';
 import { useRunStop } from './composer/useRunStop';
+import { dropRepliesAfterLastUser } from './regenerateTurn';
 import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
@@ -44,7 +45,8 @@ export type LoadingType = 'default' | 'transcribing';
 const RUN_RESPONSE_TIMEOUT_MS = 180_000;
 
 export interface ChatInputHandle {
-    send(text: string): Promise<void>;
+    /** `regenerate` re-runs the last user message server-side instead of sending it as a new turn. */
+    send(text: string, options?: { regenerate?: boolean }): Promise<void>;
 }
 
 interface ChatInputProps {
@@ -282,6 +284,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             updateAssistantContent: (content: string) => void;
             updateAssistantReasoning?: (reasoning: string) => void;
             skipUserMessage?: boolean;
+            regenerate?: boolean;
             files?: PrepareMessageWithFileFile[];
             signal?: AbortSignal;
         }) => {
@@ -308,6 +311,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         message: params.message,
                         conversationId: params.conversationId,
                         skipUserMessage: params.skipUserMessage,
+                        regenerate: params.regenerate,
                         files: params.files,
                         // Only relevant the first time a conversation is created -
                         // once `conversationId` exists the project is already set
@@ -428,8 +432,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         });
     }, []);
 
-    const sendTextMessage = useCallback(async (text: string) => {
+    const sendTextMessage = useCallback(async (text: string, sendOptions?: { regenerate?: boolean }) => {
         if (!text || !agentName) return;
+        const regenerate = !!sendOptions?.regenerate && !!chatId;
         if (!sendLockRef.current.tryAcquire()) return;
         stopGuardRef.current.markSent();
 
@@ -443,14 +448,20 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         setDesktopBannerNote(null);
 
         const userMessageKey = `user-${Date.now()}`;
-        const userMessage: MessageType = {
-            key: userMessageKey,
-            from: 'user',
-            versions: [{ id: userMessageKey, content: text }],
-        };
-        setMessages((prev) => [...prev, userMessage]);
-        setMessage('');
-        clearDraft(draftKeyRef.current);
+        if (regenerate) {
+            // The server re-runs the stored user message: no new user bubble, and the
+            // superseded reply (answer, tool rows, error) leaves the transcript right away.
+            setMessages((prev) => dropRepliesAfterLastUser(prev));
+        } else {
+            const userMessage: MessageType = {
+                key: userMessageKey,
+                from: 'user',
+                versions: [{ id: userMessageKey, content: text }],
+            };
+            setMessages((prev) => [...prev, userMessage]);
+            setMessage('');
+            clearDraft(draftKeyRef.current);
+        }
         if (textareaRef.current) textareaRef.current.focus();
 
         const assistantMessageId = `assistant-${Date.now()}`;
@@ -490,6 +501,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 updateAssistantContent,
                 updateAssistantReasoning,
                 signal: controller.signal,
+                regenerate,
             });
             if (runTimedOutRef.current) {
                 // Hang guard already converted the bubble to an error card.
@@ -505,7 +517,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 )
             );
             if (queued && agentRunId) {
-                linkUserMessageToRun(userMessageKey, agentRunId);
+                if (!regenerate) linkUserMessageToRun(userMessageKey, agentRunId);
                 setMessages((prev) =>
                     prev.map((msg) =>
                         msg.key === assistantMessageId
@@ -534,7 +546,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 setMessages((prev) =>
                     prev.filter((msg) => msg.key !== userMessageKey && msg.key !== assistantKey && msg.key !== assistantMessageId)
                 );
-                setMessage((current) => current || text);
+                if (!regenerate) setMessage((current) => current || text);
                 setDesktopFailure({ error, text });
                 return;
             }

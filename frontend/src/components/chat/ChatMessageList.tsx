@@ -29,6 +29,7 @@ import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
 import { lastUserText } from './composer/inputGuards';
+import { dropSupersededMarkers, isLastUserTurn } from './regenerateTurn';
 import { useCancelledRuns } from './composer/cancelledRuns';
 import { useFailedRuns } from './failedRuns';
 import {
@@ -374,14 +375,16 @@ export function ChatMessageList({
         }
     }, [chatId]);
 
-    const allShownMessages = useFailedRuns(
+    const withRunMarkers = useFailedRuns(
         chatId,
         conversationItemsForChat,
         useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore)
     );
+    // A regenerate leaves the earlier attempt's failed/stopped marker behind in the run records.
+    const allShownMessages = useMemo(() => dropSupersededMarkers(withRunMarkers), [withRunMarkers]);
 
-    // Regenerate / Retry re-sends the last user text, which the backend stores as another
-    // user message. Those duplicates stay out of the transcript (live and after reload).
+    // Rows saved by older versions: Retry/Regenerate sent the user text again and the backend
+    // stored another user message. Those duplicates stay out of the transcript (live and after reload).
     const [regenerated, setRegenerated] = useState<RegeneratedTurns>(() => loadRegeneratedTurns(chatId));
     useEffect(() => {
         setRegenerated(loadRegeneratedTurns(chatId));
@@ -436,13 +439,16 @@ export function ChatMessageList({
         [agentName, chatId]
     );
 
-    // Regenerate/retry: the backend has no "re-run the last turn" endpoint, so the prior user
-    // text goes through the same send path as ChatInput and is stored as one more user
-    // message. That duplicate bubble is recorded and hidden (see regeneratedTurns.ts); the
-    // new answer follows the previous one.
+    // Regenerate/retry of the latest turn re-runs the stored user message on the server (no new
+    // user message). An older turn cannot be re-run that way, so it is sent again as a new turn
+    // and its duplicate bubble is recorded and hidden (see regeneratedTurns.ts).
     const allShownRef = useRef(allShownMessages);
     allShownRef.current = allShownMessages;
     const handleRegenerate = useCallback((userContent: string) => {
+        if (chatId && isLastUserTurn(allShownRef.current, userContent)) {
+            void chatInputRef.current?.send(userContent, { regenerate: true });
+            return;
+        }
         const occurrence = countUserOccurrences(allShownRef.current, userContent);
         setRegenerated((prev) => {
             const next = markRegenerated(prev, userContent, occurrence);

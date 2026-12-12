@@ -438,7 +438,8 @@ export async function getConversationMessages(
   try {
     const messages = await db.getDocList(doctype['Agent Message'], {
       fields: ['name', 'conversation', 'content', 'is_agent_message', 'agent_run', 'kind', 'generated_image', 'generated_audio', 'generated_video', 'voice_message', 'stt_model', 'status', 'tool_name', 'tool_status', 'tool_args', 'creation', 'modified'],
-      filters: [['conversation', '=', conversation]],
+      // `audit_only` rows are replies superseded by a regenerate.
+      filters: [['conversation', '=', conversation], ['visibility', '!=', 'audit_only']],
       orderBy: { field: 'creation', order: 'desc' },
       limit,
       limit_start: start,
@@ -677,6 +678,8 @@ export interface SendMessageParams {
   skip_user_message?: boolean;
   files?: PrepareMessageWithFileFile[];
   modelOverride?: string;
+  /** Re-run the conversation's last user message; the server stores no new user message. */
+  regenerate?: boolean;
 }
 
 export interface SendMessageResponse {
@@ -731,6 +734,7 @@ export async function sendMessageToConversation(
       skip_user_message: params.skip_user_message ? 1 : 0,
       files: params.files,
       model_override: params.modelOverride ?? undefined,
+      regenerate: params.regenerate ? 1 : undefined,
     });
     return result as SendMessageResponse;
   } catch (error) {

@@ -113,6 +113,8 @@ export interface StreamAgentParams {
   message: string;
   conversationId?: string;
   skipUserMessage?: boolean;
+  /** Re-run the conversation's last user message; the server stores no new user message. */
+  regenerate?: boolean;
   files?: StreamAgentFile[];
   modelOverride?: string;
   /** HUF Project to associate a newly created conversation with, if any. */
@@ -134,7 +136,7 @@ export interface StreamAgentParams {
 export async function* streamAgentResponse(
   params: StreamAgentParams
 ): AsyncGenerator<StreamChunk, StreamChunk | undefined, unknown> {
-  const { agentName, message, conversationId, skipUserMessage, files, modelOverride, project, signal, clientKey, toolsEnabled } = params;
+  const { agentName, message, conversationId, skipUserMessage, regenerate, files, modelOverride, project, signal, clientKey, toolsEnabled } = params;
   const url = `${frappeUrl}/huf/stream/${encodeURIComponent(agentName)}`;
 
   const body: Record<string, unknown> = {
@@ -148,6 +150,9 @@ export async function* streamAgentResponse(
   }
   if (skipUserMessage) {
     body.skip_user_message = true;
+  }
+  if (regenerate && conversationId) {
+    body.regenerate = true;
   }
   if (files?.length) {
     body.files = files;
@@ -245,6 +250,8 @@ export async function sendMessage(
     message: string;
     conversationId?: string;
     skipUserMessage?: boolean;
+    /** Re-run the conversation's last user message (existing conversations only). */
+    regenerate?: boolean;
     files?: StreamAgentFile[];
     modelOverride?: string;
     /** HUF Project to associate a newly created conversation with, if any. */
@@ -280,6 +287,7 @@ export async function sendMessage(
         message: params.message,
         conversationId: params.conversationId,
         skipUserMessage: streamSkip,
+        regenerate: params.regenerate,
         files: streamFiles,
         modelOverride: params.modelOverride,
         project: params.project,
@@ -413,6 +421,7 @@ export async function sendMessage(
       skip_user_message: streamSkip,
       files: streamFiles,
       modelOverride: params.modelOverride,
+      regenerate: params.regenerate,
     }) as Promise<SendMessageResponse>;
   }
 
