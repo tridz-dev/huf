@@ -12,6 +12,7 @@ import os
 
 import frappe
 from frappe import _
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 from .bulk_api import create_ingestion_header
 from .bulk_runner import ACTIVE_INGESTION_STATUSES
@@ -142,9 +143,10 @@ def start_import(knowledge_source: str, source_kind: str, config):
 	)
 	from .sources.scanners import run_scan
 
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_scan,
-		queue="long",
+		legacy_queue="long",
 		timeout=SCAN_TIMEOUT,
 		enqueue_after_commit=True,
 		deduplicate=True,

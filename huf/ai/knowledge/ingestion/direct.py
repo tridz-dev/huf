@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 import frappe
 from frappe import _
 from frappe.utils import now_datetime
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 DIRECT_KINDS = {"URL": "URL", "Text": "Text"}
 RESYNC_INTERVALS = {"Daily": timedelta(hours=23), "Weekly": timedelta(days=7) - timedelta(hours=1)}
@@ -95,9 +96,9 @@ def queue_resync(knowledge_input: str) -> None:
 		knowledge_input,
 		{"status": "Pending", "error_message": None, "skip_reason": None, "attempts": 0},
 	)
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		process_single_input,
-		queue="default",
 		knowledge_input=knowledge_input,
 		job_id=f"process_input_{knowledge_input}",
 		deduplicate=True,

@@ -16,6 +16,7 @@ import time
 import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 from .sources.origin import sanitize_source_config
 from .bulk_runner import (
@@ -170,9 +171,10 @@ def create_ingestion_header(
 
 def enqueue_first_slice(ingestion_name: str, accepted: list) -> None:
 	"""Enqueue slice 0 of the runner (the only way any source reaches it)."""
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_ingestion,
-		queue="long",
+		legacy_queue="long",
 		timeout=1500,
 		enqueue_after_commit=True,
 		deduplicate=True,
@@ -336,9 +338,10 @@ def retry_ingestion(ingestion: str, only_failed: int = 1):
 	)
 	frappe.db.commit()
 
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_ingestion,
-		queue="long",
+		legacy_queue="long",
 		timeout=1500,
 		enqueue_after_commit=True,
 		deduplicate=True,

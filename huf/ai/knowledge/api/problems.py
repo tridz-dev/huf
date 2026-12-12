@@ -3,6 +3,7 @@
 import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, now_datetime
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 from huf.ai.knowledge.library.reasons import friendly_reason, item_reason
 
@@ -277,8 +278,12 @@ def retry_problems(group: str = "", knowledge_source: str = "", confirm_all=0) -
 		frappe.db.set_value(
 			"Knowledge Input", r["id"], {"status": "Pending", "error_message": None, "attempts": 0}
 		)
-		frappe.enqueue(
-			process_knowledge_input, queue="long", enqueue_after_commit=True, knowledge_input=r["id"]
+		enqueue_job(
+			KIND_KNOWLEDGE,
+			process_knowledge_input,
+			legacy_queue="long",
+			enqueue_after_commit=True,
+			knowledge_input=r["id"],
 		)
 		retried += 1
 	for ing, ids in ingestions.items():

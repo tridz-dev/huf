@@ -10,6 +10,8 @@ import io
 
 import frappe
 
+from huf.ai.runtime.queues import KIND_OCR, enqueue_job
+
 _VISION_MAX_PDF_PAGES = 15
 
 
@@ -147,4 +149,10 @@ def process_file_upload(doc, method):
     mime_type, ext = _mime_type_and_extension(doc.get_full_path(), doc.file_type)
     if not (_is_pdf(mime_type, ext) or _is_image(mime_type, ext) or _has_local_extractor(mime_type, ext)):
         return
-    frappe.enqueue(extract_document_sync, file_id=doc.name, force_refresh=False, queue="default", timeout=300)
+    try:
+        enqueue_job(
+            KIND_OCR, extract_document_sync, file_id=doc.name, force_refresh=False, timeout=300
+        )
+    except frappe.ValidationError:
+        # huf_queue_strict with no OCR worker: never fail the File upload over background extraction.
+        frappe.log_error(frappe.get_traceback(), "Huf OCR enqueue failed")
