@@ -6,7 +6,7 @@ import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { getAgentRemoteSites, unbindAgent, type AgentRemoteSite } from '@/services/remoteSitesApi';
 
 /** Read-only summary of the remote Frappe sites this agent uses. Hidden when the agent has none. */
-export function RemoteSiteCard({ agentId }: { agentId?: string }) {
+export function RemoteSiteCard({ agentId, compact = false }: { agentId?: string; compact?: boolean }) {
   const [rows, setRows] = useState<AgentRemoteSite[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +36,22 @@ export function RemoteSiteCard({ agentId }: { agentId?: string }) {
   };
 
   if (!rows.length) return null;
+  if (compact) {
+    return (
+      <section className="mt-5 space-y-2" aria-label="Remote site summary">
+        {rows.map((r) => {
+          const writes = r.tool_mode === 'read_write';
+          const approval = writes ? (r.require_write_approval ? 'approval on' : 'approval off') : 'no changes';
+          return (
+            <p key={r.credential} className="rounded-lg border p-3 text-sm">
+              <strong>{r.site_name}</strong> as {r.remote_user || 'the key user'}, {r.tier_label || r.tier || 'not checked yet'}, {approval}.{' '}
+              <Link className="underline" to="/mcp/remote-sites">Manage remote sites</Link>
+            </p>
+          );
+        })}
+      </section>
+    );
+  }
   return (
     <section className="mt-6 space-y-3" aria-label="Remote site">
       <h3 className="text-base font-medium">Remote site</h3>

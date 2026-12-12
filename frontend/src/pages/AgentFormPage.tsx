@@ -260,6 +260,7 @@ export function AgentFormPage() {
                   <SetupTab form={form} providers={options.providers} models={options.allModels} workspaceDefaultModel={workspaceDefaultModel}
                     promptOptions={options.promptOptions} loadingPrompts={options.loadingPrompts} locked={systemLocked}
                     onAddProvider={() => setDialog('provider')} onAddModel={() => setDialog('model')} />
+                  <RemoteSiteCard agentId={agentId} compact />
                 </TabsContent>
 
                 <TabsContent value="abilities" className="mt-5">
