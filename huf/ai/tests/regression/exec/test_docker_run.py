@@ -114,8 +114,8 @@ class TestSshRoutedDocker:
 		return state
 
 	def test_command_is_shell_quoted(self, base, transport):
-		dx._handle_action(action="exec_container", container="c1", command="echo 'a; b'", ssh_connection="conn-1", agent_doc=agent_doc())
-		assert transport.cmds == ["docker exec c1 echo 'a; b'"]
+		dx._handle_action(action="exec_container", container="c1", command="echo 'a; b'", user="1000", ssh_connection="conn-1", agent_doc=agent_doc())
+		assert transport.cmds == ["docker exec --user 1000 c1 echo 'a; b'"]
 
 	def test_argument_with_shell_metacharacters_quoted(self, base, transport):
 		dx._handle_action(action="inspect_container", container="c1; reboot", ssh_connection="conn-1", agent_doc=agent_doc())
