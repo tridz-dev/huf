@@ -24,7 +24,7 @@ import { useRunStop } from './composer/useRunStop';
 import { useConversationTools } from './composer/useConversationTools';
 import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/sendGuard';
-import { isImeEnter } from './composer/inputGuards';
+import { isImeEnter, micErrorMessage } from './composer/inputGuards';
 import { acceptFor, rejectionFor } from './composer/attachments';
 import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
@@ -1266,6 +1266,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                 <SpeechInput
                                     onTranscriptionChange={handleTranscriptionChange}
                                     onAudioRecorded={handleAudioRecorded}
+                                    onError={(err) => toast.error(micErrorMessage(err))}
                                     preferServerStt={true}
                                     disabled={isSubmitting}
                                     size="icon"

@@ -83,6 +83,8 @@ export type SpeechInputProps = ComponentProps<typeof Button> & {
    * dictation is treated as a fallback and labeled as local/unaudited.
    */
   preferServerStt?: boolean;
+  /** Called when recording cannot start (permission denied, no device) or the recognizer errors. */
+  onError?: (error: unknown) => void;
 };
 
 const detectSpeechInputMode = (preferServerStt = false): SpeechInputMode => {
@@ -123,6 +125,7 @@ export const SpeechInput = ({
   lang = "en-US",
   maxDurationSeconds = 180,
   preferServerStt = false,
+  onError,
   ...props
 }: SpeechInputProps) => {
   const [isListening, setIsListening] = useState(false);
@@ -145,6 +148,8 @@ export const SpeechInput = ({
   // Keep refs in sync
   onTranscriptionChangeRef.current = onTranscriptionChange;
   onAudioRecordedRef.current = onAudioRecorded;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   // Initialize Speech Recognition when mode is speech-recognition
   useEffect(() => {
@@ -188,8 +193,12 @@ export const SpeechInput = ({
       }
     };
 
-    const handleError = () => {
+    const handleError = (event: Event) => {
       setIsListening(false);
+      const code = (event as { error?: string }).error;
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        onErrorRef.current?.({ name: "NotAllowedError" });
+      }
     };
 
     speechRecognition.addEventListener("start", handleStart);
@@ -309,8 +318,9 @@ export const SpeechInput = ({
           setIsListening(false);
         }, maxDurationSeconds * 1000);
       }
-    } catch {
+    } catch (error) {
       setIsListening(false);
+      onErrorRef.current?.(error);
     }
   }, [clearMaxDurationTimeout, maxDurationSeconds]);
 
