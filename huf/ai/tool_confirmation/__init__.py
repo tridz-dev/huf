@@ -234,7 +234,8 @@ def park(
 	# The card must never reach the browser before the row can be read: commit the row, then publish
 	# only after that commit (N-2: a fast Approve/Deny used to 404 on a row still in the run's transaction).
 	frappe.db.commit()
-	_publish("approval-requested", doc, agent_run_id, after_commit=True)
+	# Published right after the commit, not queued for the next one: nothing else commits in between.
+	_publish("approval-requested", doc, agent_run_id, after_commit=False)
 	return _serialize(doc)
 
 
