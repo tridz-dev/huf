@@ -23,6 +23,10 @@ Multi-round runs sum the rounds. The source is `mixed` when rounds used differen
 - The compact result is stored in the *AI Price Sync* single DocType. On any failure the last good copy is kept and only the status is updated.
 - Nothing is fetched while a run is being priced.
 
+### Community price lists
+
+genai-prices and models.dev are community-maintained lists. Prices for brand-new models can lag or be missing; use Custom prices for negotiated rates or if a price looks wrong. Huf does not re-price past runs when lists change; each run keeps the rate it was priced at.
+
 ## Cache tokens
 
 Cached reads and cache writes are subsets of the input tokens. Fresh input is billed at the input rate, cache reads at the cache-read rate, and cache writes at the cache-write rate.

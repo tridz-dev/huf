@@ -74,9 +74,9 @@ function Row({
   const subtotal = rate != null ? (t * rate) / 1_000_000 : null;
   return (
     <tr className="border-t border-line">
-      <td className="py-1.5 pr-3 text-steel">{label}</td>
-      <td className="py-1.5 pr-3 text-right tabular-nums">{t.toLocaleString()}</td>
-      <td className="py-1.5 pr-3 text-right tabular-nums">{rate != null ? `$${rate}/1M` : '—'}</td>
+      <td className="py-1.5 pr-1.5 text-steel">{label}</td>
+      <td className="py-1.5 pr-1.5 text-right tabular-nums">{t.toLocaleString()}</td>
+      <td className="py-1.5 pr-1.5 text-right tabular-nums">{rate != null ? `$${rate}` : '—'}</td>
       <td className="py-1.5 text-right tabular-nums">{subtotal != null ? formatUsd(subtotal) : '—'}</td>
     </tr>
   );
@@ -116,12 +116,12 @@ export function CostBreakdown({
         {snapshot ? (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full font-mono text-[11.5px]">
+              <table className="w-full font-mono text-[10px] sm:text-[11.5px]">
                 <thead>
                   <tr className="text-steel-soft">
-                    <th className="pb-1 pr-3 text-left font-normal">Part</th>
-                    <th className="pb-1 pr-3 text-right font-normal">Tokens</th>
-                    <th className="pb-1 pr-3 text-right font-normal">Rate</th>
+                    <th className="pb-1 pr-1.5 text-left font-normal">Part</th>
+                    <th className="pb-1 pr-1.5 text-right font-normal">Tokens</th>
+                    <th className="pb-1 pr-1.5 text-right font-normal">Rate /1M</th>
                     <th className="pb-1 text-right font-normal">Subtotal</th>
                   </tr>
                 </thead>
@@ -132,7 +132,7 @@ export function CostBreakdown({
                   <Row label="Output" tokens={tokens.output} rate={rates.output} />
                   {ratesComplete && (
                     <tr className="border-t border-line font-medium">
-                      <td className="py-1.5 pr-3" colSpan={3}>
+                      <td className="py-1.5 pr-1.5" colSpan={3}>
                         Total
                       </td>
                       <td className="py-1.5 text-right tabular-nums">{formatUsd(computedTotal)}</td>

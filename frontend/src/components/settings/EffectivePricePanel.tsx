@@ -207,6 +207,10 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
               <SourceCard title="Your custom prices" active={pricing.source === 'custom'} rates={pricing.custom_rates} emptyText="" />
             )}
           </div>
+          <p className="text-xs text-steel-soft">
+            genai-prices and models.dev are community-maintained lists. Prices for brand-new models can lag or be
+            missing; use Custom prices for negotiated rates or if a price looks wrong.
+          </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-steel-soft">
