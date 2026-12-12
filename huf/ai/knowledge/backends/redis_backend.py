@@ -32,7 +32,6 @@ try:
 	import redis
 	from redisvl.index import SearchIndex
 	from redisvl.query import VectorQuery
-	from redisvl.query.filter import Tag
 	from redisvl.schema import IndexSchema
 
 	REDIS_DEPS_AVAILABLE = True

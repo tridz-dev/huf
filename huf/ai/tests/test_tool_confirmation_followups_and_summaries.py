@@ -21,7 +21,7 @@ def _capture_followup(call_id):
 
 	with (
 		patch.object(frappe.db, "exists", return_value=True),
-		patch.object(tc, "_next_index", return_value=7),
+		patch("huf.ai.tool_confirmation.followup._next_index", return_value=7),
 		patch.object(frappe, "get_doc", side_effect=fake_get_doc),
 	):
 		tc._append_followup(doc, "denied", None)
@@ -59,7 +59,7 @@ class TestFollowupsAndSummaries(IntegrationTestCase):
 		self.assertEqual(gv.call_args.args[0], "Agent Conversation")
 
 	def test_park_stores_tool_call_id(self):
-		with patch.object(tc, "_tool_meta", return_value={}):
+		with patch("huf.ai.tool_confirmation.summary._tool_meta", return_value={}):
 			req = tc.park("send_campaign", {"recipients": ["+1"]}, tool_call_id="call_xyz")
 		self.assertEqual(frappe.db.get_value(tc.DOCTYPE, req["id"], "tool_call_id"), "call_xyz")
 
