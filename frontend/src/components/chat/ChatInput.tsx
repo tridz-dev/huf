@@ -82,6 +82,8 @@ interface ChatInputProps {
     pendingRunId?: string | null;
 }
 
+const VOICE_OFF_HINT = "Voice is off for this agent. Turn on Voice calls in the agent's Channels settings to dictate or record.";
+
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
     chatId,
     agentName,
@@ -1275,6 +1277,21 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     // control reads as the bare glyph spec 28.1 draws.
                                     className="shrink-0"
                                 />
+                            )}
+                            {!showVoice && !message.trim() && !pendingFile && (
+                                // Voice is the agent's switch (Voice calls): keep the control visible but off, and say how to turn it on.
+                                <span title={VOICE_OFF_HINT} className="inline-flex shrink-0">
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled
+                                        aria-label="Voice input is off for this agent"
+                                        className="bg-transparent text-steel hover:bg-transparent"
+                                    >
+                                        <Mic className="size-[17px]" />
+                                    </Button>
+                                </span>
                             )}
                             {showVoice && (voiceOnly || !message.trim()) && !pendingFile && voiceCall.status === 'idle' && (
                                 <Button

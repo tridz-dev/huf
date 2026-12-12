@@ -50,6 +50,10 @@ describe('ChatInput modality', () => {
     publishComposerMode('T', { agent_modality: 'Both', voice_enabled: 0 });
     mount('T');
     expect(state()).toEqual({ textarea: true, call: false, mic: false });
+    // V3-07: the mic stays visible but disabled, with a hint on how to turn voice on.
+    const off = screen.getByLabelText('Voice input is off for this agent');
+    expect(off).toBeDisabled();
+    expect(off.closest('[title]')?.getAttribute('title')).toMatch(/Voice calls/);
   });
 
   it('voice only: no textarea, call and dictation available', () => {
