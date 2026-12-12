@@ -61,6 +61,42 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
+def model_override_requested(agent_doc, provider=None, model=None) -> bool:
+    """True when ``provider``/``model`` ask for something other than the agent's configured model.
+
+    Omitting a value, or passing the agent's own value, is not an override. In
+    particular a caller that sends only ``model`` (no provider) with the agent's
+    own model is not overriding anything.
+    """
+    model_differs = bool(model) and model != agent_doc.model
+    provider_differs = bool(provider) and provider != agent_doc.provider
+    return model_differs or provider_differs
+
+
+def is_model_override_allowed(agent_doc, provider=None, model=None, user=None) -> bool:
+    """Whether ``user`` may run ``agent_doc`` with this provider/model (ST-09.10).
+
+    An empty allow-list means "only the agent's configured model is accepted":
+    anything else needs the ``agent.model.override`` capability. A model that is
+    on the agent's allow-list (matched on model, and on provider when one is
+    given) is open to every user.
+    """
+    if not model_override_requested(agent_doc, provider, model):
+        return True
+
+    effective_model = model or agent_doc.model
+    rows = frappe.get_all(
+        "Agent Allowed Model",
+        filters={"parent": agent_doc.name},
+        fields=["provider", "model"],
+    )
+    for row in rows:
+        if row.model == effective_model and (not provider or row.provider == provider):
+            return True
+
+    return bool(has_capability(user or frappe.session.user, "agent.model.override"))
+
+
 def _resolve_effective_model(agent_doc, model=None, provider=None):
     """Resolve the effective provider and model for an agent run.
 
@@ -1558,30 +1594,11 @@ def run_agent_sync(
         model = None
 
     # Check model override permissions (ST-09.10)
-    if model or provider:
-        allowed_set = {
-            (row.provider, row.model)
-            for row in frappe.get_all(
-                "Agent Allowed Model",
-                filters={"parent": agent_doc.name},
-                fields=["provider", "model"],
-            )
-        }
-        # Semantics are explicit, not inferred from emptiness: an empty
-        # allow-list means "only the agent's configured model is accepted" —
-        # ANY override, including one that would otherwise be a no-op
-        # (matching the agent's own model), is rejected unless the caller
-        # holds agent.model.override. Reviewer item 13: the original
-        # `if agent.allowed_models and not allowed` skipped the check
-        # entirely whenever the list was empty — the default state of every
-        # agent — which is the exact unguarded behavior F-21 reports.
-        override_requested = (provider, model) != (agent_doc.provider, agent_doc.model)
-        if override_requested and (provider, model) not in allowed_set:
-            if not has_capability(frappe.session.user, "agent.model.override"):
-                frappe.throw(
-                    _("Model override not allowed for this agent"),
-                    frappe.PermissionError,
-                )
+    if not is_model_override_allowed(agent_doc, provider, model, user=frappe.session.user):
+        frappe.throw(
+            _("Model override not allowed for this agent"),
+            frappe.PermissionError,
+        )
 
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
         agent_doc,

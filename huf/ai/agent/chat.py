@@ -14,7 +14,13 @@ from huf.ai import conversation_fork
 from huf.ai import media_prep
 from huf.ai import sdk_tools
 from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
-from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, run_agent_sync
+from huf.ai.agent.integration import (
+    _is_truthy,
+    _resolve_effective_model,
+    _run_async_safely,
+    is_model_override_allowed,
+    run_agent_sync,
+)
 from huf.ai.conversation_manager import ConversationManager
 from huf.permissions import can_read_file
 
@@ -259,7 +265,7 @@ def upload_audio_and_transcribe_web(
     effective_model = (
         model_override
         if model_override
-        else (conv.model if conv and conv.model else frappe.db.get_value("Agent", agent, "model"))
+        else (_stored_conversation_model(conv, agent) or frappe.db.get_value("Agent", agent, "model"))
     )
     run_result = run_agent_sync(
         agent_name=agent,
@@ -369,6 +375,23 @@ def render_markdown(content: str = "") -> str:
         return frappe.utils.escape_html(content or "")
 
 
+def _stored_conversation_model(conv_doc, agent_name: str) -> str | None:
+    """The model a stored conversation should be sent with.
+
+    ``Agent Conversation.model`` is set on every run, so it also holds the agent's
+    default (or an old default after the agent's model changed). Only a model the
+    caller is actually allowed to override with is passed on as an override;
+    anything else is an inherited value and the agent's current model applies.
+    """
+    stored = getattr(conv_doc, "model", None)
+    if not stored:
+        return None
+    agent_doc = frappe.get_cached_doc("Agent", agent_name)
+    if is_model_override_allowed(agent_doc, None, stored, user=frappe.session.user):
+        return stored
+    return None
+
+
 def _assert_chat_enabled_for(agent_name: str):
     """Enforce ``Agent.allow_chat`` on the REST chat entry points (parity with the SSE path)."""
     try:
@@ -447,10 +470,14 @@ def set_conversation_model_override(conversation: str, model_override: str | Non
     if not agent_name:
         frappe.throw(_("Conversation has no agent set"))
 
+    _assert_owns_conversation(conv_doc.owner)
+
     agent_doc = frappe.get_doc("Agent", agent_name)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
     if model_override:
+        if not is_model_override_allowed(agent_doc, None, model_override, user=frappe.session.user):
+            frappe.throw(_("Model override not allowed for this agent"), frappe.PermissionError)
         _resolve_effective_model(agent_doc, model=model_override)
         conv_doc.db_set("model", model_override)
     else:
@@ -564,7 +591,7 @@ def send_message_to_conversation(
         effective_model = (
             model_override
             if model_override
-            else (conv_doc.model or frappe.db.get_value("Agent", agent_name, "model"))
+            else (_stored_conversation_model(conv_doc, agent_name) or frappe.db.get_value("Agent", agent_name, "model"))
         )
 
         result = run_agent_sync(

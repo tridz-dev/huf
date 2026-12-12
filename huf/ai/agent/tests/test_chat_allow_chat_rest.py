@@ -76,7 +76,8 @@ class TestRestEndpointsEnforceAllowChat(unittest.TestCase):
 		run, ps = self._patches(agent)
 		self._enter(ps)
 		chat.frappe.get_doc.side_effect = lambda dt, *a, **k: conv if dt == "Agent Conversation" else agent
-		with patch.object(chat.frappe, "db", MagicMock(**{"get_value.return_value": "x"})):
+		with patch.object(chat.frappe, "db", MagicMock(**{"get_value.return_value": "x"})), \
+			patch.object(chat, "_stored_conversation_model", return_value=None):
 			chat.send_message_to_conversation(conversation="C1", message="hi")
 		run.assert_called_once()
 
