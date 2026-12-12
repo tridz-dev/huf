@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from huf.ai.remote_site import binding
+from huf.ai.remote_site import binding, binding_guards
 
 
 class _Doc(dict):
@@ -33,7 +33,7 @@ def _run(server, creds):
 		return doc
 
 	fake.get_doc.side_effect = get_doc
-	with patch.object(binding, "frappe", fake):
+	with patch.object(binding, "frappe", fake), patch.object(binding_guards, "frappe", fake):
 		binding.assert_no_non_bindable_key(server)
 	return fake
 

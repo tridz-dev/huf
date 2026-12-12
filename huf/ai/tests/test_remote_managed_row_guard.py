@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from huf.ai.remote_site import binding
+from huf.ai.remote_site import binding, binding_guards
 
 
 class _Err(Exception):
@@ -46,7 +46,7 @@ def _fake(site_url="https://a.example.com"):
 
 
 def _check(server, fake):
-	with patch.object(binding, "frappe", fake), patch.object(binding, "_", lambda t: t), patch.object(
+	with patch.object(binding, "frappe", fake), patch.object(binding_guards, "frappe", fake), patch.object(binding, "_", lambda t: t), patch.object(binding_guards, "_", lambda t: t), patch.object(
 		binding.policy, "normalise_site_url", lambda u: (u, None)
 	):
 		binding.assert_managed_row_untouched(server)
