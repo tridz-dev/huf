@@ -488,6 +488,8 @@ def get_agent_remote_sites(agent: str) -> list[dict]:
 				"tier": status["tier"],
 				"tier_label": status["tier_label"],
 				"revoked": status["revoked"],
+				"error_code": status["error_code"],
+				"friendly_message": status["friendly_message"],
 				"can_manage": 1 if frappe.has_permission("Agent", "write", agent) else 0,
 			}
 		)

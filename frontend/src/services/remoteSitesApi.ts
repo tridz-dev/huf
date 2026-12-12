@@ -57,6 +57,8 @@ export interface AgentRemoteSite extends AgentBinding {
   tier: RemoteTier;
   tier_label: string;
   revoked: 0 | 1;
+  error_code?: string;
+  friendly_message?: string;
   can_manage: 0 | 1;
 }
 
