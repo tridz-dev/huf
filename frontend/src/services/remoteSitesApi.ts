@@ -29,6 +29,9 @@ export interface RemoteCredential {
   /** Set by save_credential: 0 when the key was not stored (see error_code). */
   stored?: 0 | 1;
   agents?: AgentBinding[];
+  reasons?: string[];
+  readable_doctypes?: string[];
+  writable_doctypes?: string[];
 }
 
 export interface AgentBinding {

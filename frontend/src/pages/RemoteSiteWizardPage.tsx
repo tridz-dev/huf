@@ -130,6 +130,7 @@ export default function RemoteSiteWizardPage() {
   const [site, setSite] = useState<RemoteSite | null>(null);
   const [credential, setCredential] = useState<RemoteCredential | null>(null);
   const [remoteUser, setRemoteUser] = useState('');
+  const [replaced, setReplaced] = useState<ReplacedKey | null>(null);
   const [params] = useSearchParams();
   const presetSite = params.get('site');
   const presetReplace = params.get('replace') || '';
@@ -142,13 +143,15 @@ export default function RemoteSiteWizardPage() {
       const found = rows.find((r) => r.name === presetSite);
       if (live && found) {
         setSite({ name: found.name, site_name: found.site_name, site_url: found.site_url });
+        const old = presetReplace ? found.credentials.find((c) => c.label === presetReplace) : undefined;
+        if (old) setReplaced({ label: old.label, remote_user: old.remote_user || '', agents: (old.agents ?? []).map((a) => a.agent_name || a.agent) });
         setStep(2);
       }
     });
     return () => {
       live = false;
     };
-  }, [presetSite]);
+  }, [presetSite, presetReplace]);
 
   return (
     <PageFrame title="Connect a Frappe site">
@@ -195,9 +198,48 @@ export default function RemoteSiteWizardPage() {
             }}
           />
         )}
-        {step === 4 && credential && <BindStep credential={credential} site={site} remoteUser={remoteUser} />}
+        {step === 4 && credential && replaced && credential.label === replaced.label && (
+          <ReplacedStep credential={credential} replaced={replaced} />
+        )}
+        {step === 4 && credential && !(replaced && credential.label === replaced.label) && <BindStep credential={credential} site={site} remoteUser={remoteUser} />}
       </div>
     </PageFrame>
+  );
+}
+
+interface ReplacedKey {
+  label: string;
+  remote_user: string;
+  agents: string[];
+}
+
+function ReplacedStep({ credential, replaced }: { credential: RemoteCredential; replaced: ReplacedKey }) {
+  const navigate = useNavigate();
+  const newUser = credential.remote_user || '';
+  const userChanged = !!newUser && !!replaced.remote_user && newUser !== replaced.remote_user;
+  return (
+    <div className="space-y-4">
+      <div role="status" className="flex items-start gap-3 rounded-lg border border-green-600/40 p-3">
+        <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-green-600" aria-hidden="true" />
+        <div className="space-y-1 text-sm">
+          <h2 className="text-lg font-medium">Key replaced</h2>
+          <p>
+            {replaced.agents.length
+              ? `Key replaced. These agents keep working: ${replaced.agents.join(', ')}.`
+              : 'Key replaced. No agents use this key yet.'}
+          </p>
+        </div>
+      </div>
+      {userChanged && (
+        <Alert variant="warning">
+          <AlertTitle>The new key belongs to a different user</AlertTitle>
+          <AlertDescription>
+            The old key acted as {replaced.remote_user}. The new key acts as {newUser}, so these agents now see what {newUser} can see.
+          </AlertDescription>
+        </Alert>
+      )}
+      <Button variant="outline" onClick={() => navigate('/mcp/remote-sites')}>Manage remote sites</Button>
+    </div>
   );
 }
 
@@ -452,6 +494,23 @@ function DoctypeList({ label, items }: { label: string; items?: string[] }) {
   );
 }
 
+/** The save result already holds a full check; null when it does not (so the step asks the site). */
+export function probeFromSaved(c: RemoteCredential): ProbeResult | null {
+  if (c.stored !== 1 || !c.tier || c.error_code) return null;
+  return {
+    tier: c.tier,
+    tier_label: c.tier_label,
+    bindable: c.bindable,
+    error_code: c.error_code,
+    friendly_message: c.friendly_message,
+    remote_user: c.remote_user,
+    remote_roles: c.remote_roles,
+    reasons: c.reasons ?? [],
+    readable_doctypes: c.readable_doctypes,
+    writable_doctypes: c.writable_doctypes,
+  };
+}
+
 function ResultStep({
   site,
   credential,
@@ -465,19 +524,23 @@ function ResultStep({
   onBack: () => void;
   onContinue: (probe: ProbeResult) => void;
 }) {
-  const [probe, setProbe] = useState<ProbeResult | null>(null);
+  // Save just checked this key: reuse that result instead of asking the site again.
+  const [probe, setProbe] = useState<ProbeResult | null>(() => probeFromSaved(credential));
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (attempt === 0 && probeFromSaved(credential)) return;
     let live = true;
+    setError(null);
     probeCredential(credential.name)
       .then((r) => live && setProbe(r))
       .catch((e) => live && setError(getFrappeErrorMessage(e)));
     return () => {
       live = false;
     };
-  }, [credential.name]);
+  }, [credential, attempt]);
 
   // Reveal the checklist one line at a time once the result is in (no streaming; the result is already complete).
   const total = probe && !(probe.error_code && !probe.tier) ? CHECKS.length : 0;
@@ -517,7 +580,12 @@ function ResultStep({
           );
         })}
       </ul>
-      {error && <ErrorBox title="The check did not pass">{error}</ErrorBox>}
+      {error && (
+        <ErrorBox title="The check did not pass">
+          {error}{' '}
+          <button type="button" className="underline" onClick={() => setAttempt((n) => n + 1)}>Try the check again</button>
+        </ErrorBox>
+      )}
       {failed && probe && (
         <NextStepError title="The check did not pass" text={probe.friendly_message} code={probe.error_code} goTo={goTo} />
       )}

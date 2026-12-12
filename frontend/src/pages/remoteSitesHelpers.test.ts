@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { HANDLED_ERROR_CODES, defaultKeyLabel, errorTitle } from './RemoteSiteWizardPage';
+import { HANDLED_ERROR_CODES, defaultKeyLabel, errorTitle, probeFromSaved } from './RemoteSiteWizardPage';
 import { canRemoveSite, siteBadgeRedundant } from './RemoteSitesManagePage';
 
 describe('errorTitle', () => {
@@ -58,5 +58,16 @@ describe('backend error codes', () => {
   });
   it('treats builder_blocked as a key problem with the limited-user link', () => {
     expect(errorTitle('builder_blocked')).toBe('This key cannot be used');
+  });
+});
+
+describe('probeFromSaved', () => {
+  const saved = { stored: 1, tier: 'data', tier_label: 'Data', bindable: true, error_code: '', friendly_message: '', remote_user: 'u', remote_roles: ['A'], reasons: [], readable_doctypes: ['ToDo'], writable_doctypes: [] } as never;
+  it('reuses a good save result', () => {
+    expect(probeFromSaved(saved)?.readable_doctypes).toEqual(['ToDo']);
+  });
+  it('asks the site when the save result is not a full check', () => {
+    expect(probeFromSaved({ ...(saved as object), stored: 0 } as never)).toBeNull();
+    expect(probeFromSaved({ ...(saved as object), tier: '' } as never)).toBeNull();
   });
 });
