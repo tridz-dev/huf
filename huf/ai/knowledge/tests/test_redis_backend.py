@@ -309,7 +309,8 @@ class TestRedisBackend(unittest.TestCase):
 		deleted_count = self.backend.delete_chunks("input_to_delete")
 
 		self.assertEqual(deleted_count, 2)
-		mock_ft.search.assert_called_once()
+		# Page 0 is re-read until it yields no new ids; the mock returns the same page again.
+		self.assertEqual(mock_ft.search.call_count, 2)
 		self.assertEqual(self.mock_redis_client.delete.call_count, 2)
 		self.mock_redis_client.delete.assert_any_call("doc:1")
 		self.mock_redis_client.delete.assert_any_call("doc:2")
