@@ -21,6 +21,12 @@ function siteOk(site: RemoteSiteRow): boolean {
   return site.status !== 'Error' && site.credentials.some((c) => !c.revoked && !c.error_code);
 }
 
+/** The key row already says "Needs attention" when it is the site's only key, so the site badge would repeat it. */
+export function siteBadgeRedundant(site: RemoteSiteRow): boolean {
+  const only = site.credentials.length === 1 ? site.credentials[0] : null;
+  return !!only && !only.revoked && !!only.error_code && !siteOk(site);
+}
+
 function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: RemoteCredential; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -146,9 +152,16 @@ export default function RemoteSitesManagePage() {
           <section key={site.name} className="space-y-3" aria-label={site.site_name}>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-medium">{site.site_name}</h2>
-              <Badge variant={siteOk(site) ? 'pill-success' : 'pill-danger'}>{siteOk(site) ? 'Connected' : 'Needs attention'}</Badge>
+              {site.credentials.length === 0 ? (
+                <Badge variant="pill-neutral">No keys yet</Badge>
+              ) : siteBadgeRedundant(site) ? null : (
+                <Badge variant={siteOk(site) ? 'pill-success' : 'pill-danger'}>{siteOk(site) ? 'Connected' : 'Needs attention'}</Badge>
+              )}
               <span className="break-all text-sm text-steel">{site.site_url}</span>
             </div>
+            {site.credentials.length === 0 && (
+              <p className="text-sm text-steel">No keys yet. Add a key to use this site with an agent.</p>
+            )}
             <ul className="space-y-3">
               {site.credentials.map((c) => (
                 <CredentialRow key={c.name} site={site} cred={c} onChanged={() => void load()} />
