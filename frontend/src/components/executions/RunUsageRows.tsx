@@ -1,3 +1,4 @@
+import { RunCostRows, type RunCostFields } from './RunCostSection';
 import { DefinitionRow } from './RunDetailParts';
 
 /** Run fields that describe subscription-backed runs. */
@@ -9,11 +10,10 @@ export interface SubscriptionRunFields {
 }
 
 interface RunUsageRowsProps {
-  run: SubscriptionRunFields & {
+  run: SubscriptionRunFields & RunCostFields & {
     input_tokens?: number | null;
     output_tokens?: number | null;
     cached_tokens?: number | null;
-    cost?: number | null;
   };
 }
 
@@ -36,10 +36,7 @@ export function RunUsageRows({ run }: RunUsageRowsProps) {
           <DefinitionRow label="Metered cost" value="Not available" />
         </>
       ) : (
-        <DefinitionRow
-          label="Cost"
-          value={typeof run.cost === 'number' ? `$${run.cost.toFixed(6)}` : 'Not available'}
-        />
+        <RunCostRows run={run} />
       )}
     </>
   );

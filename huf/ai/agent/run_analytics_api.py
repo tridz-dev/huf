@@ -7,7 +7,7 @@ import json
 import frappe
 from frappe.utils import add_to_date, convert_utc_to_system_timezone, get_datetime, now_datetime
 
-from huf.ai.agent.run_analytics import DIMENSION_FIELDS
+from huf.ai.agent.run_analytics import DIMENSION_FIELDS, TERMINAL_STATUSES
 
 
 ROLLUP_DOCTYPE = "Agent Run Analytics Rollup"
@@ -72,6 +72,79 @@ def _query_rollups(granularity: str, start, end) -> list[dict]:
         order_by="bucket_start asc",
         limit_page_length=0,
     )
+
+
+def _unpriced_runs_query(select_columns, start, end):
+    """Base query over runs in the window whose cost could not be determined.
+
+    An unpriced run is stored with cost 0 but is not free: its cost_source is
+    "unknown" or its cost_calculation_status is "unavailable"/"failed". Read
+    live from Agent Run (the rollup table does not carry this).
+    """
+    run = frappe.qb.DocType("Agent Run")
+    query = (
+        frappe.qb.from_(run)
+        .select(*select_columns(run))
+        .where(run.status.isin(list(TERMINAL_STATUSES)))
+        .where(run.start_time >= start)
+        .where(run.start_time <= end)
+        .where(run.run_kind != "draft_test")
+        # Only runs that actually consumed tokens: a run that failed before
+        # reaching the model has nothing to price.
+        .where((run.input_tokens > 0) | (run.output_tokens > 0))
+        .where(
+            (run.cost_source == "unknown")
+            | run.cost_calculation_status.isin(["unavailable", "failed"])
+        )
+    )
+    return run, query
+
+
+def _count_unpriced_runs(start, end, dimension: str, entity: str | None) -> int:
+    """Count unpriced runs in the window (optionally for one dimension entity)."""
+    from frappe.query_builder.functions import Count
+
+    run, query = _unpriced_runs_query(lambda r: [Count(r.name)], start, end)
+    if entity:
+        query = query.where(run[dimension] == entity)
+    try:
+        rows = query.run()
+        return int((rows[0][0] if rows else 0) or 0)
+    except Exception:
+        frappe.log_error(title="Huf analytics: unpriced run count failed")
+        return 0
+
+
+def _count_unpriced_runs_by_dimension(start, end, dimension: str) -> dict | None:
+    """Unpriced run counts keyed by dimension value, from one grouped query.
+
+    Empty dimension values are keyed "Unknown" to match the breakdown rows.
+    Returns None on failure so callers can leave the per-row key off.
+    """
+    from frappe.query_builder.functions import Count
+
+    run, query = _unpriced_runs_query(lambda r: [r[dimension], Count(r.name)], start, end)
+    try:
+        counts: dict = {}
+        for value, count in query.groupby(run[dimension]).run():
+            key = value or "Unknown"
+            counts[key] = counts.get(key, 0) + int(count or 0)
+        return counts
+    except Exception:
+        frappe.log_error(title="Huf analytics: per-dimension unpriced run count failed")
+        return None
+
+
+def _attach_unpriced_runs(breakdowns, start, end, dimension: str) -> None:
+    """Add `unpriced_runs` to each breakdown row (skipped entirely on error)."""
+    if not breakdowns:
+        return
+    counts = _count_unpriced_runs_by_dimension(start, end, dimension)
+    if counts is None:
+        return
+    for breakdown in breakdowns:
+        # Live count vs. rollup run_count can drift at window edges; never exceed it.
+        breakdown["unpriced_runs"] = min(counts.get(breakdown.get("dimension"), 0), breakdown.get("run_count") or 0)
 
 
 def _add_derived_rates(row: dict) -> None:
@@ -223,11 +296,13 @@ def get_execution_analytics(
         _accumulate_composition(composition_totals, _load_composition_totals(row.get("composition_totals")))
         if row.get("last_recomputed_at") and (freshness is None or row["last_recomputed_at"] > freshness):
             freshness = row["last_recomputed_at"]
+    summary["unpriced_runs"] = _count_unpriced_runs(start, end, dimension, entity)
     _add_derived_rates(summary)
     for bucket in series_by_bucket.values():
         _add_derived_rates(bucket)
     for breakdown in breakdown_by_dimension.values():
         _add_derived_rates(breakdown)
+    _attach_unpriced_runs(list(breakdown_by_dimension.values()), start, end, dimension)
     breakdowns_total_count = len(breakdown_by_dimension)
     return {
         "summary": summary,

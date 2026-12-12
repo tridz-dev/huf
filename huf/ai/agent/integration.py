@@ -2668,6 +2668,20 @@ def _execute_agent_run_impl(
         final_output = guard_output(agent_doc, final_output, agent_name=agent_name, run_doc=run_doc, conversation=conversation)
         usage = getattr(result, "usage", None)
         cost = getattr(result, "cost", 0)
+        # Default for the no-usage path; the `if usage:` block below re-prices
+        # with real token counts.
+        from huf.ai.cost_calculator import resolve_run_cost as _resolve_default_cost
+
+        # Placeholder; the `if usage:` block below prices the run with real token counts.
+        cost_info = {"cost": None, "source": "unknown", "status": "unavailable", "snapshot_json": None}
+        if not usage:
+            try:
+                cost_info = _resolve_default_cost(
+                    result, resolved_model_name, None, 0, 0
+                )
+            except (AttributeError, TypeError, ValueError, KeyError, RuntimeError):
+                cost_info = {"cost": None, "source": "unknown", "status": "failed", "snapshot_json": None}
+        cost = cost_info["cost"]
         input_tokens = 0
         output_tokens = 0
         cached_tokens = 0
@@ -2692,39 +2706,23 @@ def _execute_agent_run_impl(
                 cache_skipped_below_min_tokens = bool(getattr(usage, "cache_skipped_below_min_tokens", False))
 
             try:
-                # Prefer cost directly from the result
-                cost = getattr(result, "cost", 0)
-                if not cost:
-                    from huf.ai.cost_calculator import calculate_cost
+                from huf.ai.cost_calculator import resolve_run_cost
 
-                    pricing_model = _normalize_model_name(resolved_model_name, resolved_provider)
-
-                    mock_response = {
-                        "usage": {
-                            "prompt_tokens": input_tokens,
-                            "completion_tokens": output_tokens,
-                            "total_tokens": input_tokens + output_tokens
-                        },
-                        # Use the normalized model name (e.g. openai/gpt-4o) so LiteLLM's
-                        # built-in price table can resolve it.
-                        "model": pricing_model
-                    }
-
-                    if cached_tokens > 0:
-                        mock_response["usage"]["prompt_tokens_details"] = {"cached_tokens": cached_tokens}
-
-                    cost, _source = calculate_cost(
-                        model_name=resolved_model_name,
-                        input_tokens=input_tokens,
-                        output_tokens=output_tokens,
-                        cached_tokens=cached_tokens,
-                        litellm_response=mock_response
-                    )
+                cost_info = resolve_run_cost(
+                    result,
+                    model_name=resolved_model_name,
+                    litellm_model=_normalize_model_name(resolved_model_name, resolved_provider),
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cached_tokens=cached_tokens,
+                    cache_creation_tokens=cache_creation_tokens,
+                )
             except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError) as e:
                 frappe.logger("huf").warning(
                     f"Cost calculation failed for {resolved_model_name} in sync: {e}"
                 )
-                cost = 0.0
+                cost_info = {"cost": None, "source": "unknown", "status": "failed", "snapshot_json": None}
+            cost = cost_info["cost"]
 
             # Computed OUTSIDE the try below: the conversation-metrics update
             # swallows its exceptions, and total_tokens is read again by the
@@ -2745,7 +2743,7 @@ def _execute_agent_run_impl(
                         total_tokens = total_tokens + %s,
                         total_cost = total_cost + %s
                     WHERE name = %s
-                """, (input_tokens, output_tokens, total_tokens, cost, conversation.name))
+                """, (input_tokens, output_tokens, total_tokens, cost or 0, conversation.name))
             except (RuntimeError, TypeError, ValueError,
                     frappe.ValidationError, frappe.PermissionError) as e:
                 frappe.logger("huf").warning(
@@ -2808,7 +2806,7 @@ def _execute_agent_run_impl(
                 "output_tokens": output_tokens,
                 "cached_tokens": cached_tokens,
                 "cache_creation_tokens": cache_creation_tokens,
-                "cost": cost,
+                "cost": cost or 0,
                 "billed_input_tokens": billed_input_tokens,
                 "peak_context_tokens": peak_context_tokens,
                 "total_tokens": total_tokens,
@@ -2837,8 +2835,10 @@ def _execute_agent_run_impl(
                     "round_prompt_tokens": round_prompt_tokens,
                     "composition_reconciliation": composition_reconciliation,
                 }),
-                "cost_source": resolve_cost_source(resolved_model, cost),
-                "cost_calculation_status": "calculated" if cost is not None else "unavailable",
+                "cost_source": cost_info["source"],
+                "cost_calculation_status": cost_info["status"],
+                "has_pricing_snapshot": 1 if cost_info["snapshot_json"] else 0,
+                "pricing_snapshot": cost_info["snapshot_json"],
             })
 
         from huf.ai.orchestration.cancel import finish_if_cancelled
@@ -4561,38 +4561,23 @@ async def _run_agent_stream_impl(
                             )
 
                     try:
-                        # Prefer cost directly from the chunk (calculated by provider)
-                        cost = chunk.get("cost")
-                        if not cost:
-                            from huf.ai.cost_calculator import calculate_cost
+                        from huf.ai.cost_calculator import resolve_run_cost
 
-                            pricing_model = _normalize_model_name(resolved_model_name, resolved_provider)
-
-                            mock_response = {
-                                "usage": {
-                                    "prompt_tokens": input_tokens,
-                                    "completion_tokens": output_tokens,
-                                    "total_tokens": input_tokens + output_tokens
-                                },
-                                "model": pricing_model
-                            }
-
-                            if cached_tokens > 0:
-                                mock_response["usage"]["prompt_tokens_details"] = {"cached_tokens": cached_tokens}
-
-                            cost, _source = calculate_cost(
-                                model_name=resolved_model_name,
-                                input_tokens=input_tokens,
-                                output_tokens=output_tokens,
-                                cached_tokens=cached_tokens,
-                                litellm_response=mock_response
-                            )
-
+                        cost_info = resolve_run_cost(
+                            chunk,
+                            model_name=resolved_model_name,
+                            litellm_model=_normalize_model_name(resolved_model_name, resolved_provider),
+                            input_tokens=input_tokens,
+                            output_tokens=output_tokens,
+                            cached_tokens=cached_tokens,
+                            cache_creation_tokens=cache_creation_tokens,
+                        )
                     except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError) as e:
                         frappe.logger("huf").warning(
                             f"Cost calculation failed for {resolved_model_name}: {e}"
                         )
-                        cost = 0.0
+                        cost_info = {"cost": None, "source": "unknown", "status": "failed", "snapshot_json": None}
+                    cost = cost_info["cost"]
 
                     # Update Conversation Metrics
                     safe_commit()  # as on the sync path (MariaDB 1020)
@@ -4605,7 +4590,7 @@ async def _run_agent_stream_impl(
                                 total_tokens = total_tokens + %s,
                                 total_cost = total_cost + %s
                             WHERE name = %s
-                        """, (input_tokens, output_tokens, total_tokens, cost, conversation.name))
+                        """, (input_tokens, output_tokens, total_tokens, cost or 0, conversation.name))
                     except (RuntimeError, TypeError, ValueError,
                             frappe.ValidationError, frappe.PermissionError) as e:
                         frappe.logger("huf").warning(
@@ -4673,7 +4658,7 @@ async def _run_agent_stream_impl(
                         "output_tokens": output_tokens,
                         "cached_tokens": cached_tokens,
                         "cache_creation_tokens": cache_creation_tokens,
-                        "cost": cost,
+                        "cost": cost or 0,
                         "billed_input_tokens": billed_input_tokens,
                         "peak_context_tokens": peak_context_tokens,
                         "total_tokens": total_tokens,
@@ -4702,8 +4687,10 @@ async def _run_agent_stream_impl(
                             "round_prompt_tokens": round_prompt_tokens,
                             "composition_reconciliation": composition_reconciliation,
                         }),
-                        "cost_source": resolve_cost_source(resolved_model, cost),
-                        "cost_calculation_status": "calculated" if cost is not None else "unavailable",
+                        "cost_source": cost_info["source"],
+                        "cost_calculation_status": cost_info["status"],
+                        "has_pricing_snapshot": 1 if cost_info["snapshot_json"] else 0,
+                        "pricing_snapshot": cost_info["snapshot_json"],
                         "end_time": now_datetime()
                     }
                     if r_snap_stream:

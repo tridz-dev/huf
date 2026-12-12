@@ -40,8 +40,8 @@ class TestWiring(unittest.TestCase):
 		self.assertIn("live_run_stats", _calls_in("agent/integration.py", "_run_agent_stream_impl"))
 
 	def test_cost_source_is_resolved_not_hardcoded_in_both_paths(self):
-		self.assertIn("resolve_cost_source", _calls_in("agent/integration.py", "_execute_agent_run_impl"))
-		self.assertIn("resolve_cost_source", _calls_in("agent/integration.py", "_run_agent_stream_impl"))
+		self.assertIn("resolve_run_cost", _calls_in("agent/integration.py", "_execute_agent_run_impl"))
+		self.assertIn("resolve_run_cost", _calls_in("agent/integration.py", "_run_agent_stream_impl"))
 
 	def test_streamed_tool_round_drains_trailing_usage(self):
 		self.assertIn("drain_trailing_usage", _calls_in("providers/litellm.py", "run_stream"))

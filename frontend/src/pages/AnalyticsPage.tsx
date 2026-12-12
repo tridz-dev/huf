@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { EstimatedVsBilledCard } from '@/components/billing/EstimatedVsBilledCard';
+import { aggregateSourceNote, withAggregateNote } from '@/lib/cost/costSourceNote';
+import { UNPRICED_RUNS_HINT, unpricedNoteProps } from '@/lib/cost/costLabels';
 import { useNavigate } from 'react-router-dom';
 import { Activity, ArrowUpDown } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
@@ -196,8 +199,13 @@ export default function AnalyticsPage({ tabs }: { tabs?: ReactNode } = {}) {
           </div>
         ),
         cell: ({ row }) => (
-          <div className="text-right font-mono text-[12px] tabular-nums text-steel">
+          <div className="text-right font-mono text-[12px] tabular-nums text-steel" title={aggregateSourceNote(row.original.cost_source).text}>
             ${row.original.total_cost.toFixed(4)}
+            {row.original.unpriced_runs ? (
+              <span className="ml-1.5 text-warning" title={UNPRICED_RUNS_HINT}>
+                · {row.original.unpriced_runs} unpriced
+              </span>
+            ) : null}
           </div>
         ),
       },
@@ -308,7 +316,12 @@ export default function AnalyticsPage({ tabs }: { tabs?: ReactNode } = {}) {
                   info={`${number.format(summary.cached_tokens)} cached of ${number.format(summary.input_tokens)} input`}
                 />
               )}
-              <MetricGauge label="LLM cost" value={`$${summary.total_cost.toFixed(4)}`} info="Aggregated completed runs" />
+              <MetricGauge
+ label="LLM cost"
+ value={`$${summary.total_cost.toFixed(4)}`}
+ info={withAggregateNote('Aggregated completed runs', summary.cost_source)}
+ {...unpricedNoteProps(summary.unpriced_runs)}
+ />
               {summary.average_duration_ms === null ? (
                 <div className="px-[18px] py-4 min-w-0">
                   <EmptyStat label="Average duration" caption="No completed runs in this period." />
@@ -322,6 +335,8 @@ export default function AnalyticsPage({ tabs }: { tabs?: ReactNode } = {}) {
                 />
               )}
             </GaugeRow>
+
+            <EstimatedVsBilledCard />
 
             <div className="w-full rounded-lg border border-line bg-panel overflow-hidden">
               <div className="flex items-center justify-between px-[18px] py-3 border-b border-line">

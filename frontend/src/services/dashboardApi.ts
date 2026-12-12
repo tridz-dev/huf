@@ -5,6 +5,7 @@ import { fetchDocCount } from './utilsApi';
 import { AgentRunDoc } from './agentRunApi';
 import { getFlowDefinitions, listFlowRuns } from './flowApi';
 import { mapBackendStatusToFrontend } from './flowSerializer';
+import { loadSiteTimezone, getSiteTimezone } from '@/lib/serverTime';
 import type { FlowStatus } from '@/types/flow.types';
 
 export interface DashboardFlowItem {
@@ -16,41 +17,41 @@ export interface DashboardFlowItem {
 }
 
 /**
- * Get date filters for last 7 days
+ * Lower bound for "last 7 days", formatted as a naive datetime in the site time zone
+ * (Frappe stores and compares `creation` in site time). No upper bound: nothing is created
+ * in the future, and an upper bound built from the browser clock excludes recent runs when
+ * the browser and site zones differ.
  */
-function getLast7DaysFilters(): Array<[string, string, unknown]> {
-  const now = new Date();
-  const sevenDaysAgo = new Date(now);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  
-  // Format dates as YYYY-MM-DD HH:mm:ss
-  const formatDate = (date: Date): string => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const seconds = String(date.getSeconds()).padStart(2, '0');
-    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-  };
-
-  return [
-    ['creation', '>=', formatDate(sevenDaysAgo)],
-    ['creation', '<=', formatDate(now)],
-  ];
+async function getLast7DaysFilters(): Promise<Array<[string, string, unknown]>> {
+  await loadSiteTimezone();
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: getSiteTimezone() ?? undefined,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(sevenDaysAgo);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+  const formatted = `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`;
+  return [['creation', '>=', formatted]];
 }
 
 /**
- * Fetch the count of agent runs in the last 7 days
+ * Fetch the count of agent runs in the last 7 days. Returns undefined on failure so the UI
+ * can show an empty state instead of a misleading 0.
  */
-export async function getAgentRunsCountLast7Days(): Promise<number> {
+export async function getAgentRunsCountLast7Days(): Promise<number | undefined> {
   try {
-    const filters = getLast7DaysFilters();
+    const filters = await getLast7DaysFilters();
     const count = await fetchDocCount(doctype['Agent Run'], filters);
-    return count ?? 0;
+    return count ?? undefined;
   } catch (error) {
     handleFrappeError(error, 'Error fetching agent runs count for last 7 days');
-    return 0;
+    return undefined;
   }
 }
 

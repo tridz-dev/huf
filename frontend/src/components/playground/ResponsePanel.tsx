@@ -1,6 +1,9 @@
 import { Play } from 'lucide-react';
+import { formatCost as formatCostLabel } from '@/lib/cost/costLabels';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/dashboard';
+import { CostSourceNote } from '@/components/cost/CostSourceNote';
+import { costSourceNote } from '@/lib/cost/costSourceNote';
 import { cn } from '@/lib/utils';
 import type { DiffSegment } from './wordDiff';
 import type { SlotState } from './types';
@@ -20,8 +23,8 @@ function formatLatency(latencyMs: number): string {
   return `${(latencyMs / 1000).toFixed(2)}s`;
 }
 
-function formatCost(cost: number): string {
-  return `$${cost >= 1 ? cost.toFixed(2) : cost.toFixed(4)}`;
+function formatCost(cost: number, source?: string | null, status?: string | null): string {
+  return formatCostLabel(cost, source, status);
 }
 
 function StatusReadout({ state }: { state: SlotState }) {
@@ -42,7 +45,7 @@ function StatusReadout({ state }: { state: SlotState }) {
   if (result.latencyMs !== undefined) segments.push(formatLatency(result.latencyMs));
   const tokens = (result.inputTokens ?? 0) + (result.outputTokens ?? 0);
   if (tokens > 0) segments.push(`${tokens} tok`);
-  if (result.cost !== undefined && result.cost !== null) segments.push(formatCost(result.cost));
+  if (result.cost !== undefined && result.cost !== null) segments.push(formatCost(result.cost, result.costSource, result.costStatus));
 
   return (
     <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11.5px]">
@@ -50,6 +53,7 @@ function StatusReadout({ state }: { state: SlotState }) {
       <span className={result.success ? 'text-steel' : 'text-signal-ink'}>
         {segments.join(' · ')}
       </span>
+      {result.cost != null && <CostSourceNote note={costSourceNote({ source: result.costSource, hasSnapshot: true })} variant="tooltip" />}
       {evaluating && <span className="text-steel-soft">· evaluating…</span>}
       {!evaluating && evaluation && (
         <span

@@ -45,6 +45,10 @@ export function useSiteTimezone(): string | null {
   );
 }
 
+export function getSiteTimezone(): string | null {
+  return siteTimeZone;
+}
+
 /** Test hook. */
 export function setSiteTimezoneForTests(tz: string | null) {
   siteTimeZone = tz;
