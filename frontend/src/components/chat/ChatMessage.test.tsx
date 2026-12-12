@@ -314,3 +314,44 @@ describe('ChatMessage list rendering — duplicate message ids are NOT deduplica
 		expect(screen.getAllByText('Duplicate content')).toHaveLength(2);
 	});
 });
+
+describe('ChatMessage — tools and final answer render together (B-05)', () => {
+	const tool = {
+		tool_call_id: 'call-b05',
+		name: 'search_knowledge_base',
+		description: 'search_knowledge_base',
+		status: 'output-available' as const,
+		parameters: { query: 'refund policy' },
+		result: '{"hits": 3}',
+		error: undefined,
+	};
+
+	it('renders the tool row and the answer text for an assistant message that has both', () => {
+		renderMessage(
+			baseMessage({
+				key: 'MSG-B05',
+				from: 'assistant',
+				versions: [{ id: 'v-b05', content: 'Found 3 matching articles.' }],
+				tools: [tool],
+			})
+		);
+
+		expect(screen.getByText('search_knowledge_base')).toBeInTheDocument();
+		expect(screen.getByText('Found 3 matching articles.')).toBeInTheDocument();
+	});
+
+	it('does not render the call narrative of a persisted Tool Result record as an answer', () => {
+		renderMessage(
+			baseMessage({
+				key: 'MSG-TR',
+				from: 'assistant',
+				kind: 'Tool Result',
+				versions: [{ id: 'v-tr', content: 'Requesting Tool: search_knowledge_base\n\n**Tool Result:**\n{"hits": 3}' }],
+				tools: [tool],
+			})
+		);
+
+		expect(screen.getByText('search_knowledge_base')).toBeInTheDocument();
+		expect(screen.queryByText(/Requesting Tool/)).toBeNull();
+	});
+});

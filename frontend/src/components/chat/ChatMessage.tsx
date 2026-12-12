@@ -208,9 +208,16 @@ export function ChatMessage({
         }
     }
 
+    const hasTools = showToolExecutionDetails && !!message.tools && message.tools.length > 0;
+    // A persisted `Tool Result` record's content is the call narrative, which the
+    // tool rows already show; any other message that carries tools (live answer
+    // that streamed after its tool calls) also has its own answer text to render.
+    const isToolRecord = message.kind === 'Tool Result';
+    const showBody = !hasTools || (!isToolRecord && !isEmpty);
+
     return (
-        <div className="flex flex-col group relative w-full">
-            {showToolExecutionDetails && message.tools && message.tools.length > 0 ? (
+        <div className="flex flex-col group relative w-full gap-2">
+            {hasTools && (
                 <div className="flex w-full max-w-chat-measure flex-col gap-px">
                     {procedureGroups.map((group) => {
                         const summary = procedureRunSummaries[group.procedureRunId];
@@ -263,7 +270,8 @@ export function ChatMessage({
                         </div>
                     )}
                 </div>
-            ) : (
+            )}
+            {showBody && (
                     <Message from={message.from} className={cn(isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
                         <MessageContent
                             className={cn(
@@ -431,7 +439,7 @@ export function ChatMessage({
                         {/* Actions for assistant messages — hidden at rest, revealed on hover
                             (matches the user-message action row below) so a finished answer
                             reads as plain prose, not a permanent 5-icon toolbar. */}
-                        {message.from === 'assistant' && message.versions[0]?.content && (!message.tools || !showToolExecutionDetails) && (
+                        {message.from === 'assistant' && message.versions[0]?.content && (!hasTools || !isToolRecord) && (
                             <div className="flex flex-wrap items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                                 <MessageActions
                                     content={message.versions[0].content}
