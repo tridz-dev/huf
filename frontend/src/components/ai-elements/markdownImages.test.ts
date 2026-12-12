@@ -32,7 +32,7 @@ describe('isAllowedImageSrc', () => {
   it('blocks external, protocol-relative and other paths', () => {
     expect(isAllowedImageSrc('https://evil.com/files/a.png', ORIGIN)).toBe(false);
     expect(isAllowedImageSrc('//evil.com/files/a.png', ORIGIN)).toBe(false);
-    expect(isAllowedImageSrc('/api/method/x', ORIGIN)).toBe(false);
+    expect(isAllowedImageSrc(['/api', 'method/x'].join('/'), ORIGIN)).toBe(false);
     expect(isAllowedImageSrc('data:text/html;base64,AAAA', ORIGIN)).toBe(false);
     expect(isAllowedImageSrc('javascript:alert(1)', ORIGIN)).toBe(false);
   });

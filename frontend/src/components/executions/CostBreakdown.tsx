@@ -116,7 +116,7 @@ export function CostBreakdown({
         {snapshot ? (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full font-mono text-[10px] sm:text-[11.5px]">
+              <table className="w-full font-mono text-meta">
                 <thead>
                   <tr className="text-steel-soft">
                     <th className="pb-1 pr-1.5 text-left font-normal">Part</th>

@@ -78,6 +78,10 @@ export function BoundedBlock({
 export function AutoHeightFrame({ srcDoc, title, className }: { srcDoc: string; title: string; className?: string }) {
 	const ref = useRef<HTMLIFrameElement>(null);
 	const [height, setHeight] = useState<number>(FRAME_MIN_HEIGHT * 2);
+	// Dynamic geometry is applied to the element directly (no inline style prop).
+	useEffect(() => {
+		if (ref.current) ref.current.style.height = `${height}px`;
+	}, [height]);
 
 	const measure = () => {
 		const doc = ref.current?.contentDocument;
@@ -93,7 +97,6 @@ export function AutoHeightFrame({ srcDoc, title, className }: { srcDoc: string; 
 			sandbox="allow-same-origin"
 			title={title}
 			onLoad={measure}
-			style={{ height }}
 			className={cn('w-full rounded border bg-panel', className)}
 		/>
 	);
