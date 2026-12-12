@@ -54,3 +54,26 @@ def test_failed_write_is_not_read_back():
 	out, sdk = _run([{"error": "nope", "success": False}])
 	assert out["error"] == "nope"
 	assert sdk.await_count == 1
+
+
+def _schema(*fields):
+	return {"content": [{"type": "text", "text": json.dumps({"data": {"fields": list(fields)}})}], "isError": False}
+
+
+def test_unchanged_link_field_blames_value_not_permission():
+	schema = _schema({"fieldname": "status", "fieldtype": "Link", "options": "Status"})
+	out, sdk = _run([WRITE_OK, _doc(status="Open"), schema])
+	assert out["code"] == "silent_noop" and out["fields"] == ["status"]
+	assert "not accepted" in out["error"] and "permission" not in out["error"]
+	assert sdk.await_args_list[2].args[1] == "get_doctype_schema"
+
+
+def test_unchanged_non_link_field_still_mentions_permission():
+	schema = _schema({"fieldname": "status", "fieldtype": "Select"})
+	out, _ = _run([WRITE_OK, _doc(status="Open"), schema])
+	assert "permission" in out["error"] and "not accepted" not in out["error"]
+
+
+def test_schema_failure_falls_back_to_permission_message():
+	out, _ = _run([WRITE_OK, _doc(status="Open"), RuntimeError("x")])
+	assert "permission" in out["error"]

@@ -687,6 +687,21 @@ def _readback_document(result) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+async def _unchanged_link_fields(mcp_server, doctype, unchanged):
+    """Names among ``unchanged`` that are Link fields per the doctype schema (empty when unreadable)."""
+    from huf.ai.remote_site.prevalidate import parse_schema_fields
+
+    try:
+        schema = await _execute_mcp_tool_via_sdk(
+            mcp_server, "get_doctype_schema", {"doctype": doctype}, approved=True
+        )
+        fields = parse_schema_fields(schema) or []
+    except Exception:
+        return []
+    links = {f.get("fieldname") for f in fields if f.get("fieldtype") in ("Link", "Dynamic Link")}
+    return [f for f in unchanged if f in links]
+
+
 async def _check_silent_noop(mcp_server, arguments, write_result):
     """After a successful managed update_document, read the document back (same pinned client and
     binding policy as any call) and fail closed when claimed fields did not change (RFS-061).
@@ -713,12 +728,20 @@ async def _check_silent_noop(mcp_server, arguments, write_result):
         return {"result": write_result, "readback_warning": warning}
     unchanged = policy.detect_silent_noop(requested, document)
     if unchanged:
+        link_fields = await _unchanged_link_fields(mcp_server, args["doctype"], unchanged)
+        other = [f for f in unchanged if f not in link_fields]
+        message = "The remote site accepted the update but did not change: " + ", ".join(
+            str(f) for f in unchanged
+        ) + "."
+        if link_fields:
+            message += (
+                " The value was not accepted (invalid link or value) for: "
+                + ", ".join(link_fields) + "."
+            )
+        if other:
+            message += " You may not have permission to edit: " + ", ".join(str(f) for f in other) + "."
         return {
-            "error": (
-                "The remote site accepted the update but did not change: "
-                + ", ".join(str(f) for f in unchanged)
-                + ". You may not have permission to edit these fields."
-            ),
+            "error": message,
             "success": False,
             "code": "silent_noop",
             "fields": unchanged,
