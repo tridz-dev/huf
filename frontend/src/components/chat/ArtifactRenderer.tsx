@@ -298,9 +298,9 @@ export function ArtifactRenderer({
 				return (
 					<div className="flex flex-col gap-2">
 						<iframe
-							srcDoc={artifact.content}
+							srcDoc={`<style>html,body{margin:0;background:transparent}</style>${artifact.content}`}
 							sandbox=""
-							className="flex items-center justify-center p-4 bg-panel rounded border"
+							className="h-64 w-full rounded border border-line bg-panel p-4"
 							title={artifact.title || 'SVG Preview'}
 						/>
 						<details className="text-xs">

@@ -12,13 +12,21 @@ import { cn } from '@/lib/utils';
 // suppressErrorRendering is required: without it, a failed render() still
 // injects mermaid's own unstyled bomb-icon error SVG into the page before
 // throwing, bypassing our try/catch and the styled error card below.
-mermaid.initialize({
+function isDarkTheme(): boolean {
+	return typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'midnight';
+}
+
+function initMermaid(dark: boolean) {
+	mermaid.initialize({
 	startOnLoad: false,
-	theme: 'neutral',
+	theme: dark ? 'dark' : 'neutral',
 	securityLevel: 'strict',
 	fontFamily: 'inherit',
 	suppressErrorRendering: true,
-});
+	});
+}
+
+initMermaid(isDarkTheme());
 
 interface MermaidProps {
 	chart: string;
@@ -31,6 +39,14 @@ export function Mermaid({ chart, className }: MermaidProps) {
 	const [error, setError] = useState<string>('');
 	const [isLoading, setIsLoading] = useState(true);
 	const uniqueId = useId().replace(/:/g, '-');
+	// Re-render when the app switches between light and midnight (data-theme).
+	const [dark, setDark] = useState(isDarkTheme);
+
+	useEffect(() => {
+		const observer = new MutationObserver(() => setDark(isDarkTheme()));
+		observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+		return () => observer.disconnect();
+	}, []);
 
 	useEffect(() => {
 		const render = async () => {
@@ -46,6 +62,7 @@ export function Mermaid({ chart, className }: MermaidProps) {
 
 				// Generate a unique ID for this render
 				const id = `mermaid-${uniqueId}-${Date.now()}`;
+				initMermaid(dark);
 
 				// Render the mermaid diagram
 				const { svg: renderedSvg } = await mermaid.render(id, chart.trim());
@@ -60,7 +77,7 @@ export function Mermaid({ chart, className }: MermaidProps) {
 		};
 
 		render();
-	}, [chart, uniqueId]);
+	}, [chart, uniqueId, dark]);
 
 	if (isLoading) {
 		return (
