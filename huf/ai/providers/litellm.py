@@ -2234,7 +2234,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             _final = getattr(agent, "huf_tool_final", None)
             if _final and (_text := _final(all_new_items, len(tool_results), [r["tool_call_id"] for r in tool_results])):
                 _fc = cost_acc.finalize()
-                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=_fc["cost"], cost_source=_fc["source"], cost_status=_fc["status"], cost_snapshot=_fc["snapshot"])
+                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, **cost_fields(_fc))
 
         _cost = cost_acc.finalize()
         return SimpleResult(
@@ -3205,16 +3205,8 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                 # token counts (cost_per_token), or take usage.cost when the
                 # provider reports it (e.g. OpenRouter).
                 _stream_provider_cost = (round_payload or {}).get("cost") if isinstance(round_payload, dict) else None
-                _stream_priced = _price_round(
-                    model, pricing_model, round_usage, provider_cost=_stream_provider_cost
-                )
-                stream_cost_acc.add(
-                    _stream_priced,
-                    round_usage["input_tokens"],
-                    round_usage["output_tokens"],
-                    round_usage["cache_read_tokens"],
-                    round_usage["cache_write_tokens"],
-                )
+                _stream_priced = _price_round(model, pricing_model, round_usage, provider_cost=_stream_provider_cost)
+                stream_cost_acc.add(_stream_priced, round_usage["input_tokens"], round_usage["output_tokens"], round_usage["cache_read_tokens"], round_usage["cache_write_tokens"])
                 round_cost = _stream_priced.cost
                 _record_round_span(context, model, _round_t0, round_usage, round_cost, locals().get("finish_reason"), True)
 
