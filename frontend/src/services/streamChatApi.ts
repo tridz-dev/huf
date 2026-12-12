@@ -89,6 +89,18 @@ export async function checkStreamingAvailable(): Promise<boolean> {
   }
 }
 
+/**
+ * Re-probe the stream endpoint after a failed send. A single failed request
+ * (validation, permission, model error, dropped connection) says nothing about
+ * whether SSE works, so streaming is only switched off when the ping itself
+ * fails. Never throws.
+ */
+export async function refreshStreamingAvailability(): Promise<boolean> {
+  const ok = await checkStreamingAvailable();
+  streamingAvailable = ok;
+  return ok;
+}
+
 export interface StreamAgentFile {
   file_id: string;
   file_url: string;
@@ -231,14 +243,18 @@ export async function sendMessage(
     modelOverride?: string;
     /** HUF Project to associate a newly created conversation with, if any. */
     project?: string;
+    /** Per-conversation tools switch; `false` creates/keeps the conversation with tools off. */
+    toolsEnabled?: boolean;
   },
   options: SendMessageOptions
 ): Promise<ChatResult> {
-  const { useStreaming, onDelta, onReasoningDelta, skipUserMessage, files, signal } = options;
+  const { onDelta, onReasoningDelta, skipUserMessage, files, signal } = options;
+  // The SSE create path has no tools flag; a new tools-off chat is created over REST.
+  const useStreaming = options.useStreaming && !(params.toolsEnabled === false && !params.conversationId);
   const streamSkip = params.skipUserMessage ?? skipUserMessage;
   const streamFiles = params.files ?? files;
 
-    if (useStreaming) {
+  if (useStreaming) {
     let lastComplete: StreamChunk | undefined;
     // Tracks the latest partial text so a user-initiated stop can still
     // return a well-formed "complete" result with whatever arrived so far,
@@ -246,6 +262,10 @@ export async function sendMessage(
     let lastPartialResponse = '';
     let lastPartialReasoning: string | undefined;
     let runId: string | null = null;
+    // The server announces the conversation in `run_started`. Keep it so a stop
+    // (or a dropped body) on the first message of a new chat still returns the
+    // conversation id instead of losing the conversation.
+    let streamConversationId: string | undefined = params.conversationId;
     const startedAt = Date.now();
     setStreamRunId(null);
     const clientKey = newStreamClientKey();
@@ -263,6 +283,7 @@ export async function sendMessage(
       })) {
         if (chunk.type === 'run_started') {
           runId = chunk.agent_run_id ?? null;
+          streamConversationId = chunk.conversation_id ?? streamConversationId;
           setStreamRunId(runId);
           continue;
         }
@@ -299,13 +320,15 @@ export async function sendMessage(
           full_response: lastPartialResponse,
           response: lastPartialResponse,
           full_reasoning: lastPartialReasoning,
+          conversation_id: streamConversationId,
+          agent_run_id: runId ?? undefined,
         };
       } else if (err instanceof GatewayError || (runId && err instanceof TypeError)) {
         // Gateway timeout (or the body dropped after the run started): the run may still
         // be going. Poll it for a bounded time; the message is never re-sent.
         const recovered = await recoverRunAfterGateway({
           runId,
-          conversationId: params.conversationId,
+          conversationId: streamConversationId,
           clientKey,
           startedAt,
           signal,
@@ -314,8 +337,15 @@ export async function sendMessage(
           throw recoveryError;
         });
         lastComplete = recovered
-          ? { type: 'complete', ...recovered }
-          : { type: 'complete', success: true, full_response: lastPartialResponse, response: lastPartialResponse };
+          ? { type: 'complete', ...recovered, conversation_id: recovered.conversation_id ?? streamConversationId }
+          : {
+              type: 'complete',
+              success: true,
+              full_response: lastPartialResponse,
+              response: lastPartialResponse,
+              conversation_id: streamConversationId,
+              agent_run_id: runId ?? undefined,
+            };
       } else {
         throw err;
       }
@@ -387,5 +417,6 @@ export async function sendMessage(
     files: streamFiles,
     modelOverride: params.modelOverride,
     project: params.project,
+    tools_enabled: params.toolsEnabled,
   }) as Promise<NewConversationResponse>;
 }

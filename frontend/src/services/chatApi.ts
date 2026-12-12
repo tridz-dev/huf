@@ -26,6 +26,8 @@ export interface AgentConversationDoc {
   /** Display label, "<device> - <workspace>" (or just one of the two). */
   host_label?: string | null;
   channel?: string | null;
+  /** Per-conversation tools switch; 0 = tools off, missing/1 = on. */
+  tools_enabled?: 0 | 1 | boolean | null;
 }
 
 /**
@@ -131,6 +133,7 @@ const CONVERSATION_LIST_FIELDS = [
   'host_device_id',
   'host_label',
   'channel',
+  'tools_enabled',
 ];
 
 /**
@@ -583,6 +586,8 @@ export interface NewConversationParams {
   modelOverride?: string;
   /** HUF Project to associate the newly created conversation with, if any. */
   project?: string;
+  /** Create the conversation with tools switched off (default on). */
+  tools_enabled?: boolean;
 }
 
 export interface NewConversationResponse {
@@ -650,6 +655,7 @@ export async function newConversation(
       files: params.files,
       model_override: params.modelOverride ?? undefined,
       project: params.project ?? undefined,
+      tools_enabled: params.tools_enabled === false ? 0 : undefined,
     });
     return result as NewConversationResponse;
   } catch (error) {
@@ -701,6 +707,35 @@ export async function setConversationModelOverride(
     handleFrappeError(error, 'Error setting conversation model');
     return { success: false };
   }
+}
+
+export interface SetConversationToolsEnabledResponse {
+  success: boolean;
+  conversation_id?: string;
+  tools_enabled?: 0 | 1;
+}
+
+/** Persist the per-conversation tools switch (server enforces it by building the run with no tools). */
+export async function setConversationToolsEnabled(
+  conversation: string,
+  enabled: boolean,
+): Promise<SetConversationToolsEnabledResponse> {
+  try {
+    const result = await call.post('huf.ai.agent.chat.set_conversation_tools_enabled', {
+      conversation,
+      enabled: enabled ? 1 : 0,
+    });
+    return (result?.message ?? result) as SetConversationToolsEnabledResponse;
+  } catch (error) {
+    handleFrappeError(error, 'Error updating tools setting');
+    return { success: false };
+  }
+}
+
+/** Read the stored tools switch of a conversation; missing/unknown means on. */
+export async function getConversationToolsEnabled(conversation: string): Promise<boolean> {
+  const doc = (await db.getDoc(doctype['Agent Conversation'], conversation)) as AgentConversationDoc;
+  return doc?.tools_enabled === 0 || doc?.tools_enabled === false ? false : true;
 }
 
 /**
