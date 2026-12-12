@@ -5,9 +5,7 @@
 
 from __future__ import annotations
 
-import ast
 import types
-from pathlib import Path
 
 import frappe
 import pytest
@@ -96,16 +94,6 @@ def test_release_and_extend_swallow_redis_errors(cache):
 
 def test_lock_keys_are_per_run(cache):
 	assert lock._run_lock_key("A") != lock._run_lock_key("B")
-
-
-def test_runner_heartbeats_its_lease():
-	src = (Path(__file__).parents[3] / "graph" / "procedure_runtime.py").read_text()
-	called = {
-		n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
-		for n in ast.walk(ast.parse(src))
-		if isinstance(n, ast.Call)
-	}
-	assert "extend_run_lock" in called
 
 
 def test_lock_key_is_site_scoped(monkeypatch):

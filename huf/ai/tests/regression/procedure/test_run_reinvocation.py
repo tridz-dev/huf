@@ -182,6 +182,30 @@ def test_resume_skips_already_completed_steps(monkeypatch):
 	assert len(ids) == len(set(ids))
 
 
+def test_lost_lease_aborts_the_run_before_the_next_tool_call(monkeypatch):
+	w = World(monkeypatch, _graph())
+	invoke = w._invoke
+
+	def steal_lease_after_first_tool(tool_id, args, ctx=None, telemetry=False):
+		res = invoke(tool_id, args, ctx, telemetry)
+		w.cache._data.clear()  # the lease expired and was taken over while the tool was running
+		return res
+
+	monkeypatch.setattr(tool_inv, "invoke_tool_sync", steal_lease_after_first_tool)
+	with pytest.raises(rt.ProcedureExecutionError, match="lost its lease"):
+		w.go()
+	assert w.calls == ["read_thing"]  # create_todo (the write) must never have run
+	assert w.run.status != "Completed"
+
+
+def test_lost_lease_before_any_tool_runs_no_tools(monkeypatch):
+	w = World(monkeypatch, _graph())
+	monkeypatch.setattr(lock, "extend_run_lock", lambda *a, **k: False)
+	with pytest.raises(rt.ProcedureExecutionError, match="lost its lease"):
+		w.go()
+	assert w.calls == []
+
+
 @pytest.mark.parametrize("status", ["Completed", "Cancelled"])
 def test_terminal_run_reinvocation_is_a_noop(monkeypatch, status):
 	w = World(monkeypatch, _graph(), status=status)
