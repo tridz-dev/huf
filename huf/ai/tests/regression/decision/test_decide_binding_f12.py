@@ -71,14 +71,12 @@ def test_prepare_state_with_empty_bindings_is_policy_invalid():
 	assert exc.value.code == DecisionErrorCode.POLICY_INVALID
 
 
-@pytest.mark.xfail(strict=True, reason="F12: the decide tool passes state as a raw string, so a dotted binding can never resolve")
 def test_f12_json_string_state_resolves_dotted_binding():
 	"""The model supplies `state` as a JSON string; a dotted binding should see its fields."""
 	state = json.dumps({"ticket": {"id": 7}})
 	assert _project_state(state, bound(StateBinding("tid", "ticket.id"))) == {"tid": 7}
 
 
-@pytest.mark.xfail(strict=True, reason="F12: decide tool with string state and a dotted binding degrades to `unavailable` instead of projecting")
 def test_f12_decide_tool_string_state_reaches_service_as_structured_state():
 	seen = {}
 
@@ -100,5 +98,14 @@ def test_decide_tool_string_state_with_failed_projection_is_unavailable_and_leak
 	with patch.object(decide_tool, "_policy_shape", return_value=FIXED), patch.object(
 		decide_tool, "_finish_trace", return_value={}
 	), patch.object(service, "run_policy", return_value=ServiceResult(status=DecisionStatus.FAILED, response=failed)):
-		out = decide_tool.run_decide(agent(), policy="triage", state="ticket 7", candidates=None, origin=ORIGIN)
+		out = decide_tool.run_decide(agent(), policy="triage", state='{"ticket": 7}', candidates=None, origin=ORIGIN)
 	assert out["status"] == "unavailable" and out["answer"] is None
+
+
+@pytest.mark.parametrize("bad", ["ticket 7", "{", "7", '"str"'])
+def test_decide_tool_invalid_json_state_is_a_clean_error_without_running(bad):
+	with patch.object(decide_tool, "_policy_shape", return_value=FIXED), patch.object(
+		service, "run_policy", side_effect=AssertionError("must not run")
+	):
+		out = decide_tool.run_decide(agent(), policy="triage", state=bad, candidates=None, origin=ORIGIN)
+	assert out["status"] == "error" and out["answer"] is None

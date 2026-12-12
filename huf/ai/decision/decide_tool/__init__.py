@@ -196,6 +196,21 @@ def _coerce_candidates(raw_candidates: Any) -> tuple[Option, ...]:
 	return tuple(options)
 
 
+def _parse_state(state: Any) -> Any:
+	"""The model passes ``state`` as a JSON string; decode it so dotted bindings resolve."""
+	if not isinstance(state, str):
+		return state
+	if not state.strip():
+		return {}
+	try:
+		parsed = json.loads(state)
+	except ValueError as exc:
+		raise ValueError("'state' must be valid JSON (an object)") from exc
+	if not isinstance(parsed, (dict, list)):
+		raise ValueError("'state' must be a JSON object")
+	return parsed
+
+
 def _error(message: str) -> dict:
 	return {"status": "error", "answer": None, "confidence": None, "error": message}
 
@@ -240,6 +255,11 @@ def run_decide(
 			return _error("this policy requires a non-empty 'candidates' list")
 		candidate_source = CandidateSource.MODEL_SUPPLIED_CANDIDATES
 	# else: fixed-option policy -- candidates ignored regardless of what was passed.
+
+	try:
+		state = _parse_state(state)
+	except ValueError as exc:
+		return _error(str(exc))
 
 	try:
 		result = service.run_policy(

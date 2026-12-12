@@ -57,6 +57,11 @@ def _project_state(state: Any, policy: DecisionPolicy) -> dict[str, Any]:
 			value = state
 		else:
 			value = state
+			if isinstance(value, str):
+				try:
+					value = json.loads(value)
+				except ValueError:
+					pass
 			for part in binding.path.split("."):
 				if isinstance(value, dict) and part in value:
 					value = value[part]
