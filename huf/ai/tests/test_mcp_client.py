@@ -565,7 +565,7 @@ class TestSyncAnnotationsAndLookup(unittest.TestCase):
 
 class TestConnectionUsesInitialize(unittest.TestCase):
     def test_connection_test_opens_session_via_initialize_path(self):
-        server = SimpleNamespace(server_url="https://x/mcp", auth_type="none", timeout_seconds=30)
+        server = SimpleNamespace(server_url="https://x/mcp", auth_type="none", timeout_seconds=30, enabled=1)
         frappe = MagicMock()
         frappe.get_doc.return_value = server
         opened = []
@@ -582,9 +582,10 @@ class TestConnectionUsesInitialize(unittest.TestCase):
 
 
 class TestConnectionTestGuards(unittest.TestCase):
-    def _run(self, perm=True, managed=None, refusal=None):
+    def _run(self, perm=True, managed=None, refusal=None, enabled=1):
         server = SimpleNamespace(
-            server_url="https://x/mcp", auth_type="none", timeout_seconds=30, managed_by_credential=managed
+            server_url="https://x/mcp", auth_type="none", timeout_seconds=30, managed_by_credential=managed,
+            enabled=enabled,
         )
         frappe = MagicMock()
         frappe.has_permission.return_value = perm
@@ -613,6 +614,12 @@ class TestConnectionTestGuards(unittest.TestCase):
     def test_refuses_revoked_or_disabled_managed_server(self):
         result, opened = self._run(managed="C", refusal="This remote key cannot be used.")
         self.assertFalse(result["success"])
+        self.assertEqual(opened, [])
+
+    def test_refuses_disabled_ordinary_server(self):
+        result, opened = self._run(enabled=0)
+        self.assertFalse(result["success"])
+        self.assertIn("disabled", result["error"])
         self.assertEqual(opened, [])
 
     def test_allows_usable_managed_server(self):

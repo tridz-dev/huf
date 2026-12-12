@@ -1255,6 +1255,8 @@ def test_mcp_connection(server_name: str) -> dict:
         if not frappe.has_permission("MCP Server", "read", server_name):
             frappe.throw("You are not allowed to test this server.", frappe.PermissionError)
         mcp_server = frappe.get_doc("MCP Server", server_name)
+        if not mcp_server.enabled:
+            return {"success": False, "error": "This MCP server is disabled."}
         managed = getattr(mcp_server, "managed_by_credential", None)
         if managed:
             from huf.ai.remote_site import binding
