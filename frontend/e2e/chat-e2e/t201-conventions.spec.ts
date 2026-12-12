@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, login, gotoApp, setScheme } from './helpers';
 
-const OUT = '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/huf-other';
+const OUT = process.env.CHAT_E2E_HUFOTHER_DIR || '/home/ubuntu/Code/Huf/workspace/Tracks/ChatE2EAudit/evidence/before/huf-other';
 
 test('t201 other HUF screens 1440 light', async ({ page }) => {
   test.setTimeout(180_000);
