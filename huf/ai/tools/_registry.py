@@ -13,6 +13,7 @@ from huf.ai.tools.integration.registry_entries import with_service as _with_serv
 from huf.ai.tools.s3.registry import S3_TOOLS
 from huf.ai.tools.registry_defs.params import p as _p
 from huf.ai.tools.project_management.registry import PROJECT_MANAGEMENT_TOOLS
+from huf.ai.tools.registry_defs.code_execution_tools import CODE_EXECUTION_TOOLS
 from huf.ai.tools.registry_defs.flow_builder_tools import (  # noqa: F401 (re-exported)
 	FLOW_BUILDER_DIAGNOSIS_TOOLS, FLOW_BUILDER_PUBLISH_TOOLS, FLOW_BUILDER_READ_TOOLS, FLOW_BUILDER_TEST_TOOLS,
 	FLOW_BUILDER_TOOLS, FLOW_BUILDER_WRITE_TOOLS, SOLUTION_ASSET_TOOLS, SOLUTION_MANIFEST_TOOLS,
@@ -2821,7 +2822,7 @@ ALL_INTEGRATION_TOOLS = (
 	+ DESKTOP_PROCESS_TOOLS
 	+ DESKTOP_LOCAL_MCP_TOOLS
 	+ LAZY_DISCOVERY_TOOLS
-	+ HTTP_TOOLS
+	+ HTTP_TOOLS + CODE_EXECUTION_TOOLS
 	# Tools backed by a connectable service. Keys match Integration Service
 	# docnames and the SERVICE_NAME each tool module uses for credentials.
 	+ _with_service(SLACK_TOOLS, "slack")
