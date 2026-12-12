@@ -6,7 +6,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('@/services/streamChatApi', () => ({ sendMessage: vi.fn(), streamingAvailable: true, setStreamingAvailable: vi.fn() }));
-vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn() }));
+vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn(), getConversationToolsEnabled: vi.fn().mockResolvedValue(true), setConversationToolsEnabled: vi.fn().mockResolvedValue({ success: true }) }));
 vi.mock('@/lib/clientToolDispatcher', () => ({ executeClientToolCallsFromResponse: vi.fn() }));
 vi.mock('@/components/ai-elements/speech-input', () => ({ SpeechInput: () => <button aria-label="Dictate" /> }));
 vi.mock('@/hooks/useVoiceCall', () => ({ useVoiceCall: () => ({ status: 'idle', error: null, start: vi.fn(), stop: vi.fn() }) }));

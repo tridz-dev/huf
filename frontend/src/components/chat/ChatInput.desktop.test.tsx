@@ -14,11 +14,14 @@ vi.mock('@/services/streamChatApi', () => ({
   sendMessage: (...a: unknown[]) => sendMessage(...a),
   streamingAvailable: true,
   setStreamingAvailable: vi.fn(),
+  refreshStreamingAvailability: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/services/chatApi', () => ({
   transcribeAudio: vi.fn(),
   prepareMessageWithFile: vi.fn(),
   uploadFileAttachment: vi.fn(),
+  getConversationToolsEnabled: vi.fn().mockResolvedValue(true),
+  setConversationToolsEnabled: vi.fn().mockResolvedValue({ success: true }),
 }));
 vi.mock('@/lib/clientToolDispatcher', () => ({ executeClientToolCallsFromResponse: vi.fn() }));
 vi.mock('@/components/ai-elements/speech-input', () => ({ SpeechInput: () => null }));

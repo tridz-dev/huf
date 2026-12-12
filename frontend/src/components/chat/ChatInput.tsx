@@ -1206,8 +1206,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             />
                         </div>
                     )}
-                    {(!artifactPaneOpen || voiceOnly) && (
-                    <div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5">
+                    <div
+                        className={cn(
+                            "flex min-w-0 items-center",
+                            artifactPaneOpen ? "gap-1.5 pt-1.5" : "gap-2.5 px-2.5 pb-2 pt-1.5"
+                        )}
+                        data-testid="composer-controls"
+                    >
                             {allowFileUpload && (
                                 <>
                                     <input
@@ -1236,7 +1241,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             />
                             <span className="flex-1" />
                             {agentModel && (
-                                <span className="text-[12px] text-steel">{agentModel}</span>
+                                <span className={cn("text-[12px] text-steel", artifactPaneOpen && "min-w-0 max-w-[120px] truncate")} title={agentModel}>{agentModel}</span>
                             )}
                             {showVoice && (voiceOnly || !message.trim()) && !pendingFile && (
                                 <SpeechInput
@@ -1289,7 +1294,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                 </Button>
                             )}
                         </div>
-                    )}
                 </div>
             </form>
             {!artifactPaneOpen && (
