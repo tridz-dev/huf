@@ -1,7 +1,7 @@
 # Plan: Goal Mode & Plan Mode for Huf Agents
 
 > **Scope:** exploration and planning only. No implementation code changes are included.
-> **Worktree:** `/Users/safwan/Code/Huf/workspace/Tracks/GoalPlanMode/worktrees/huf` (branch `explore/goal-plan-mode`, isolated from `develop`).
+> **Worktree:** `<track-dir>/worktrees/huf` (branch `explore/goal-plan-mode`, isolated from `develop`).
 > **Status:** reviewed and corrected against the codebase on this branch (see "Review Summary" at the end).
 
 ---
@@ -239,15 +239,15 @@ New whitelisted methods:
 ### 7.1 Code isolation
 
 - All changes live in the dedicated worktree:
-  `/Users/safwan/Code/Huf/workspace/Tracks/GoalPlanMode/worktrees/huf`
+  `<track-dir>/worktrees/huf`
 - Branch: `explore/goal-plan-mode`.
-- No edits to the main `develop` checkout at `/Users/safwan/Code/Huf/huf`.
+- No edits to the main `develop` checkout at the repo root.
 
 ### 7.2 Runtime isolation (frappe-multihand)
 
 When it is time to test/run, follow the `frappe-multihand` skill (v2.0) precisely:
 
-1. Provision a disposable bench under a bench root, e.g. `${BENCH_ROOT}/huf-goal-plan-<unique>/`, with the track dir `/Users/safwan/Code/Huf/workspace/Tracks/GoalPlanMode/` and the existing worktree at `.../worktrees/huf`.
+1. Provision a disposable bench under a bench root, e.g. `${BENCH_ROOT}/huf-goal-plan-<unique>/`, with the track dir `<track-dir>/` and the existing worktree at `.../worktrees/huf`.
 2. **Registry + lock:** allocate the port tuple and Redis DB indexes through the locked registry (`${BENCH_ROOT}/registry.json` + `.registry.lock`), checking both `benches[]` and `reserved_ports{}`. Reference bench occupies 8080/9000/6787/DB 0 — never touch it (hard-coded teardown guard).
 3. **Bench app checkout:** the bench’s `apps/huf` must be a **separate `git clone --branch explore/goal-plan-mode` checkout** — never a symlink or bind-mount of the development worktree.
 4. **Procfile port fix (classic footgun):** `bench set-config -g webserver_port N` does **not** update the Procfile’s literal `--port N`. Rewrite the Procfile port and confirm `web:`/`socketio:` lines match the registry allocation before `bench start`, or this bench will steal another bench’s port.
