@@ -130,6 +130,7 @@ export default function RemoteSiteWizardPage() {
   const [site, setSite] = useState<RemoteSite | null>(null);
   const [credential, setCredential] = useState<RemoteCredential | null>(null);
   const [remoteUser, setRemoteUser] = useState('');
+  const [presetError, setPresetError] = useState<string | null>(null);
   const [replaced, setReplaced] = useState<ReplacedKey | null>(null);
   const [params] = useSearchParams();
   const presetSite = params.get('site');
@@ -139,14 +140,18 @@ export default function RemoteSiteWizardPage() {
   useEffect(() => {
     if (!presetSite) return;
     let live = true;
+    setPresetError(null);
     void listRemoteSites().then((rows) => {
       const found = rows.find((r) => r.name === presetSite);
+      if (live && !found) setPresetError('That site was not found. It may have been removed. Start from the site address below.');
       if (live && found) {
         setSite({ name: found.name, site_name: found.site_name, site_url: found.site_url });
         const old = presetReplace ? found.credentials.find((c) => c.label === presetReplace) : undefined;
         if (old) setReplaced({ label: old.label, remote_user: old.remote_user || '', agents: (old.agents ?? []).map((a) => a.agent_name || a.agent) });
         setStep(2);
       }
+    }).catch((e) => {
+      if (live) setPresetError(`We could not load that site: ${getFrappeErrorMessage(e)}. Start from the site address below, or reload.`);
     });
     return () => {
       live = false;
@@ -165,6 +170,7 @@ export default function RemoteSiteWizardPage() {
             </li>
           ))}
         </ol>
+        {presetError && step === 0 && <ErrorBox title="Could not open that site">{presetError}</ErrorBox>}
         {step === 0 && (
           <SiteStep
             onDone={(s) => {
@@ -658,17 +664,26 @@ function BindStep({ credential, site, remoteUser }: { credential: RemoteCredenti
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [ackText, setAckText] = useState('');
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  const [agentsTry, setAgentsTry] = useState(0);
 
   useEffect(() => {
     let live = true;
-    void getAvailableAgents().then((a) => live && setAgents(a));
+    setAgentsError(null);
+    getAvailableAgents()
+      .then((a) => live && setAgents(a))
+      .catch((e) => {
+        if (!live) return;
+        setAgents([]);
+        setAgentsError(getFrappeErrorMessage(e));
+      });
     getCodeReportsNotice()
       .then((t) => live && setAckText(t))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, []);
+  }, [agentsTry]);
 
   const save = async () => {
     setBusy(true);
@@ -755,6 +770,12 @@ function BindStep({ credential, site, remoteUser }: { credential: RemoteCredenti
             </label>
           </AlertDescription>
         </Alert>
+      )}
+      {agentsError && (
+        <ErrorBox title="Could not load your agents">
+          {agentsError}{' '}
+          <button type="button" className="underline" onClick={() => { setAgents(null); setAgentsTry((n) => n + 1); }}>Try again</button>
+        </ErrorBox>
       )}
       {error && <ErrorBox title="Could not connect the agent">{error}</ErrorBox>}
       <div className="flex items-center gap-3">
