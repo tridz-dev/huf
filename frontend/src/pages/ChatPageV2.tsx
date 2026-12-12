@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { ChatShellFrame } from "@/components/chat/rail/ChatShellFrame";
 import ChatWindow from "@/components/chat/ChatWindowV2";
 import { ArtifactPreviewPane } from "@/components/chat/artifacts/ArtifactPreviewPane";
@@ -14,6 +14,14 @@ import { useConversationGate } from "@/components/chat/shell/useConversationGate
 import { isInactiveStatus } from "@/components/chat/shell/conversationGate";
 import { ConversationNotFound } from "@/components/chat/shell/ConversationNotFound";
 import { InactiveConversationBanner } from "@/components/chat/shell/InactiveConversationBanner";
+import {
+    clearLastConversation,
+    readLastConversation,
+    readRailCollapsed,
+    shouldRestoreLastConversation,
+    writeLastConversation,
+    writeRailCollapsed,
+} from "@/components/chat/shell/shellPrefs";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
@@ -27,9 +35,17 @@ function ChatPage() {
     const [searchParams] = useSearchParams();
 
     const isMobile = useIsMobile();
+    const isMobileRef = useRef(isMobile);
+    isMobileRef.current = isMobile;
     const { gate, reload: reloadGate } = useConversationGate(chatId);
-    const [sidebarOpen, setSidebarOpen] = useState(true);
-    const toggleSidebar = useCallback(() => setSidebarOpen((prev) => !prev), []);
+    const [sidebarOpen, setSidebarOpen] = useState(() => !readRailCollapsed());
+    // Only the desktop choice is remembered; the mobile drawer always starts closed.
+    const toggleSidebar = useCallback(() => {
+        setSidebarOpen((prev) => {
+            if (!isMobileRef.current) writeRailCollapsed(prev);
+            return !prev;
+        });
+    }, []);
     const artifactPane = useArtifactPane();
     const analyticsPane = useConversationAnalyticsPane();
     // Which of the two right-pane tenants is currently on screen. Both can be
@@ -72,8 +88,26 @@ function ChatPage() {
 
     // Auto-close sidebar on mobile, auto-open on desktop
     useEffect(() => {
-        setSidebarOpen(!isMobile);
+        setSidebarOpen(isMobile ? false : !readRailCollapsed());
     }, [isMobile]);
+
+    // Bare /chat returns to the last conversation instead of a blank chat (V1-13b).
+    const location = useLocation();
+    useEffect(() => {
+        const last = readLastConversation();
+        if (shouldRestoreLastConversation(routeChatId, location.search, last)) {
+            navigate(`/chat/${last}`, { replace: true });
+        }
+    }, [routeChatId, location.search, navigate]);
+
+    // Remember the open conversation; forget one that no longer opens.
+    useEffect(() => {
+        if (!chatId) return;
+        if (gate.kind === 'ok' && !isInactiveStatus(gate.status)) writeLastConversation(chatId);
+        else if (gate.kind === 'notfound' || (gate.kind === 'ok' && isInactiveStatus(gate.status))) {
+            clearLastConversation(chatId);
+        }
+    }, [chatId, gate]);
 
     // Close sidebar on mobile when a conversation is selected
     useEffect(() => {
