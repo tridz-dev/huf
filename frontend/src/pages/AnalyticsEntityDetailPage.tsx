@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { unpricedNoteProps } from '@/lib/costLabels';
+import { unpricedNoteProps } from '@/lib/cost/costLabels';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Activity } from 'lucide-react';
 import {

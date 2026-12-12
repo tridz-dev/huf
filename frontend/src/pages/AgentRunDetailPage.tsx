@@ -35,9 +35,7 @@ import {
 } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
-import { CostBreakdown, parsePricingSnapshot } from '@/components/executions/CostBreakdown';
-import { formatCost, getCostSourceInfo } from '@/lib/costLabels';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { RunCostBreakdown, RunCostRows } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 interface AgentRunDetail extends AgentRunDoc {
   flow_id?: string | null;
@@ -416,46 +414,10 @@ function AgentRunDetailPage() {
                 label="Cached"
                 value={typeof run.cached_tokens === 'number' ? run.cached_tokens.toLocaleString() : 'Not available'}
               />
-              <DefinitionRow
-                label="Cost"
-                value={
-                  typeof run.cost === 'number' || run.cost_source
-                    ? formatCost(run.cost, run.cost_source, run.cost_calculation_status)
-                    : 'Not available'
-                }
-              />
-              <DefinitionRow
-                label="Cost source"
-                value={
-                  run.cost_source && !run.pricing_snapshot && run.cost_source === 'provider_reported' ? (
-                    // Runs recorded before cost sources were tracked were all labelled
-                    // provider_reported; don't present that as a billed amount.
-                    <span className="text-steel">Not recorded (older run)</span>
-                  ) : run.cost_source ? (
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span>
-                            <Badge variant={getCostSourceInfo(run.cost_source).variant}>
-                              {getCostSourceInfo(run.cost_source).label}
-                            </Badge>
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {getCostSourceInfo(run.cost_source, parsePricingSnapshot(run.pricing_snapshot)?.pricing_version).description}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  ) : (
-                    'Not available'
-                  )
-                }
-              />
+              <RunCostRows run={run} />
             </DefinitionColumn>
           </div>
-          <div className="mt-4">
-            <CostBreakdown snapshot={parsePricingSnapshot(run.pricing_snapshot)} model={run.model} />
-          </div>
+          <RunCostBreakdown run={run} />
         </div>
 
         {contextMetrics?.segment_tokens && (

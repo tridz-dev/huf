@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { formatCost } from '@/lib/costLabels';
+import { formatCost } from '@/lib/cost/costLabels';
 import { Activity, ArrowUpDown, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
