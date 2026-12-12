@@ -45,6 +45,8 @@ interface DecisionCandidate {
   description: string;
 }
 
+const INVALID_STATE_MESSAGE = 'State must be valid JSON. Fix it and try again.';
+
 export function DecisionCompareView({ running }: DecisionCompareViewProps) {
   // Compare mode selection
   const [compareMode, setCompareMode] = useState<CompareMode>('deployments');
@@ -149,6 +151,12 @@ export function DecisionCompareView({ running }: DecisionCompareViewProps) {
     if (isEmptyState(state)) {
       setStateError(EMPTY_STATE_MESSAGE);
       return void toast.error(EMPTY_STATE_MESSAGE);
+    }
+    try {
+      JSON.parse(state);
+    } catch {
+      setStateError(INVALID_STATE_MESSAGE);
+      return void toast.error(INVALID_STATE_MESSAGE);
     }
     setStateError(null);
 

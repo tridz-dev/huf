@@ -14,7 +14,10 @@ from huf.ai.decision.api.common import (
 	_is_admin,
 	_json_arg,
 	check_agent_run_owner,
+	check_replay_body,
+	clean_latency_budget,
 	json_arg_or_400,
+	request_fingerprint,
 	require_capability,
 )
 from huf.ai.decision.types import (
@@ -60,14 +63,9 @@ def run_decision(
 		policy: ``Decision Policy`` docname. Mutually exclusive with ``definition``. Runs
 			the resolved published version (or ``policy_version`` if pinned). Requires
 			``decision.run``.
-		definition: Ad-hoc policy JSON (mapping, or a JSON string -- see ``_json_arg``) in
-			the shape ``huf.ai.decision.policy.validate_policy_data`` accepts. Mutually
-			exclusive with ``policy``. Requires ``decision.author`` in addition to
-			``decision.run`` (PLAN.md §3.5 "Permissions": "decision.run for published
-			policies and ad-hoc" is the Playground copy, but ad-hoc authoring itself is
-			gated by ``decision.author`` everywhere else in the plan -- §3.17's grants row
-			for ``decision.author`` is "Playground with ad-hoc"; ``decision.run`` alone
-			only ever names "published policies").
+		definition: Ad-hoc policy JSON (mapping or JSON string, see ``_json_arg``) in the shape
+			``huf.ai.decision.policy.validate_policy_data`` accepts. Mutually exclusive with
+			``policy``. Requires ``decision.author`` on top of ``decision.run`` (PLAN.md §3.17).
 		decision_model: ``Decision Model`` docname. Required with ``definition``; optional
 			override with ``policy``.
 		state: Provider-visible state -- a mapping, or a JSON string encoding one (decoded
@@ -82,20 +80,14 @@ def run_decision(
 		policy_version: Explicit ``Decision Policy Version`` docname (D10 pinning).
 			Requires ``policy``.
 		pinned_deployment: Narrow the chain to one ``Decision Deployment``. Requires
-			``decision.admin`` (PLAN.md §3.5: "ad-hoc against a pinned deployment requires
-			decision.admin" -- applied here to any pin, ad-hoc or not, since pinning a
-			deployment is an admin-level override of the normal failover chain either way).
-		latency_budget_ms: Overrides the surface default deadline.
-		surface: Passed straight through to ``run_policy`` for its latency-budget lookup
-			and telemetry (``Decision Call.surface``). Defaults to ``"API"`` when
-			``origin_type == "API"``, else ``"Playground"`` -- there is no
-			``Agent Decision Binding`` surface for a Manual call, so this is a free-form
-			label, not one of the ``ADVISE_SURFACES``/latency-table names (Manual can never
-			hit the Advise check, D18/§4.7 point 4).
+			``decision.admin`` (an admin-level override of the normal failover chain).
+		latency_budget_ms: Overrides the surface default deadline (positive, capped at 300000).
+		surface: Passed to ``run_policy`` for its latency-budget lookup and telemetry. Defaults to
+			``"API"`` when ``origin_type == "API"``, else ``"Playground"`` (a free-form label).
 		origin_type: ``"Playground"`` or ``"API"`` (``Decision Call.origin_type`` Select
 			options that have no other required origin field, decision_call.json).
 		idempotency_key: Optional client key. A repeat by the same user returns the stored
-			call (``idempotent_replay: true``) instead of running again.
+			call (``idempotent_replay: true``); a repeat with a different request body is a 409.
 		origin_ref / agent_run: Optional provenance stamped onto the Decision Call.
 
 	Returns:
@@ -124,9 +116,14 @@ def run_decision(
 	"""
 	require_capability("decision.run")
 
+	fingerprint = request_fingerprint(
+		policy=policy, definition=definition, decision_model=decision_model, state=state,
+		candidates=candidates, candidate_source=candidate_source, policy_version=policy_version,
+		pinned_deployment=pinned_deployment,
+	)
 	replay = find_replay(frappe.session.user, idempotency_key)
 	if replay is not None:
-		return replay
+		return check_replay_body(replay, fingerprint)
 
 	# External-ness comes from the request (Authorization header / no Desk session), never
 	# from the caller-supplied origin_type (PLAN.md D17, D12, §3.12).
@@ -206,6 +203,7 @@ def run_decision(
 			idempotency_key=idempotency_key,
 			origin_ref=origin_ref,
 			agent_run=agent_run,
+			request_hash=fingerprint,
 		)
 	except ValueError as exc:
 		# Bad caller input (unknown policy/version/model, bad candidate shape): a client
@@ -238,6 +236,7 @@ def run_for_caller(
 	agent_run: str | None = None,
 	api_key: str | None = None,
 	stamp_key: bool = True,
+	request_hash: str | None = None,
 ) -> dict:
 	"""Run one Manual decision as the current user and stamp request provenance.
 
@@ -263,7 +262,7 @@ def run_for_caller(
 		origin=origin,
 		policy_version=policy_version,
 		pinned_deployment=pinned_deployment,
-		latency_budget_ms=int(latency_budget_ms) if latency_budget_ms else None,
+		latency_budget_ms=clean_latency_budget(latency_budget_ms),
 	)
 
 	if stamp_key:
@@ -272,6 +271,7 @@ def run_for_caller(
 			idempotency_key=idempotency_key,
 			origin_ref=origin_ref,
 			api_key=api_key,
+			request_hash=request_hash,
 		)
 	return _serialize_service_result(result, include_raw=include_raw)
 
@@ -322,12 +322,13 @@ def find_replay(owner: str, idempotency_key: str | None, api_key: str | None = N
 	row = frappe.db.get_value(
 		"Decision Call",
 		{"idempotency_key": idempotency_key, "owner": owner, "api_key": api_key if api_key else ["is", "not set"]},
-		["name", "status"],
+		["name", "status", "request_hash"],
 		as_dict=True,
 	)
 	if not row:
 		return None
 	return {
+		"request_hash": getattr(row, "request_hash", None),
 		"status": row.status,
 		"decision_call": row.name,
 		"fallback_action": None,

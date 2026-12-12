@@ -34,7 +34,7 @@ def _quiet_trace():
 def decide(shape=FIXED, **kw):
 	kw.setdefault("candidates", None)
 	with patch.object(decide_tool, "_policy_shape", return_value=shape):
-		return run_decide(agent(), policy="triage", state="x", origin=ORIGIN, **kw)
+		return run_decide(agent(), policy="triage", state='{"x": 1}', origin=ORIGIN, **kw)
 
 
 @pytest.mark.parametrize("bad", ["x", {"id": "a"}, [1], [None], [{"id": ""}], [{"id": 3}], [{"description": "d"}], [["a"]]])
@@ -61,7 +61,7 @@ def test_service_exception_returns_error_dict(exc_name):
 
 def test_policy_shape_failure_does_not_leak_detail():
 	with patch.object(decide_tool, "_policy_shape", side_effect=RuntimeError("secret table")):
-		out = run_decide(agent(), policy="triage", state="x", candidates=None, origin=ORIGIN)
+		out = run_decide(agent(), policy="triage", state='{"x": 1}', candidates=None, origin=ORIGIN)
 	assert out["status"] == "error" and "secret" not in json.dumps(out)
 
 
@@ -92,7 +92,7 @@ def test_shadow_binding_never_reveals_answer():
 	with patch.object(decide_tool, "_policy_shape", return_value=FIXED), patch.object(
 		service, "run_policy", return_value=ServiceResult(status=service.SHADOW_ENQUEUED)
 	):
-		out = run_decide(agent("Shadow"), policy="triage", state="x", candidates=None, origin=ORIGIN)
+		out = run_decide(agent("Shadow"), policy="triage", state='{"x": 1}', candidates=None, origin=ORIGIN)
 	assert out["status"] == "shadow" and out["answer"] is None
 
 
