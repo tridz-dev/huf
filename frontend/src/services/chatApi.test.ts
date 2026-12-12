@@ -63,3 +63,18 @@ describe('forkConversation', () => {
     expect(result.title).toBe('Untitled Chat (Fork)');
   });
 });
+
+describe('indexAttachmentsByMessage', () => {
+  it('indexes the first File per message and skips unlinked rows', async () => {
+    const { indexAttachmentsByMessage } = await import('./chatApi');
+    const map = indexAttachmentsByMessage([
+      { file_name: 'a.png', file_url: '/private/files/a.png', attached_to_name: 'M1' },
+      { file_name: 'b.png', file_url: '/private/files/b.png', attached_to_name: 'M1' },
+      { file_name: 'c.png', attached_to_name: 'M2' },
+      { file_url: '/files/d.pdf', attached_to_name: 'M3' },
+    ]);
+    expect(map.get('M1')).toEqual({ name: 'a.png', url: '/private/files/a.png' });
+    expect(map.has('M2')).toBe(false);
+    expect(map.get('M3')?.name).toBe('d.pdf');
+  });
+});

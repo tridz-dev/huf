@@ -3,6 +3,7 @@ import type { AgentRunStatusResponse, ChatMessage, PendingConversationRun } from
 import type { ToolUIPart } from 'ai';
 import { mapToolStatusToState } from './utils';
 import type { MessageType } from './types';
+import { getFileTypeInfo } from '@/utils/fileTypeUtils';
 
 // Reasoning text is streamed client-side only and is NOT persisted on the server.
 // When ChatMessageList remounts (e.g. after new-conversation navigation), prev=[],
@@ -652,6 +653,33 @@ function mergeToolCallGroups(messages: MessageType[]): MessageType[] {
   return grouped;
 }
 
+/**
+ * Attachment chip/thumbnail for a persisted user message. The server File row
+ * wins for the URL; the optimistic bubble's local preview is kept as a
+ * fallback and while the server row has not been linked yet.
+ */
+export function resolveMessageAttachment(
+  item: ChatMessage,
+  prev: MessageType[],
+): MessageType['attachment'] {
+  if (item.isAgent) return undefined;
+  const content = item.content?.trim();
+  const optimistic = prev.find(
+    (msg) =>
+      msg.from === 'user' &&
+      msg.attachment &&
+      msg.key.startsWith('user-') &&
+      msg.versions[0]?.content?.trim() === content,
+  )?.attachment;
+  if (!item.attachment) return optimistic;
+  const info = getFileTypeInfo(item.attachment.name);
+  return {
+    name: item.attachment.name,
+    label: optimistic?.label ?? info.label,
+    previewUrl: info.isImage ? item.attachment.url : undefined,
+  };
+}
+
 export function mergeConversationItemsIntoMessages(
   prev: MessageType[],
   conversationItems: ChatMessage[],
@@ -684,6 +712,7 @@ export function mergeConversationItemsIntoMessages(
       sttModel: item.sttModel,
       status: item.status,
       injected_memories: item.injectedMemories,
+      attachment: tempMessage?.attachment ?? resolveMessageAttachment(item, prev),
       // Reasoning/thinking text is streamed client-side only (not persisted
       // server-side), so it must be carried over from the prior local
       // message the same way tools are, or it vanishes the moment the

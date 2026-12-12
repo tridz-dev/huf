@@ -107,8 +107,63 @@ export interface ChatMessage {
   toolStatus?: string;
   toolArgs?: string | Record<string, unknown>;
   injectedMemories?: string[];
+  /** File the user attached to this message (a File row linked to the Agent Message). */
+  attachment?: ChatMessageAttachment;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ChatMessageAttachment {
+  name: string;
+  url: string;
+}
+
+interface AttachedFileRow {
+  file_name?: string;
+  file_url?: string;
+  attached_to_name?: string;
+}
+
+/** First linked File per message id. Pure so it can be unit tested. */
+export function indexAttachmentsByMessage(
+  rows: AttachedFileRow[],
+): Map<string, ChatMessageAttachment> {
+  const out = new Map<string, ChatMessageAttachment>();
+  for (const row of rows) {
+    if (!row.attached_to_name || !row.file_url || out.has(row.attached_to_name)) continue;
+    out.set(row.attached_to_name, {
+      name: row.file_name || row.file_url.split('/').pop() || 'Attachment',
+      url: row.file_url,
+    });
+  }
+  return out;
+}
+
+/**
+ * Attach uploaded files (File rows linked to user messages) so history shows
+ * them after a reload. Best effort: a failed lookup must never hide messages.
+ */
+async function withMessageAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
+  const ids = messages.filter((m) => !m.isAgent && m.kind !== 'Audio').map((m) => m.id);
+  if (!ids.length) return messages;
+  try {
+    const rows = (await db.getDocList(doctype.File, {
+      fields: ['file_name', 'file_url', 'attached_to_name'],
+      filters: [
+        ['attached_to_doctype', '=', doctype['Agent Message']],
+        ['attached_to_name', 'in', ids],
+      ],
+      limit: ids.length * 2,
+    })) as AttachedFileRow[];
+    const byMessage = indexAttachmentsByMessage(rows);
+    if (!byMessage.size) return messages;
+    return messages.map((m) => {
+      const attachment = byMessage.get(m.id);
+      return attachment ? { ...m, attachment } : m;
+    });
+  } catch {
+    return messages;
+  }
 }
 
 /** Open Agent Run for a conversation (Queued or Started). */
@@ -390,7 +445,7 @@ export async function getConversationMessages(
     });
 
     const mapped = (messages as AgentMessageDoc[]).map(mapAgentMessage);
-    const ordered = mapped.slice().reverse();
+    const ordered = await withMessageAttachments(mapped.slice().reverse());
 
     return {
       data: ordered,

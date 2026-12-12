@@ -586,3 +586,56 @@ describe('groupTurnRows (U-03)', () => {
     expect(groupTurnRows([user('u1'), toolRow('t1')])).toEqual([[0], [1]]);
   });
 });
+
+describe('message attachments (V3-08)', () => {
+  const userItem = (over: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: 'MSG-1',
+    conversation: 'C1',
+    content: 'look at this',
+    isAgent: false,
+    ...over,
+  });
+
+  it('maps a linked image File to a thumbnail attachment after reload', () => {
+    const [msg] = mergeConversationItemsIntoMessages(
+      [],
+      [userItem({ attachment: { name: 'cat.png', url: '/private/files/cat.png' } })],
+    );
+    expect(msg.attachment).toEqual({
+      name: 'cat.png',
+      label: 'Image',
+      previewUrl: '/private/files/cat.png',
+    });
+  });
+
+  it('maps a non-image File to a chip without a preview url', () => {
+    const [msg] = mergeConversationItemsIntoMessages(
+      [],
+      [userItem({ attachment: { name: 'report.pdf', url: '/private/files/report.pdf' } })],
+    );
+    expect(msg.attachment?.label).toBe('PDF');
+    expect(msg.attachment?.previewUrl).toBeUndefined();
+  });
+
+  it('keeps the optimistic attachment when the server row has no linked file yet', () => {
+    const optimistic: MessageType = {
+      key: 'user-123',
+      from: 'user',
+      versions: [{ id: 'user-123', content: 'look at this' }],
+      attachment: { name: 'cat.png', label: 'Image', previewUrl: 'blob:local' },
+    };
+    const merged = mergeConversationItemsIntoMessages([optimistic], [userItem()]);
+    expect(merged.find((m) => m.key === 'MSG-1')?.attachment?.previewUrl).toBe('blob:local');
+  });
+
+  it('does not copy an attachment onto an unrelated later message', () => {
+    const earlier: MessageType = {
+      key: 'MSG-0',
+      from: 'user',
+      versions: [{ id: 'MSG-0', content: 'look at this' }],
+      attachment: { name: 'cat.png', label: 'Image' },
+    };
+    const merged = mergeConversationItemsIntoMessages([earlier], [userItem()]);
+    expect(merged.find((m) => m.key === 'MSG-1')?.attachment).toBeUndefined();
+  });
+});
