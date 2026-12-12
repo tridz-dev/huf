@@ -80,13 +80,11 @@ def test_confidence_parser_blanks_and_garbage():
 	assert _confidence("0.7") == 0.7
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F3: NaN minimum_confidence makes the low-confidence gate fail open")
 def test_nan_threshold_does_not_fail_open():
 	out = route(success("billing", 0.1), minimum_confidence=float("nan"))
 	assert out["status"] == "uncertain"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F3: _confidence('nan') returns NaN instead of None/rejection")
 def test_confidence_parser_rejects_nan_string():
 	value = _confidence("nan")
 	assert value is None

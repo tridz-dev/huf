@@ -14,6 +14,7 @@ from huf.ai.flow.nodes.routing import router_policy
 from ._builders import RawBackend, answer
 
 _REAL_AI_BLOCKED = rd._ai_blocked
+_REAL_RUNTIME_ENABLED = router_policy.runtime_enabled
 CANDS = [{"node_id": "billing", "label": "Billing"}, {"node_id": "shipping", "label": "Shipping"}]
 
 
@@ -25,7 +26,7 @@ def cfg(**over):
 
 @pytest.fixture(autouse=True)
 def _ai_on():
-	with patch.object(rd, "_ai_blocked", return_value=None):
+	with patch.object(rd, "_ai_blocked", return_value=None), patch.object(router_policy, "runtime_enabled", return_value=True):
 		yield
 
 
@@ -119,10 +120,9 @@ def test_policy_mode_off_switch_follows_uncertain_next_without_calling_router():
 
 def test_policy_mode_switch_read_error_fails_closed():
 	with patch.object(router_policy.frappe.db if router_policy.frappe.db else router_policy.frappe, "get_single_value", side_effect=RuntimeError, create=True):
-		assert router_policy.runtime_enabled() is False
+		assert _REAL_RUNTIME_ENABLED() is False
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F4: backend-mode router.decision ignores Agent Settings.decision_runtime_enabled")
 def test_backend_mode_honours_decision_runtime_switch():
 	backend = FakeDecisionBackend()
 	with patch.object(router_policy, "runtime_enabled", return_value=False):
