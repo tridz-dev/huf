@@ -61,6 +61,21 @@ function RemoveSite({ site, onChanged }: { site: RemoteSiteRow; onChanged: () =>
   );
 }
 
+/** "Checked 5 minutes ago". The server time has no zone, so it is read as UTC; anything odd falls back to the raw text. */
+export function lastCheckedText(probedAt: string | undefined, now: number = Date.now()): string {
+  if (!probedAt) return 'Not checked yet';
+  const t = Date.parse(`${probedAt.trim().replace(' ', 'T')}Z`);
+  if (Number.isNaN(t)) return `Last checked ${probedAt}`;
+  const mins = Math.floor((now - t) / 60000);
+  if (mins < -5) return `Last checked ${probedAt}`;
+  if (mins < 1) return 'Checked just now';
+  if (mins < 60) return `Checked ${mins} minute${mins === 1 ? '' : 's'} ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Checked ${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hours / 24);
+  return `Checked ${days} day${days === 1 ? '' : 's'} ago`;
+}
+
 /** Confirmation text before a revoke, naming the agents that lose the key. */
 export function revokeConfirmText(agentNames: string[]): string {
   const who = agentNames.length ? ` and disconnects these agents: ${agentNames.join(', ')}` : '';
@@ -78,13 +93,14 @@ export function siteBadgeRedundant(site: RemoteSiteRow): boolean {
 }
 
 function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: RemoteCredential; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'check' | 'revoke' | 'disconnect' | null>(null);
+  const busy = busyAction !== null;
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [confirmUnbind, setConfirmUnbind] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
+  const run = async (action: 'check' | 'revoke' | 'disconnect', fn: () => Promise<void>) => {
+    setBusyAction(action);
     setMessage(null);
     try {
       await fn();
@@ -92,12 +108,12 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
     } catch (e) {
       setMessage(getFrappeErrorMessage(e));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const recheck = () =>
-    run(async () => {
+    run('check', async () => {
       const r = await recheckCredential(cred.name);
       setMessage(r.error_code ? r.friendly_message : 'Checked just now. This key works.');
     });
@@ -115,7 +131,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
           <Badge variant="pill-success">{TIER_LABEL[cred.tier] ?? 'Connected'}</Badge>
         )}
       </div>
-      <p className="text-steel">Last checked: {cred.probed_at || 'never'}</p>
+      <p className="text-steel" title={cred.probed_at ? `Last checked ${cred.probed_at}` : undefined}>{lastCheckedText(cred.probed_at)}</p>
       {cred.error_code && !cred.revoked && <p className="text-destructive">{cred.friendly_message}</p>}
       {message && <p role="status">{message}</p>}
       <div>
@@ -128,13 +144,13 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
                 <span className="text-steel">{a.tool_mode === 'read_write' ? 'read and write' : 'read only'}</span>
                 {confirmUnbind === a.agent ? (
                   <span className="flex flex-wrap items-center gap-2">
-                    <span>Unbind this agent? It loses this site's tools now.</span>
-                    <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setConfirmUnbind(null); void run(() => unbindAgent(a.agent, cred.name)); }}>Yes, unbind</Button>
+                    <span>Disconnect this agent? It loses this site's tools now.</span>
+                    <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setConfirmUnbind(null); void run('disconnect', () => unbindAgent(a.agent, cred.name)); }}>{busyAction === 'disconnect' ? 'Disconnecting...' : 'Yes, disconnect'}</Button>
                     <Button size="sm" variant="outline" onClick={() => setConfirmUnbind(null)}>Cancel</Button>
                   </span>
                 ) : (
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirmUnbind(a.agent)}>
-                    Unbind
+                    {busyAction === 'disconnect' ? 'Disconnecting...' : 'Disconnect agent'}
                   </Button>
                 )}
               </li>
@@ -147,7 +163,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
       {!cred.revoked && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void recheck()}>
-            {busy ? 'Checking...' : 'Check again'}
+            {busyAction === 'check' ? 'Checking...' : 'Check again'}
           </Button>
           <Button asChild size="sm" variant="outline">
             <Link to={`/mcp/connect-site?site=${encodeURIComponent(site.name)}&replace=${encodeURIComponent(cred.label)}`}>Replace key</Link>
@@ -155,13 +171,13 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
           {confirmRevoke ? (
             <span className="flex items-center gap-2">
               <span>{revokeConfirmText((cred.agents ?? []).map((a) => a.agent_name || a.agent))}</span>
-              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(async () => {
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run('revoke', async () => {
                 const r = await revokeCredential(cred.name);
                 if (r.unbind_failed.length) {
                   const names = r.unbind_failed.map((id) => cred.agents?.find((a) => a.agent === id)?.agent_name || id);
                   setMessage(unbindFailedText(names));
                 }
-              })}>Yes, revoke</Button>
+              })}>{busyAction === 'revoke' ? 'Revoking...' : 'Yes, revoke'}</Button>
               <Button size="sm" variant="outline" onClick={() => setConfirmRevoke(false)}>Cancel</Button>
             </span>
           ) : (
