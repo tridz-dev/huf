@@ -79,11 +79,11 @@ export function RemoteSiteCard({ agentId, compact = false }: { agentId?: string;
                 confirming === r.credential ? (
                   <span className="flex items-center gap-2">
                     <span>Stop this agent using {r.site_name}?</span>
-                    <Button size="sm" variant="destructive" onClick={() => void remove(r)}>Yes, unbind</Button>
+                    <Button size="sm" variant="destructive" onClick={() => void remove(r)}>Yes, disconnect</Button>
                     <Button size="sm" variant="outline" onClick={() => setConfirming(null)}>Cancel</Button>
                   </span>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={() => setConfirming(r.credential)}>Unbind</Button>
+                  <Button size="sm" variant="outline" onClick={() => setConfirming(r.credential)}>Disconnect agent</Button>
                 )
               ) : null}
             </div>

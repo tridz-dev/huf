@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { HANDLED_ERROR_CODES, defaultKeyLabel, errorTitle, probeFromSaved } from './RemoteSiteWizardPage';
-import { canRemoveSite, revokeConfirmText, siteBadgeRedundant, unbindFailedText } from './RemoteSitesManagePage';
+import { canRemoveSite, lastCheckedText, revokeConfirmText, siteBadgeRedundant, unbindFailedText } from './RemoteSitesManagePage';
 
 describe('errorTitle', () => {
   it('blames the address, not the key, for network codes', () => {
@@ -81,5 +81,19 @@ describe('revoke copy', () => {
   });
   it('lists agents that could not be disconnected', () => {
     expect(unbindFailedText(['Sales'])).toContain('Sales');
+  });
+});
+
+describe('lastCheckedText', () => {
+  const now = Date.parse('2026-12-12T10:00:00Z');
+  it('reads as relative text', () => {
+    expect(lastCheckedText('2026-12-12 09:59:40', now)).toBe('Checked just now');
+    expect(lastCheckedText('2026-12-12 09:55:00', now)).toBe('Checked 5 minutes ago');
+    expect(lastCheckedText('2026-12-12 07:00:00', now)).toBe('Checked 3 hours ago');
+    expect(lastCheckedText('2026-12-10 10:00:00', now)).toBe('Checked 2 days ago');
+  });
+  it('handles missing and odd values', () => {
+    expect(lastCheckedText('', now)).toBe('Not checked yet');
+    expect(lastCheckedText('junk', now)).toBe('Last checked junk');
   });
 });

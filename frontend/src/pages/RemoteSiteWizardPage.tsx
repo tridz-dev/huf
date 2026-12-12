@@ -30,7 +30,7 @@ const STEPS = ['Site address', 'Prepare your site', 'Key and secret', 'Test and 
 
 /** Used when the server does not send code_reports_ack_text. */
 const FALLBACK_CODE_REPORTS_ACK =
-  'I understand that Query and Script reports run code or raw queries on the remote site and may show rows that this user\'s permissions would normally hide.';
+  'I understand that Query and Script reports run code or database queries on your site and may show rows that this user\'s permissions would normally hide.';
 
 /** Plain text per tier; "builder" is never usable by an agent. */
 const TIER_TEXT: Record<Exclude<RemoteTier, ''>, { label: string; text: string }> = {
@@ -310,7 +310,7 @@ function PrepareStep({ site, onBack, onDone }: { site: RemoteSite; onBack: () =>
   const [ticked, setTicked] = useState<boolean[]>([false, false, false]);
   const rows = [
     {
-      title: 'Turn on MCP.',
+      title: 'Turn on MCP (lets Huf talk to your site).',
       text: 'Open System Settings, tick "Enable MCP", and save.',
       link: `${site.site_url}/app/system-settings`,
       linkText: 'Open System Settings',
@@ -442,7 +442,7 @@ function CredentialStep({
     <div className="space-y-4">
       <h2 className="text-lg font-medium">Paste the key and secret</h2>
       <div className="space-y-1.5">
-        <Label htmlFor="rs-label">Act as (name for this key)</Label>
+        <Label htmlFor="rs-label">Key name</Label>
         <Input
           id="rs-label"
           value={label}
@@ -622,7 +622,7 @@ function ResultStep({
                 <strong>User:</strong> {probe.remote_user || 'the key user'}
                 {probe.user_full_name ? ` (${probe.user_full_name})` : ''}
               </li>
-              <li><strong>Roles:</strong> {probe.remote_roles?.length ? probe.remote_roles.join(', ') : 'hidden from this key (that is normal)'}</li>
+              <li><strong>Roles:</strong> {probe.remote_roles?.length ? probe.remote_roles.join(', ') : 'Your site does not share them with this key. That is fine.'}</li>
               <DoctypeList label="This key can read" items={probe.readable_doctypes} />
               <DoctypeList label="Can write" items={probe.writable_doctypes} />
             </ul>
@@ -636,7 +636,7 @@ function ResultStep({
           {probe.bindable && writes.length > 0 && (
             <Alert variant="warning">
               <AlertDescription>
-                Agents using this key will ask you to approve every change unless you turn that off per tool.
+                Agents using this key will ask you to approve every change. You can turn this off later.
               </AlertDescription>
             </Alert>
           )}
@@ -754,7 +754,7 @@ function BindStep({ credential, site, remoteUser }: { credential: RemoteCredenti
       <div className="flex items-center justify-between gap-4">
         <div>
           <Label htmlFor="rs-code-reports">Allow Query and Script reports</Label>
-          <p className="text-sm text-steel">Off by default. Reports can run code or raw queries on the remote and may show rows your permissions would normally hide.</p>
+          <p className="text-sm text-steel">Off by default. Reports can run code or database queries on your site and may show rows your permissions would normally hide.</p>
         </div>
         <Switch id="rs-code-reports" checked={allowCodeReports} onCheckedChange={(on) => {
             setAllowCodeReports(on);
