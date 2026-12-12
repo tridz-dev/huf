@@ -496,7 +496,7 @@ async def execute_with_mcp_session(
                 raise Exception(_NEEDS_OAUTH_MESSAGE)  # never signed in: nothing to refresh
             asked = _scopes.insufficient_scope(e) if mcp_server.auth_type == "oauth" else None
             if asked is not None:  # 403 step-up: ask for re-authorization, never retry
-                raise Exception(_scopes.request_reauthorization(mcp_server, asked))
+                raise Exception(_scopes.request_reauthorization(mcp_server, asked, bool(frappe.has_permission("MCP Server", "read", mcp_server.name))))
 
             if unauthorized:  # 401 with OAuth: refresh the token and retry once
                 from huf.ai.mcp_oauth import refresh_oauth_token

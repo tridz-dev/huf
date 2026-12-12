@@ -119,3 +119,61 @@ def test_403_insufficient_scope_requests_reauthorization_with_union_of_scopes(en
     assert len(run.calls) == 2 and not env.net.requests_for("POST", TOKEN)
     out = mcp_oauth.start_oauth_flow(server.name)
     assert set(dict(urllib.parse.parse_qsl(urllib.parse.urlparse(out["auth_url"]).query))["scope"].split()) == {"a", "b", "c"}
+
+
+def _prm(server, **kw):
+    import json
+
+    server.oauth_metadata_json = json.dumps({"resource_metadata": kw, "authorization_server_metadata": {}})
+
+
+def _challenge(scope):
+    return HttpErr(403, f'Bearer error="insufficient_scope"' + (f', scope="{scope}"' if scope is not None else ""))
+
+
+def test_403_without_scope_does_not_flip_status(env, run):
+    server = connected(env, oauth_scope="a")
+    with pytest.raises(Exception, match="(?i)reauthorization required"):
+        run(server, [_challenge(None)])
+    assert server.oauth_status == "Connected" and server.oauth_scope == "a"
+
+
+def test_403_with_only_unsupported_scopes_changes_nothing(env, run):
+    server = connected(env, oauth_scope="a")
+    _prm(server, scopes_supported=["a", "b"])
+    with pytest.raises(Exception):
+        run(server, [_challenge("admin:everything")])
+    assert server.oauth_status == "Connected" and server.oauth_scope == "a"
+
+
+def test_403_keeps_only_supported_scopes(env, run):
+    server = connected(env, oauth_scope="a")
+    _prm(server, scopes_supported=["a", "b"])
+    with pytest.raises(Exception):
+        run(server, [_challenge("b admin:everything")])
+    assert server.oauth_scope.split() == ["a", "b"] and server.oauth_status == "Reauthorization Required"
+
+
+def test_403_for_already_granted_scope_changes_nothing(env, run):
+    server = connected(env, oauth_scope="a b")
+    with pytest.raises(Exception):
+        run(server, [_challenge("b")])
+    assert server.oauth_status == "Connected"
+
+
+def test_403_scope_growth_is_capped(env, run):
+    server = connected(env, oauth_scope="a")
+    with pytest.raises(Exception):
+        run(server, [_challenge(" ".join(f"s{i}" for i in range(100)))])
+    assert server.oauth_scope == "a" and server.oauth_status == "Connected"
+    with pytest.raises(Exception):
+        run(server, [_challenge("x" * 500)])
+    assert server.oauth_scope == "a"
+
+
+def test_403_from_caller_without_read_access_does_not_touch_the_shared_server(env, run):
+    server = connected(env, oauth_scope="a")
+    env.allow_write = False
+    with pytest.raises(Exception, match="(?i)reauthorization required"):
+        run(server, [_challenge("b")])
+    assert server.oauth_status == "Connected" and server.oauth_scope == "a"

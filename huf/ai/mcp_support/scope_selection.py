@@ -8,6 +8,8 @@ Step-up: a 403 `insufficient_scope` challenge is turned into a reauthorization r
 of the scopes already granted and the scopes the server asked for. It never retries the call.
 """
 
+import json
+
 from huf.ai.mcp_support.oauth_security import parse_www_authenticate
 
 OFFLINE_ACCESS = "offline_access"
@@ -68,11 +70,44 @@ def insufficient_scope(exc) -> list[str] | None:
 	return None
 
 
-def request_reauthorization(server, asked: list[str]) -> str:
-	"""Store existing + challenged scopes on the server, flag it for reauthorization, return the message."""
-	union = merge_scopes(getattr(server, "oauth_scope", None), asked)
+MAX_SCOPE_COUNT = 32
+MAX_SCOPE_LENGTH = 128
+
+
+def _advertised_scopes(server) -> set[str]:
+	"""scopes_supported from the stored PRM and AS metadata (empty when neither lists any)."""
+	try:
+		stored = json.loads(getattr(server, "oauth_metadata_json", None) or "{}")
+	except (TypeError, ValueError):
+		return set()
+	if not isinstance(stored, dict):
+		return set()
+	found: set[str] = set()
+	for key in ("resource_metadata", "authorization_server_metadata"):
+		doc = stored.get(key)
+		if isinstance(doc, dict):
+			found.update(_split(doc.get("scopes_supported")))
+	return found
+
+
+def request_reauthorization(server, asked: list[str], can_read: bool = False) -> str:
+	"""Store existing + challenged scopes on the server, flag it for reauthorization, return the message.
+
+	The server is shared and the challenge comes from the (untrusted) MCP server, so: only a caller with read
+	access to this OAuth MCP Server may change its stored scope or status (a low-privilege caller just gets
+	the message); challenged scopes are limited to the advertised scopes_supported when the PRM/AS list any;
+	scope count and length are capped; and an empty, unsupported or already-granted challenge changes nothing.
+	"""
+	message = ("Reauthorization required: this MCP server needs additional permission ({scope}). "
+		"Open the MCP Server form and click 'Connect' to grant it.")
+	advertised = _advertised_scopes(server)
+	wanted = [s for s in merge_scopes(asked) if len(s) <= MAX_SCOPE_LENGTH and (not advertised or s in advertised)]
+	current = merge_scopes(getattr(server, "oauth_scope", None))
+	union = merge_scopes(current, wanted)
+	if (not can_read or getattr(server, "auth_type", None) != "oauth" or not wanted
+			or set(wanted) <= set(current) or len(union) > MAX_SCOPE_COUNT):
+		return message.format(scope=" ".join(wanted) or "more scope")
 	server.oauth_scope = " ".join(union)
 	server.oauth_status = REAUTH_STATUS
 	server.save(ignore_permissions=True)
-	return (f"Reauthorization required: this MCP server needs additional permission ({' '.join(asked) or 'more scope'}). "
-		"Open the MCP Server form and click 'Connect' to grant it.")
+	return message.format(scope=" ".join(wanted))
