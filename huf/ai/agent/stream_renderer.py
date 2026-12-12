@@ -119,6 +119,14 @@ class AgentStreamRenderer(BaseRenderer):
 
 		# Get prompt from query parameters or request body
 		prompt = _get_param("prompt") or _get_param("message", "")
+		from huf.ai.agent import regenerate as regenerate_turns
+
+		regenerate = regenerate_turns.is_truthy(_get_param("regenerate", False))
+		regenerate_conversation = _get_param("conversation_id") or _get_param("conversation")
+		if regenerate and not (regenerate_conversation and not _get_param("create_new")):
+			return self._sse_error_response("Regenerate needs an existing conversation")
+		if regenerate:
+			prompt = prompt or "(regenerate)"  # replaced by the stored user message below
 
 		# Optional Overrides
 		provider = _get_param("provider")
@@ -220,6 +228,15 @@ class AgentStreamRenderer(BaseRenderer):
 				"Wait for them to complete before using the direct-execution override."
 			)
 		
+		if regenerate:
+			try:
+				turn = regenerate_turns.prepare_regenerate(stream_conversation_id)
+			except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as e:
+				return self._sse_error_response(_client_safe_error(e))
+			regenerate_turns.apply_regenerate(turn)
+			prompt = turn.prompt
+			skip_user_message = True
+
 		# Create async generator wrapper
 		def stream_generator() -> Generator[str, None, None]:
 			"""Wrapper to convert async generator to sync generator for Werkzeug Response."""

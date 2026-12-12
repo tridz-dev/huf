@@ -13,6 +13,7 @@ from huf.ai import audio_service
 from huf.ai import conversation_fork
 from huf.ai import media_prep
 from huf.ai import sdk_tools
+from huf.ai.agent import regenerate as regenerate_turns
 from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
 from huf.ai.agent.integration import (
     _is_truthy,
@@ -598,16 +599,19 @@ def new_conversation(agent: str, message: str, skip_user_message=0, files=None, 
 @frappe.whitelist()
 def send_message_to_conversation(
     conversation: str,
-    message: str,
+    message: str | None = None,
     skip_user_message=0,
     files=None,
     model_override: str | None = None,
     desktop_executor_id: str | None = None,
     desktop_lease_secret: str | None = None,
+    regenerate=0,
 ):
+    """Send a turn. ``regenerate=1`` re-runs the last user message without storing it again."""
     if not conversation:
         frappe.throw(_("conversation is required"))
-    if not message:
+    regenerate = regenerate_turns.is_truthy(regenerate)
+    if not regenerate and not message:
         frappe.throw(_("message is required"))
 
     try:
@@ -632,6 +636,12 @@ def send_message_to_conversation(
             if model_override
             else (_stored_conversation_model(conv_doc, agent_name) or frappe.db.get_value("Agent", agent_name, "model"))
         )
+
+        if regenerate:
+            turn = regenerate_turns.prepare_regenerate(conv_doc.name)
+            regenerate_turns.apply_regenerate(turn)
+            message = turn.prompt
+            skip_user_message = 1
 
         result = run_agent_sync(
             agent_name=agent_name,
