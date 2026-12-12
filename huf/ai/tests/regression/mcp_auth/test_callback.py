@@ -187,6 +187,15 @@ def test_callback_with_wrong_iss_is_rejected_before_token_call(ready):
     assert ctx.success is False and not token_posts(env)
 
 
+@pytest.mark.parametrize("iss", [AS_URL + "/", AS_URL.upper()])
+def test_callback_iss_differing_by_slash_or_case_is_rejected(ready, iss):
+    env, w, server = ready
+    with_metadata(server, w)
+    _, state, _ = start(env, server)
+    ctx = run_www(env, code="C", state=state, iss=iss)
+    assert ctx.success is False and not token_posts(env)
+
+
 def test_callback_missing_iss_rejected_when_as_advertises_support(ready):
     env, w, server = ready
     w.asm["authorization_response_iss_parameter_supported"] = True

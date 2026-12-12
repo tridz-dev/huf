@@ -149,7 +149,7 @@ def as_discovery_urls(issuer: str) -> list[str]:
 
 def check_as_metadata(metadata: dict, issuer: str) -> None:
 	"""Reject metadata whose issuer differs from the AS URL (RFC 8414 s3.3) or whose endpoints are unsafe."""
-	if str(metadata.get("issuer", "")).rstrip("/") != issuer.rstrip("/"):
+	if metadata.get("issuer") != issuer:  # exact string comparison, no slash tolerance
 		raise UnsafeURL("Authorization server metadata issuer does not match the authorization server URL.")
 	require_https(metadata.get("authorization_endpoint"), "authorization endpoint")
 	validate_endpoint(metadata.get("token_endpoint"), "token endpoint")
@@ -159,7 +159,7 @@ def check_iss(pinned: dict, iss: str | None) -> None:
 	"""RFC 9207: the authorization response's iss must match the issuer pinned at start."""
 	issuer = pinned.get("issuer")
 	if iss:
-		if issuer and iss.rstrip("/") != issuer.rstrip("/"):
+		if issuer and iss != issuer:  # exact string comparison (RFC 9207 s2.4)
 			raise ValueError("OAuth issuer mismatch.")
 	elif pinned.get("iss_required"):
 		raise ValueError("OAuth response is missing the issuer (iss) parameter.")

@@ -108,6 +108,18 @@ def test_metadata_issuer_must_match_requested_authorization_server(env):
     assert resolve()["discovery_status"] == "Failed"
 
 
+def test_metadata_issuer_differing_only_by_trailing_slash_is_refused(env):
+    w = env.world()
+    w.asm["issuer"] = AS_URL + "/"
+    assert resolve()["discovery_status"] == "Failed"
+
+
+def test_as_url_with_trailing_slash_does_not_match_slashless_issuer(env):
+    w = env.world()
+    w.prm["authorization_servers"] = [AS_URL + "/"]
+    assert resolve()["discovery_status"] == "Failed"
+
+
 def test_http_token_endpoint_in_metadata_is_refused(env):
     w = env.world()
     w.asm["token_endpoint"] = "http://auth.example.com/token"
