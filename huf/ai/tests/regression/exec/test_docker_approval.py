@@ -66,7 +66,7 @@ class TestParking:
 		{"action": "run_container", "image": "alpine", "network": "bridge"},
 		{"action": "run_container", "image": "alpine", "user": "1000"},
 		{"action": "run_container", "image": "alpine", "ports": "8080:80"},
-		{"action": "exec_container", "container": "c1", "command": "id", "user": "1000"},
+		{"action": "exec_container", "container": "c1", "command": "id", "user": "root"},
 	])
 	def test_confirmed_action_still_parks_and_runs_nothing(self, env, kw):
 		res = env.call(confirm_destructive=True, **kw)
@@ -84,6 +84,12 @@ class TestParking:
 		res = env.call(action="exec_container", container="c1", command="id", privileged=True)
 		assert res["success"] is False and env.frappe.created == []
 		assert da.needs_approval("exec_container", {"privileged": True}) is True
+
+	def test_non_root_exec_user_needs_no_approval_but_root_does(self, env):
+		assert env.call(action="exec_container", container="c1", command="ls", user="1000")["success"] is True
+		assert da.needs_approval("exec_container", {"user": "0"}) is True
+		assert da.needs_approval("exec_container", {"user": "root:root"}) is True
+		assert da.needs_approval("exec_container", {"user": "1000"}) is False
 
 	def test_plain_exec_and_start_need_no_approval(self, env):
 		assert env.call(action="exec_container", container="c1", command="ls")["success"] is True

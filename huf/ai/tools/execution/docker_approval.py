@@ -71,7 +71,9 @@ def needs_approval(action: str | None, kwargs: dict, compose_config: dict | None
 	if action == "run_container":
 		return any(kwargs.get(option) for option in _RUN_OPTIONS)
 	if action == "exec_container":
-		return bool(kwargs.get("privileged") or kwargs.get("user"))
+		# A named non-root user only narrows privileges; root/uid 0/empty-ish stays gated.
+		user = str(kwargs.get("user") or "").strip().split(":")[0].lower()
+		return bool(kwargs.get("privileged") or (user and user in {"root", "0"}))
 	if action == "compose_up":
 		return _compose_is_sensitive(compose_config)
 	return False
