@@ -98,12 +98,16 @@ class FakeNet:
                 out.append(url)
         return out
 
-    def _do(self, method, url, kw):
+    def send(self, method, url, ips, **kw):
+        """Stand-in for the pinned sender: connects to the already validated `ips`, never re-resolves."""
+        return self._do(method.upper(), url, kw, pinned=list(ips))
+
+    def _do(self, method, url, kw, pinned=None):
         allow = kw.get("allow_redirects", True)
         for hop in range(6):
             host = requests.utils.urlparse(url).hostname
             try:
-                ips = [i[4][0] for i in self.dns(host)]
+                ips = pinned or [i[4][0] for i in self.dns(host)]
             except socket.gaierror as exc:
                 raise requests.ConnectionError(str(exc))
             self.connects.append((url, ips))
@@ -256,11 +260,13 @@ class Env:
     def _install(self):
         import huf.ai.mcp_connection_resolver as resolver
         import huf.ai.mcp_oauth as oauth
+        import huf.ai.mcp_support.oauth_security as security
 
         for mod in (resolver, oauth):
             self.mp.setattr(mod, "frappe", self.frappe)
         self.mp.setattr(oauth, "now_datetime", lambda: self.clock)
         self.mp.setattr(oauth, "add_to_date", lambda d, seconds=0, minutes=0, **k: d + timedelta(seconds=seconds, minutes=minutes))
+        self.mp.setattr(security, "_send", self.net.send)
         self.mp.setattr(requests, "get", self.net.get)
         self.mp.setattr(requests, "post", self.net.post)
         self.mp.setattr(socket, "getaddrinfo", self.dns)

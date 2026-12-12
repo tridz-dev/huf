@@ -95,8 +95,6 @@ def test_failed_discovery_is_recorded_on_the_server(env):
     assert server.oauth_discovery_status == "Failed" and server.oauth_discovery_error
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F5: full DCR response (client_secret, registration_access_token) is stored "
-                   "in the readable oauth_metadata_json Code field")
 def test_dcr_secrets_not_persisted_in_readable_metadata_json(env):
     env.world()
     server = env.add_server()
@@ -105,8 +103,6 @@ def test_dcr_secrets_not_persisted_in_readable_metadata_json(env):
     assert "RAT-xyz" not in server.oauth_metadata_json
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F5: DCR client_secret is dropped instead of moved to the encrypted "
-                   "oauth_client_secret Password field")
 def test_dcr_client_secret_lands_in_password_field(env):
     env.world()
     server = env.add_server()

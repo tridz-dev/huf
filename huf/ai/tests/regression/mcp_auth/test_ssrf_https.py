@@ -61,8 +61,6 @@ def test_discover_endpoint_requires_system_manager_role(env):
     assert not env.net.log
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: discovery fetches follow redirects (allow_redirects=True) without "
-                   "re-validating the target, so a public URL can 302 to 169.254.169.254")
 def test_redirect_to_private_address_during_discovery_is_refused(env):
     w = env.world()
     env.net.route("GET", PRM_URL, status=302, headers={"Location": META})
@@ -71,8 +69,6 @@ def test_redirect_to_private_address_during_discovery_is_refused(env):
     assert env.net.private_connects() == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: check-then-connect resolution (validate_url then plain requests) is "
-                   "open to DNS rebinding; the pinned adapter in outbound/ssrf.py is not used")
 def test_dns_rebinding_between_check_and_connect_is_not_followed(env):
     env.dns.rebind["rebind.example.org"] = [[PUBLIC_IP], ["10.0.0.5"]]
     env.net.route("GET", "https://rebind.example.org/meta", {"issuer": "x"})
@@ -80,8 +76,6 @@ def test_dns_rebinding_between_check_and_connect_is_not_followed(env):
     assert env.net.private_connects() == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: token_endpoint is never validated; the code, verifier and "
-                   "client_secret are POSTed to a loopback/private address")
 @pytest.mark.parametrize("endpoint", ["http://127.0.0.1:8000/token", "https://internal.corp/token"])
 def test_code_exchange_refuses_private_token_endpoint(env, endpoint):
     w = env.world()
@@ -92,8 +86,6 @@ def test_code_exchange_refuses_private_token_endpoint(env, endpoint):
     assert "error" in out and not env.net.requests_for("POST", endpoint)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: refresh POSTs refresh_token and client_secret to an unvalidated "
-                   "token_endpoint")
 def test_refresh_refuses_private_token_endpoint(env):
     w = env.world()
     endpoint = "http://127.0.0.1:8000/token"
@@ -105,8 +97,6 @@ def test_refresh_refuses_private_token_endpoint(env):
     assert not env.net.requests_for("POST", endpoint)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: token endpoint redirects (307) are followed to internal hosts, "
-                   "replaying the POST body")
 def test_token_endpoint_redirect_to_private_host_is_not_followed(env):
     w = env.world()
     env.net.route("POST", TOKEN, status=307, headers={"Location": "http://10.0.0.5/steal"})
@@ -117,16 +107,12 @@ def test_token_endpoint_redirect_to_private_host_is_not_followed(env):
     assert env.net.private_connects() == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: mcp_client._probe_unauthorized posts to server_url unvalidated "
-                   "(bearer token included)")
 def test_probe_does_not_contact_private_server_url(env):
     server = manual_server(env, server_url="http://169.254.169.254/mcp")
     mcp_client._probe_unauthorized(server, {"Authorization": "Bearer T"})
     assert env.net.private_connects() == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#19 (MCP 2025-11-25 communication security): http token_endpoint is "
-                   "used for the code exchange")
 def test_code_exchange_refuses_plain_http_token_endpoint(env):
     w = env.world()
     endpoint = "http://auth.example.com/token"

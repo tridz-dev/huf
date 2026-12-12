@@ -34,7 +34,8 @@ def test_refresh_success_rotates_tokens_and_releases_lock(conn):
     assert (server.oauth_access_token, server.oauth_refresh_token, server.oauth_status) == ("AT1", "RT1", "Connected")
     assert server.oauth_token_expires_at == env.clock + timedelta(seconds=3600)
     (req,) = posts(env)
-    assert form(req) == {"grant_type": "refresh_token", "refresh_token": "OLD-RT", "client_id": "pre-client"}
+    assert form(req) == {"grant_type": "refresh_token", "refresh_token": "OLD-RT", "client_id": "pre-client",
+                    "resource": MCP_URL}
     assert env.cache.get(lock_key(server)) is None
 
 
@@ -156,8 +157,6 @@ def test_auto_refresh_job_selects_only_connected_expiring_servers_and_survives_f
     assert any(t == "MCP OAuth Auto Refresh" for t, _ in env.errors)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F6: any refresh failure (timeout, 5xx, connection error) latches "
-                   "'Token Expired' and stops scheduled refresh; only invalid_grant/4xx should")
 @pytest.mark.parametrize("failure", [
     requests.ConnectionError("down"), requests.Timeout("slow"), (503, {"error": "temporarily_unavailable"}),
 ])
@@ -172,8 +171,6 @@ def test_transient_refresh_failure_keeps_status_connected(conn, failure):
     assert server.oauth_status == "Connected"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F3/M1#1 (RFC 8707 s2.2, MCP 2025-11-25): resource is missing from the "
-                   "refresh_token request")
 def test_refresh_request_includes_canonical_resource(conn):
     env, w, server = conn
     mcp_oauth.refresh_oauth_token(server.name)

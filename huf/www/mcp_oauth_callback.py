@@ -25,6 +25,8 @@ def get_context(context):
     context.server_name = ""
 
     if error:
+        if state:
+            frappe.cache().delete_key(f"mcp_oauth_state:{state}")  # a refused authorization ends the flow
         context.error_message = f"{error}: {error_description}" if error_description else error
         return context
 
@@ -45,7 +47,7 @@ def get_context(context):
     context.server_name = server_name
 
     from huf.ai.mcp_oauth import handle_oauth_callback
-    result = handle_oauth_callback(server_name=server_name, code=code, state=state)
+    result = handle_oauth_callback(server_name=server_name, code=code, state=state, iss=frappe.form_dict.get("iss"))
 
     if result.get("success"):
         context.success = True

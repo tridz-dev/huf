@@ -49,7 +49,8 @@ def test_code_exchange_sends_verifier_redirect_uri_and_client_id(ready):
     callback(server, state, code="THE-CODE")
     (req,) = token_posts(env)
     assert form(req) == {"grant_type": "authorization_code", "code": "THE-CODE", "redirect_uri": CALLBACK,
-                         "client_id": "pre-client", "code_verifier": blob["code_verifier"]}
+                         "client_id": "pre-client", "code_verifier": blob["code_verifier"],
+                         "resource": MCP_URL}
 
 
 def test_confidential_client_secret_is_sent_in_body_only_when_configured(ready):
@@ -171,8 +172,6 @@ def test_matching_iss_is_accepted(ready):
     assert run_www(env, code="C", state=state, iss=AS_URL).success is True
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F3/M1#1 (RFC 8707 s2.2, MCP 2025-11-25): resource is missing from the "
-                   "authorization-code token request")
 def test_token_request_includes_canonical_resource(ready):
     env, w, server = ready
     _, state, _ = start(env, server)
@@ -180,8 +179,6 @@ def test_token_request_includes_canonical_resource(ready):
     assert form(token_posts(env)[0]).get("resource") == MCP_URL
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F2/M1#3 (RFC 9207, MCP 2026-07-28 SEP-2468): callback ignores `iss`, "
-                   "so an authorization response from another issuer is redeemed (mix-up)")
 def test_callback_with_wrong_iss_is_rejected_before_token_call(ready):
     env, w, server = ready
     with_metadata(server, w)
@@ -190,8 +187,6 @@ def test_callback_with_wrong_iss_is_rejected_before_token_call(ready):
     assert ctx.success is False and not token_posts(env)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F2/M1#3 (RFC 9207 s2.4): when the AS advertises "
-                   "authorization_response_iss_parameter_supported a response without iss must be rejected")
 def test_callback_missing_iss_rejected_when_as_advertises_support(ready):
     env, w, server = ready
     w.asm["authorization_response_iss_parameter_supported"] = True
@@ -201,8 +196,6 @@ def test_callback_missing_iss_rejected_when_as_advertises_support(ready):
     assert ctx.success is False and not token_posts(env)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F4: callback re-reads token_endpoint instead of using the one pinned at "
-                   "start, so editing it mid-flow redirects the code and verifier")
 def test_exchange_uses_token_endpoint_pinned_at_start(ready):
     env, w, server = ready
     _, state, _ = start(env, server)
@@ -212,8 +205,6 @@ def test_exchange_uses_token_endpoint_pinned_at_start(ready):
     assert token_posts(env) and not env.net.requests_for("POST", f"{AS_URL}/token-v2")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F4 (RFC 6749 s4.1.3): redirect_uri is recomputed at callback and can "
-                   "differ from the one sent on the authorize request")
 def test_exchange_redirect_uri_equals_authorize_redirect_uri(ready):
     env, w, server = ready
     params, state, _ = start(env, server)
@@ -222,8 +213,6 @@ def test_exchange_redirect_uri_equals_authorize_redirect_uri(ready):
     assert form(token_posts(env)[0])["redirect_uri"] == params["redirect_uri"]
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F5: failed token response body (may carry codes/tokens) is written to the "
-                   "Error Log and returned to the browser")
 def test_failed_token_body_is_not_logged_or_reflected(ready):
     env, w, server = ready
     env.net.route("POST", TOKEN, status=400, text='{"error":"x","refresh_token":"RT-LEAK"}', body={"error": "x"})
@@ -232,8 +221,6 @@ def test_failed_token_body_is_not_logged_or_reflected(ready):
     assert "RT-LEAK" not in out["error"] and all("RT-LEAK" not in (m or "") for _, m in env.errors)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F5: get_oauth_status has no permission check; any logged-in user can read "
-                   "any server's status")
 def test_get_oauth_status_requires_read_permission(ready):
     env, w, server = ready
     env.allow_write = False
@@ -244,7 +231,6 @@ def test_get_oauth_status_requires_read_permission(ready):
     assert "status" not in out
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F9: state is not consumed when the provider redirects back with error=")
 def test_error_callback_consumes_the_state(ready):
     env, w, server = ready
     _, state, _ = start(env, server)

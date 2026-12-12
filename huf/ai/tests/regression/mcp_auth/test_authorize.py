@@ -97,8 +97,6 @@ EXPECTED = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F4: extra_authorize_params is merged last and can override state, "
-                   "code_challenge, redirect_uri, resource and client_id (RFC 7636 s4.3 / RFC 6749 s10.12)")
 @pytest.mark.parametrize("key", sorted(EXPECTED))
 def test_extra_authorize_params_cannot_override_protocol_parameters(env, key):
     server = manual_server(env, oauth_extra_authorize_params=json.dumps({key: "attacker"}))
@@ -109,16 +107,12 @@ def test_extra_authorize_params_cannot_override_protocol_parameters(env, key):
     assert blob is not None and EXPECTED[key](params, blob, env)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#2 (MCP 2025-11-25 canonical server URI): resource sent to the AS is not "
-                   "canonicalised (scheme/host lowercase, no trailing slash)")
 def test_resource_parameter_is_canonical_server_uri(env):
     server = manual_server(env, server_url="https://MCP.Example.com/mcp/")
     params, _, _ = start(env, server)
     assert params["resource"] == "https://mcp.example.com/mcp"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#8 (MCP 2025-11-25 authorization code protection): pre-configured servers "
-                   "skip discovery so a server whose AS lacks S256 is still used")
 def test_start_refuses_authorization_server_without_s256(env):
     w = env.world()
     w.asm["code_challenge_methods_supported"] = ["plain"]
@@ -126,8 +120,6 @@ def test_start_refuses_authorization_server_without_s256(env):
     assert "error" in mcp_oauth.start_oauth_flow(server.name)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#19 (MCP 2025-11-25 communication security): http authorization_endpoint "
-                   "is used for the authorize redirect")
 def test_http_authorization_endpoint_is_refused_at_start(env):
     server = manual_server(env, oauth_authorization_endpoint="http://auth.example.com/authorize")
     assert "error" in mcp_oauth.start_oauth_flow(server.name)
@@ -139,8 +131,6 @@ def test_loopback_http_redirect_uri_is_allowed(env):
     assert params["redirect_uri"] == "http://localhost:8000/mcp-oauth-callback"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#19/R3#F8 (OAuth 2.1 redirect URI rules): site URL over plain http yields "
-                   "an http redirect_uri that is neither refused nor upgraded")
 def test_plain_http_site_redirect_uri_is_refused(env):
     env.site_url = "http://huf.example.com"
     server = manual_server(env)
@@ -157,7 +147,6 @@ def test_redirect_uri_keeps_non_default_port(env):
     assert params["redirect_uri"] == "https://huf.example.com:8443/mcp-oauth-callback"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F8: custom oauth_redirect_uri is unvalidated (non-https, wrong path)")
 @pytest.mark.parametrize("uri", ["http://evil.example.org/mcp-oauth-callback", "https://evil.example.org/other"])
 def test_custom_redirect_uri_is_validated(env, uri):
     server = manual_server(env, oauth_redirect_uri=uri)

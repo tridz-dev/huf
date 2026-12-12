@@ -22,11 +22,11 @@ from datetime import timedelta
 from typing import Optional
 
 import frappe
-import requests
 from frappe import _
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from huf.ai.mcp_connection_resolver import discover_mcp_server
+from huf.ai.mcp_support import oauth_security as sec
 
 
 # --------------------------------------------------------------------------- #
@@ -54,25 +54,34 @@ def start_oauth_flow(server_name: str) -> dict:
         server = frappe.get_doc("MCP Server", server_name)
         config = _get_effective_oauth_config(server)
         _require_oauth_config(server, config)
+        sec.require_https(config["authorization_endpoint"], "authorization endpoint")
+        as_metadata = _stored_metadata(server).get("authorization_server_metadata") or {}
+        if as_metadata and "S256" not in (as_metadata.get("code_challenge_methods_supported") or []):
+            raise ValueError("Authorization server does not support PKCE S256.")
 
         code_verifier = _generate_code_verifier()
         code_challenge = _derive_code_challenge(code_verifier)
         state = secrets.token_urlsafe(32)
+        redirect_uri = _get_redirect_uri(server)
 
-        # Persist verifier + state in Redis; callback retrieves by state
-        cache_key = f"mcp_oauth_state:{state}"
+        # Persist verifier + state in Redis; callback retrieves by state. The endpoints, client and
+        # redirect URI are pinned here so the callback cannot be redirected by a mid-flow config edit.
         frappe.cache().set_value(
-            cache_key,
+            f"mcp_oauth_state:{state}",
             json.dumps({
                 "server_name": server_name,
                 "code_verifier": code_verifier,
                 "user": frappe.session.user,
                 "site": frappe.local.site,
+                "token_endpoint": config["token_endpoint"],
+                "client_id": config["client_id"],
+                "redirect_uri": redirect_uri,
+                "resource": config["resource"],
+                "issuer": as_metadata.get("issuer"),
+                "iss_required": bool(as_metadata.get("authorization_response_iss_parameter_supported")),
             }),
             expires_in_sec=600,
         )
-
-        redirect_uri = _get_redirect_uri(server)
 
         params = {
             "response_type": "code",
@@ -86,15 +95,13 @@ def start_oauth_flow(server_name: str) -> dict:
             params["scope"] = config["scope"]
 
         # RFC 8707 resource indicator
-        resource = config.get("resource") or server.server_url
-        if resource:
-            params["resource"] = resource
+        params["resource"] = config["resource"]
 
         if config.get("extra_authorize_params"):
             try:
                 extra_params = json.loads(config["extra_authorize_params"])
                 if isinstance(extra_params, dict):
-                    params.update(extra_params)
+                    params = {**extra_params, **params}  # extras never override protocol parameters
             except (json.JSONDecodeError, TypeError, ValueError) as e:
                 frappe.logger("huf").warning(f"Invalid JSON in oauth_extra_authorize_params for {server_name}: {e!s}")
 
@@ -150,7 +157,7 @@ def resolve_and_start_oauth_flow(server_name: str) -> dict:
 
 
 @frappe.whitelist(allow_guest=False)
-def handle_oauth_callback(server_name: str, code: str, state: str) -> dict:
+def handle_oauth_callback(server_name: str, code: str, state: str, iss: Optional[str] = None) -> dict:
     """
     Exchange the authorization code for tokens and save them encrypted on the
     MCP Server doc. Called by the OAuth callback www page.
@@ -176,12 +183,11 @@ def handle_oauth_callback(server_name: str, code: str, state: str) -> dict:
 
         code_verifier = cached["code_verifier"]
         frappe.cache().delete_key(cache_key)  # One-time use
+        sec.check_iss(cached, iss)
 
         server = frappe.get_doc("MCP Server", server_name)
-        config = _get_effective_oauth_config(server)
-        _require_oauth_config(server, config)
-
-        redirect_uri = _get_redirect_uri(server)
+        config = {**_get_effective_oauth_config(server), **{k: cached[k] for k in ("token_endpoint", "client_id", "resource")}}
+        redirect_uri = cached["redirect_uri"]
 
         if not frappe.has_permission("MCP Server", "write", server_name):
             return {"error": "Not permitted to update MCP Server."}
@@ -227,6 +233,8 @@ def disconnect_oauth(server_name: str) -> dict:
 @frappe.whitelist()
 def get_oauth_status(server_name: str) -> dict:
     """Return the current OAuth connection status (for form refresh)."""
+    if not frappe.has_permission("MCP Server", "read", server_name):
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
     status = frappe.db.get_value("MCP Server", server_name, "oauth_status") or "Not Connected"
     return {"status": status}
 
@@ -332,6 +340,7 @@ def _refresh_oauth_token_unlocked(server_name: str) -> str:
             "grant_type": "refresh_token",
             "refresh_token": refresh_token,
             "client_id": config["client_id"],
+            "resource": config["resource"],
         }
         client_secret = None
         try:
@@ -341,12 +350,7 @@ def _refresh_oauth_token_unlocked(server_name: str) -> str:
         if client_secret:
             payload["client_secret"] = client_secret
 
-        response = requests.post(
-            config["token_endpoint"],
-            data=payload,
-            headers={"Accept": "application/json"},
-            timeout=15,
-        )
+        response = sec.post_token(config["token_endpoint"], payload)
         response.raise_for_status()
         token_data = response.json()
 
@@ -357,7 +361,8 @@ def _refresh_oauth_token_unlocked(server_name: str) -> str:
         return server.get_password("oauth_access_token")
 
     except Exception as exc:  # boundary exception handler: token refresh endpoint call
-        _set_expired_status(server, ignore_permissions=True)
+        if not sec.is_transient(exc):  # network errors, 5xx and 429 keep the connection so auto-refresh retries
+            _set_expired_status(server, ignore_permissions=True)
         raise
 
 
@@ -396,17 +401,7 @@ def _derive_code_challenge(verifier: str) -> str:
 
 def _get_redirect_uri(server=None) -> str:
     """Build the absolute OAuth callback URL for this site, or use a custom one if configured."""
-    if server and getattr(server, "oauth_redirect_uri", None):
-        return server.oauth_redirect_uri
-
-    site_url = frappe.utils.get_url()
-    
-    # Strip internal frappe ports (like :8703) to match public callback URLs
-    parsed = urllib.parse.urlparse(site_url)
-    if parsed.port:
-        site_url = f"{parsed.scheme}://{parsed.hostname}"
-        
-    return f"{site_url}/mcp-oauth-callback"
+    return sec.redirect_uri(getattr(server, "oauth_redirect_uri", None), frappe.utils.get_url())
 
 
 def _exchange_code_for_tokens(server, config: dict, code: str, code_verifier: str, redirect_uri: str) -> dict:
@@ -417,6 +412,7 @@ def _exchange_code_for_tokens(server, config: dict, code: str, code_verifier: st
         "redirect_uri": redirect_uri,
         "client_id": config["client_id"],
         "code_verifier": code_verifier,
+        "resource": config["resource"],
     }
     client_secret = None
     try:
@@ -426,16 +422,10 @@ def _exchange_code_for_tokens(server, config: dict, code: str, code_verifier: st
     if client_secret:
         payload["client_secret"] = client_secret
 
-    response = requests.post(
-        config["token_endpoint"],
-        data=payload,
-        headers={"Accept": "application/json"},
-        timeout=15,
-    )
+    response = sec.post_token(config["token_endpoint"], payload)
 
-    if not response.ok:
-        frappe.log_error("MCP OAuth", message=f"OAuth Token Error Response: {response.text}")
-        raise ValueError(f"Token error HTTP {response.status_code}: {response.text}")
+    if response.status_code >= 300:  # redirects are never followed; the body may carry secrets, so only the code is kept
+        raise ValueError(f"Token error HTTP {response.status_code}: {sec.error_code(response)}")
 
     data = response.json()
 
@@ -485,16 +475,20 @@ def _set_expired_status(server, ignore_permissions: bool = False):
         frappe.logger("huf").debug(f"Helper exception ignored: {exc!s}")
 
 
+def _stored_metadata(server) -> dict:
+    try:
+        metadata = json.loads(getattr(server, "oauth_metadata_json", None) or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return metadata if isinstance(metadata, dict) else {}
+
+
 def _get_effective_oauth_config(server) -> dict:
     """
     Return effective OAuth config. Manual fields override discovered values.
     Discovered values come from mcp_connection_resolver and are stored on the doc.
     """
-    metadata_json = getattr(server, "oauth_metadata_json", None) or "{}"
-    try:
-        metadata = json.loads(metadata_json)
-    except Exception:
-        metadata = {}
+    metadata = _stored_metadata(server)
 
     resource_metadata = metadata.get("resource_metadata") or {}
     auth_metadata = metadata.get("authorization_server_metadata") or {}
@@ -505,7 +499,7 @@ def _get_effective_oauth_config(server) -> dict:
         "token_endpoint": auth_metadata.get("token_endpoint"),
         "registration_endpoint": auth_metadata.get("registration_endpoint"),
         "client_id": registration.get("client_id"),
-        "resource": resource_metadata.get("resource") or server.server_url,
+        "resource": sec.canonical_resource(resource_metadata.get("resource") or server.server_url),
         "scope": None,
     }
 

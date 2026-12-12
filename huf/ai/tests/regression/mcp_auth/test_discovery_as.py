@@ -89,16 +89,12 @@ def test_metadata_missing_pkce_support_key_is_refused(env):
     assert resolve()["discovery_status"] == "Failed"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#5 (MCP 2025-11-25 AS discovery; RFC 8414 s3.1): OIDC path-append "
-                   "{issuer}/.well-known/openid-configuration is never tried for path issuers")
 def test_path_issuer_found_via_oidc_path_append(env):
     w = path_world(env)
     env.net.route("GET", "https://auth.example.com/t1/" + OIDC, w.asm)
     assert resolve()["discovery_status"] == "Ready"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#5 (MCP 2025-11-25): path issuers must try oauth path-insert, OIDC "
-                   "path-insert, OIDC path-append in that order and NOT the root fallbacks")
 def test_path_issuer_discovery_order_matches_spec(env):
     path_world(env)
     resolve()
@@ -106,32 +102,24 @@ def test_path_issuer_discovery_order_matches_spec(env):
         f"{AS_URL}/{OAUTH}/t1", f"{AS_URL}/{OIDC}/t1", f"{AS_URL}/t1/{OIDC}"]
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#4 (RFC 8414 s3.3): metadata `issuer` must equal the AS URL used for "
-                   "discovery; a mismatching document must be rejected")
 def test_metadata_issuer_must_match_requested_authorization_server(env):
     w = env.world()
     w.asm["issuer"] = "https://evil.example.org"
     assert resolve()["discovery_status"] == "Failed"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#19 (MCP 2025-11-25 communication security): AS endpoints must be HTTPS; "
-                   "http token_endpoint from metadata is accepted")
 def test_http_token_endpoint_in_metadata_is_refused(env):
     w = env.world()
     w.asm["token_endpoint"] = "http://auth.example.com/token"
     assert resolve()["discovery_status"] == "Failed"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#19 (MCP 2025-11-25 communication security): http authorization_endpoint "
-                   "from metadata is accepted")
 def test_http_authorization_endpoint_in_metadata_is_refused(env):
     w = env.world()
     w.asm["authorization_endpoint"] = "http://auth.example.com/authorize"
     assert resolve()["discovery_status"] == "Failed"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R3#F1: token_endpoint/authorization_endpoint inside fetched metadata are "
-                   "never validated, so a loopback token_endpoint is accepted at discovery")
 def test_private_token_endpoint_in_metadata_is_refused_at_discovery(env):
     w = env.world()
     w.asm["token_endpoint"] = "https://internal.corp/token"

@@ -437,11 +437,11 @@ _NEEDS_OAUTH_MESSAGE = (
 
 def _probe_unauthorized(mcp_server, headers) -> bool:
     """POST a bare initialize to the endpoint and report whether it answers 401."""
-    import requests
+    from huf.ai.mcp_support.oauth_security import safe_request
 
     try:
-        response = requests.post(
-            mcp_server.server_url,
+        response = safe_request(
+            "POST", mcp_server.server_url,
             headers=headers,
             json={
                 "jsonrpc": "2.0",

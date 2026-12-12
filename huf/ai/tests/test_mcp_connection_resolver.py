@@ -83,8 +83,8 @@ class TestMCPConnectionResolver(unittest.TestCase):
     def test_resources_match_tolerates_trailing_slash(self):
         self.assertTrue(_resources_match("https://example.com/mcp", "https://example.com/mcp/"))
 
-    def test_canonical_resource_lowercases(self):
-        self.assertEqual(_canonical_resource("HTTPS://Example.COM/MCP"), "https://example.com/mcp")
+    def test_canonical_resource_lowercases_scheme_and_host_but_not_path(self):
+        self.assertEqual(_canonical_resource("HTTPS://Example.COM/MCP/"), "https://example.com/MCP")
 
 
 if __name__ == "__main__":

@@ -130,15 +130,11 @@ def test_oversized_and_garbage_challenge_does_not_crash():
     res._parse_www_authenticate("Bearer " + "x=" * 5000 + '"unterminated')
 
 
-@pytest.mark.xfail(strict=True, reason="BUG S3#1: WWW-Authenticate parser splits quoted values containing spaces, "
-                   "so scope=\"a b\" (RFC 6750 s3 / RFC 9728 s5.1 challenge) is lost")
 def test_challenge_quoted_scope_with_spaces_is_parsed_whole():
     parsed = res._parse_www_authenticate('Bearer error="insufficient_scope", scope="files:read files:write"')
     assert len(parsed) == 1 and parsed[0]["scope"] == "files:read files:write"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#6 (RFC 9728 s5.1): non-standard `resource` challenge parameter is fetched "
-                   "as a metadata URL; only resource_metadata is defined")
 def test_challenge_resource_param_is_not_treated_as_metadata_url(env):
     w = env.world(header=False)
     rogue = "https://mcp.example.com/rogue-prm"
@@ -148,8 +144,6 @@ def test_challenge_resource_param_is_not_treated_as_metadata_url(env):
     assert rogue not in env.net.urls()
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#2 (RFC 9728 s3.3 / RFC 3986): resource comparison lowercases the path; "
-                   "paths are case-sensitive so /MCP must not match /mcp")
 def test_prm_resource_path_case_difference_is_a_mismatch(env):
     w = env.world()
     w.prm["resource"] = "https://mcp.example.com/MCP"
