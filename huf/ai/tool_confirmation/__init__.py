@@ -407,9 +407,11 @@ def _lock_for_decide(id):
 		raise AlreadyDecided(f"{id} was decided concurrently")
 
 
-def _row_visible(id, attempts=4, pause=0.4) -> bool:
+def _row_visible(id, attempts=3, pause=0.4) -> bool:
 	"""The card is published while the run that parked it may not have committed yet, so a decision that
 	arrives within a moment of the card can miss the row. Wait briefly (fresh snapshot each time) before 404."""
+	if not isinstance(id, str) or not id or len(id) > 140 or any(c.isspace() for c in id):
+		return False  # not a possible row name: nothing to wait for (at most ~0.8s otherwise)
 	for attempt in range(attempts):
 		if frappe.db.exists(DOCTYPE, id):
 			return True

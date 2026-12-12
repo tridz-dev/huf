@@ -28,3 +28,22 @@ def test_existing_row_does_not_wait():
 	with patch.object(tc.frappe.db, "exists", return_value="CONF-1"), patch.object(tc.time, "sleep") as sl:
 		assert tc._row_visible("CONF-1") is True
 	sl.assert_not_called()
+
+
+def test_row_visible_does_not_wait_for_a_malformed_id():
+	from unittest.mock import patch
+
+	with patch.object(tc, "time") as clock:
+		for bad in (None, "", "a b", "x" * 200, 5):
+			assert tc._row_visible(bad) is False
+	clock.sleep.assert_not_called()
+
+
+def test_row_visible_wait_is_capped():
+	from unittest.mock import MagicMock, patch
+
+	frappe = MagicMock()
+	frappe.db.exists.return_value = False
+	with patch.object(tc, "frappe", frappe), patch.object(tc, "time") as clock:
+		assert tc._row_visible("ATC-2026-00001") is False
+	assert sum(c.args[0] for c in clock.sleep.call_args_list) <= 1.2
