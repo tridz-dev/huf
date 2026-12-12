@@ -24,6 +24,20 @@ if (typeof document !== 'undefined') {
       disconnect() {}
     };
   }
+
+  // jsdom has no matchMedia; media-chrome (via the audio player in chat messages) calls it at import time.
+  if (typeof globalThis.matchMedia === 'undefined') {
+    globalThis.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof globalThis.matchMedia;
+  }
 }
 
 // Node >= 25 ships an experimental global Web Storage that shadows jsdom's

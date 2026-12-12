@@ -215,7 +215,7 @@ Published on `conversation:{conversation_id}`:
 All development and validation happens in the dedicated worktree:
 
 ```text
-/Users/safwan/Code/Huf/workspace/Tracks/GoalPlanMode/worktrees/huf
+<track-dir>/worktrees/huf
 ```
 
 For live testing, use `frappe-multihand` to provision a disposable bench with:

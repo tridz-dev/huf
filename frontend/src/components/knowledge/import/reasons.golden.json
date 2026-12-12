@@ -1,0 +1,129 @@
+{
+  "cases": [
+    {
+      "raw": "litellm.NotFoundError: GeminiException - models/x is not found for API version v1beta",
+      "reason": "That embedding model was not found for this provider."
+    },
+    {
+      "raw": "embedding size (3072) does not match this source (1536)",
+      "reason": "The embedding size (3072) does not match this source (1536). Change the dimension in Settings and rebuild."
+    },
+    {
+      "raw": "expected 768 dimensions, not 3072",
+      "reason": "The embedding size (3072) does not match this source (768). Change the dimension in Settings and rebuild."
+    },
+    {
+      "raw": "AssertionError",
+      "reason": "The embedding size does not match this source. Change the dimension in Settings and rebuild."
+    },
+    {
+      "raw": "API key not valid",
+      "reason": "Invalid API key or credentials."
+    },
+    {
+      "raw": "HTTP 401 Unauthorized",
+      "reason": "Invalid API key or credentials."
+    },
+    {
+      "raw": "403 Forbidden",
+      "reason": "Access was denied. Check the credentials and permissions."
+    },
+    {
+      "raw": "RESOURCE_EXHAUSTED",
+      "reason": "Rate limited by the provider. Try again in a few minutes."
+    },
+    {
+      "raw": "429 Too many requests",
+      "reason": "Rate limited by the provider. Try again in a few minutes."
+    },
+    {
+      "raw": "worker died",
+      "reason": "Processing was interrupted. Try again."
+    },
+    {
+      "raw": "request timed out",
+      "reason": "Processing was interrupted. Try again."
+    },
+    {
+      "raw": "Missing credentials",
+      "reason": "The embedding provider has no API key. Add one under AI Providers, then try again."
+    },
+    {
+      "raw": "This page needs a sign-in",
+      "reason": "This address is private. Make it public, then try again."
+    },
+    {
+      "raw": "file is encrypted",
+      "reason": "This file is protected with a password."
+    },
+    {
+      "raw": "unsupported file type",
+      "reason": "This file type is not supported."
+    },
+    {
+      "raw": "empty document",
+      "reason": "No readable text was found in this file."
+    },
+    {
+      "raw": "KeyError: secret-bucket",
+      "reason": "We could not read this file."
+    },
+    {
+      "raw": "Couchbase connection failed: connect to 10.1.2.3:11210 failed",
+      "reason": "The search store rejected the request while setting up the index. Check the backend settings and the search store logs."
+    },
+    {
+      "raw": "Couchbase connection failed: Invalid similarity metric cosine",
+      "reason": "Couchbase rejected the Similarity setting. Cosine needs Couchbase Server 8.0 or newer; choose dot_product or l2_norm in Settings."
+    }
+  ],
+  "generic": "We could not read this file.",
+  "sentences": {
+    "backend": [
+      "Couchbase rejected the Similarity setting. Cosine needs Couchbase Server 8.0 or newer; choose dot_product or l2_norm in Settings.",
+      "The search store rejected the request while setting up the index. Check the backend settings and the search store logs."
+    ],
+    "database": [
+      "The database is not reachable.",
+      "The database name or user was not found.",
+      "The database refused the password.",
+      "The database requires a secure connection.",
+      "The vector extension could not be enabled. Ask your database administrator to run CREATE EXTENSION IF NOT EXISTS vector."
+    ],
+    "embedding": [
+      "Choose an AI provider for this embedding model.",
+      "That embedding model was not found for this provider.",
+      "The embedding provider has no API key. Add one under AI Providers, then try again.",
+      "The embedding size does not match this source. Change the dimension in Settings and rebuild."
+    ],
+    "ocr": [
+      "Could not reach the OCR provider. Try again in a few minutes.",
+      "The AI Provider for the OCR model does not exist. Fix the provider on the AI Model.",
+      "The OCR model could not read this file. Pick a model that supports OCR or vision under AI Models, or set the stage to skip on error.",
+      "The OCR model was not found under AI Models. Choose an existing model for the OCR stage.",
+      "The OCR page or cost limit leaves no pages to read. Raise the limit on the OCR stage.",
+      "The OCR provider has no valid API key. Check it under AI Providers.",
+      "The file or its pages are too large for the OCR model. Use a smaller file or fewer pages."
+    ],
+    "search": [
+      "The database is not reachable.",
+      "The database name or user was not found.",
+      "The database refused the password.",
+      "The database requires a secure connection.",
+      "The embedding size does not match this source. Change the dimension in Settings and rebuild.",
+      "The search index was not found. Rebuild the search index.",
+      "The search store is busy. Try again in a moment.",
+      "The search store is not reachable right now.",
+      "The search store rejected the API key. Check the key in Settings.",
+      "The vector extension could not be enabled. Ask your database administrator to run CREATE EXTENSION IF NOT EXISTS vector.",
+      "This source could not be searched right now. Try again in a moment."
+    ],
+    "storage": [
+      "The access key or secret was rejected.",
+      "The bucket was not found.",
+      "The storage server could not list the files. Check the settings and try again.",
+      "The storage server is not reachable.",
+      "The storage server rejected the login."
+    ]
+  }
+}
