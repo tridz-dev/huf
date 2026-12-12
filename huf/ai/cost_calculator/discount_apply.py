@@ -69,8 +69,10 @@ def _attach_provenance(result: CostResult, model_name: str) -> None:
     sync_meta: dict = {}
     modelsdev_meta: dict = {}
     price_source = "Automatic"
+    model_meta: dict = {}
     try:
         ctx = getattr(_calc_ctx, "meta", None)
+        model_meta = getattr(_calc_ctx, "model_meta", None) or {}
         if ctx:
             price_source, sync_meta, modelsdev_meta = ctx
         elif result.source not in ("provider_reported", "custom"):
@@ -90,6 +92,25 @@ def _attach_provenance(result: CostResult, model_name: str) -> None:
     if not isinstance(modelsdev_meta, dict):
         modelsdev_meta = {}
     result.price_list = _PRICE_LIST_LABELS.get(result.source)
+    try:
+        if not isinstance(model_meta, dict) or not model_meta:
+            model_meta = _cc().get_model_price_meta(model_name)
+        if not isinstance(model_meta, dict):
+            model_meta = {}
+    except Exception:
+        model_meta = {}
+    if result.source == "provider_reported":
+        result.price_source_level = "provider_reported"
+    else:
+        level = model_meta.get("price_source_level")
+        result.price_source_level = level if isinstance(level, str) else None
+        result.price_source_setting = price_source
+        provider = model_meta.get("price_source_provider")
+        result.price_source_provider = provider if isinstance(provider, str) else None
+        if result.source == "custom":
+            result.price_source_resolved = "Custom"
+        elif result.source in _PRICE_LIST_LABELS:
+            result.price_source_resolved = _PRICE_LIST_LABELS[result.source]
     synced = _price_list_synced_at(result.source, sync_meta, modelsdev_meta)
     result.price_list_synced_at = str(synced) if synced else None
     result.resolution_path = describe_resolution_path(

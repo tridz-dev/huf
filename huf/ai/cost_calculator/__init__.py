@@ -52,6 +52,8 @@ from huf.ai.cost_calculator.lookup import (  # noqa: F401
     _PRICING_CACHE_TTL,
     _calculate_from_custom_pricing,
     _genai_pricing,
+    clear_price_caches,
+    invalidate_price_caches_after_commit,
     get_model_price_meta,
     get_model_pricing,
     get_price_source,
@@ -104,6 +106,7 @@ def _calculate_list_cost_detailed(
     errors: list[str] = []
     clean_steps = 0
     _calc_ctx.meta = None
+    _calc_ctx.model_meta = None
 
     # 1. Provider-reported cost
     try:
@@ -167,6 +170,7 @@ def _calculate_list_cost_detailed(
     except Exception as e:
         errors.append(f"models_dev: {e!s}")
     _calc_ctx.meta = (price_source, sync_meta, modelsdev_meta)
+    _calc_ctx.model_meta = model_meta
     order = price_list_order(
         price_source, bool(sync_meta.get("fresh")), bool(modelsdev_meta.get("fresh"))
     )

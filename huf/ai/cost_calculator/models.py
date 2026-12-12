@@ -31,6 +31,11 @@ class CostResult:
     price_list: str | None = None
     price_list_synced_at: str | None = None
     resolution_path: str | None = None
+    # Where the price source was chosen: model | provider | global | provider_reported.
+    price_source_level: str | None = None
+    price_source_setting: str | None = None  # e.g. "Automatic" (the choice, not the list used)
+    price_source_provider: str | None = None
+    price_source_resolved: str | None = None  # concrete list used, e.g. "genai-prices"
 
 
 def _empty_rates():
@@ -49,7 +54,7 @@ def build_pricing_snapshot(
     discount = result.discount if result.discount is not None else {"applied": False}
     list_cost = result.list_cost if result.list_cost is not None else result.cost
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "source": result.source,
         "status": result.status,
         "rates": dict(result.rates or _empty_rates()),
@@ -63,6 +68,10 @@ def build_pricing_snapshot(
         "price_list": result.price_list,
         "price_list_synced_at": result.price_list_synced_at,
         "resolution_path": result.resolution_path,
+        "price_source_level": result.price_source_level,
+        "price_source_setting": result.price_source_setting,
+        "price_source_provider": result.price_source_provider,
+        "price_source_resolved": result.price_source_resolved,
         "list_cost": list_cost,
         "discount": discount,
         "priced_at": datetime.now(timezone.utc).isoformat(),
@@ -148,6 +157,10 @@ class CostAccumulator:
             price_list=ref.price_list if source != "mixed" else None,
             price_list_synced_at=ref.price_list_synced_at if source != "mixed" else None,
             resolution_path=ref.resolution_path if source != "mixed" else "Mixed sources",
+            price_source_level=ref.price_source_level if source != "mixed" else None,
+            price_source_setting=ref.price_source_setting if source != "mixed" else None,
+            price_source_provider=ref.price_source_provider if source != "mixed" else None,
+            price_source_resolved=ref.price_source_resolved if source != "mixed" else None,
         )
         rounds = [
             {"source": r.source, "cost": r.cost}

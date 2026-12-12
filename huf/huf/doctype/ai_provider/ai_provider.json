@@ -14,6 +14,7 @@
   "api_key",
   "provider_brand",
   "timeout_seconds",
+  "price_source",
   "pricing_agreement_section",
   "discount_type",
   "discount_percent",
@@ -129,6 +130,14 @@
    "label": "Discount rows",
    "options": "AI Pricing Discount",
    "description": "Model-specific row beats provider-wide row beats the settings above. Only rows valid on the run date match; first match wins, no stacking."
+  },
+  {
+   "fieldname": "price_source",
+   "fieldtype": "Select",
+   "label": "Price source",
+   "default": "Use global default",
+   "options": "Use global default\nAutomatic\ngenai-prices\nmodels.dev\nLiteLLM",
+   "description": "Price list for this provider's models that do not set their own. Use global default follows Agent Settings."
   }
  ],
  "grid_page_length": 50,

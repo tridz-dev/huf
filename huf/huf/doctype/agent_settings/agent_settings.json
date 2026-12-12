@@ -19,6 +19,8 @@
   "skills_section",
   "skill_destinations",
   "last_skill_scans",
+  "price_settings_section",
+  "default_price_source",
   "price_checks_section",
   "price_check_enabled",
   "price_check_tolerance_pct",
@@ -157,6 +159,19 @@
    "label": "Enable billing reconciliation",
    "default": "0",
    "description": "Daily pull of billed cost from provider admin APIs (AI Billing Account) to compare with estimates."
+  },
+  {
+   "fieldname": "price_settings_section",
+   "fieldtype": "Section Break",
+   "label": "Price settings"
+  },
+  {
+   "fieldname": "default_price_source",
+   "fieldtype": "Select",
+   "label": "Default price source",
+   "default": "Automatic",
+   "options": "Automatic\ngenai-prices\nmodels.dev\nLiteLLM",
+   "description": "Where run prices come from when neither the AI Provider nor the AI Model sets a price source. Applies to future runs only."
   }
  ],
  "grid_page_length": 50,

@@ -415,8 +415,11 @@ class TestPriceMeta(unittest.TestCase):
 	def _meta(self, row):
 		fake = MagicMock()
 		fake.cache.return_value.get_value.return_value = None
-		fake.db.get_value.side_effect = [row, "openai"]
-		with patch.object(cc_lookup, "frappe", fake):
+		fake.db.get_value.side_effect = [row, "Use global default", "openai"]
+		fake.db.get_single_value.return_value = "Automatic"
+		from huf.ai.cost_calculator import price_source as ps
+
+		with patch.object(cc_lookup, "frappe", fake), patch.object(ps, "frappe", fake):
 			return cc.get_model_price_meta("m")
 
 	def test_legacy_flag_means_custom(self):
@@ -632,12 +635,19 @@ class TestSyncPriceSource(unittest.TestCase):
 		ai_model.AIModel._sync_price_source(doc)
 		return doc.price_source, doc.use_custom_pricing
 
-	def test_unchecking_flag_on_custom_resets_to_automatic(self):
-		self.assertEqual(self._sync(source="Custom", flag=0, changed=("use_custom_pricing",)), ("Automatic", 0))
+	def test_unchecking_flag_on_custom_resets_to_inherit(self):
+		self.assertEqual(
+			self._sync(source="Custom", flag=0, changed=("use_custom_pricing",)), ("Use provider default", 0)
+		)
 
 	def test_custom_stays_when_source_was_edited_too(self):
 		self.assertEqual(
 			self._sync(source="Custom", flag=0, changed=("use_custom_pricing", "price_source")), ("Custom", 1)
+		)
+
+	def test_checking_flag_on_inheriting_model_means_custom(self):
+		self.assertEqual(
+			self._sync(source="Use provider default", flag=1, changed=("use_custom_pricing",)), ("Custom", 1)
 		)
 
 	def test_checking_flag_means_custom(self):
@@ -657,13 +667,17 @@ class TestSyncPriceSource(unittest.TestCase):
 
 
 class TestProviderCacheInvalidation(unittest.TestCase):
-	def test_on_update_clears_price_meta_keys(self):
+	def test_on_update_clears_price_keys_after_commit(self):
 		from huf.huf.doctype.ai_provider import ai_provider
 
 		fake = MagicMock()
-		with patch.object(ai_provider, "frappe", fake):
-			ai_provider.AIProvider.on_update(MagicMock())
-		fake.cache.return_value.delete_keys.assert_called_once_with("huf_model_price_meta:")
+		with patch.object(ai_provider, "frappe", fake), patch.object(cc_lookup, "frappe", fake):
+			ai_provider.AIProvider._invalidate_price_caches(MagicMock())
+			fake.cache.return_value.delete_keys.assert_not_called()  # waits for the commit
+			(callback,) = fake.db.after_commit.add.call_args.args
+			callback()
+		cleared = [c.args[0] for c in fake.cache.return_value.delete_keys.call_args_list]
+		self.assertEqual(cleared, ["huf_model_price_meta:", "huf_model_pricing:", "huf_provider_discount:"])
 
 
 # ---------------------------------------------------------------- models.dev

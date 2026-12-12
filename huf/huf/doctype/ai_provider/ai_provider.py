@@ -13,6 +13,15 @@ class AIProvider(Document):
 		self.validate_api_key()
 		self.validate_api_base_url()
 		self.validate_pricing_agreement()
+		self.validate_price_source()
+
+	def validate_price_source(self):
+		from huf.ai.cost_calculator.price_source import PROVIDER_CHOICES, PROVIDER_INHERIT
+
+		source = self.get("price_source") or PROVIDER_INHERIT
+		if source not in PROVIDER_CHOICES:
+			frappe.throw(_("Price source must be one of: {0}.").format(", ".join(PROVIDER_CHOICES)))
+		self.price_source = source
 
 	def validate_pricing_agreement(self):
 		if self.discount_type == "Percent":
@@ -47,14 +56,18 @@ class AIProvider(Document):
 				)
 
 	def on_update(self):
+		self._invalidate_price_caches()
+
+	def on_trash(self):
+		self._invalidate_price_caches()
+
+	def _invalidate_price_caches(self):
+		# Models cache their provider, brand, resolved price source and discounts.
 		from huf.ai.cost_calculator.discounts import invalidate_provider_discount
+		from huf.ai.cost_calculator.lookup import invalidate_price_caches_after_commit
 
 		invalidate_provider_discount(self.name)
-		# get_model_price_meta caches each model's provider brand.
-		try:
-			frappe.cache().delete_keys("huf_model_price_meta:")
-		except Exception:
-			pass
+		invalidate_price_caches_after_commit()
 
 	def validate_api_key(self):
 		if self.is_local_llm:
@@ -114,3 +127,42 @@ def get_configured_providers():
         if key:
             result.append({"name": p.name, "provider_brand": p.provider_brand})
     return result
+
+
+@frappe.whitelist()
+def get_price_source_context(provider: str) -> dict:
+	"""Price source of one provider plus counts of its models (no model names)."""
+	frappe.has_permission("AI Provider", "read", provider, throw=True)
+	from huf.ai.cost_calculator import price_source as ps
+
+	setting = frappe.db.get_value("AI Provider", provider, "price_source") or ps.PROVIDER_INHERIT
+	global_default = ps.get_global_setting()
+	rows = frappe.get_list(
+		"AI Model",
+		filters={"provider": provider},
+		fields=["price_source", "use_custom_pricing", "count(name) as n"],
+		group_by="price_source, use_custom_pricing",
+		limit_page_length=0,
+	)
+	counts = {"inherit": 0, "override": 0, "custom": 0}
+	by_source: dict[str, int] = {}
+	for row in rows:
+		n = int(row.get("n") or 0)
+		info = ps.resolve_from_settings(
+			row.get("price_source"), setting, global_default, custom=bool(row.get("use_custom_pricing"))
+		)
+		if info["effective"] == ps.CUSTOM:
+			counts["custom"] += n
+		elif info["level"] == "model":
+			counts["override"] += n
+		else:
+			counts["inherit"] += n
+		by_source[info["effective"]] = by_source.get(info["effective"], 0) + n
+	return {
+		"provider": provider,
+		"setting": setting,
+		"global_default": global_default,
+		"is_override": setting in ps.GLOBAL_CHOICES,
+		**counts,
+		"by_source": by_source,
+	}
