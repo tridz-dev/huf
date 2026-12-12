@@ -94,6 +94,9 @@ def fork_conversation_impl(
     target_title = _default_fork_title(title, source.title)
     target_project = project if project is not None else source.project
     target = cm.create_new_conversation(title=target_title, project=target_project)
+    if getattr(source, "tools_enabled", 1) == 0:
+        # A fork keeps the source's "tools off" choice.
+        target.db_set("tools_enabled", 0)
 
     try:
         if mode == "full_history":

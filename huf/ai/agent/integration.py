@@ -61,6 +61,17 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
+def conversation_tools_enabled(conversation_id) -> bool:
+    """Whether tools may be used in this conversation (``Agent Conversation.tools_enabled``).
+
+    A missing conversation or an unset value (rows from before the field existed) means on.
+    """
+    if not conversation_id:
+        return True
+    value = frappe.db.get_value("Agent Conversation", conversation_id, "tools_enabled")
+    return value is None or bool(value)
+
+
 def model_override_requested(agent_doc, provider=None, model=None) -> bool:
     """True when ``provider``/``model`` ask for something other than the agent's configured model.
 
@@ -247,6 +258,12 @@ class AgentManager:
         """Create SDK Tools from existing functions, skills, and MCP servers."""
         self.tools=[]
         self.tool_sources = {}
+
+        # Per-conversation "tools off": the run is plain chat. Nothing callable is built
+        # (agent tools, MCP, skills, knowledge, ask_user, desktop/client-side tools), so the
+        # provider request carries no tools and none can be called.
+        if not conversation_tools_enabled(self.conversation_id):
+            return
 
         try:
             from huf.ai.sdk_tools import create_agent_tools

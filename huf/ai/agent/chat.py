@@ -420,6 +420,7 @@ def create_conversation(
     agent: str,
     channel: str = "Chat",
     project: str | None = None,
+    tools_enabled=1,
     execution_host: str | None = None,
     desktop_executor_id: str | None = None,
     desktop_lease_secret: str | None = None,
@@ -439,9 +440,12 @@ def create_conversation(
         host = _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret)
         cm = ConversationManager(agent_name=agent, channel=channel)
         conversation = cm.create_new_conversation(project=project, host=host)
+        if not _is_truthy(tools_enabled):
+            conversation.db_set("tools_enabled", 0)
         return {
             "success": True,
             "conversation_id": conversation.name,
+            "tools_enabled": 1 if _is_truthy(tools_enabled) else 0,
         }
     except Exception:  # boundary exception handler: API endpoint
         # API boundary: log unexpected failure with traceback, then re-raise.
@@ -491,6 +495,36 @@ def set_conversation_model_override(conversation: str, model_override: str | Non
 
 
 @frappe.whitelist()
+def set_conversation_tools_enabled(conversation: str, enabled=1):
+    """Turn tools on or off for one conversation (owner or System Manager only).
+
+    With tools off, every later run in the conversation is plain chat: the run builds no
+    tools at all (see ``AgentManager._setup_tools``). Returns the stored state.
+    """
+    if not conversation:
+        frappe.throw(_("conversation is required"))
+
+    try:
+        conv_doc = frappe.get_doc("Agent Conversation", conversation)
+    except frappe.DoesNotExistError:
+        frappe.throw(_("Conversation not found: {0}").format(conversation))
+
+    _assert_owns_conversation(conv_doc.owner)
+
+    if conv_doc.agent:
+        assert_agent_access(frappe.get_doc("Agent", conv_doc.agent), user=frappe.session.user)
+
+    value = 1 if _is_truthy(enabled) else 0
+    conv_doc.db_set("tools_enabled", value)
+
+    return {
+        "success": True,
+        "conversation_id": conv_doc.name,
+        "tools_enabled": value,
+    }
+
+
+@frappe.whitelist()
 def fork_conversation(conversation_id: str, mode: str, title: str | None = None, project: str | None = None):
     """Fork an existing Agent Conversation into a new one."""
     try:
@@ -504,7 +538,7 @@ def fork_conversation(conversation_id: str, mode: str, title: str | None = None,
 
 
 @frappe.whitelist()
-def new_conversation(agent: str, message: str, skip_user_message=0, files=None, model_override: str | None = None, project: str | None = None, desktop_executor_id: str | None = None, execution_host: str | None = None, desktop_lease_secret: str | None = None):
+def new_conversation(agent: str, message: str, skip_user_message=0, files=None, model_override: str | None = None, project: str | None = None, desktop_executor_id: str | None = None, execution_host: str | None = None, desktop_lease_secret: str | None = None, tools_enabled=1):
 
     if not agent:
         frappe.throw(_("agent is required"))
@@ -518,6 +552,8 @@ def new_conversation(agent: str, message: str, skip_user_message=0, files=None, 
         host = _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret)
         cm = ConversationManager(agent_name=agent, channel="Chat")
         conversation = cm.create_new_conversation(project=project, host=host)
+        if not _is_truthy(tools_enabled):
+            conversation.db_set("tools_enabled", 0)
 
         effective_model = model_override if model_override else frappe.db.get_value("Agent", agent, "model")
 
@@ -544,6 +580,7 @@ def new_conversation(agent: str, message: str, skip_user_message=0, files=None, 
         response = {
             "success": True,
             "conversation_id": conversation.name,
+            "tools_enabled": 1 if _is_truthy(tools_enabled) else 0,
             "run": run_result
         }
         if isinstance(run_result, dict) and run_result.get("desktop_tools") is not None:
