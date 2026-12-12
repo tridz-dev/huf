@@ -26,6 +26,9 @@ import "katex/dist/katex.min.css";
 import { normalizeMath } from "./markdownMath";
 import { messageSanitizeSchema, rehypeImagePolicy } from "./markdownImages";
 import { MarkdownLink } from "./MarkdownLink";
+import { MermaidError } from "./MermaidError";
+
+const MESSAGE_MERMAID_OPTIONS = { errorComponent: MermaidError };
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -347,6 +350,7 @@ export const MessageResponse = memo(
         className
       )}
       controls={controls ?? { table: false, code: true, mermaid: true }}
+      mermaid={MESSAGE_MERMAID_OPTIONS}
       {...props}
     >
       {typeof children === "string" ? normalizeMath(children) : children}
