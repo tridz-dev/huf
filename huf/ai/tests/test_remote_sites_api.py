@@ -40,7 +40,10 @@ def fx(monkeypatch):
 	def throw(msg, exc=None, title=None):
 		raise Thrown(msg)
 
+	state.db_calls = []
 	db = types.SimpleNamespace(
+		savepoint=lambda name: state.db_calls.append(("savepoint", name)),
+		rollback=lambda save_point=None: state.db_calls.append(("rollback", save_point)),
 		exists=lambda dt, name=None: name in state.sites if dt == "Remote Site" else name in state.creds,
 		get_value=lambda dt, flt, fields=None, as_dict=False: _get_value(state, dt, flt, fields, as_dict),
 	)
@@ -386,6 +389,8 @@ def test_revoke_sets_revoked_first_and_survives_a_failing_agent(fx, monkeypatch)
 	assert order[0] == ("revoked", 1)
 	assert out["unbound_agents"] == ["ok"] and out["unbind_failed"] == ["bad"] and out["revoked"] == 1
 	assert ("remove", "ok", True) in order
+	# the failing agent is rolled back to its own savepoint; the revoke (saved before any savepoint) is not
+	assert fx.db_calls == [("savepoint", "revoke_unbind_0"), ("rollback", "revoke_unbind_0"), ("savepoint", "revoke_unbind_1")]
 
 
 def test_unbind_agent_removes_only_that_credential(fx):

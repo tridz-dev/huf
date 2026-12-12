@@ -400,17 +400,21 @@ def revoke_credential(credential: str) -> dict:
 	if not frappe.db.exists("Remote Credential", credential):
 		frappe.throw(_("Credential not found."), frappe.DoesNotExistError)
 	bound = [b["agent"] for b in _bindings_for([credential])]
-	# Revoke first so the key is dead whatever happens to the agents; unbinding is then best effort.
+	# Revoke first so the key is dead whatever happens to the agents; each unbind then runs in its own savepoint, best effort.
 	doc = frappe.get_doc("Remote Credential", credential)
 	doc.revoked = 1
 	doc.save()
 	binding.sync_derived_server_state(doc)
 	unbound, failed = [], []
-	for agent in bound:
+	for index, agent in enumerate(bound):
+		# Each unbind is all-or-nothing: a failure partway through doc.save() must not leave partial writes.
+		savepoint = f"revoke_unbind_{index}"
+		frappe.db.savepoint(savepoint)
 		try:
 			_remove_bindings(agent, credential, skip_validation=True)
 			unbound.append(agent)
 		except Exception:
+			frappe.db.rollback(save_point=savepoint)
 			frappe.log_error(title="Remote key revoke: could not unbind agent", message=f"{agent}: {credential}")
 			failed.append(agent)
 	return {"credential": credential, "revoked": 1, "unbound_agents": unbound, "unbind_failed": failed}
