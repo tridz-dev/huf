@@ -660,6 +660,31 @@ function mergeToolCallGroups(messages: MessageType[]): MessageType[] {
 }
 
 /**
+ * A multi-file send persists one user message per file; the extra files carry
+ * no text of their own (content is "📎 <name>"). Fold them into the first
+ * bubble so one send renders one user message with all its attachments.
+ */
+export function collapseAttachmentMessages(messages: MessageType[]): MessageType[] {
+  const out: MessageType[] = [];
+  for (const msg of messages) {
+    const prev = out[out.length - 1];
+    const isFileOnly =
+      msg.from === 'user' &&
+      !!msg.attachment &&
+      msg.versions[0]?.content?.trim() === `📎 ${msg.attachment.name}`;
+    if (isFileOnly && prev && prev.from === 'user' && prev.attachment && !prev.voiceMessage && prev.kind !== 'Audio') {
+      out[out.length - 1] = {
+        ...prev,
+        moreAttachments: [...(prev.moreAttachments ?? []), msg.attachment!],
+      };
+      continue;
+    }
+    out.push(msg);
+  }
+  return out;
+}
+
+/**
  * Attachment chip/thumbnail for a persisted user message. The server File row
  * wins for the URL; the optimistic bubble's local preview is kept as a
  * fallback and while the server row has not been linked yet.
@@ -686,31 +711,6 @@ export function resolveMessageAttachment(
   };
 }
 
-export function mergeConversationItemsIntoMessages(
-  prev: MessageType[],
-  conversationItems: ChatMessage[],
-  preserveDuringTransition: boolean = false
-): MessageType[] {
-  // During transition, if API returns empty, preserve all existing messages
-  if (preserveDuringTransition && conversationItems.length === 0) {
-    return prev;
-  }
-
-  // If we have no items to merge, return previous messages (preserve state)
-  if (conversationItems.length === 0) {
-    return prev;
-  }
-
-  const mapped: MessageType[] = dropSupersededToolCalls(conversationItems).map((item) => {
-    const tempMessage = prev.find((msg) => msg.key === item.id);
-    const tempTools = tempMessage?.tools || [];
-
-    const baseMessage: MessageType = {
-      key: item.id,
-      from: item.isAgent ? 'assistant' : 'user',
-      agentRunId: item.agentRun,
-      kind: item.kind,
-      createdAt: item.createdAt,
 /**
  * A `Tool Call` request row is superseded by the `Tool Result` row of the same
  * call (same run and tool, one-to-one, result later in the list); keep only
@@ -758,6 +758,31 @@ export function reconcileLiveRunWithHistory(
   return { ...msg, versions: msg.versions.map((v) => ({ ...v, content: '' })) };
 }
 
+export function mergeConversationItemsIntoMessages(
+  prev: MessageType[],
+  conversationItems: ChatMessage[],
+  preserveDuringTransition: boolean = false
+): MessageType[] {
+  // During transition, if API returns empty, preserve all existing messages
+  if (preserveDuringTransition && conversationItems.length === 0) {
+    return prev;
+  }
+
+  // If we have no items to merge, return previous messages (preserve state)
+  if (conversationItems.length === 0) {
+    return prev;
+  }
+
+  const mapped: MessageType[] = dropSupersededToolCalls(conversationItems).map((item) => {
+    const tempMessage = prev.find((msg) => msg.key === item.id);
+    const tempTools = tempMessage?.tools || [];
+
+    const baseMessage: MessageType = {
+      key: item.id,
+      from: item.isAgent ? 'assistant' : 'user',
+      agentRunId: item.agentRun,
+      kind: item.kind,
+      createdAt: item.createdAt,
       generatedImage: item.generatedImage,
       generatedAudio: item.generatedAudio,
       generatedVideo: item.generatedVideo,
@@ -854,5 +879,5 @@ export function reconcileLiveRunWithHistory(
     return reconciled ? [reconciled] : [];
   });
 
-  return [...mergeToolCallGroups(mapped), ...remainingTempMessages];
+  return [...mergeToolCallGroups(collapseAttachmentMessages(mapped)), ...remainingTempMessages];
 }

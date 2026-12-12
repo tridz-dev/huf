@@ -671,12 +671,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         if (hasStagedFile) {
             const pendingFile = readyFiles[0];
-            const extraCount = readyFiles.length - 1;
             if (!sendLockRef.current.tryAcquire()) return;
             stopGuardRef.current.markSent();
             const stagedFile = pendingFile.file;
             const messageText = message.trim();
-            const displayContent = messageText || `📎 ${pendingFile.name}${extraCount ? ` +${extraCount}` : ''}`;
+            const displayContent = messageText || `📎 ${pendingFile.name}`;
             const typeInfo = getFileTypeInfo(stagedFile);
             const previewUrl = typeInfo.isImage ? URL.createObjectURL(stagedFile) : undefined;
 
@@ -693,9 +692,17 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 versions: [{ id: userMessageKey, content: displayContent }],
                 attachment: {
                     name: pendingFile.name,
-                    label: extraCount ? `${typeInfo.label} · +${extraCount} more` : typeInfo.label,
+                    label: typeInfo.label,
                     previewUrl,
                 },
+                moreAttachments: readyFiles.slice(1).map((f) => {
+                    const info = getFileTypeInfo(f.file);
+                    return {
+                        name: f.name,
+                        label: info.label,
+                        previewUrl: info.isImage ? URL.createObjectURL(f.file) : undefined,
+                    };
+                }),
             };
             setMessages((prev) => [...prev, userMessage]);
             setMessage('');

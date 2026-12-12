@@ -639,3 +639,29 @@ describe('message attachments (V3-08)', () => {
     expect(merged.find((m) => m.key === 'MSG-1')?.attachment).toBeUndefined();
   });
 });
+
+describe('multi-file send renders one bubble (T-319)', () => {
+  const item = (id: string, content: string, att?: string): ChatMessage => ({
+    id,
+    conversation: 'C1',
+    content,
+    isAgent: false,
+    ...(att ? { attachment: { name: att, url: `/private/files/${att}` } } : {}),
+  });
+  it('folds file-only follow-up messages into the first user bubble', () => {
+    const out = mergeConversationItemsIntoMessages(
+      [],
+      [item('M1', 'compare these', 'a.png'), item('M2', '📎 b.png', 'b.png'), item('M3', '📎 c.pdf', 'c.pdf')],
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0].attachment?.name).toBe('a.png');
+    expect(out[0].moreAttachments?.map((a) => a.name)).toEqual(['b.png', 'c.pdf']);
+  });
+  it('keeps a separate user turn that has its own text', () => {
+    const out = mergeConversationItemsIntoMessages(
+      [],
+      [item('M1', 'one', 'a.png'), item('M2', 'two', 'b.png')],
+    );
+    expect(out).toHaveLength(2);
+  });
+});

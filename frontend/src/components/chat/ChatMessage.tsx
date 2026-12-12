@@ -442,6 +442,15 @@ export function ChatMessage({
                                             className="mb-2 max-w-sm"
                                         />
                                     )}
+                                    {message.moreAttachments?.map((extra, i) => (
+                                        <ChatAttachmentCard
+                                            key={`${extra.name}-${i}`}
+                                            name={extra.name}
+                                            label={extra.label}
+                                            previewUrl={extra.previewUrl}
+                                            className="mb-2 max-w-sm"
+                                        />
+                                    ))}
                                     {isAssistant ? (() => {
                                         // Extract fenced ```ask-user blocks (from the ask_user tool) so any
                                         // agent with it attached renders the interactive question widget,
