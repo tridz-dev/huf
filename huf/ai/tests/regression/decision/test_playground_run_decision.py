@@ -1,7 +1,6 @@
 """Playground run_decision: origin handling, replay body mismatch (F8) and latency cap (F8).
 
-Strict xfail tests document behaviour that is missing today; they flip to a hard failure
-(XPASS) the moment the product fixes it, forcing the marker to be removed.
+Replay body mismatch is a 409-style validation error; latency budgets are capped at 300000 ms.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from huf.ai.decision.types import ServiceResult
 
 from ._builders import success
 
-MAX_REASONABLE_BUDGET_MS = 120_000
+MAX_REASONABLE_BUDGET_MS = 300_000
 REAL_FIND_REPLAY = run.find_replay
 
 
@@ -123,30 +122,32 @@ def test_same_key_same_body_replays_without_running(pg, monkeypatch):
 	assert out["idempotent_replay"] is True and calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="F8: replay matches on (owner, key) only; a changed state body is silently served the stored result")
 def test_f8_replay_with_different_state_is_not_served_stale(pg, monkeypatch):
-	row = SimpleNamespace(name="DC-1", status="success")
+	row = SimpleNamespace(name="DC-1", status="success", request_hash=run.request_fingerprint(policy="p", state={"a": 1}))
 	monkeypatch.setattr(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: row), raising=False)
 	monkeypatch.setattr(run, "find_replay", REAL_FIND_REPLAY)
 	calls = _recording_service(monkeypatch)
-	try:
-		out = run.run_decision(policy="p", state='{"a": 2}', idempotency_key="k")
-	except frappe.ValidationError:
-		return  # a 409/validation refusal is an acceptable fix
-	assert out.get("idempotent_replay") is not True or calls, "stale replay returned for a different body"
+	with pytest.raises(frappe.ValidationError):
+		run.run_decision(policy="p", state='{"a": 2}', idempotency_key="k")
+	assert pg.response["http_status_code"] == 409 and calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="F8: replay with a different policy is served the stored result instead of a conflict or a fresh run")
 def test_f8_replay_with_different_policy_is_not_served_stale(pg, monkeypatch):
-	row = SimpleNamespace(name="DC-1", status="success")
+	row = SimpleNamespace(name="DC-1", status="success", request_hash=run.request_fingerprint(policy="p"))
 	monkeypatch.setattr(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: row), raising=False)
 	monkeypatch.setattr(run, "find_replay", REAL_FIND_REPLAY)
 	calls = _recording_service(monkeypatch)
-	try:
-		out = run.run_decision(policy="other-policy", idempotency_key="k")
-	except frappe.ValidationError:
-		return
-	assert out.get("idempotent_replay") is not True or calls
+	with pytest.raises(frappe.ValidationError):
+		run.run_decision(policy="other-policy", idempotency_key="k")
+	assert calls == []
+
+
+def test_replay_with_equivalent_json_state_text_still_replays(pg, monkeypatch):
+	row = SimpleNamespace(name="DC-1", status="success", request_hash=run.request_fingerprint(policy="p", state={"a": 1}))
+	monkeypatch.setattr(frappe, "db", SimpleNamespace(get_value=lambda *a, **k: row), raising=False)
+	monkeypatch.setattr(run, "find_replay", REAL_FIND_REPLAY)
+	out = run.run_decision(policy="p", state='{ "a" : 1 }', idempotency_key="k")
+	assert out["idempotent_replay"] is True and "request_hash" not in out
 
 
 def test_latency_budget_is_forwarded_as_int(pg, monkeypatch):
@@ -168,14 +169,12 @@ def test_non_numeric_latency_budget_raises_value_error(pg, monkeypatch):
 		run.run_decision(policy="p", latency_budget_ms="soon")
 
 
-@pytest.mark.xfail(strict=True, reason="F8: latency_budget_ms has no upper cap; a Playground caller can hold a worker for hours")
 def test_f8_huge_latency_budget_is_capped(pg, monkeypatch):
 	calls = _recording_service(monkeypatch)
 	run.run_decision(policy="p", latency_budget_ms=10**9)
 	assert calls[0]["latency_budget_ms"] <= MAX_REASONABLE_BUDGET_MS
 
 
-@pytest.mark.xfail(strict=True, reason="F8: a negative latency_budget_ms is forwarded to the service instead of rejected at the API")
 def test_f8_negative_latency_budget_rejected_at_api(pg, monkeypatch):
 	calls = _recording_service(monkeypatch)
 	with pytest.raises(frappe.ValidationError):

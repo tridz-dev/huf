@@ -46,6 +46,48 @@ def json_arg_or_400(value: Any, name: str) -> Any:
 		frappe.throw(frappe._("{0} must be valid JSON.").format(name), frappe.ValidationError)
 
 
+MAX_LATENCY_BUDGET_MS = 300_000
+
+
+def clean_latency_budget(value: Any) -> int | None:
+	"""``latency_budget_ms`` as a positive int capped at 5 minutes; blank/0 means "use the surface default".
+
+	Raises ``ValueError`` for non-numeric input and a ``ValidationError`` (400) for a negative budget.
+	"""
+	if value in (None, "", 0):
+		return None
+	budget = int(value)
+	if budget < 0:
+		frappe.local.response["http_status_code"] = 400
+		frappe.throw(_("latency_budget_ms must be a positive number of milliseconds."), frappe.ValidationError)
+	return min(budget, MAX_LATENCY_BUDGET_MS) or None
+
+
+def request_fingerprint(**parts: Any) -> str:
+	"""Stable hash of the request body an idempotency key was first used with (JSON strings are decoded first)."""
+	import hashlib
+
+	def norm(value: Any) -> Any:
+		if isinstance(value, str):
+			try:
+				return json.loads(value) if value.strip() else None
+			except ValueError:
+				return value
+		return value
+
+	body = {key: norm(value) for key, value in parts.items() if value not in (None, "")}
+	return hashlib.sha256(json.dumps(body, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_replay_body(replay: dict, fingerprint: str) -> dict:
+	"""Return ``replay`` unless the key was first used with a different request body (409)."""
+	stored = replay.pop("request_hash", None)
+	if stored and stored != fingerprint:
+		frappe.local.response["http_status_code"] = 409
+		frappe.throw(_("This idempotency key was already used with a different request."), frappe.ValidationError)
+	return replay
+
+
 def check_agent_run_owner(agent_run: str | None) -> None:
 	"""Reject an ``agent_run`` reference the caller does not own (fail closed).
 
