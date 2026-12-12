@@ -165,17 +165,10 @@ def upload_audio_and_transcribe_web(
     agent_doc = frappe.get_doc("Agent", agent)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
-    # Ensure conversation exists (or create a new one)
-    conv = None
-    if conversation:
-        try:
-            conv = frappe.get_doc("Agent Conversation", conversation)
-        except frappe.DoesNotExistError:
-            conv = None
-
-    if not conv:
-        cm = ConversationManager(agent_name=agent, channel="Chat")
-        conv = cm.create_new_conversation()
+    # Ensure conversation exists (or create a new one). An existing conversation
+    # must belong to the caller and to the agent being addressed: otherwise a
+    # user could append voice messages (and agent runs) to someone else's chat.
+    conv = _ensure_web_chat_conversation(agent, conversation)
 
     conversation_id = conv.name
 
@@ -737,6 +730,9 @@ def upload_file_and_process_web(
         if conv and conv.owner != frappe.session.user:
             frappe.throw(_("You do not have permission to upload to this conversation."), frappe.PermissionError)
 
+        if conv and conv.agent and conv.agent != agent:
+            frappe.throw(_("This conversation belongs to a different agent."), frappe.PermissionError)
+
     if not conv:
         cm = ConversationManager(agent_name=agent, channel="Chat")
         conv = cm.create_new_conversation()
@@ -858,6 +854,9 @@ def _ensure_web_chat_conversation(agent: str, conversation: str | None = None):
 
         if conv and conv.owner != frappe.session.user:
             frappe.throw(_("You do not have permission to upload to this conversation."), frappe.PermissionError)
+
+        if conv and conv.agent and conv.agent != agent:
+            frappe.throw(_("This conversation belongs to a different agent."), frappe.PermissionError)
 
     if not conv:
         cm = ConversationManager(agent_name=agent, channel="Chat")
