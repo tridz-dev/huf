@@ -61,11 +61,11 @@ function RatesGrid({ rates, muted }: { rates: EffectivePricingRates; muted?: boo
     ['Cache write', fmt(rates.cache_write, 'Input rate')],
   ];
   return (
-    <dl className={`grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[12px] sm:grid-cols-4 ${muted ? 'text-steel-soft' : 'text-ink'}`}>
+    <dl className={`grid grid-cols-4 gap-x-3 font-mono text-[12px] ${muted ? 'text-steel-soft' : 'text-ink'}`}>
       {cells.map(([label, value]) => (
-        <div key={label}>
-          <dt className="text-[10.5px] uppercase tracking-wide text-steel-soft">{label}</dt>
-          <dd className="tabular-nums">{value}</dd>
+        <div key={label} className="min-w-0">
+          <dt className="whitespace-nowrap text-[10px] uppercase tracking-wide text-steel-soft">{label}</dt>
+          <dd className="whitespace-nowrap tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -87,7 +87,7 @@ function SourceCard({
 }) {
   return (
     <div
-      className={`space-y-1.5 rounded-md border p-2.5 ${active ? 'border-ink bg-paper' : 'border-line'}`}
+      className={`min-w-0 space-y-1.5 rounded-md border p-2.5 ${active ? 'border-ink bg-paper' : 'border-line bg-transparent'}`}
       aria-current={active ? 'true' : undefined}
     >
       <div className="flex items-center justify-between gap-2">
@@ -183,7 +183,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
             <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
           )}
           <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
-          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2">
             <SourceCard
               title="genai-prices list"
               active={pricing.source === 'genai_prices'}
