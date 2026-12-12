@@ -49,6 +49,7 @@ def stub(monkeypatch):
 	monkeypatch.setattr(binding, "frappe", types.SimpleNamespace(throw=throw, _=lambda s: s))
 	monkeypatch.setattr(binding, "_", lambda s: s)
 	monkeypatch.setattr(binding, "_cred_info", lambda name: CREDS.get(name))
+	monkeypatch.setattr(binding, "_site_disabled", lambda name: False)
 	monkeypatch.setattr(binding, "managed_credential_of", lambda name: SERVERS.get(name))
 	monkeypatch.setattr(binding, "ensure_derived_server", lambda cred: {"C-T1": "s1:t1", "C-T2": "s2:t2"}[cred])
 	monkeypatch.setattr(binding, "tenant_scope_hook", None)

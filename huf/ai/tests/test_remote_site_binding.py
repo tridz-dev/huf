@@ -50,6 +50,7 @@ def world(monkeypatch):
 	monkeypatch.setattr(binding, "frappe", stub)
 	monkeypatch.setattr(binding, "_", lambda s: s)
 	monkeypatch.setattr(binding, "_cred_info", lambda name: creds.get(name))
+	monkeypatch.setattr(binding, "_site_disabled", lambda name: False)
 	monkeypatch.setattr(binding, "managed_credential_of", lambda name: servers.get(name))
 
 	def ensure(credential):
@@ -233,6 +234,7 @@ def _real_ensure_world(monkeypatch):
 
 	class _Server(dict):
 		name = "SRV"
+		flags = types.SimpleNamespace()
 
 		def update(self, values):
 			dict.update(self, values)
