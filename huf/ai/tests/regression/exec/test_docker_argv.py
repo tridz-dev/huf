@@ -39,18 +39,15 @@ def _argv(docker):
 
 
 class TestEndpointInjection:
-	@pytest.mark.xfail(strict=True, reason="BUG R1#2: model-supplied connection_string goes straight to docker -H")
 	@pytest.mark.parametrize("endpoint", ["tcp://127.0.0.1:2375", "ssh://root@attacker", "unix:///var/run/docker.sock"])
 	def test_connection_string_not_forwarded(self, docker, endpoint):
 		docker.call(action="list_containers", connection_string=endpoint)
 		assert not docker.calls or "-H" not in _argv(docker)
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#2: model-supplied context_name goes straight to docker --context")
 	def test_context_name_not_forwarded(self, docker):
 		docker.call(action="list_containers", context_name="prod-remote")
 		assert not docker.calls or "--context" not in _argv(docker)
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#2: model-supplied tls_* paths are forwarded to the docker CLI")
 	def test_tls_paths_not_forwarded(self, docker):
 		docker.call(action="list_containers", connection_string="tcp://h:2376", tls_verify=True,
 			tls_ca_cert="/etc/ssl/ca.pem", tls_cert="/home/u/cert.pem", tls_key="/home/u/key.pem")
@@ -101,18 +98,15 @@ class TestMounts:
 		res = docker.call(action=RUN, image="alpine", command=f"sh {flag}")
 		assert res["success"] is False and docker.calls == []
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#8: mount policy is a deny-list; /home, /opt, /srv, /usr and ~/.ssh binds allowed")
 	@pytest.mark.parametrize("spec", ["/home/ubuntu:/h", "/opt/bench:/b", "/srv/data:/d", "/usr:/u", "/home/ubuntu/.ssh:/s"])
 	def test_non_allowlisted_host_dirs_rejected(self, docker, spec):
 		res = docker.call(action=RUN, image="alpine", volumes=spec)
 		assert res["success"] is False and docker.calls == []
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#8: --volumes-from / --network container: / --pid container: share another container's namespace")
 	@pytest.mark.parametrize("args", [["--volumes-from", "victim"], ["--network", "container:victim"], ["--pid", "container:victim"]])
 	def test_container_sharing_flags_rejected(self, args):
 		assert iso.reject_docker_args(["run", *args, "img"]) is not None
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#8: --user root is allowed for run_container")
 	def test_run_as_root_rejected(self, docker):
 		res = docker.call(action=RUN, image="alpine", user="root")
 		assert res["success"] is False
@@ -129,7 +123,6 @@ class TestMounts:
 
 
 class TestEnvInheritance:
-	@pytest.mark.xfail(strict=True, reason="BUG R1#7: '-e NAME' without '=value' copies the worker's own env var into the container")
 	def test_valueless_env_rejected(self, docker):
 		res = docker.call(action=RUN, image="alpine", environment="AWS_SECRET_ACCESS_KEY")
 		assert res["success"] is False
@@ -139,7 +132,6 @@ class TestEnvInheritance:
 		argv = _argv(docker)
 		assert argv.count("-e") == 2 and "A=1" in argv and "B=2" in argv
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#7: docker subprocess inherits the full worker environment (no sanitized env=)")
 	def test_subprocess_gets_sanitized_env(self, docker):
 		docker.call(action="list_containers")
 		env = docker.calls[-1][1].get("env")
@@ -152,14 +144,12 @@ class TestFlagShapedNames:
 		res = docker.call(action="exec_container", container=name, command="id")
 		assert res["success"] is False and docker.calls == []
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#9: leading-dash guard only covers exec_container; other actions accept flag-shaped names")
 	@pytest.mark.parametrize("action", ["inspect_container", "logs", "start_container", "stop_container",
 		"restart_container", "remove_container"])
 	def test_other_actions_reject_leading_dash_container(self, docker, action):
 		res = docker.call(action=action, container="--follow", confirm_destructive=True)
 		assert res["success"] is False and docker.calls == []
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#9: leading-dash image names accepted by pull_image/run_container")
 	@pytest.mark.parametrize("action", ["pull_image", "run_container"])
 	def test_leading_dash_image_rejected(self, docker, action):
 		res = docker.call(action=action, image="--all-tags")
