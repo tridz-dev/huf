@@ -1,11 +1,12 @@
 """401 re-authentication and 403 insufficient_scope handling in the MCP session executor."""
 
 import asyncio
+import urllib.parse
 from types import SimpleNamespace
 
 import pytest
 
-from huf.ai import mcp_client
+from huf.ai import mcp_client, mcp_oauth
 from huf.ai.tests.regression.mcp_auth._fakes import AS_URL, MCP_URL
 from huf.ai.tests.regression.mcp_auth._flow import manual_server
 
@@ -106,12 +107,15 @@ def test_403_insufficient_scope_does_not_trigger_blind_refresh_or_retry_loop(env
     assert len(run.calls) == 1 and not env.net.requests_for("POST", TOKEN)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG M1#10 (MCP 2025-11-25 step-up authorization, SEP-2350): 403 "
-                   "insufficient_scope is surfaced as a plain tool error; no re-auth with accumulated scopes")
 def test_403_insufficient_scope_requests_reauthorization_with_union_of_scopes(env, run):
     server = connected(env, oauth_scope="a")
     err = HttpErr(403, 'Bearer error="insufficient_scope", scope="b c"')
     with pytest.raises(Exception):
         run(server, [err])
     assert set(server.oauth_scope.split()) == {"a", "b", "c"}
-    assert server.oauth_status != "Connected"
+    assert server.oauth_status == "Reauthorization Required"
+    with pytest.raises(Exception, match="(?i)reauthorization required"):
+        run(server, [err])  # surfaced again, never retried in a loop
+    assert len(run.calls) == 2 and not env.net.requests_for("POST", TOKEN)
+    out = mcp_oauth.start_oauth_flow(server.name)
+    assert set(dict(urllib.parse.parse_qsl(urllib.parse.urlparse(out["auth_url"]).query))["scope"].split()) == {"a", "b", "c"}

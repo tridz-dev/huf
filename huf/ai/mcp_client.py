@@ -39,6 +39,7 @@ from huf.ai.mcp_support.errors import (
     _is_retryable_status,
     _is_timeout_error,
 )
+from huf.ai.mcp_support import scope_selection as _scopes
 from huf.ai.mcp_support.sync_helpers import MCPToolError, call_mcp_tool_sync, extract_tool_payload  # noqa: F401
 from huf.ai.transaction import commit_if_background
 
@@ -411,7 +412,6 @@ async def execute_mcp_tool(
             if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
                 span.set_status("error")
             return result
-            
     except Exception as e:
         frappe.log_error(
             message=f"Error executing MCP tool {tool_name} on {server_name}: {str(e)}\n\n{frappe.get_traceback()}",
@@ -493,16 +493,16 @@ async def execute_with_mcp_session(
                 e, mcp_server, headers
             )
             if unauthorized and "Authorization" not in headers:
-                # Never signed in: nothing to refresh. Say so plainly.
-                raise Exception(_NEEDS_OAUTH_MESSAGE)
+                raise Exception(_NEEDS_OAUTH_MESSAGE)  # never signed in: nothing to refresh
+            asked = _scopes.insufficient_scope(e) if mcp_server.auth_type == "oauth" else None
+            if asked is not None:  # 403 step-up: ask for re-authorization, never retry
+                raise Exception(_scopes.request_reauthorization(mcp_server, asked))
 
-            # If it's a 401 and we use OAuth, refresh the token and retry once.
-            if unauthorized:
+            if unauthorized:  # 401 with OAuth: refresh the token and retry once
                 from huf.ai.mcp_oauth import refresh_oauth_token
                 try:
                     refresh_oauth_token(mcp_server.name)
-                    # Rebuild headers with fresh token and drop any pooled session
-                    # created with the stale token so the retry opens a fresh one.
+                    # Fresh token; drop the pooled session built with the stale one.
                     headers = _build_mcp_headers(mcp_server)
                     _evict_pooled_session(mcp_server.name)
                     return await _do_execute_mcp_session(mcp_server, headers, operation)
