@@ -96,7 +96,6 @@ class TestAuthorization:
 		env.handler([_perm(cap)])(cap, {"doctype": "ToDo", "name": "x", "values": {}})
 		assert env.permission_calls[0][1] == ptype
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#11: doc.read checks has_permission without doc=, so record-level permissions are skipped")
 	def test_doc_read_enforces_record_level_permission(self, env):
 		env.docs[("ToDo", "company-b")] = _doc(name="company-b", secret="b-data")
 		env.denied_docs.add("company-b")

@@ -325,6 +325,9 @@ def _op_doc_read(params: dict) -> dict:
 	doctype = _require_str(params, "doctype", "doc.read")
 	name = _require_str(params, "name", "doc.read")
 	fields = _validate_str_list(params.get("fields"), "fields", "doc.read")
+	# Record-level check (user permissions, owner-only) on top of the doctype grant.
+	if not frappe.has_permission(doctype, "read", doc=name):
+		raise frappe.PermissionError(f"doc.read: no read permission on {doctype} {name}")
 	doc = frappe.get_doc(doctype, name)
 	data = doc.as_dict()
 	if fields:
