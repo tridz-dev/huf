@@ -91,7 +91,7 @@ export function PriceChecksPage() {
       actions={
         <div className="flex items-center gap-2">
           <Select value={filter} onValueChange={(v) => setFilter(v as StatusFilter)}>
-            <SelectTrigger className="w-40" aria-label="Status">
+            <SelectTrigger className="w-auto min-w-[12rem]" aria-label="Status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
