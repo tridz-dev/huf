@@ -212,6 +212,7 @@ export default function RemoteSiteWizardPage() {
           <ResultStep
             site={site}
             credential={credential}
+            instant={!!replaced && credential.label === replaced.label}
             goTo={setStep}
             onBack={() => setStep(2)}
             onContinue={(p) => {
@@ -542,12 +543,15 @@ export function probeFromSaved(c: RemoteCredential): ProbeResult | null {
 function ResultStep({
   site,
   credential,
+  instant = false,
   goTo,
   onBack,
   onContinue,
 }: {
   site: RemoteSite;
   credential: RemoteCredential;
+  /** Replace-key flow: the save call already returned the result, so show it at once. */
+  instant?: boolean;
   goTo: (step: number) => void;
   onBack: () => void;
   onContinue: (probe: ProbeResult) => void;
@@ -555,7 +559,7 @@ function ResultStep({
   // Save just checked this key: reuse that result instead of asking the site again.
   const [probe, setProbe] = useState<ProbeResult | null>(() => probeFromSaved(credential));
   const [error, setError] = useState<string | null>(null);
-  const [shown, setShown] = useState(0);
+  const [shownStep, setShown] = useState(0);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -572,6 +576,7 @@ function ResultStep({
 
   // Reveal the checklist one line at a time once the result is in (no streaming; the result is already complete).
   const total = probe && !(probe.error_code && !probe.tier) ? CHECKS.length : 0;
+  const shown = instant ? total : shownStep;
   useEffect(() => {
     if (!probe || shown >= total) return;
     const t = setTimeout(() => setShown((n) => n + 1), 250);
