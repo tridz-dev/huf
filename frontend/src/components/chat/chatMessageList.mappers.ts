@@ -46,6 +46,10 @@ function normalizeToolCallEvent(raw: Record<string, unknown>): ToolCallEvent {
   } as ToolCallEvent;
 }
 
+function hasKeys(value: unknown): boolean {
+  return !!value && typeof value === 'object' && Object.keys(value as object).length > 0;
+}
+
 function safeParseJsonRecord(value: unknown): Record<string, unknown> {
   if (!value) return {};
   if (typeof value === 'object') return value as Record<string, unknown>;
@@ -139,7 +143,9 @@ export function upsertToolUpdateFromSocket(prev: MessageType[], rawEvent: ToolCa
       name: displayName,
       description: displayName,
       status: newStatus,
-      parameters: parsedArgs,
+      // Later lifecycle events (completed/failed) often omit tool_args; keep the
+      // arguments the started event delivered rather than resetting to {}.
+      parameters: hasKeys(parsedArgs) ? parsedArgs : (existingTool?.parameters ?? parsedArgs),
       result: event.tool_status === 'Completed' ? parsedResult : undefined,
       error: event.tool_status === 'Failed' ? (event.error || parsedResult) : undefined,
       startedAt,
@@ -695,7 +701,7 @@ export function mergeConversationItemsIntoMessages(
     return prev;
   }
 
-  const mapped: MessageType[] = conversationItems.map((item) => {
+  const mapped: MessageType[] = dropSupersededToolCalls(conversationItems).map((item) => {
     const tempMessage = prev.find((msg) => msg.key === item.id);
     const tempTools = tempMessage?.tools || [];
 
@@ -705,6 +711,53 @@ export function mergeConversationItemsIntoMessages(
       agentRunId: item.agentRun,
       kind: item.kind,
       createdAt: item.createdAt,
+/**
+ * A `Tool Call` request row is superseded by the `Tool Result` row of the same
+ * call (same run and tool, one-to-one, result later in the list); keep only
+ * the call rows that are still waiting for a result.
+ */
+export function dropSupersededToolCalls(items: ChatMessage[]): ChatMessage[] {
+  const results = new Map<string, number>();
+  for (const item of items) {
+    if (item.kind === 'Tool Result' && item.toolName) {
+      const k = `${item.agentRun ?? ''}|${item.toolName}`;
+      results.set(k, (results.get(k) ?? 0) + 1);
+    }
+  }
+  if (results.size === 0) return items;
+  return items.filter((item) => {
+    if (item.kind !== 'Tool Call' || !item.toolName) return true;
+    const k = `${item.agentRun ?? ''}|${item.toolName}`;
+    const left = results.get(k) ?? 0;
+    if (left <= 0) return true;
+    results.set(k, left - 1);
+    return false;
+  });
+}
+
+/**
+ * The live message of a run (keyed by the run id, carrying its tool rows and
+ * streamed answer) is kept across history merges for its tool state. Once the
+ * persisted answer for the same run is in history (e.g. after an approval
+ * decision refreshes history before the realtime message lands), keeping the
+ * live copy renders the final answer twice. Drop the live copy when its tools
+ * are already persisted, otherwise keep the tools without the duplicate text.
+ */
+export function reconcileLiveRunWithHistory(
+  msg: MessageType,
+  items: ChatMessage[],
+): MessageType | null {
+  if (msg.from !== 'assistant' || !msg.tools?.length || !msg.agentRunId) return msg;
+  const runItems = items.filter((item) => item.agentRun === msg.agentRunId && item.isAgent);
+  const answer = runItems.find((item) => item.kind === 'Message' && item.content?.trim());
+  if (!answer) return msg;
+  const persistedTools = new Set(
+    runItems.filter((item) => item.kind === 'Tool Result' && item.toolName).map((item) => item.toolName),
+  );
+  if (msg.tools.every((tool) => persistedTools.has(tool.name))) return null;
+  return { ...msg, versions: msg.versions.map((v) => ({ ...v, content: '' })) };
+}
+
       generatedImage: item.generatedImage,
       generatedAudio: item.generatedAudio,
       generatedVideo: item.generatedVideo,
@@ -727,7 +780,11 @@ export function mergeConversationItemsIntoMessages(
       ],
     };
 
-    if (item.kind === 'Tool Result' && item.toolName) {
+    if ((item.kind === 'Tool Result' || item.kind === 'Tool Call') && item.toolName) {
+      // A persisted `Tool Call` (request, status Started/Queued) has no result
+      // yet. Render it through the same tool row as a result so it shows the
+      // running state instead of the raw "Requesting Tool: ..." narrative.
+      baseMessage.kind = 'Tool Result';
       const parsedArgs = safeParseJsonRecord(item.toolArgs);
 
       const tempTool = tempTools.find((tool) => tool.name === item.toolName);
@@ -745,7 +802,11 @@ export function mergeConversationItemsIntoMessages(
 
       const toolMap = new Map<string, typeof apiTool>();
       tempTools.forEach((tool) => {
-        toolMap.set(tool.tool_call_id, tool);
+        // The live tool row can have lost its arguments ({}); the stored tool
+        // call row is authoritative for them.
+        const needsArgs =
+          tool.tool_call_id === tool_call_id && !hasKeys(tool.parameters) && hasKeys(parsedArgs);
+        toolMap.set(tool.tool_call_id, needsArgs ? { ...tool, parameters: parsedArgs } : tool);
       });
 
       if (!toolMap.has(tool_call_id)) toolMap.set(tool_call_id, apiTool);
@@ -785,9 +846,13 @@ export function mergeConversationItemsIntoMessages(
 
   // During transition, preserve all messages not in API response
   // Otherwise, preserve pending runs, linked user bubbles, and tool UI state
-  const remainingTempMessages = preserveDuringTransition
+  const remainingTempMessages = (preserveDuringTransition
     ? prev.filter((msg) => !apiMessageIds.has(msg.key))
-    : prev.filter(shouldPreserveTempMessage);
+    : prev.filter(shouldPreserveTempMessage)
+  ).flatMap((msg) => {
+    const reconciled = reconcileLiveRunWithHistory(msg, conversationItems);
+    return reconciled ? [reconciled] : [];
+  });
 
   return [...mergeToolCallGroups(mapped), ...remainingTempMessages];
 }
