@@ -27,6 +27,23 @@ function fmt(rate: number | null | undefined, fallbackLabel = 'Not set'): string
   return rate == null ? fallbackLabel : `$${rate}`;
 }
 
+function formatTokens(n: number): string {
+  const short = (v: number, unit: string) => `${Number.isInteger(v) ? v : Number(v.toFixed(1))}${unit}`;
+  if (n >= 1_000_000) return short(n / 1_000_000, 'M');
+  if (n >= 1000) return short(n / 1000, 'k');
+  return String(n);
+}
+
+function tierNote(pricing: EffectivePricing): string | undefined {
+  if (!pricing.genai_tiered) return undefined;
+  const threshold = pricing.genai_tier_threshold;
+  const limit = threshold != null ? `${formatTokens(threshold)} input tokens` : 'a size threshold';
+  if (pricing.price_source === 'genai-prices') {
+    return `Tiered pricing: calls above ${limit} use the higher tier rate.`;
+  }
+  return `Tiered pricing: above ${limit}, Automatic bills these calls from LiteLLM's list (genai-prices tier rates if LiteLLM has no price).`;
+}
+
 function RatesGrid({ rates, muted }: { rates: EffectivePricingRates; muted?: boolean }) {
   const cells: Array<[string, string]> = [
     ['Input', fmt(rates.input)],
@@ -157,7 +174,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
               active={pricing.source === 'genai_prices'}
               rates={pricing.genai_rates}
               emptyText="This list has no price for the model"
-              note={pricing.genai_tiered ? 'Higher rates apply above a size threshold; the base rate is shown.' : undefined}
+              note={tierNote(pricing)}
             />
             <SourceCard
               title="LiteLLM bundled list"

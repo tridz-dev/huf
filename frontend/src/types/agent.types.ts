@@ -386,6 +386,8 @@ export type EffectivePricing = {
   genai_stale?: boolean;
   genai_synced_at?: string | null;
   genai_tiered?: boolean;
+  /** Input-token count above which the higher tier rate applies; null when unknown. */
+  genai_tier_threshold?: number | null;
   genai_status?: string | null;
   pricing_version?: string | null;
   litellm_version?: string | null;
