@@ -791,6 +791,13 @@ export function mergeConversationItemsIntoMessages(
     return bubble;
   };
 
+  const persistedToolNames = (runId: string | undefined): Set<string | undefined> =>
+    new Set(
+      conversationItems
+        .filter((it) => it.isAgent && it.agentRun === runId && it.kind === 'Tool Result' && it.toolName)
+        .map((it) => it.toolName),
+    );
+
   const mapped: MessageType[] = dropSupersededToolCalls(conversationItems).map((item) => {
     const runBubble = prev.some((msg) => msg.key === item.id) ? undefined : runBubbleFor(item);
     if (runBubble) adoptedRunBubbles.add(runBubble.key);
@@ -866,7 +873,12 @@ export function mergeConversationItemsIntoMessages(
 
       baseMessage.tools = Array.from(toolMap.values());
     } else if (tempTools.length > 0) {
-      baseMessage.tools = tempTools;
+      // An adopted live bubble hands over only the tools that have no persisted row of their own,
+      // otherwise the same call shows once as its Tool Result row and again under the answer.
+      const ownTools = runBubble
+        ? tempTools.filter((tool) => !persistedToolNames(item.agentRun).has(tool.name))
+        : tempTools;
+      if (ownTools.length > 0) baseMessage.tools = ownTools;
     }
 
     return baseMessage;
