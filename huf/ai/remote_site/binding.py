@@ -251,11 +251,55 @@ def run_probe_for(credential, extra_doctypes=()):
 # -- agent binding -----------------------------------------------------------------------------------
 
 
+_SAFETY_FIELDS = ("credential", "enabled", "tool_mode", "require_write_approval", "allowed_doctypes")
+
+
+def binding_loosening_error(rows, previous, roles):
+	"""Error text when a non-manager adds a binding or loosens a safety field; removing or tightening is allowed.
+
+	``previous`` maps a stored row name to its old safety fields. Managers (System Manager / Huf Manager) may do all.
+	"""
+	if set(roles or ()) & set(MANAGER_ROLES):
+		return None
+	for row in rows:
+		old = previous.get(row.get("name")) if row.get("name") else None
+		if old is None:
+			return _("Only a System Manager or Huf Manager can bind a remote site to an agent.")
+		if row.get("credential") != old.get("credential"):
+			return _("Only a System Manager or Huf Manager can change a bound key.")
+		if int(row.get("enabled") or 0) and not int(old.get("enabled") or 0):
+			return _("Only a System Manager or Huf Manager can turn a remote site binding on.")
+		if row.get("tool_mode") == "read_write" and old.get("tool_mode") != "read_write":
+			return _("Only a System Manager or Huf Manager can allow writes on a remote site.")
+		if int(old.get("require_write_approval") or 0) and not int(row.get("require_write_approval") or 0):
+			return _("Only a System Manager or Huf Manager can turn off write approval.")
+		if (row.get("allowed_doctypes") or "") != (old.get("allowed_doctypes") or ""):
+			return _("Only a System Manager or Huf Manager can change the allowed doctypes.")
+	return None
+
+
+def _previous_bindings(agent_doc):
+	if not agent_doc.get("name") or agent_doc.is_new():
+		return {}
+	rows = frappe.get_all(
+		"Agent Remote Binding",
+		filters={"parent": agent_doc.name, "parenttype": "Agent"},
+		fields=["name", *_SAFETY_FIELDS],
+		limit_page_length=0,
+	)
+	return {r["name"]: r for r in rows}
+
+
 def validate_agent_bindings(agent_doc):
 	"""Agent validate hook: enforce the bind rule, derive Agent MCP Server rows, reject hand-added managed rows."""
 	from huf.huf.doctype.agent_remote_binding.agent_remote_binding import validate_rows
 
 	validate_rows(agent_doc)
+	loosened = binding_loosening_error(
+		list(agent_doc.get("remote_bindings") or []), _previous_bindings(agent_doc), frappe.get_roles()
+	)
+	if loosened:
+		frappe.throw(loosened, frappe.PermissionError)
 	bindings = list(agent_doc.get("remote_bindings") or [])
 	creds = {r.credential: _cred_info(r.credential) for r in bindings if r.credential}
 	errors = policy.check_agent_bindings(

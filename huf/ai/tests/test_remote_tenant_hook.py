@@ -46,7 +46,10 @@ def stub(monkeypatch):
 	def throw(message, title=None):
 		raise Thrown(message)
 
-	monkeypatch.setattr(binding, "frappe", types.SimpleNamespace(throw=throw, _=lambda s: s))
+	monkeypatch.setattr(
+		binding, "frappe", types.SimpleNamespace(throw=throw, _=lambda s: s, get_roles=lambda: ["System Manager"])
+	)
+	monkeypatch.setattr(binding, "_previous_bindings", lambda doc: {})
 	monkeypatch.setattr(binding, "_", lambda s: s)
 	monkeypatch.setattr(binding, "_cred_info", lambda name: CREDS.get(name))
 	monkeypatch.setattr(binding, "_site_disabled", lambda name: False)

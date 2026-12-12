@@ -51,6 +51,8 @@ def world(monkeypatch):
 	monkeypatch.setattr(binding, "_", lambda s: s)
 	monkeypatch.setattr(binding, "_cred_info", lambda name: creds.get(name))
 	monkeypatch.setattr(binding, "_site_disabled", lambda name: False)
+	monkeypatch.setattr(binding, "_previous_bindings", lambda doc: {})
+	stub.get_roles = lambda: ["System Manager"]
 	monkeypatch.setattr(binding, "managed_credential_of", lambda name: servers.get(name))
 
 	def ensure(credential):
@@ -363,3 +365,45 @@ def test_dns_failure_maps_to_dns_error_not_ssrf(monkeypatch):
 	with pytest.raises(probe.ProbeError) as caught:
 		client.whoami()
 	assert caught.value.code == "ssrf_blocked"
+
+
+# -- manager-only binding changes (RFS-119) --------------------------------------------------------------
+
+_OLD = {"credential": "C-SALES", "enabled": 1, "tool_mode": "read_only", "require_write_approval": 1, "allowed_doctypes": ""}
+
+
+def _stored(name="b1", **kw):
+	return _Row(name=name, **{**_OLD, **kw})
+
+
+@pytest.mark.parametrize(
+	"change",
+	[
+		{"tool_mode": "read_write"},
+		{"require_write_approval": 0},
+		{"credential": "C-ACCT"},
+		{"allowed_doctypes": "ToDo"},
+	],
+)
+def test_non_manager_cannot_loosen_a_binding(world, change):
+	assert binding.binding_loosening_error([_stored(**change)], {"b1": _OLD}, ["Agent User"])
+
+
+def test_non_manager_cannot_add_or_reenable(world):
+	assert binding.binding_loosening_error([_bind("C-SALES")], {}, ["Agent User"])
+	assert binding.binding_loosening_error([_stored(enabled=1)], {"b1": {**_OLD, "enabled": 0}}, ["Agent User"])
+
+
+def test_non_manager_may_tighten_or_keep_and_manager_may_loosen(world):
+	old = {**_OLD, "tool_mode": "read_write", "require_write_approval": 0}
+	assert binding.binding_loosening_error([_stored()], {"b1": old}, ["Agent User"]) is None
+	assert binding.binding_loosening_error([_stored(enabled=0)], {"b1": _OLD}, ["Agent User"]) is None
+	assert binding.binding_loosening_error([], {"b1": _OLD}, ["Agent User"]) is None
+	assert binding.binding_loosening_error([_stored(tool_mode="read_write")], {"b1": _OLD}, ["Huf Manager"]) is None
+
+
+def test_validate_refuses_loosening_for_non_manager(world, monkeypatch):
+	binding.frappe.get_roles = lambda: ["Agent User"]
+	binding.frappe.PermissionError = Thrown
+	with pytest.raises(Thrown):
+		binding.validate_agent_bindings(_Agent([_bind("C-SALES")]))
