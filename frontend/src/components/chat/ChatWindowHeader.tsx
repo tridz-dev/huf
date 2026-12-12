@@ -552,7 +552,7 @@ function CollapsedRailCluster({ onExpandRail, navigate }: CollapsedRailClusterPr
                 className="flex-none text-steel hover:text-ink"
             >
                 <ArrowLeft className="size-[17px]" />
-                <span className="sr-only">Dashboard</span>
+                <span className="sr-only">Hub</span>
             </button>
             <button
                 type="button"
