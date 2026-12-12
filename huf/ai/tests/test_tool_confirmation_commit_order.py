@@ -32,7 +32,7 @@ def test_publish_happens_after_the_row_is_committed():
 		tc, "iso_utc", return_value=None
 	), patch.object(tc, "_grant_field", return_value={}):
 		tc.park("remote_site:create_document", {"doctype": "ToDo"}, "RUN-1", "CONV-1", "AG", "call_1")
-	assert order == ["commit", ("publish", True)]
+	assert order == ["commit", ("publish", False)]  # emitted directly: nothing commits in between
 
 
 def _decided(**over):

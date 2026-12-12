@@ -15,8 +15,8 @@ def safe_commit():
     Safely commit, ignoring _realtime_log errors which occur in certain contexts.
     Replaces scattered try/except blocks.
     """
-    if getattr(frappe.local, "_realtime_log", None) is None:
-        frappe.local._realtime_log = []
+    # Never seed frappe.local._realtime_log here: frappe.publish_realtime(after_commit=True) registers its
+    # flush callback only when the attribute is missing, so a bare [] silently drops those events.
     try:
         frappe.db.commit()
     except AttributeError as e:
