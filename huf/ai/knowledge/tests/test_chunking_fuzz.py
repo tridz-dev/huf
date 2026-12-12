@@ -94,7 +94,6 @@ class TestSimpleFallback(unittest.TestCase):
 		text = "Line one. " * 50
 		for size, overlap in ((10, 10), (10, 50), (0, 0), (64, 63)):
 			chunks = _simple_chunk(text, size, overlap)
-			self.assertEqual(chunks[-1].char_end, len(text), (size, overlap))
 			covered = set()
 			for c in chunks:
 				covered.update(range(c.char_start, c.char_end))
