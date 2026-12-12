@@ -134,7 +134,7 @@ def resolve_mcp_connection(server_url: str, callback_url: str, client_id: str | 
         registration_endpoint = auth_server_metadata.get("registration_endpoint")
         scope = " ".join(scopes.select_scopes(probe["challenges"], resource_metadata, auth_server_metadata))
 
-        if not client_id and reg.supports_cimd(auth_server_metadata) and callback_url == _get_redirect_uri():
+        if not client_id and reg.supports_cimd(auth_server_metadata) and frappe.conf.get("host_name") and callback_url == _get_redirect_uri():
             site = urllib.parse.urlparse(callback_url)
             client_id = reg.cimd_client_id(f"{site.scheme}://{site.netloc}")
             registration_method = reg.CIMD_METHOD
@@ -214,8 +214,11 @@ def discover_mcp_server(server_name: str) -> dict:
         if reg.issuer_changed(stored_method, stored_issuer, result.get("authorization_server")):
             # The old credentials, endpoints and scope belong to the previous authorization server.
             for field in ("oauth_client_id", "oauth_client_secret", "oauth_authorization_endpoint",
-                          "oauth_token_endpoint", "oauth_registration_endpoint", "oauth_scope"):
+                          "oauth_token_endpoint", "oauth_registration_endpoint", "oauth_scope",
+                          "oauth_access_token", "oauth_refresh_token"):
                 setattr(server, field, "")
+            # Never send the old issuer's tokens anywhere: the user must connect again.
+            server.oauth_status = "Not Connected"
         elif stored_method in reg.AUTO_METHODS and result.get("client_id") == server.oauth_client_id:
             result["client_registration_method"] = stored_method  # same issuer, same client: keep its origin
 
