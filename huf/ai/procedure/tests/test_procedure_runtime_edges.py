@@ -144,9 +144,8 @@ class TestNestedParallelInForeach(unittest.TestCase):
 		self.assertEqual([t for t, _ in inv.calls], ["tool_a", "tool_b"] * 3)
 
 	def test_collect_sees_each_items_own_branch_output(self):
-		# REAL BUG (reported, not fixed here): _run_branch only merges node outputs whose key is NEW to the
-		# parent context, so from the second foreach item on the parallel branch's fresh output is dropped and
-		# collect re-reads the first item's value. Observed ['A1', 'A1', 'A1'] on both the inline and threaded path.
+		# Regression: _run_branch once merged only node outputs whose key was NEW to the parent context, so
+		# from the second foreach item on collect re-read the first item's value (['A1', 'A1', 'A1']).
 		for inline in (True, False):
 			out = _run(self._graph(), {"rows": [1, 2, 3]}, self._invoker(), inline_parallel=inline)
 			self.assertEqual(out.output, ["A1", "A2", "A3"], f"inline_parallel={inline}")
