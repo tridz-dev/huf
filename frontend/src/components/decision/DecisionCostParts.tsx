@@ -1,3 +1,4 @@
+import { formatCost } from '@/lib/costLabels';
 import { DefinitionRow } from '@/components/executions/RunDetailParts';
 import type { DecisionTotals } from '@/services/decision/decisionApi';
 
@@ -14,12 +15,28 @@ export function DecisionCostRows({ run }: { run: DecisionTotals }) {
 }
 
 /** Cost cell for the runs table: the run's own cost, with a second line when decisions were made. */
-export function RunCostCell({ cost, totals }: { cost?: number | null; totals: DecisionTotals }) {
+export function RunCostCell({
+  cost,
+  totals,
+  costSource,
+  costStatus,
+  failedBeforeBilling,
+}: {
+  cost?: number | null;
+  totals: DecisionTotals;
+  costSource?: string | null;
+  costStatus?: string | null;
+  failedBeforeBilling?: boolean;
+}) {
   const count = totals.decision_call_count;
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="text-right font-mono text-xs tabular-nums text-steel">
-        {typeof cost === 'number' ? `$${cost.toFixed(6)}` : 'Not available'}
+        {failedBeforeBilling
+          ? '—' // failed before any billable model call
+          : typeof cost === 'number' || costSource
+            ? formatCost(cost, costSource, costStatus)
+            : 'Not available'}
       </div>
       {typeof count === 'number' && count > 0 && (
         <div className="text-right font-mono text-xs tabular-nums text-steel">

@@ -30,7 +30,7 @@ import frappe
 from frappe.utils import now_datetime
 
 from huf.ai.agent.integration import _run_async_safely
-from huf.ai.cost_calculator import calculate_cost
+from huf.ai.cost_calculator import calculate_cost_detailed
 
 _RESULT_SAMPLE_SIZE = 5
 
@@ -103,7 +103,7 @@ def _estimate_batch_cost(model: str | None, results: list[dict]) -> float | None
 	"""Rough estimated_cost for a completed batch job.
 
 	Sums token usage across all successful results, runs it through the
-	existing realtime calculate_cost() helper, then halves it — batch
+	existing realtime calculate_cost_detailed() helper, then halves it — batch
 	pricing is ~50% of realtime per provider docs (Phase 1 research).
 	Returns None if there's no model to price against or no usable usage
 	data, so callers can leave estimated_cost unset rather than write a
@@ -123,11 +123,15 @@ def _estimate_batch_cost(model: str | None, results: list[dict]) -> float | None
 		return None
 
 	try:
-		realtime_cost, _source = calculate_cost(
+		priced = calculate_cost_detailed(
 			model_name=model,
 			input_tokens=total_input,
 			output_tokens=total_output,
 		)
+		# Unpriced (unknown model / failure) is not free: leave estimated_cost unset.
+		if priced.cost is None:
+			return None
+		realtime_cost = priced.cost
 	except (ValueError, TypeError, AttributeError, KeyError):
 		# Cost calculation is best-effort; leave estimated_cost unset on failure.
 		return None

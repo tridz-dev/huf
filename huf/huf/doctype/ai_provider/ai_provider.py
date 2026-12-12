@@ -39,6 +39,13 @@ class AIProvider(Document):
 					indicator="orange",
 				)
 
+	def on_update(self):
+		# get_model_price_meta caches each model's provider brand.
+		try:
+			frappe.cache().delete_keys("huf_model_price_meta:")
+		except Exception:
+			pass
+
 	def validate_api_key(self):
 		if self.provider_mode == "Subscription CLI":
 			# Subscription CLI providers are driven entirely by the linked

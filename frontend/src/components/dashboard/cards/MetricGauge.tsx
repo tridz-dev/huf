@@ -13,6 +13,9 @@ export interface MetricGaugeProps {
   value: string | number;
   unit?: string;
   info?: string;
+  /** Small muted note after the value (e.g. "· 3 unpriced"), with an explanatory tooltip. */
+  note?: string;
+  noteInfo?: string;
   testId?: string;
 }
 
@@ -22,6 +25,8 @@ export function MetricGauge({
   value,
   unit,
   info,
+  note,
+  noteInfo,
   testId,
 }: MetricGaugeProps) {
   return (
@@ -66,6 +71,18 @@ export function MetricGauge({
         </span>
         {unit && (
           <span className="font-mono text-base text-steel ml-1">{unit}</span>
+        )}
+        {note && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="ml-2 font-mono text-[11px] text-warning cursor-help">{note}</span>
+            </TooltipTrigger>
+            {noteInfo && (
+              <TooltipContent>
+                <p className="max-w-xs font-mono text-[11px]">{noteInfo}</p>
+              </TooltipContent>
+            )}
+          </Tooltip>
         )}
       </div>
     </div>

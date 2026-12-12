@@ -10,6 +10,8 @@ export interface ExecutionAnalyticsSummary {
   cached_tokens: number;
   cache_creation_tokens: number;
   total_cost: number;
+  /** Runs whose cost could not be priced (optional; older servers omit it). */
+  unpriced_runs?: number;
   duration_ms_sum: number;
   duration_count: number;
   success_rate: number | null;

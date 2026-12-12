@@ -258,7 +258,15 @@ function ExecutionsRunsTab() {
         accessorKey: 'cost',
         header: 'Cost',
         cell: ({ row }) => {
-          return <RunCostCell cost={row.original.cost} totals={row.original} />;
+          return (
+            <RunCostCell
+              cost={row.original.cost}
+              totals={row.original}
+              costSource={row.original.cost_source}
+              costStatus={row.original.cost_calculation_status}
+              failedBeforeBilling={row.original.status === 'Failed' && !row.original.cost}
+            />
+          );
         },
       },
       {

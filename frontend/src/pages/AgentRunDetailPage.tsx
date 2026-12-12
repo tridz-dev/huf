@@ -27,6 +27,7 @@ import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
 import { RunUsageRows, type SubscriptionRunFields } from '@/components/executions/RunUsageRows';
 import { RunTraceSection } from '@/components/trace/RunTraceSection';
+import { CostBreakdown, parsePricingSnapshot } from '@/components/executions/CostBreakdown';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 import { linkRoutes } from '@/lib/link-routes';
 interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
@@ -41,6 +42,8 @@ interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
   cache_creation_tokens?: number | null;
   cost?: number | null;
   cost_source?: string | null;
+  cost_calculation_status?: string | null;
+  pricing_snapshot?: unknown;
   round_count?: number | null;
   execution_mode?: 'sync' | 'stream' | null;
   provider_path?: 'litellm' | 'legacy_fallback' | 'subscription_cli' | null;
@@ -397,9 +400,11 @@ function AgentRunDetailPage() {
 
             <DefinitionColumn heading="Tokens & Cost">
               <RunUsageRows run={run} />
-              <DefinitionRow label="Cost source" value={run.cost_source || 'Not available'} />
               <DecisionCostRows run={run} />
             </DefinitionColumn>
+          </div>
+          <div className="mt-4">
+            <CostBreakdown snapshot={parsePricingSnapshot(run.pricing_snapshot)} model={run.model} />
           </div>
         </div>
 

@@ -15,6 +15,8 @@ interface DirectRunTelemetry {
   input_tokens?: number;
   output_tokens?: number;
   cost?: number;
+  cost_source?: string | null;
+  cost_calculation_status?: string | null;
 }
 
 interface AgentRunTelemetry {
@@ -22,6 +24,8 @@ interface AgentRunTelemetry {
   inputTokens?: number;
   outputTokens?: number;
   cost?: number;
+  costSource?: string | null;
+  costStatus?: string | null;
 }
 
 function parseOptionalNumber(raw: string): number | undefined {
@@ -37,6 +41,8 @@ async function fetchAgentRunTelemetry(agentRunId: string): Promise<AgentRunTelem
     inputTokens: doc.input_tokens ?? undefined,
     outputTokens: doc.output_tokens ?? undefined,
     cost: doc.cost ?? undefined,
+    costSource: doc.cost_source,
+    costStatus: doc.cost_calculation_status,
   };
   if (doc.start_time && doc.end_time) {
     const start = new Date(doc.start_time).getTime();
@@ -83,6 +89,8 @@ export async function executeRun(config: PlaygroundConfig): Promise<RunOutcome> 
       inputTokens: telemetry.inputTokens,
       outputTokens: telemetry.outputTokens,
       cost: telemetry.cost,
+      costSource: telemetry.costSource,
+      costStatus: telemetry.costStatus,
       model: config.model,
       agentRunId: result.agent_run_id,
     };
@@ -107,6 +115,8 @@ export async function executeRun(config: PlaygroundConfig): Promise<RunOutcome> 
     inputTokens: result.input_tokens,
     outputTokens: result.output_tokens,
     cost: result.cost,
+    costSource: result.cost_source,
+    costStatus: result.cost_calculation_status,
     model: result.model ?? config.model,
   };
 }
