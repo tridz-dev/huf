@@ -90,12 +90,6 @@ class TestFaissConformance(BackendConformance, unittest.TestCase):
 		"delete_idempotent": True,
 		"score_descending": True,
 	}
-	known_failures = {
-		"readd_idempotent": (
-			"FAISS appends a new vector for an existing chunk_id instead of replacing it "
-			"(latent backend bug, follow-up)"
-		),
-	}
 
 	def test_filters_fail_loudly_by_default(self):
 		from huf.ai.knowledge.filters import UnsupportedFilterError

@@ -163,9 +163,13 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			documents.append(document)
 
 		if documents:
+			self._before_add(documents)
 			self.vector_store.add(documents)
 
 		return len(chunks)
+
+	def _before_add(self, documents: list[Any]) -> None:
+		"""Hook run after embedding succeeded and right before the store insert. Default: nothing."""
 
 	# ------------------------------------------------------------------
 	# Search

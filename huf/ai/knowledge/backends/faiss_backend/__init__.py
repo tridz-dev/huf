@@ -247,6 +247,18 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 				}
 			)
 
+		# Re-adding an existing chunk_id replaces it: drop the old vectors first (after embedding
+		# succeeded, so a failed embed never deletes anything).
+		incoming_ids = {record["chunk_id"] for record in records}
+		stale = {
+			positional_id
+			for positional_id, record in self._chunk_store.items()
+			if record.get("chunk_id") in incoming_ids
+		}
+		if stale:
+			# Persisted once by add_chunks below, so a failed add leaves the saved index untouched.
+			self._rebuild_index(keep_ids=set(self._chunk_store) - stale, persist=False)
+
 		self._ensure_index_trained([record["embedding"] for record in records])
 
 		# The adapter assigns sequential positional ids (str(ntotal), ...).
@@ -350,7 +362,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			)
 		return results
 
-	def _rebuild_index(self, keep_ids: set[str]) -> None:
+	def _rebuild_index(self, keep_ids: set[str], persist: bool = True) -> None:
 		"""Recreate the index from the surviving sidecar chunks and persist.
 
 		FAISS positional ids are reassigned in surviving order, so the sidecar
@@ -375,7 +387,8 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 		self._chunk_store = {str(position): record for position, (_, record) in enumerate(survivors)}
 		self.vector_store = FaissVectorStore(faiss_index=new_index)
 		self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
-		self._persist()
+		if persist:
+			self._persist()
 
 	def delete_chunks(self, input_id: str) -> int:
 		"""Delete all chunks for an input by rebuilding the index without them.

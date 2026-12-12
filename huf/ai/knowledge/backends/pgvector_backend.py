@@ -324,6 +324,20 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"PGVector count failed for {self.knowledge_source}: {exc!s}")
 			return (0, 0)
 
+	def _before_add(self, documents: list[Any]) -> None:
+		"""An existing chunk_id in this source is replaced, not duplicated (no unique key on node_id)."""
+		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
+
+		self.vector_store.delete_nodes(
+			node_ids=[document.id_ for document in documents],
+			filters=MetadataFilters(
+				filters=[
+					ExactMatchFilter(key="site_name", value=frappe.local.site),
+					ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
+				]
+			),
+		)
+
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:
 			raise RuntimeError("Backend not initialized. Call initialize() first.")
