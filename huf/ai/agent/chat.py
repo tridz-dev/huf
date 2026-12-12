@@ -629,7 +629,7 @@ def send_message_to_conversation(
         if not conv_doc.is_active:
             frappe.throw(_("Conversation is not active"))
 
-        if conv_doc.get("status") == "Trashed":
+        if getattr(conv_doc, "status", None) == "Trashed":
             frappe.throw(_("Conversation is in the trash. Restore it before sending messages."))
 
         agent_name = conv_doc.agent
