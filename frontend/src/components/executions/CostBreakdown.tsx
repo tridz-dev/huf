@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { formatUsd, getCostSourceInfo } from '@/lib/cost/costLabels';
 import { costSourceNote } from '@/lib/cost/costSourceNote';
+import { priceSourceLine } from '@/lib/cost/priceSourceCopy';
 import { CostSourceNote } from '@/components/cost/CostSourceNote';
 import { DiscountSteps, type DiscountSnapshot } from '@/components/executions/DiscountSteps';
 import { linkRoutes } from '@/lib/link-routes';
@@ -32,6 +33,11 @@ export interface PricingSnapshot {
   price_list_synced_at?: string | null;
   /** How the price was chosen, e.g. "Automatic -> genai-prices (fresh)". Absent on older runs. */
   resolution_path?: string | null;
+  /** model | provider | global | provider_reported. Absent on runs priced before the hierarchy (schema 1). */
+  price_source_level?: string | null;
+  price_source_setting?: string | null;
+  price_source_provider?: string | null;
+  price_source_resolved?: string | null;
   list_cost?: number | null;
   discount?: DiscountSnapshot | null;
   rounds?: Array<{ source?: string; cost?: number | null }>;
@@ -156,7 +162,18 @@ export function CostBreakdown({
               {priceList ? ` · ${priceList}` : ''}
               {pricedAt ? ` · priced ${pricedAt}` : ''}
             </p>
-            {snapshot.resolution_path && (
+            {snapshot.price_source_level && (
+              <p className="text-steel" data-testid="price-source-line">
+                {priceSourceLine({
+                  level: snapshot.price_source_level,
+                  setting: snapshot.price_source_setting,
+                  provider: snapshot.price_source_provider,
+                  resolved: snapshot.price_source_resolved,
+                })}
+                {syncedAt ? ` Price list synced ${syncedAt}.` : ''}
+              </p>
+            )}
+            {!snapshot.price_source_level && snapshot.resolution_path && (
               <p className="text-steel">
                 Price chosen: {snapshot.resolution_path}
                 {syncedAt ? ` · price list synced ${syncedAt}` : ''}

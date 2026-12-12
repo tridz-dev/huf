@@ -9,6 +9,7 @@ import { useTimeAgo } from '@/utils/time';
 import { CostSourceNote } from '@/components/cost/CostSourceNote';
 import { ModelDiscrepancyBadge } from '@/components/priceChecks/ModelDiscrepancyBadge';
 import { costSourceNote, discountNote } from '@/lib/cost/costSourceNote';
+import { priceSourceLine, resolvedListLabel } from '@/lib/cost/priceSourceCopy';
 
 function sourceBadge(pricing: EffectivePricing) {
   const version = pricing.litellm_version ? ` v${String(pricing.litellm_version).replace(/^v/, '')}` : '';
@@ -180,6 +181,16 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
 
       {!loading && pricing && (
         <>
+          {pricing.price_source_level && (
+            <p className="text-xs text-steel-soft" data-testid="price-source-level">
+              {priceSourceLine({
+                level: pricing.price_source_level,
+                setting: pricing.effective_price_source ?? pricing.price_source,
+                provider: pricing.price_source_provider,
+                resolved: resolvedListLabel(pricing.source),
+              })}
+            </p>
+          )}
           {pricing.resolution_path && <p className="text-xs text-steel-soft">Price chosen: {pricing.resolution_path}</p>}
           {pricing.discount_rule && (
             <p className="text-xs text-steel-soft">
@@ -206,7 +217,7 @@ export function EffectivePricePanel({ modelName }: { modelName: string }) {
           {pricing.source === 'local_no_pricing' && (
             <p className="text-xs text-steel-soft">Self-hosted model — runs are free.</p>
           )}
-          <p className="text-[10.5px] uppercase tracking-wide text-steel-soft">USD per 1M tokens</p>
+          <p className="text-eyebrow uppercase text-steel-soft">USD per 1M tokens</p>
           <div className="grid grid-cols-1 gap-2">
             <SourceCard
               title="genai-prices list"

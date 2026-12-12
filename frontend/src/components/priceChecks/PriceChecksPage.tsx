@@ -17,6 +17,7 @@ import {
   type PriceCheckSettings,
   type PriceDiscrepancy,
 } from '@/services/billing/priceChecksApi';
+import { PriceSettingsCard } from './PriceSettingsCard';
 import { differenceLabel, fieldLabel, formatRate, sourceLabel } from './discrepancyLabels';
 
 type StatusFilter = 'active' | DiscrepancyStatus;
@@ -118,6 +119,7 @@ export function PriceChecksPage() {
           Prices from the active list differ from another list. Review the model and set a custom price if needed.
         </p>
         <SettingsSummary settings={settings} />
+        <PriceSettingsCard />
         {loading ? (
           <div className="flex items-center gap-2 py-8 text-steel-soft">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading…

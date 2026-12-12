@@ -203,8 +203,7 @@ def collect_rates(model_name: str) -> tuple[str, dict, dict] | None:
 	"""``(active_source, active_rates, {other_source: rates})`` for a model, or None.
 
 	None means there is nothing to compare (local or unpriced model). Mirrors the resolution
-	of ``get_effective_pricing``: custom first, then the list order of the effective Price Source
-	(model, else provider, else the global default).
+	of ``get_effective_pricing``: custom first, then the effective Price Source's list order.
 	"""
 	from huf.ai import cost_calculator as cc
 	from huf.ai import price_sync
@@ -240,14 +239,6 @@ def collect_rates(model_name: str) -> tuple[str, dict, dict] | None:
 		return None
 	others = {k: v for k, v in available.items() if k != active and v is not None}
 	return active, available[active], others
-
-
-def price_source_level(model_name: str) -> str:
-	"""Where the model's effective price source was chosen: model | provider | global."""
-	from huf.ai import cost_calculator as cc
-
-	level = cc.get_model_price_meta(model_name).get("price_source_level")
-	return level if level in ("model", "provider", "global") else "global"
 
 
 def models_in_scope(lookback_days: int) -> set[str]:
@@ -311,7 +302,6 @@ def run_price_check() -> dict:
 	scope = models_in_scope(settings["lookback_days"])
 	open_models = {r["ai_model"] for r in existing.values() if r.get("status") in OPEN_STATUSES}
 	flags_by_model: dict[str, list[dict]] = {}
-	by_level: dict[str, int] = {}
 	errors = 0
 	for model in sorted(scope | open_models):
 		try:
@@ -323,8 +313,6 @@ def run_price_check() -> dict:
 				flags_by_model[model] = []
 				continue
 			active_source, active_rates, others = collected
-			level = price_source_level(model)
-			by_level[level] = by_level.get(level, 0) + 1
 			flags_by_model[model] = compare_rates(
 				active_source, active_rates, others, settings["tolerance_pct"], settings["tolerance_abs"]
 			)
@@ -335,7 +323,9 @@ def run_price_check() -> dict:
 	plan = plan_changes(existing, flags_by_model, scope, now)
 	_apply(plan, now)
 	summary = {k: len(v) for k, v in plan.items()}
-	summary.update({"checked": len(flags_by_model), "errors": errors, "by_level": by_level})
+	from huf.ai.cost_calculator.price_source import count_levels
+
+	summary.update({"checked": len(flags_by_model), "errors": errors, "by_level": count_levels(flags_by_model)})
 	try:
 		summary["digest"] = send_digest()
 	except Exception:

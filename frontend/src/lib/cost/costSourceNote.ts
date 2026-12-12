@@ -26,8 +26,10 @@ export interface CostSourceInput {
   /** Provider name, for provider-reported amounts. */
   provider?: string | null;
   discount?: DiscountInfo | null;
-  /** False for older runs that carry no price snapshot. */
+  /** False for older runs that carry no price snapshot; leave unset only when unknown. */
   hasSnapshot?: boolean;
+  /** Snapshot `price_source_level`; "provider_reported" marks a billed amount. */
+  level?: string | null;
 }
 
 export interface SourceNote {
@@ -71,10 +73,14 @@ export function costSourceNote(input: CostSourceInput): SourceNote {
   });
   const source = input.source ?? null;
 
-  if (source === 'provider_reported' && input.hasSnapshot !== false) {
+  // Only say "billed" when the run's snapshot says the provider reported the amount.
+  const billed =
+    input.hasSnapshot !== false &&
+    (input.hasSnapshot === true || input.level === 'provider_reported' || input.priceList === 'Provider reported');
+  if (source === 'provider_reported' && billed) {
     return make('provider_reported', 'Billed', `Billed amount reported by ${input.provider || 'the provider'}.`);
   }
-  if (!source || input.hasSnapshot === false) {
+  if (!source || input.hasSnapshot === false || source === 'provider_reported') {
     return make('missing', 'Estimated', 'Estimated. Price source not recorded for older runs.');
   }
   if (source === 'mixed') {

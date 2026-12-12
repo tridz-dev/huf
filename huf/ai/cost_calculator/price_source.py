@@ -97,3 +97,14 @@ def inherited_text(info: dict) -> str:
 	if level == "provider":
 		return f"Inherited from provider {info.get('provider')}: {info['effective']}."
 	return f"Inherited from the global default: {info['effective']}."
+
+
+def count_levels(models) -> dict[str, int]:
+	"""How many of ``models`` take their price source from the model, provider or global level."""
+	from huf.ai.cost_calculator.lookup import get_model_price_meta
+
+	counts: dict[str, int] = {}
+	for name in models:
+		level = get_model_price_meta(name).get("price_source_level") or "global"
+		counts[level] = counts.get(level, 0) + 1
+	return counts

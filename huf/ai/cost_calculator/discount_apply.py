@@ -72,9 +72,8 @@ def _attach_provenance(result: CostResult, model_name: str) -> None:
     model_meta: dict = {}
     try:
         ctx = getattr(_calc_ctx, "meta", None)
-        model_meta = getattr(_calc_ctx, "model_meta", None) or {}
         if ctx:
-            price_source, sync_meta, modelsdev_meta = ctx
+            price_source, sync_meta, modelsdev_meta, model_meta = ctx
         elif result.source not in ("provider_reported", "custom"):
             price_source = _cc().get_model_price_meta(model_name).get("price_source") or "Automatic"
             from huf.ai import price_sync

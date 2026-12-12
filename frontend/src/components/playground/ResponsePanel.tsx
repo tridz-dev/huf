@@ -53,7 +53,7 @@ function StatusReadout({ state }: { state: SlotState }) {
       <span className={result.success ? 'text-steel' : 'text-signal-ink'}>
         {segments.join(' · ')}
       </span>
-      {result.cost != null && <CostSourceNote note={costSourceNote({ source: result.costSource })} variant="tooltip" />}
+      {result.cost != null && <CostSourceNote note={costSourceNote({ source: result.costSource, hasSnapshot: true })} variant="tooltip" />}
       {evaluating && <span className="text-steel-soft">· evaluating…</span>}
       {!evaluating && evaluation && (
         <span

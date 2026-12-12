@@ -27,6 +27,7 @@ export function runSourceNote(run: RunCostFields) {
     provider: run.provider,
     discount: snapshot?.discount,
     hasSnapshot: !!snapshot,
+    level: snapshot?.price_source_level,
   });
 }
 
