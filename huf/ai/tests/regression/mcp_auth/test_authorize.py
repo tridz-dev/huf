@@ -131,11 +131,18 @@ def test_loopback_http_redirect_uri_is_allowed(env):
     assert params["redirect_uri"] == "http://localhost:8000/mcp-oauth-callback"
 
 
-def test_plain_http_site_redirect_uri_is_refused(env):
+def test_plain_http_site_behind_proxy_gets_https_redirect_uri(env):
     env.site_url = "http://huf.example.com"
     server = manual_server(env)
-    out = mcp_oauth.start_oauth_flow(server.name)
-    assert "error" in out or out["auth_url"].count("redirect_uri=https") == 1
+    params, _, _ = start(env, server)
+    assert params["redirect_uri"] == "https://huf.example.com/mcp-oauth-callback"
+
+
+def test_explicit_http_custom_redirect_uri_is_refused(env):
+    from huf.ai.mcp_support import oauth_security
+
+    with pytest.raises(ValueError):
+        oauth_security.redirect_uri("http://huf.example.com/mcp-oauth-callback", "https://huf.example.com")
 
 
 @pytest.mark.xfail(strict=True, reason="BUG R3#F8: _get_redirect_uri strips the port, breaking sites served on a "

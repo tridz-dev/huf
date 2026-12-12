@@ -93,6 +93,11 @@ def redirect_uri(custom: str | None, site_url: str) -> str:
 		parsed_site = urllib.parse.urlparse(site_url)
 		if parsed_site.port:
 			site_url = f"{parsed_site.scheme}://{parsed_site.hostname}"
+	if not custom:
+		# Behind a TLS-terminating proxy frappe sees http; the public callback is https.
+		parsed_site = urllib.parse.urlparse(site_url)
+		if parsed_site.scheme == "http" and not is_loopback_host(parsed_site.hostname):
+			site_url = site_url.replace("http://", "https://", 1)
 	uri = custom or f"{site_url.rstrip('/')}{CALLBACK_PATH}"
 	p = urllib.parse.urlparse(uri)
 	if not (p.scheme == "https" or (p.scheme == "http" and is_loopback_host(p.hostname))):
