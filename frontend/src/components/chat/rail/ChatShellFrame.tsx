@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { ChatRail } from './ChatRail';
+import { useKeyboardShortcut } from '@/lib/shortcuts/useKeyboardShortcut';
 
 export interface ChatShellFrameProps {
   children: React.ReactNode;
@@ -40,6 +41,14 @@ export function ChatShellFrame({
   const isControlled = controlledSidebarOpen !== undefined;
   const sidebarOpen = isControlled ? controlledSidebarOpen : internalSidebarOpen;
   const toggleSidebar = isControlled ? (controlledToggleSidebar ?? toggleInternalSidebar) : toggleInternalSidebar;
+
+  // Ctrl/Cmd+B toggles the rail (listed under Toggle sidebar in the shortcuts
+  // dialog); it must work from the composer too. Esc closes the mobile overlay.
+  useKeyboardShortcut({ key: 'b', mod: true }, () => toggleSidebar(), { allowInEditable: true });
+  useKeyboardShortcut({ key: 'Escape' }, () => toggleSidebar(), {
+    enabled: isMobile && sidebarOpen,
+    alwaysAllowKeys: [],
+  });
 
   return (
     <section className="flex h-full overflow-hidden relative">
