@@ -175,4 +175,21 @@ test.describe('T-304 composer fixes', () => {
     await page.getByTitle(/Record audio and transcribe/).click();
     await expect(page.getByText(/Microphone access is blocked/)).toBeVisible();
   });
+
+  test('T-313: Esc stops, ArrowUp recalls the last message, composer is marked, tools-off new chat streams', async ({ page }) => {
+    const reqs = trackPosts(page);
+    await gotoApp(page, newChat(STREAM_AGENT));
+    await expect(page.locator('textarea[data-chat-composer]')).toHaveCount(1);
+    await page.getByTestId('composer-tools-toggle').click();
+    await sendMessage(page, 'T313 write a very long answer about the history of computing, at least 600 words');
+    await expect.poll(() => reqs.some((r) => r.url.includes('/huf/stream/'))).toBe(true);
+    expect(reqs.find((r) => r.url.includes('/huf/stream/'))!.body).toMatch(/"tools_enabled":\s*0/);
+    expect(reqs.some((r) => r.url.includes('new_conversation'))).toBe(false);
+    await expect(page.getByRole('button', { name: 'Stop generating response' })).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Stop generating response' })).toHaveCount(0, { timeout: 15_000 });
+    await composer(page).focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(composer(page)).toHaveValue(/T313 write a very long answer/);
+  });
 });

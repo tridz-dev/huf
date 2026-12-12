@@ -275,9 +275,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             // explicit direct-execution mode, used only for agents with the
             // advanced `run_immediately` policy when the stream endpoint is
             // reachable.
-            const createWithToolsOff = !params.conversationId && !toolsEnabledRef.current;
-            // The SSE create path cannot carry the tools flag; a new tools-off chat goes over REST.
-            const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId && !createWithToolsOff;
+            // SSE create carries `tools_enabled`, so a new tools-off chat can stream too.
+            const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId;
             armRunTimeout(params.assistantMessageId);
             const trackActivity = (content: string) => {
                 lastRunActivityRef.current = Date.now();
@@ -423,7 +422,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         onStatusChange('submitted');
         const controller = new AbortController();
         abortControllerRef.current = controller;
-        const willStream = streamingAvailable && runImmediately && !hostedDeviceId && (!!chatId || toolsEnabledRef.current);
+        const willStream = streamingAvailable && runImmediately && !hostedDeviceId;
         setIsStreamingResponse(willStream);
         setDesktopFailure(null);
         setDesktopBannerNote(null);
@@ -557,8 +556,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         stopRun();
     }, [stopRun]);
 
-    const handleDesktopRetry = useCallback(async () => {
-        if (!desktopFailure || isSubmitting) return;
     const formRef = useRef<HTMLFormElement>(null);
     // Esc stops generation unless a menu, dialog, pane or other field owns the key.
     useEffect(() => {
@@ -572,6 +569,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         return () => document.removeEventListener('keydown', onKey);
     }, [canStop, artifactPaneOpen, handleStop]);
 
+    const handleDesktopRetry = useCallback(async () => {
+        if (!desktopFailure || isSubmitting) return;
         setDesktopBannerBusy(true);
         try {
             await sendTextMessage(desktopFailure.text);
@@ -642,7 +641,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             onStatusChange('submitted');
             const controller = new AbortController();
             abortControllerRef.current = controller;
-            setIsStreamingResponse(streamingAvailable && runImmediately && (!!chatId || toolsEnabledRef.current));
+            setIsStreamingResponse(streamingAvailable && runImmediately);
 
             const userMessageKey = `user-${Date.now()}`;
             const userMessage: MessageType = {
@@ -1104,12 +1103,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }, [addFiles, isSubmitting]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (isImeEnter(e)) return; // Enter confirming an IME candidate must not send
         if (shouldRecallLast(e, message, lastUserText)) {
             e.preventDefault();
             setMessage(lastUserText);
             return;
         }
-        if (isImeEnter(e)) return; // Enter confirming an IME candidate must not send
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSubmit(e as unknown as React.FormEvent<HTMLFormElement>);
@@ -1298,8 +1297,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     artifactPaneOpen && "px-[12px] py-[10px]"
                 )}>
                     {!voiceOnly && <textarea
-                        data-chat-composer
                         ref={textareaRef}
+                        data-chat-composer
                         value={message}
                         onChange={(e) => {
                             setMessage(e.target.value);

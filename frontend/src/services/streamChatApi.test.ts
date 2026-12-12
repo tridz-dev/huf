@@ -136,12 +136,26 @@ describe('B-07 streaming availability', () => {
 });
 
 describe('tools off on a new chat', () => {
-  it('skips SSE (it cannot carry the flag) and creates over REST with tools_enabled=false', async () => {
-    const fetchMock = vi.fn();
+  it('creates over SSE with tools_enabled=0 in the body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([{ type: 'run_started', agent_run_id: 'R', conversation_id: 'C' }, { type: 'complete', success: true, response: 'ok', conversation_id: 'C' }]));
     vi.stubGlobal('fetch', fetchMock);
-    vi.mocked(newConversation).mockResolvedValue({ message: { conversation_id: 'C', success: true } } as never);
     await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: false }, { useStreaming: true });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(newConversation).not.toHaveBeenCalled();
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ create_new: true, tools_enabled: 0 });
+  });
+
+  it('omits the flag when tools are on or the conversation already exists', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => sseResponse([{ type: 'complete', success: true, response: 'ok', conversation_id: 'C' }]));
+    vi.stubGlobal('fetch', fetchMock);
+    await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: true }, { useStreaming: true });
+    await sendMessage({ agent: 'a', message: 'hi', conversationId: 'C', toolsEnabled: false }, { useStreaming: true });
+    for (const c of fetchMock.mock.calls) expect(JSON.parse(c[1].body)).not.toHaveProperty('tools_enabled');
+  });
+
+  it('REST fallback still creates with tools_enabled=false', async () => {
+    vi.mocked(newConversation).mockResolvedValue({ message: { conversation_id: 'C', success: true } } as never);
+    await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: false }, { useStreaming: false });
     expect(vi.mocked(newConversation).mock.calls[0][0]).toMatchObject({ tools_enabled: false });
   });
 });

@@ -124,6 +124,8 @@ export interface StreamAgentParams {
   signal?: AbortSignal;
   /** Sent as `client_idempotency_key`, so the run can be found if the response is lost. */
   clientKey?: string;
+  /** `false` creates the new conversation with tools off (ignored for existing conversations). */
+  toolsEnabled?: boolean;
 }
 
 /**
@@ -132,7 +134,7 @@ export interface StreamAgentParams {
 export async function* streamAgentResponse(
   params: StreamAgentParams
 ): AsyncGenerator<StreamChunk, StreamChunk | undefined, unknown> {
-  const { agentName, message, conversationId, skipUserMessage, files, modelOverride, project, signal, clientKey } = params;
+  const { agentName, message, conversationId, skipUserMessage, files, modelOverride, project, signal, clientKey, toolsEnabled } = params;
   const url = `${frappeUrl}/huf/stream/${encodeURIComponent(agentName)}`;
 
   const body: Record<string, unknown> = {
@@ -155,6 +157,10 @@ export async function* streamAgentResponse(
   }
   if (project) {
     body.project = project;
+  }
+  // Honoured by the server only when it creates the conversation.
+  if (toolsEnabled === false && !conversationId) {
+    body.tools_enabled = 0;
   }
   if (clientKey) {
     body.client_idempotency_key = clientKey;
@@ -249,8 +255,7 @@ export async function sendMessage(
   options: SendMessageOptions
 ): Promise<ChatResult> {
   const { onDelta, onReasoningDelta, skipUserMessage, files, signal } = options;
-  // The SSE create path has no tools flag; a new tools-off chat is created over REST.
-  const useStreaming = options.useStreaming && !(params.toolsEnabled === false && !params.conversationId);
+  const useStreaming = options.useStreaming;
   const streamSkip = params.skipUserMessage ?? skipUserMessage;
   const streamFiles = params.files ?? files;
 
@@ -278,6 +283,7 @@ export async function sendMessage(
         files: streamFiles,
         modelOverride: params.modelOverride,
         project: params.project,
+        toolsEnabled: params.toolsEnabled,
         signal,
         clientKey,
       })) {
