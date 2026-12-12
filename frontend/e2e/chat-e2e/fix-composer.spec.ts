@@ -231,4 +231,11 @@ test.describe('T-304 composer fixes', () => {
     await banner.getByRole('button', { name: 'Discard' }).click();
     await expect(banner).toHaveCount(0);
   });
+
+  test('U-24: the model is named once (header), not again in the composer', async ({ page }) => {
+    await gotoApp(page, newChat(STREAM_AGENT));
+    const form = page.locator('form').filter({ has: composer(page) }).first();
+    await expect(form.locator('[title]').filter({ hasText: /gpt|claude|gemini|mock/i })).toHaveCount(0);
+    await expect(page.locator('header .font-mono, [data-chat-header] .font-mono').first()).toBeVisible();
+  });
 });

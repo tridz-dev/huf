@@ -1397,9 +1397,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                 disabled={isSubmitting}
                             />
                             <span className="flex-1" />
-                            {agentModel && (
-                                <span className={cn("text-[12px] text-steel", artifactPaneOpen && "min-w-0 max-w-[120px] truncate")} title={agentModel}>{agentModel}</span>
-                            )}
+                            {/* The model is named once, in the chat header (also in the compact pane layout). */}
                             {showVoice && (voiceOnly || !message.trim()) && !hasPending && (
                                 <SpeechInput
                                     onTranscriptionChange={handleTranscriptionChange}
