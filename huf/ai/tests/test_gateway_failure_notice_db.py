@@ -108,7 +108,7 @@ class TestGatewayFailureNoticeDb(IntegrationTestCase):
 		self.assertEqual((int(again.suppress_error_reply), again.error_reply_text), (1, "Back soon"))
 
 	def test_failure_marks_event_failed_and_sends_the_default_apology(self):
-		gw, = (self._gateway(),)
+		gw = self._gateway()
 		ev = self._event(gw)
 		out = self._fail(ev, gw)
 		self.assertTrue(out["fallback_sent"])
