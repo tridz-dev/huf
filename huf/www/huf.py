@@ -166,12 +166,35 @@ class HufNotPermitted(EmbedNotPermitted):
 		self.message = _("You do not have access to this page.")
 
 
-def _check_huf_access() -> None:
-	"""Guests keep today's behaviour (the app shows its login screen). App-only users get a 403 and no boot."""
-	from huf.ai.flow.app_scope.api_guards import is_app_only
+CHAT_MOUNT_PATH = "/huf/ui/chat"
 
-	if frappe.session.user != "Guest" and is_app_only():
+
+def _is_chat_mount(path: str) -> bool:
+	"""``/huf/ui/chat`` and anything below it (case and repeated slashes are ignored, as for embed)."""
+	segments = [part.lower() for part in path.strip("/ ").split("/") if part]
+	return segments[:3] == ["huf", "ui", "chat"]
+
+
+def _check_huf_access() -> None:
+	"""Guests keep today's behaviour (the app shows its login screen). App-only users get a 403 and no boot.
+
+	Exception (T-306): a user holding ``chat.use`` but not ``flows.use`` (a chat-only role) gets the chat-only
+	mount ``/huf/ui/chat``. Any other ``/huf`` page sends them there, which is what the client's
+	ChatOnlyRedirectGuard does once the shell has loaded. Nothing else is opened up: the APIs behind the
+	other pages keep their own guards.
+	"""
+	from huf.ai.flow.app_scope.api_guards import is_app_only
+	from huf.permissions import has_capability
+
+	if frappe.session.user == "Guest" or not is_app_only():
+		return
+	if not has_capability(frappe.session.user, "chat.use"):
 		raise HufNotPermitted()
+	request = getattr(frappe.local, "request", None)
+	if request is not None and _is_chat_mount(request.path):
+		return
+	frappe.local.flags.redirect_location = CHAT_MOUNT_PATH
+	raise frappe.Redirect
 
 
 def _embed_boot(segments: list[str]) -> dict:

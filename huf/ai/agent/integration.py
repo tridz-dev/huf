@@ -31,6 +31,7 @@ from huf.ai.transaction import safe_commit, transaction_checkpoint
 from huf.ai.run_control import touch_run_alive
 from huf.ai.agent.access import (
     assert_agent_access,
+    has_agent_run_capability,
     check_agent_access as _check_agent_access,
     resolve_run_identity_and_authorize,
     TRIGGER_DIRECT_API,
@@ -3730,7 +3731,7 @@ async def _run_agent_stream_impl(
             return
 
         # 1b. Capability check for logged-in users
-        if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
+        if frappe.session.user != "Guest" and not has_agent_run_capability(frappe.session.user, agent_doc):
             yield {
                 "type": "error",
                 "error": "You are not authorized to use this agent."

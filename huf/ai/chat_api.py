@@ -5,7 +5,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 
 from huf.ai.agent.integration import run_agent_sync
-from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
+from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat, has_agent_run_capability
 from .conversation_manager import ConversationManager
 from huf.permissions import has_capability
 
@@ -107,7 +107,7 @@ def run_agent_sync_chat(
 
         assert_agent_access(agent_doc, user=frappe.session.user)
 
-        if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
+        if frappe.session.user != "Guest" and not has_agent_run_capability(frappe.session.user, agent_doc):
             frappe.throw(_("You are not authorized to use this agent."), frappe.PermissionError)
 
         conv_manager = ConversationManager(

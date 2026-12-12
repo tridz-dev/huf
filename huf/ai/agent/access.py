@@ -104,6 +104,22 @@ def assert_agent_allows_chat(agent_doc) -> None:
 		)
 
 
+def has_agent_run_capability(user, agent_doc) -> bool:
+	"""Whether ``user`` holds the capability needed to run ``agent_doc``.
+
+	``agent.use`` runs any agent the user can access. ``chat.use`` alone is enough
+	for an agent that is enabled for chat (``allow_chat``), which is what a chat-only
+	role needs. This is only the capability half: callers still apply
+	``assert_agent_access`` (agent permission/sharing rules) and, on the chat
+	endpoints, ``assert_agent_allows_chat``. Guests are decided by the caller.
+	"""
+	from huf.permissions import has_capability
+
+	if has_capability(user, "agent.use"):
+		return True
+	return agent_allows_chat(agent_doc) and has_capability(user, "chat.use")
+
+
 @dataclass
 class RunIdentityResult:
 	"""Outcome of resolving "who runs this, and are they allowed to".
@@ -196,9 +212,7 @@ def resolve_run_identity_and_authorize(
 			)
 			return RunIdentityResult(run_as_user=user, authorized=False, reason=reason)
 
-		from huf.permissions import has_capability
-
-		if user != "Guest" and not has_capability(user, "agent.use"):
+		if user != "Guest" and not has_agent_run_capability(user, agent_doc):
 			return RunIdentityResult(
 				run_as_user=user,
 				authorized=False,
