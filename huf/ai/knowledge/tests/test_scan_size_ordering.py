@@ -1,7 +1,6 @@
 """T0: size/extension ordering at the classify and scanner level (S3, SFTP). No network, no DB.
 
-Registry: knowledge.remote_backends. Known product gap (a size that lies low aborts the whole scan) is pinned
-as an expectedFailure; see BUG-1 in the lane report.
+Registry: knowledge.remote_backends. A size that lies low is a per-item Too Large skip, not a failed scan.
 """
 
 import unittest
@@ -133,17 +132,6 @@ class TestS3ScannerOrdering(unittest.TestCase):
 		self.assertEqual(keys1[1], "s3://bk/日本語.txt")
 		self.assertEqual(keys1[0][190], "#")
 
-	def test_lying_size_aborts_scan_with_a_masked_reason(self):
-		# Listing says 5 bytes, the object is bigger: download_object raises ValueError.
-		from huf.ai.knowledge.sources.scanners import scan_failure_reason
-
-		ctx, _spy, err = _scan_s3([("a.txt", 5)], {"a.txt": b"x" * (MAX + 5)})
-		self.assertIsInstance(err, ValueError)
-		reason = scan_failure_reason(err)
-		self.assertEqual(reason, STORAGE_OTHER)
-		self.assertNotIn("a.txt", reason)
-
-	@unittest.expectedFailure  # BUG-1: one lying object fails the whole S3 import; it should be a per-item Too Large skip
 	def test_lying_size_is_a_per_item_skip(self):
 		ctx, _spy, err = _scan_s3(
 			[("a.txt", 5), ("b.txt", 1)], {"a.txt": b"x" * (MAX + 5), "b.txt": b"y"}
@@ -189,10 +177,13 @@ class TestSftpScannerOrdering(unittest.TestCase):
 		self.assertEqual(scan_failure_reason(cm.exception), STORAGE_OTHER)
 		self.assertEqual(sftp_client.read_remote(fake, "/f.txt", 50), b"x" * 50)  # exactly the limit is fine
 
-	def test_lying_listing_aborts_but_closes_transport(self):
-		tree = {"/data": "dir", "/data/a.txt": b"x" * (MAX + 9)}
-		_ctx, _fake, transport, err = _scan_sftp(tree, lie={"/data/a.txt": 3})
-		self.assertIsInstance(err, ValueError)  # same gap as BUG-1 for SFTP
+	def test_lying_listing_is_a_per_item_skip_and_closes_transport(self):
+		tree = {"/data": "dir", "/data/a.txt": b"x" * (MAX + 9), "/data/b.txt": b"y"}
+		ctx, _fake, transport, err = _scan_sftp(tree, lie={"/data/a.txt": 3})
+		self.assertIsNone(err)
+		by_key = {e["external_key"]: e for e in ctx.entries}
+		self.assertEqual(by_key["sftp://conn-1/data/a.txt"]["skip_reason"], "Too Large")
+		self.assertTrue(by_key["sftp://conn-1/data/b.txt"]["file"])
 		transport.close.assert_called_once()
 
 	def test_max_files_truncation_breaks(self):

@@ -84,13 +84,12 @@ class TestSimpleFallback(unittest.TestCase):
 		for _ in range(150):
 			text = _rand_text(rng, rng.randint(0, 3000))
 			size = rng.randint(2, 400)
-			overlap = rng.randint(0, size // 2)  # larger overlaps can hang, see the skipped test
+			overlap = rng.randint(0, size // 2)
 			chunks = _simple_chunk(text, size, overlap)
 			_check_invariants(self, chunks, text, f"size={size} overlap={overlap}")
 			self.assertTrue(all(len(c.text) <= size for c in chunks))
 			self.assertEqual(chunks, _simple_chunk(text, size, overlap))
 
-	@unittest.skip("REAL BUG: _simple_chunk never terminates when chunk_overlap > chunk_size // 2 on text with sentence breaks, or size == 0")
 	def test_degenerate_overlap_terminates(self):
 		code = textwrap.dedent(
 			"""

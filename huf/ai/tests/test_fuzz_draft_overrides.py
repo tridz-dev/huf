@@ -60,7 +60,6 @@ class TestScalarBoundaries(unittest.TestCase):
 	def test_blank_scalars_mean_keep_saved(self):
 		self.assertEqual(self.m._clean_overrides({"temperature": "", "top_p": None, "model": None, "instructions": None}), {})
 
-	@unittest.skip("REAL BUG: float(2**2000) raises OverflowError in _clean_overrides (only TypeError/ValueError caught)")
 	def test_huge_int_is_validation_error_not_overflow(self):
 		# float(2**2000) raises OverflowError; the validator must turn it into a ValidationError.
 		for key in ("temperature", "top_p"):

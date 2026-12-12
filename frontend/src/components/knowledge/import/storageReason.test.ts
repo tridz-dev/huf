@@ -8,9 +8,6 @@ const generic: string = golden.generic;
 const groups = golden.sentences as Record<string, string[]>;
 const all = Object.entries(groups).flatMap(([group, list]) => list.map((s) => [group, s] as const));
 
-// Stored sentences the UI mapper already keeps as written.
-const KEPT = new Set(['embedding', 'search']);
-
 describe('Python sentences through errorReason', () => {
   it('never echoes a raw-looking string', () => {
     for (const raw of ['KeyError: secret-bucket', 'connect to 10.1.2.3:11210 failed', '/etc/passwd', 's3://b/k']) {
@@ -31,21 +28,9 @@ describe('Python sentences through errorReason', () => {
     }
   });
 
-  // Sentences the mapper keeps verbatim must stay verbatim.
+  // A stored plain sentence is shown as written, never re-mapped to a different text.
   for (const [group, s] of all) {
-    const kept = errorReason(s) === s;
-    if (kept) {
-      it(`keeps ${group} sentence: ${s.slice(0, 40)}`, () => expect(errorReason(s)).toBe(s));
-    }
-  }
-
-  // Known gap: a stored plain sentence is re-mapped by errorReason and degrades to a different
-  // (usually generic) text. Each is an expected failure, so fixing the mapper turns it into an
-  // "unexpectedly passed" signal to move it above.
-  for (const [group, s] of all) {
-    if (errorReason(s) !== s && !KEPT.has(group)) {
-      it.fails(`GAP passthrough of ${group} sentence: ${s.slice(0, 40)}`, () => expect(errorReason(s)).toBe(s));
-    }
+    it(`passes through ${group} sentence: ${s.slice(0, 40)}`, () => expect(errorReason(s)).toBe(s));
   }
 });
 

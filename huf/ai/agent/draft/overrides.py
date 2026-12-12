@@ -122,7 +122,7 @@ def _clean_overrides(draft_overrides) -> dict:
             # Numeric strings such as "0.2" are accepted on purpose: the form posts values as text.
             try:
                 cleaned[key] = float(cleaned[key])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 frappe.throw(_("{0} must be a number.").format(key), frappe.ValidationError)
             low, high = _RANGES[key]
             if not low <= cleaned[key] <= high:

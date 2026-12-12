@@ -2,6 +2,12 @@ import type { IngestionItem, IngestionStatus, SourceKind } from '@/services/know
 import type { KnowledgeInputDoc, KnowledgeSourceDoc } from '@/types/knowledge.types';
 import { HEALTH_HINT, HEALTH_LABEL, evaluateHealth } from '@/components/agent/knowledge/sourceHealth';
 import { failedCountSentence, failedItemSentence } from './failedItem';
+import { sentences as pythonReasonSentences } from './reasons.golden.json';
+
+/** Plain sentences the backend already stores; re-mapping them would degrade them to a generic text. */
+const STORED_REASON_SENTENCES: ReadonlySet<string> = new Set(
+  Object.values(pythonReasonSentences as Record<string, string[]>).flat(),
+);
 
 export const INGESTION_STATUS_LABELS: Record<string, string> = {
   Scanning: 'Looking for files',
@@ -58,6 +64,7 @@ export function errorReason(message?: string | null, noun: 'file' | 'page' = 'fi
 }
 
 function errorReasonText(message?: string | null): string {
+  if (message && STORED_REASON_SENTENCES.has(message)) return message;
   const raw = (message || '').toLowerCase();
   const sizes = SIZE_MISMATCH.exec(raw);
   if (sizes) {
