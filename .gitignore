@@ -47,3 +47,4 @@ dist/
 SWARM_STATE*.md
 OPUS_REVIEW*.md
 live.env
+frontend/test-results-chat-e2e/
