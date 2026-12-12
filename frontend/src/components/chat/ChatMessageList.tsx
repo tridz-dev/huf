@@ -612,7 +612,7 @@ export function ChatMessageList({
                 artifactPaneOpen={artifactPaneOpen}
                 hostedDeviceId={hostedDeviceId}
                 pendingRunId={findPendingRunId(messages)}
-                lastUserText={lastUserText(messages)}
+                lastUserText={lastUserText(shownMessages)}
             />
             </div>
         </div>
