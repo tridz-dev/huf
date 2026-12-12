@@ -396,4 +396,10 @@ export type EffectivePricing = {
   pricing_version?: string | null;
   litellm_version?: string | null;
   custom_overrides_litellm: boolean;
+  /** How the active price was chosen, e.g. "Automatic -> genai-prices (fresh)". */
+  resolution_path?: string | null;
+  /** When the list behind the active price was last synced. */
+  synced_at?: string | null;
+  /** Negotiated discount that would apply to new runs of this model. */
+  discount_rule?: { type?: string; percent?: number | null; rule_ref?: string | null; level?: string | null } | null;
 };
