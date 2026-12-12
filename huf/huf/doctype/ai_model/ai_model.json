@@ -94,7 +94,7 @@
    "label": "Max Output Tokens"
   },
   {
-   "description": "Enable custom prices to override LiteLLM's automatic pricing lookup. When disabled, LiteLLM's built-in price table is used as fallback. Values are in USD per 1 million tokens.",
+   "description": "Run cost priority: amount billed by the provider (when reported), then the custom prices below (when enabled), then LiteLLM's bundled price list. Otherwise the run is marked Unpriced. Values are in USD per 1 million tokens.",
    "fieldname": "pricing_section",
    "fieldtype": "Section Break",
    "label": "Pricing"
@@ -103,7 +103,7 @@
    "fieldname": "use_custom_pricing",
    "fieldtype": "Check",
    "label": "Enable Custom Pricing",
-   "description": "Check this to activate the custom prices below. When unchecked, LiteLLM's automatic pricing is used regardless of what is entered below.",
+   "description": "Use the prices below instead of LiteLLM's list (e.g. negotiated rates, or models LiteLLM doesn't know). Prices only apply while this is checked.",
    "default": "0"
   },
   {
@@ -126,13 +126,13 @@
    "fieldname": "cached_input_cost_per_1m_tokens",
    "fieldtype": "Float",
    "label": "Cached Input Cost per 1M Tokens (USD)",
-   "description": "Optional. Cost for prompt cache reads (cache hits) in USD per 1M tokens. E.g. Anthropic charges $0.30/1M for cache reads vs $3.00/1M for regular input. Leave as 0 if not applicable.",
+   "description": "Optional. Cost for prompt cache reads (cache hits) in USD per 1M tokens. E.g. Anthropic charges $0.30/1M for cache reads vs $3.00/1M for regular input. Leave blank (or 0) to bill cache reads at the regular input rate.",
    "precision": "8",
    "depends_on": "eval:doc.use_custom_pricing"
   },
   {
    "depends_on": "eval:doc.use_custom_pricing",
-   "description": "Price of cache-creation (write) tokens. Several providers bill writes at a premium; without this, caching ROI is overstated.",
+   "description": "Price of cache-creation (write) tokens. Several providers bill writes at a premium (Anthropic: 1.25x input). Leave blank (or 0) to bill cache writes at the regular input rate.",
    "fieldname": "cached_input_write_cost_per_1m_tokens",
    "fieldtype": "Float",
    "label": "Cached Input Write Cost per 1M Tokens",
@@ -169,7 +169,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-22 09:00:00.000000",
+ "modified": "2026-12-12 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "AI Model",

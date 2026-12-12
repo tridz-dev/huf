@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { unpricedNoteProps } from '@/lib/costLabels';
 import { ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { PageFrame } from '../layouts/PageFrame';
@@ -26,6 +27,7 @@ interface DashboardMetrics {
   successRate: number | null;
   avgRuntime: number | null;
   totalCost: number;
+  unpricedRuns: number;
 }
 
 /**
@@ -86,6 +88,7 @@ function HomePage() {
     successRate: null,
     avgRuntime: null,
     totalCost: 0,
+    unpricedRuns: 0,
   });
   const [metricsLoading, setMetricsLoading] = useState(true);
   
@@ -134,6 +137,7 @@ function HomePage() {
             successRate: summary.success_rate,
             avgRuntime: summary.average_duration_ms,
             totalCost: summary.total_cost,
+            unpricedRuns: summary.unpriced_runs ?? 0,
           });
         }
 
@@ -212,6 +216,7 @@ function HomePage() {
             period="Last 7 days"
             value={metricsLoading ? '...' : formatCurrency(metrics.totalCost)}
             info="Total API costs for LLM usage across all agents"
+            {...unpricedNoteProps(metrics.unpricedRuns)}
           />
         </GaugeRow>
 

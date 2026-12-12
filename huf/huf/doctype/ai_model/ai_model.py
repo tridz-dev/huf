@@ -115,3 +115,57 @@ def get_models_by_modality(doctype, txt, searchfield, start, page_len, filters):
 		""",
 		params,
 	)
+
+
+@frappe.whitelist()
+def get_effective_pricing(model_name: str) -> dict:
+	"""Return the pricing Huf would apply to runs of this AI Model.
+
+	Rates are USD per 1M tokens. ``source`` is one of "custom", "litellm",
+	"local_no_pricing" or "none" (unpriced). ``litellm_rates`` is always
+	computed (None when LiteLLM does not know the model) so the UI can show a
+	comparison against custom prices.
+	"""
+	frappe.has_permission("AI Model", "read", model_name, throw=True)
+
+	from huf.ai import cost_calculator as cc
+
+	provider = brand = None
+	try:
+		provider = frappe.db.get_value("AI Model", model_name, "provider")
+		if provider:
+			brand = frappe.db.get_value("AI Provider", provider, "provider_brand")
+	except Exception:
+		pass
+
+	litellm_name = model_name
+	try:
+		from huf.ai.providers.litellm import _normalize_model_name
+
+		litellm_name = _normalize_model_name(model_name, provider or "", brand=brand)
+	except Exception:
+		pass
+
+	litellm_rates = cc.get_litellm_rates(litellm_name, model_name)
+	pricing = cc.get_model_pricing(model_name)
+	custom_rates = cc.get_custom_rates(pricing)
+
+	if custom_rates is not None:
+		source, rates = "custom", custom_rates
+	elif litellm_rates is not None:
+		source, rates = "litellm", litellm_rates
+	elif cc._is_local_model(model_name) or litellm_name.startswith(("ollama/", "ollama_chat/")):
+		source = "local_no_pricing"
+		rates = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
+	else:
+		source = "none"
+		rates = {"input": None, "output": None, "cache_read": None, "cache_write": None}
+
+	return {
+		"source": source,
+		"rates": rates,
+		"litellm_rates": litellm_rates,
+		"pricing_version": "custom" if source == "custom" else cc._litellm_pricing_version(),
+		"litellm_version": cc._litellm_version(),
+		"custom_overrides_litellm": bool(custom_rates is not None and litellm_rates is not None),
+	}

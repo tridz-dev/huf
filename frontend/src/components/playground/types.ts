@@ -38,6 +38,8 @@ export interface RunOutcome {
   inputTokens?: number;
   outputTokens?: number;
   cost?: number;
+  costSource?: string | null;
+  costStatus?: string | null;
   model?: string;
   agentRunId?: string;
 }

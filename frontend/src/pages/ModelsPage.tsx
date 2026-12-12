@@ -53,6 +53,7 @@ import { MultiSelectCombobox } from '../components/ui/multi-select-combobox';
 import { linkRoutes } from '../lib/link-routes';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { EffectivePricePanel } from '@/components/settings/EffectivePricePanel';
 import { ModelsHeaderActions } from '@/components/ModelsHeaderActions';
 
 interface ModelsPageProps {
@@ -67,6 +68,7 @@ interface ModelFormData {
   input_cost_per_1m_tokens: string;
   output_cost_per_1m_tokens: string;
   cached_input_cost_per_1m_tokens: string;
+  cached_input_write_cost_per_1m_tokens: string;
   disable_ask_user: boolean;
   disable_rich_elements: boolean;
   disable_document_artifacts: boolean;
@@ -80,6 +82,7 @@ const emptyFormData: ModelFormData = {
   input_cost_per_1m_tokens: '',
   output_cost_per_1m_tokens: '',
   cached_input_cost_per_1m_tokens: '',
+  cached_input_write_cost_per_1m_tokens: '',
   disable_ask_user: false,
   disable_rich_elements: false,
   disable_document_artifacts: false,
@@ -224,8 +227,12 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         output_cost_per_1m_tokens:
           details.output_cost_per_1m_tokens != null ? String(details.output_cost_per_1m_tokens) : '',
         cached_input_cost_per_1m_tokens:
-          details.cached_input_cost_per_1m_tokens != null
+          details.cached_input_cost_per_1m_tokens // 0 = not set (billed at input rate)
             ? String(details.cached_input_cost_per_1m_tokens)
+            : '',
+        cached_input_write_cost_per_1m_tokens:
+          details.cached_input_write_cost_per_1m_tokens
+            ? String(details.cached_input_write_cost_per_1m_tokens)
             : '',
         disable_ask_user: details.disable_ask_user === 1,
         disable_rich_elements: details.disable_rich_elements === 1,
@@ -289,15 +296,19 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     };
 
     if (formData.use_custom_pricing) {
-      payload.input_cost_per_1m_tokens = formData.input_cost_per_1m_tokens
-        ? parseFloat(formData.input_cost_per_1m_tokens)
-        : 0;
-      payload.output_cost_per_1m_tokens = formData.output_cost_per_1m_tokens
-        ? parseFloat(formData.output_cost_per_1m_tokens)
-        : 0;
-      payload.cached_input_cost_per_1m_tokens = formData.cached_input_cost_per_1m_tokens
-        ? parseFloat(formData.cached_input_cost_per_1m_tokens)
-        : 0;
+      const parseRate = (raw: string): number | null => {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const value = parseFloat(trimmed);
+        return Number.isFinite(value) ? value : null;
+      };
+      payload.input_cost_per_1m_tokens = parseRate(formData.input_cost_per_1m_tokens) ?? 0;
+      payload.output_cost_per_1m_tokens = parseRate(formData.output_cost_per_1m_tokens) ?? 0;
+      // Blank cache rates are stored empty so they are billed at the input rate; 0 is treated the same as blank.
+      payload.cached_input_cost_per_1m_tokens = parseRate(formData.cached_input_cost_per_1m_tokens);
+      payload.cached_input_write_cost_per_1m_tokens = parseRate(
+        formData.cached_input_write_cost_per_1m_tokens,
+      );
     }
 
     return payload;
@@ -544,14 +555,14 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
               </div>
 
               <div className="border-t pt-4 space-y-4">
-                <p className="text-xs text-steel-soft">
-                  Enable custom prices to override LiteLLM&apos;s automatic pricing lookup. When disabled, LiteLLM&apos;s built-in price table is used as fallback. Values are in USD per 1 million tokens.
-                </p>
+                {isEditing && selectedModel && (
+                  <EffectivePricePanel modelName={selectedModel.name} />
+                )}
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
                     <Label htmlFor="use_custom_pricing">Enable custom pricing</Label>
                     <p className="text-xs text-steel-soft">
-                      Check this to activate the custom prices below. When unchecked, LiteLLM&apos;s automatic pricing is used regardless of what is entered below.
+                      Use your own prices (USD per 1M tokens) instead of LiteLLM&apos;s list, e.g. for negotiated rates or models LiteLLM doesn&apos;t know. Prices only apply while this is on. An amount billed by the provider still takes priority.
                     </p>
                   </div>
                   <Switch
@@ -600,19 +611,36 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="cached_input_cost">Cached Input Cost per 1M Tokens (USD)</Label>
+                      <Label htmlFor="cached_input_cost">Cache read cost per 1M tokens (USD)</Label>
                       <p className="text-xs text-steel-soft">
-                        Optional. Cost for prompt cache reads (cache hits) in USD per 1M tokens. E.g. Anthropic charges $0.30/1M for cache reads vs $3.00/1M for regular input. Leave as 0 if not applicable.
+                        Price for prompt cache hits. Leave blank to bill cached tokens at the input rate.
                       </p>
                       <Input
                         id="cached_input_cost"
                         type="number"
                         min="0"
                         step="0.00000001"
-                        placeholder="Optional, e.g. 0.30"
+                        placeholder="Blank = input rate"
                         value={formData.cached_input_cost_per_1m_tokens}
                         onChange={(e) =>
                           setFormData({ ...formData, cached_input_cost_per_1m_tokens: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="cached_input_write_cost">Cache write cost per 1M tokens (USD)</Label>
+                      <p className="text-xs text-steel-soft">
+                        Price for tokens written to the prompt cache (for example Anthropic cache creation). Leave blank to bill them at the input rate.
+                      </p>
+                      <Input
+                        id="cached_input_write_cost"
+                        type="number"
+                        min="0"
+                        step="0.00000001"
+                        placeholder="Blank = input rate"
+                        value={formData.cached_input_write_cost_per_1m_tokens}
+                        onChange={(e) =>
+                          setFormData({ ...formData, cached_input_write_cost_per_1m_tokens: e.target.value })
                         }
                       />
                     </div>

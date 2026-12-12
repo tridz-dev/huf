@@ -17,6 +17,7 @@ export type AIModel = {
   input_cost_per_1m_tokens?: number | null;
   output_cost_per_1m_tokens?: number | null;
   cached_input_cost_per_1m_tokens?: number | null;
+  cached_input_write_cost_per_1m_tokens?: number | null;
   supports_reasoning?: number;
   reasoning_config_override?: string;
   disable_ask_user?: number;
@@ -363,3 +364,19 @@ export interface AgentDoc {
     enabled?: 0 | 1 | boolean;
   }>;
 }
+
+export type EffectivePricingRates = {
+  input: number | null;
+  output: number | null;
+  cache_read: number | null;
+  cache_write: number | null;
+};
+
+export type EffectivePricing = {
+  source: 'custom' | 'litellm' | 'local_no_pricing' | 'none';
+  rates: EffectivePricingRates;
+  litellm_rates: EffectivePricingRates | null;
+  pricing_version?: string | null;
+  litellm_version?: string | null;
+  custom_overrides_litellm: boolean;
+};

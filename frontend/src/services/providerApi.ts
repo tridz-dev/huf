@@ -1,7 +1,7 @@
 import type { Filter } from 'frappe-js-sdk/lib/db/types';
 import { db, call } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
-import type { AIProvider, AIModel } from '@/types/agent.types';
+import type { AIProvider, AIModel, EffectivePricing } from '@/types/agent.types';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { fetchPaginatedCount } from './utilsApi';
 
@@ -360,6 +360,7 @@ export interface AIModelDoc {
   input_cost_per_1m_tokens?: number | null;
   output_cost_per_1m_tokens?: number | null;
   cached_input_cost_per_1m_tokens?: number | null;
+  cached_input_write_cost_per_1m_tokens?: number | null;
   disable_ask_user?: number;
   disable_rich_elements?: number;
   disable_document_artifacts?: number;
@@ -429,5 +430,19 @@ export async function getModalityOptions(): Promise<string[]> {
   } catch (error) {
     console.error('Error fetching modality options:', error);
     return ['Text', 'Image', 'Text-to-Speech', 'Transcription', 'Embeddings']; // Fallback
+  }
+}
+
+/**
+ * Resolve the price actually used for a model (custom override, LiteLLM table, local, or none).
+ */
+export async function getEffectivePricing(modelName: string): Promise<EffectivePricing> {
+  try {
+    const response = (await call.post('huf.huf.doctype.ai_model.ai_model.get_effective_pricing', {
+      model_name: modelName,
+    })) as { message?: EffectivePricing };
+    return response?.message as EffectivePricing;
+  } catch (error) {
+    handleFrappeError(error, `Error fetching effective pricing for ${modelName}`);
   }
 }

@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { formatUsd, getCostSourceInfo } from '@/lib/costLabels';
+import { linkRoutes } from '@/lib/link-routes';
+import { cn } from '@/lib/utils';
+
+export interface PricingSnapshot {
+  schema_version?: number;
+  source?: string;
+  status?: string;
+  rates?: {
+    input?: number | null;
+    output?: number | null;
+    cache_read?: number | null;
+    cache_write?: number | null;
+  } | null;
+  tokens?: {
+    input?: number | null;
+    cached?: number | null;
+    cache_creation?: number | null;
+    output?: number | null;
+  } | null;
+  pricing_version?: string | null;
+  priced_at?: string | null;
+  rounds?: Array<{ source?: string; cost?: number | null }>;
+}
+
+export function parsePricingSnapshot(raw: unknown): PricingSnapshot | null {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw as PricingSnapshot;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as PricingSnapshot) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** "litellm==1.83.0" -> "LiteLLM v1.83.0 bundled prices"; internal tags otherwise hidden. */
+function formatPriceList(version: string | null | undefined): string | null {
+  if (!version) return null;
+  const m = /^litellm==(.+)$/.exec(version);
+  if (m) return `LiteLLM v${m[1]} bundled prices`;
+  if (version === 'custom') return 'your price on the AI Model';
+  return null;
+}
+
+function formatPricedAt(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleString();
+}
+
+function Row({
+  label,
+  tokens,
+  rate,
+}: {
+  label: string;
+  tokens: number | null | undefined;
+  rate: number | null | undefined;
+}) {
+  const t = tokens ?? 0;
+  const subtotal = rate != null ? (t * rate) / 1_000_000 : null;
+  return (
+    <tr className="border-t border-line">
+      <td className="py-1.5 pr-3 text-steel">{label}</td>
+      <td className="py-1.5 pr-3 text-right tabular-nums">{t.toLocaleString()}</td>
+      <td className="py-1.5 pr-3 text-right tabular-nums">{rate != null ? `$${rate}/1M` : '—'}</td>
+      <td className="py-1.5 text-right tabular-nums">{subtotal != null ? formatUsd(subtotal) : '—'}</td>
+    </tr>
+  );
+}
+
+export function CostBreakdown({
+  snapshot,
+  model,
+}: {
+  snapshot: PricingSnapshot | null;
+  model?: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const sourceInfo = getCostSourceInfo(snapshot?.source);
+  const tokens = snapshot?.tokens ?? {};
+  const rates = snapshot?.rates ?? {};
+  // Cached reads and cache writes are part of the input count; bill only the rest at the input rate.
+  const freshInput = Math.max(0, (tokens.input ?? 0) - (tokens.cached ?? 0) - (tokens.cache_creation ?? 0));
+  const parts: Array<[number, number | null | undefined]> = [
+    [freshInput, rates.input],
+    [tokens.cached ?? 0, rates.cache_read],
+    [tokens.cache_creation ?? 0, rates.cache_write],
+    [tokens.output ?? 0, rates.output],
+  ];
+  const ratesComplete = parts.every(([t, r]) => t === 0 || r != null);
+  const computedTotal = parts.reduce((sum, [t, r]) => sum + (r != null ? (t * r) / 1_000_000 : 0), 0);
+  const priceList = formatPriceList(snapshot?.pricing_version);
+  const pricedAt = formatPricedAt(snapshot?.priced_at);
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-md border border-line">
+      <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-ui-text text-ink">
+        How this cost was calculated
+        <ChevronDown className={cn('h-4 w-4 text-steel transition-transform', open && 'rotate-180')} />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-3 border-t border-line px-3 py-3 text-meta">
+        {snapshot ? (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full font-mono text-[11.5px]">
+                <thead>
+                  <tr className="text-steel-soft">
+                    <th className="pb-1 pr-3 text-left font-normal">Part</th>
+                    <th className="pb-1 pr-3 text-right font-normal">Tokens</th>
+                    <th className="pb-1 pr-3 text-right font-normal">Rate</th>
+                    <th className="pb-1 text-right font-normal">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="text-ink">
+                  <Row label="Input (non-cached)" tokens={freshInput} rate={rates.input} />
+                  <Row label="Cache read" tokens={tokens.cached} rate={rates.cache_read} />
+                  <Row label="Cache write" tokens={tokens.cache_creation} rate={rates.cache_write} />
+                  <Row label="Output" tokens={tokens.output} rate={rates.output} />
+                  {ratesComplete && (
+                    <tr className="border-t border-line font-medium">
+                      <td className="py-1.5 pr-3" colSpan={3}>
+                        Total
+                      </td>
+                      <td className="py-1.5 text-right tabular-nums">{formatUsd(computedTotal)}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-steel">
+              Source: {sourceInfo.label}
+              {priceList ? ` · ${priceList}` : ''}
+              {pricedAt ? ` · priced ${pricedAt}` : ''}
+            </p>
+            {(snapshot.source === 'unknown' || snapshot.status === 'unavailable') && (
+              <p className="text-steel">
+                {snapshot.source === 'unknown'
+                  ? 'No price was found for this model, so this run is left out of cost totals.'
+                  : 'Some rounds had no price, so this cost is incomplete.'}{' '}
+                Set a custom price on the model to include future runs.
+              </p>
+            )}
+            {snapshot.source === 'provider_reported' && (
+              <p className="text-steel">
+                The total is the amount the provider billed, so it may differ from the rate-based rows above.
+              </p>
+            )}
+            {snapshot.rounds && snapshot.rounds.length > 1 && (
+              <ul className="space-y-0.5 text-steel">
+                {snapshot.rounds.map((r, i) => (
+                  <li key={i}>
+                    Round {i + 1}: {getCostSourceInfo(r.source).label}
+                    {typeof r.cost === 'number' ? ` · ${formatUsd(r.cost)}` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <p className="text-steel">
+            Rate details weren&apos;t recorded for this run (created before pricing snapshots).
+          </p>
+        )}
+        {model && (
+          <Link to={linkRoutes.aiModel(model)} className="inline-block text-signal-ink hover:underline">
+            Override price
+          </Link>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

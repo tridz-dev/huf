@@ -7,7 +7,7 @@ import json
 import frappe
 from frappe.utils import add_to_date, convert_utc_to_system_timezone, get_datetime, now_datetime
 
-from huf.ai.agent.run_analytics import DIMENSION_FIELDS
+from huf.ai.agent.run_analytics import DIMENSION_FIELDS, TERMINAL_STATUSES
 
 
 ROLLUP_DOCTYPE = "Agent Run Analytics Rollup"
@@ -72,6 +72,41 @@ def _query_rollups(granularity: str, start, end) -> list[dict]:
         order_by="bucket_start asc",
         limit_page_length=0,
     )
+
+
+def _count_unpriced_runs(start, end, dimension: str, entity: str | None) -> int:
+    """Count runs in the window whose cost could not be determined.
+
+    An unpriced run is stored with cost 0 but is not free: its cost_source is
+    "unknown" or its cost_calculation_status is "unavailable"/"failed". Read
+    live from Agent Run (the rollup table does not carry this).
+    """
+    from frappe.query_builder.functions import Count
+
+    run = frappe.qb.DocType("Agent Run")
+    query = (
+        frappe.qb.from_(run)
+        .select(Count(run.name))
+        .where(run.status.isin(list(TERMINAL_STATUSES)))
+        .where(run.start_time >= start)
+        .where(run.start_time <= end)
+        .where(run.run_kind != "draft_test")
+        # Only runs that actually consumed tokens: a run that failed before
+        # reaching the model has nothing to price.
+        .where((run.input_tokens > 0) | (run.output_tokens > 0))
+        .where(
+            (run.cost_source == "unknown")
+            | run.cost_calculation_status.isin(["unavailable", "failed"])
+        )
+    )
+    if entity:
+        query = query.where(run[dimension] == entity)
+    try:
+        rows = query.run()
+        return int((rows[0][0] if rows else 0) or 0)
+    except Exception:
+        frappe.log_error(title="Huf analytics: unpriced run count failed")
+        return 0
 
 
 def _add_derived_rates(row: dict) -> None:
@@ -223,6 +258,7 @@ def get_execution_analytics(
         _accumulate_composition(composition_totals, _load_composition_totals(row.get("composition_totals")))
         if row.get("last_recomputed_at") and (freshness is None or row["last_recomputed_at"] > freshness):
             freshness = row["last_recomputed_at"]
+    summary["unpriced_runs"] = _count_unpriced_runs(start, end, dimension, entity)
     _add_derived_rates(summary)
     for bucket in series_by_bucket.values():
         _add_derived_rates(bucket)
