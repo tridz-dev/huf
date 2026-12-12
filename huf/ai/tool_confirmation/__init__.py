@@ -11,6 +11,7 @@ to the conversation. The row doubles as the audit record (who / what / when / ha
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 
 import frappe
@@ -400,12 +401,24 @@ def _lock_for_decide(id):
 
 
 @frappe.whitelist(methods=["POST"])
+def _row_visible(id, attempts=4, pause=0.4) -> bool:
+	"""The card is published while the run that parked it may not have committed yet, so a decision that
+	arrives within a moment of the card can miss the row. Wait briefly (fresh snapshot each time) before 404."""
+	for attempt in range(attempts):
+		if frappe.db.exists(DOCTYPE, id):
+			return True
+		if attempt < attempts - 1:
+			frappe.db.rollback()  # nothing written yet: only ends the read snapshot
+			time.sleep(pause)
+	return False
+
+
 def decide(id, approve):
 	if isinstance(approve, str):
 		approve = approve.strip().lower() in ("1", "true", "yes")
 	approve = bool(approve)
 	user = frappe.session.user
-	if not frappe.db.exists(DOCTYPE, id):
+	if not _row_visible(id):
 		raise NotFound(str(id))
 	doc = _lock_for_decide(id)
 	if doc.user != user:

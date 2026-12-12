@@ -1,0 +1,30 @@
+"""N-2: a decision that lands right after the card must wait for the parking run's commit, not 404. No DB."""
+
+from unittest.mock import patch
+
+import pytest
+
+from huf.ai import tool_confirmation as tc
+
+
+def test_row_visible_after_late_commit():
+	seen = iter([None, None, "CONF-1"])
+	with patch.object(tc.frappe.db, "exists", side_effect=lambda *a, **k: next(seen)), patch.object(
+		tc.frappe.db, "rollback"
+	) as rb, patch.object(tc.time, "sleep") as sl:
+		assert tc._row_visible("CONF-1") is True
+	assert rb.call_count == 2 and sl.call_count == 2
+
+
+def test_row_never_appears_is_still_not_found():
+	with patch.object(tc.frappe.db, "exists", return_value=None), patch.object(
+		tc.frappe.db, "rollback"
+	), patch.object(tc.time, "sleep"):
+		with pytest.raises(tc.NotFound):
+			tc.decide("CONF-X", False)
+
+
+def test_existing_row_does_not_wait():
+	with patch.object(tc.frappe.db, "exists", return_value="CONF-1"), patch.object(tc.time, "sleep") as sl:
+		assert tc._row_visible("CONF-1") is True
+	sl.assert_not_called()
