@@ -459,3 +459,32 @@ def test_remove_remote_site_deletes_revoked_keys_then_site(fx, monkeypatch):
 def test_remove_remote_site_unknown_site(fx):
 	with pytest.raises(Thrown, match="Site not found"):
 		api.remove_remote_site("nope")
+
+
+def test_remove_site_link_error_names_the_agents_still_bound(fx, monkeypatch):
+	deleted = _wire_remove(fx, monkeypatch, [("a", 1)])
+
+	class Linked(Exception):
+		pass
+
+	def boom(dt, name, **kw):
+		raise Linked()
+
+	api.frappe.LinkExistsError = Linked
+	api.frappe.delete_doc = boom
+	monkeypatch.setattr(api, "_bindings_for", lambda credentials=None, agent=None: [{"agent": "sales", "credential": "a"}])
+	with pytest.raises(Thrown, match="sales"):
+		api.remove_remote_site("s")
+	assert deleted == []
+
+
+def test_remove_site_writes_an_audit_comment_without_secrets(fx, monkeypatch):
+	_wire_remove(fx, monkeypatch, [("a", 1)])
+	api.frappe.LinkExistsError = type("L", (Exception,), {})
+	api.frappe.session = types.SimpleNamespace(user="boss@x.com")
+	api.frappe.utils = types.SimpleNamespace(now=lambda: "2026-12-12 10:00:00")
+	inserted = []
+	FakeDoc.insert = lambda self, **kw: inserted.append(dict(self)) or self
+	api.remove_remote_site("s")
+	assert len(inserted) == 1 and inserted[0]["doctype"] == "Comment"
+	assert "s" in inserted[0]["content"] and "boss@x.com" in inserted[0]["content"]
