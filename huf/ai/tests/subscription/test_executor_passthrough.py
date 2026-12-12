@@ -33,6 +33,7 @@ import huf.ai.run as run_module
 from huf.ai.subscription import executor as executor_module
 from huf.ai.subscription.executor import SubscriptionPassthroughExecutor
 from huf.ai.subscription.types import SubscriptionTurnResult
+from huf.ai.tests.subscription._tz_isolation import setUpModule, tearDownModule  # noqa: F401
 
 
 def _fake_runtime(**overrides):
