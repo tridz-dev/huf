@@ -2232,16 +2232,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
 
             _final = getattr(agent, "huf_tool_final", None)
             if _final and (_text := _final(all_new_items, len(tool_results), [r["tool_call_id"] for r in tool_results])):
-                _final_cost = cost_acc.finalize()
-                return SimpleResult(
-                    _text,
-                    _finalize_usage_totals(total_usage),
-                    all_new_items,
-                    cost=_final_cost["cost"],
-                    cost_source=_final_cost["source"],
-                    cost_status=_final_cost["status"],
-                    cost_snapshot=_final_cost["snapshot"],
-                )
+                _fc = cost_acc.finalize()
+                return SimpleResult(_text, _finalize_usage_totals(total_usage), all_new_items, cost=_fc["cost"], cost_source=_fc["source"], cost_status=_fc["status"], cost_snapshot=_fc["snapshot"])
 
         _cost = cost_acc.finalize()
         return SimpleResult(
