@@ -21,7 +21,9 @@ import {
 } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
-import { Streamdown } from "streamdown";
+import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins } from "streamdown";
+import "katex/dist/katex.min.css";
+import { markdownSanitizeSchema, normalizeMath } from "./markdownMath";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -316,16 +318,32 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
+// Streamdown's defaults leave single-dollar math off and its sanitiser strips
+// the math-display class (display math then renders inline), so override both.
+const MESSAGE_REMARK_PLUGINS = Object.values({
+  ...defaultRemarkPlugins,
+  math: [(defaultRemarkPlugins.math as [unknown, unknown])[0], { singleDollarTextMath: true }],
+} as typeof defaultRemarkPlugins);
+
+const MESSAGE_REHYPE_PLUGINS = Object.values({
+  ...defaultRehypePlugins,
+  sanitize: [(defaultRehypePlugins.sanitize as [unknown, unknown])[0], markdownSanitizeSchema],
+} as typeof defaultRehypePlugins);
+
 export const MessageResponse = memo(
-  ({ className, controls, ...props }: MessageResponseProps) => (
+  ({ className, controls, children, ...props }: MessageResponseProps) => (
     <Streamdown
+      remarkPlugins={MESSAGE_REMARK_PLUGINS}
+      rehypePlugins={MESSAGE_REHYPE_PLUGINS}
       className={cn(
         "size-full min-w-0 max-w-full overflow-x-auto break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
       )}
       controls={controls ?? { table: false, code: true, mermaid: true }}
       {...props}
-    />
+    >
+      {typeof children === "string" ? normalizeMath(children) : children}
+    </Streamdown>
   ),
   (prevProps, nextProps) => prevProps.children === nextProps.children
 );
