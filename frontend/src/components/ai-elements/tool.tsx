@@ -27,7 +27,7 @@ export const Tool = ({ className, ...props }: ToolProps) => (
 const STATUS_LABELS: Record<ExtendedToolState, string> = {
   "input-streaming": "pending",
   "input-available": "running",
-  "approval-requested": "needs approval",
+  "approval-requested": "awaiting approval",
   "approval-responded": "responded",
   "output-available": "done",
   "output-error": "failed",
@@ -66,6 +66,8 @@ function ApprovalActions({
   onApprove?: () => void;
   onDeny?: () => void;
 }) {
+  // Rows without handlers only report the state; the approval card owns the decision.
+  if (!onApprove && !onDeny) return null;
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       <button
@@ -495,7 +497,7 @@ function ToolGroupCallRow({
   const isApprovalNeeded = call.state === "approval-requested";
   const inFlight = isInFlight(call.state);
   const summary = isApprovalNeeded
-    ? "needs approval"
+    ? "awaiting approval"
     : inFlight
       ? "running"
       : call.errorText
@@ -538,10 +540,10 @@ function ToolGroupCallRow({
           )}
           <ChevronRightIcon className="size-[12px] shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
         </CollapsibleTrigger>
-        {isApprovalNeeded && (
+        {isApprovalNeeded && (onApprove || onDeny) && (
           <ApprovalActions
-            onApprove={call.callId ? () => onApprove?.(call.callId!) : undefined}
-            onDeny={call.callId ? () => onDeny?.(call.callId!) : undefined}
+            onApprove={call.callId && onApprove ? () => onApprove(call.callId!) : undefined}
+            onDeny={call.callId && onDeny ? () => onDeny(call.callId!) : undefined}
           />
         )}
       </div>

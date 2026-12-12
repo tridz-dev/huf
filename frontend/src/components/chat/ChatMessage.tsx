@@ -1,6 +1,5 @@
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
-import { toast } from 'sonner';
 import { cn } from "@/lib/utils";
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Tool, ToolHeader, ToolContent, ToolInput, ToolOutput, ToolGroup, ProcedureRunRow, type ToolGroupCall } from '@/components/ai-elements/tool';
@@ -22,6 +21,7 @@ import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
 import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
+import { approvalStateOf } from './confirmation/confirmationHistory';
 import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
@@ -118,17 +118,13 @@ export function ChatMessage({
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
 
-    // N06 confirm-before-send approvals are handled by ToolConfirmationCard
-    // (huf.ai.tool_confirmation.decide). Generic tool-call Allow/Deny below has
-    // no backend endpoint; it stays a UI-only stub for non-N06 tool states.
-    const handleToolCallApprove = (toolCallId: string) => {
-        console.warn('tool-call approval API not yet implemented', { toolCallId });
-        toast.info("Approving tool calls isn't wired up yet.");
-    };
-
-    const handleToolCallDeny = (toolCallId: string) => {
-        console.warn('tool-call approval API not yet implemented', { toolCallId });
-        toast.info("Denying tool calls isn't wired up yet.");
+    // Approvals are decided on the ToolConfirmationCard (huf.ai.tool_confirmation.decide);
+    // a tool row only reports that it is awaiting one.
+    const toolState = (tool: NonNullable<MessageType['tools']>[number]): ToolUIPart['state'] | 'approval-requested' => {
+        const approval = approvalStateOf(tool.result, confirmationOverrides ?? {});
+        if (approval === 'pending') return 'approval-requested';
+        if (approval === 'denied') return 'output-denied';
+        return tool.status;
     };
 
     const isStopping = !!message.stopping && !message.error && message.runStatus !== 'Success';
@@ -176,7 +172,7 @@ export function ChatMessage({
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
         callId: tool.tool_call_id,
         name: tool.name,
-        state: tool.status,
+        state: toolState(tool),
         input: tool.parameters,
         output: tool.result,
         errorText: tool.error,
@@ -252,8 +248,6 @@ export function ChatMessage({
                                 onOpenGraph={() => openProcedureGraph(group.procedureRunId)}
                                 runStatus={message.runStatus}
                                 isHistorical={!message.runStatus}
-                                onApprove={handleToolCallApprove}
-                                onDeny={handleToolCallDeny}
                             />
                         );
                     })}
@@ -262,19 +256,15 @@ export function ChatMessage({
                             calls={looseTools.map(toToolGroupCall)}
                             runStatus={message.runStatus}
                             isHistorical={!message.runStatus}
-                            onApprove={handleToolCallApprove}
-                            onDeny={handleToolCallDeny}
                         />
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
                             <ToolHeader
                                 title={looseTools[0].name}
                                 type={`tool-${looseTools[0].name}` as ToolUIPart['type']}
-                                state={looseTools[0].status}
+                                state={toolState(looseTools[0])}
                                 durationMs={looseTools[0].durationMs}
                                 onRetry={handleRegenerate}
-                                onApprove={() => handleToolCallApprove(looseTools[0].tool_call_id)}
-                                onDeny={() => handleToolCallDeny(looseTools[0].tool_call_id)}
                             />
                             <ToolContent>
                                 <ToolInput input={looseTools[0].parameters} />

@@ -11,6 +11,7 @@ import { ChatMessage as ChatMessageComponent, RunningLine } from './ChatMessage'
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
 import { useFrontendToolCall } from './realtime/useFrontendToolCall';
 import { useToolConfirmations } from './confirmation/useToolConfirmations';
+import { extractConfirmationOutcomes, resolveConfirmations } from './confirmation/confirmationHistory';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { ColdStartHero, StarterPromptGrid } from './EmptyChatState';
 import { OutputsCard } from './OutputsCard';
@@ -370,9 +371,19 @@ export function ChatMessageList({
     useEffect(() => {
         setRegenerated(loadRegeneratedTurns(chatId));
     }, [chatId]);
-    const shownMessages = useMemo(
+    const regeneratedHidden = useMemo(
         () => hideRegeneratedTurns(allShownMessages, regenerated),
         [allShownMessages, regenerated]
+    );
+    // The `confirmation_result` follow-ups are bookkeeping for the model, not chat messages:
+    // they leave the transcript and decide the state of their approval card (live and after reload).
+    const { messages: shownMessages, outcomes: confirmationOutcomes } = useMemo(
+        () => extractConfirmationOutcomes(regeneratedHidden),
+        [regeneratedHidden]
+    );
+    const resolvedConfirmations = useMemo(
+        () => resolveConfirmations(shownMessages, confirmationOutcomes, confirmations),
+        [shownMessages, confirmationOutcomes, confirmations]
     );
 
     const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
@@ -511,7 +522,7 @@ export function ChatMessageList({
                                         onSendText={(text) => chatInputRef.current?.send(text)}
                                         stillRunning={stalledRuns.has(message.key)}
                                         onCheckStatus={() => void checkStatus(message.key)}
-                                        confirmationOverrides={confirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
+                                        confirmationOverrides={resolvedConfirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
                               });
@@ -524,7 +535,7 @@ export function ChatMessageList({
                             })}
                             {(status === 'submitted' || status === 'streaming') &&
                                 shownMessages[shownMessages.length - 1]?.from === 'user' && <RunningLine />}
-                            <PendingConfirmationCards confirmations={confirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
+                            <PendingConfirmationCards confirmations={resolvedConfirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (
                                 <OutputsCard
                                     artifacts={artifacts}
