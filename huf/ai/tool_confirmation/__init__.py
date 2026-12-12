@@ -144,9 +144,11 @@ def _grant_field(doc) -> dict:
 	try:
 		from huf.ai import draft_approvals
 
+		key = draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))
 		return {
-			"grant_key": draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args)),
+			"grant_key": key,
 			"grant_tool": doc.tool,
+			"grant_nonce": draft_approvals.issue_nonce(key, doc.get("agent") if hasattr(doc, "get") else None),
 		}
 	except Exception:
 		return {}

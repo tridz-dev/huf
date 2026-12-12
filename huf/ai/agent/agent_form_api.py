@@ -625,7 +625,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
         })
         run_doc.insert()
         if grants:
-            draft_approvals.set_grants(run_doc.name, grants)
+            draft_approvals.set_grants(run_doc.name, grants, agent_name)
         result = _execute_agent_run(
             agent_name=agent_name,
             run_id=run_doc.name,

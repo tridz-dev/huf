@@ -303,7 +303,15 @@ def test_try_panel_grant_covers_exactly_the_parked_remote_call(monkeypatch):
 	bound = _bound()
 	monkeypatch.setattr(approval.binding, "current_binding_fingerprint", lambda a, s: (bound["credential"], bound["binding"]))
 	key = da.grant_key("remote_site:" + bound["tool"], bound)
-	da.set_grants("RUN1", [{"tool": "remote_site:" + bound["tool"], "grant_key": key}])
+	fake = _t.SimpleNamespace(
+		store={},
+		make_key=lambda k, shared=False: k,
+		set=lambda k, v, ex=None: fake.store.__setitem__(k, v),
+		getdel=lambda k: fake.store.pop(k, None),
+	)
+	monkeypatch.setattr(da, "_cache", lambda: fake)
+	nonce = da.issue_nonce(key)
+	da.set_grants("RUN1", [{"tool": "remote_site:" + bound["tool"], "grant_key": key, "nonce": nonce}])
 	try:
 		ctx = {"agent_run_id": "RUN1"}
 		args = bound["arguments"]

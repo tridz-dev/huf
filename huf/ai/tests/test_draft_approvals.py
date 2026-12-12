@@ -12,6 +12,22 @@ from huf.ai import tool_confirmation as tc
 from huf.ai.agent.integration import process_tool_call
 from huf.ai.gateways import tool_policy
 
+class _FakeCache:
+	"""Minimal redis-like stand-in: set/getdel/make_key with explicit expiry."""
+
+	def __init__(self):
+		self.data = {}
+
+	def make_key(self, key, shared=False):
+		return key
+
+	def set(self, key, value, ex=None):
+		self.data[key] = value
+
+	def getdel(self, key):
+		return self.data.pop(key, None)
+
+
 ARGS = {"recipients": ["+911", "+912"], "template": "promo", "message": "Hi", "channel": "whatsapp"}
 
 
@@ -19,6 +35,10 @@ class TestDraftApprovals(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		da.clear_grants()
+		self.cache = _FakeCache()
+		p = patch("huf.ai.draft_approvals._cache", return_value=self.cache)
+		p.start()
+		self.addCleanup(p.stop)
 
 	def tearDown(self):
 		da.clear_grants()
@@ -26,6 +46,43 @@ class TestDraftApprovals(IntegrationTestCase):
 
 	def _park(self, run_id="RUN-1"):
 		return json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), run_id, True))
+
+	def _grant(self, card, tool="send_campaign"):
+		return {"tool": tool, "grant_key": card["grant_key"], "nonce": card["grant_nonce"]}
+
+	def test_replayed_grant_in_a_new_request_is_refused(self):
+		grant = self._grant(self._park(None))
+		da.set_grants("RUN-1", [grant])
+		self.assertIsNone(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-1", True))
+		da.clear_grants()
+		da.set_grants("RUN-2", [grant])  # same payload resent on the next draft test
+		self.assertEqual(json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-2", True))["state"], "pending")
+
+	def test_grant_without_or_with_forged_nonce_is_refused(self):
+		card = self._park(None)
+		for nonce in (None, "", "forged"):
+			da.set_grants("RUN-1", [{"tool": "send_campaign", "grant_key": card["grant_key"], "nonce": nonce}])
+			self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
+		da.set_grants("RUN-1", [self._grant(card)])  # the real nonce was not burnt by the failures
+		self.assertTrue(da.consume("send_campaign", ARGS, "RUN-1"))
+
+	def test_nonce_of_another_user_is_refused(self):
+		grant = self._grant(self._park(None))
+		with patch("huf.ai.draft_approvals.frappe.session", frappe._dict(user="other@example.com")):
+			da.set_grants("RUN-1", [grant])
+			self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
+
+	def test_expired_nonce_is_refused(self):
+		grant = self._grant(self._park(None))
+		self.cache.data.clear()  # TTL elapsed
+		da.set_grants("RUN-1", [grant])
+		self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
+
+	def test_nonce_bound_to_agent(self):
+		key = da.grant_key("send_campaign", ARGS)
+		nonce = da.issue_nonce(key, "Agent A")
+		da.set_grants("RUN-1", [{"tool": "send_campaign", "grant_key": key, "nonce": nonce}], "Agent B")
+		self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
 
 	def test_parked_payload_carries_grant_key_without_run_ids(self):
 		req = self._park(None)
@@ -39,14 +96,14 @@ class TestDraftApprovals(IntegrationTestCase):
 		self.assertNotEqual(a, da.grant_key("send_other", ARGS))
 
 	def test_grant_lets_matching_call_run_once_only(self):
-		grant = {"tool": "send_campaign", "grant_key": self._park(None)["grant_key"]}
+		grant = self._grant(self._park(None))
 		da.set_grants("RUN-1", [grant])
 		self.assertIsNone(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-1", True))
 		again = json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-1", True))
 		self.assertEqual(again["type"], "confirmation_request")
 
 	def test_grant_is_bound_to_tool_args_and_run(self):
-		grant = {"tool": "send_campaign", "grant_key": self._park(None)["grant_key"]}
+		grant = self._grant(self._park(None))
 		da.set_grants("RUN-1", [grant])
 		other_run = json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-2", True))
 		self.assertEqual(other_run["state"], "pending")
@@ -66,22 +123,22 @@ class TestDraftApprovals(IntegrationTestCase):
 		)
 		payload = tc._grant_field(doc)
 		self.assertEqual(payload["grant_tool"], "remote_site:create_document")
-		da.set_grants("RUN-1", [{"tool": payload["grant_tool"], "grant_key": payload["grant_key"]}])
+		da.set_grants("RUN-1", [{"tool": payload["grant_tool"], "grant_key": payload["grant_key"], "nonce": payload["grant_nonce"]}])
 		self.assertTrue(da.consume("remote_site:create_document", args, "RUN-1"))
 		self.assertFalse(da.consume("remote_site:create_document", args, "RUN-1"))
 		# the model-facing name never matches: matching stays exact
-		da.set_grants("RUN-1", [{"tool": "create_document", "grant_key": payload["grant_key"]}])
+		da.set_grants("RUN-1", [{"tool": "create_document", "grant_key": payload["grant_key"], "nonce": payload["grant_nonce"]}])
 		self.assertFalse(da.consume("remote_site:create_document", args, "RUN-1"))
 
 	def test_cleared_grant_no_longer_applies(self):
-		da.set_grants("RUN-1", [{"tool": "send_campaign", "grant_key": self._park(None)["grant_key"]}])
+		da.set_grants("RUN-1", [self._grant(self._park(None))])
 		da.clear_grants()
 		self.assertEqual(self._park("RUN-1")["state"], "pending")
 
 	def test_clean_grants_validates(self):
 		self.assertEqual(da.clean_grants(None), [])
-		self.assertEqual(da.clean_grants('[{"tool":"t","grant_key":"h"}]'), [{"tool": "t", "grant_key": "h"}])
-		for bad in ({"a": 1}, [{"tool": "t"}], [{"tool": 1, "grant_key": "h"}], [{"tool": "t", "grant_key": "h"}] * 11):
+		self.assertEqual(da.clean_grants('[{"tool":"t","grant_key":"h","nonce":"n"}]'), [{"tool": "t", "grant_key": "h", "nonce": "n"}])
+		for bad in ({"a": 1}, [{"tool": "t"}], [{"tool": 1, "grant_key": "h"}], [{"tool": "t", "grant_key": "h"}], [{"tool": "t", "grant_key": "h", "nonce": "n"}] * 11):
 			with self.assertRaises(frappe.ValidationError):
 				da.clean_grants(bad)
 

@@ -92,14 +92,15 @@ describe('AgentTryPanel', () => {
     expect(toolCallPending({ status: 'Completed', tool_result: '{"type":"confirmation_request","state":"executed"}' })).toBe(false);
   });
   it('exposes the approve-once grant only for a parked call with a grant_key', () => {
-    const parked = { tool: 'fin_confirm_todo', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"abc"}' };
-    expect(approvalGrant(parked)).toEqual({ tool: 'fin_confirm_todo', grant_key: 'abc' });
+    const parked = { tool: 'fin_confirm_todo', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"abc","grant_nonce":"n1"}' };
+    expect(approvalGrant(parked)).toEqual({ tool: 'fin_confirm_todo', grant_key: 'abc', nonce: 'n1' });
     expect(approvalGrant({ tool: 't', tool_result: '{"type":"confirmation_request","state":"pending"}' })).toBeNull();
     expect(approvalGrant({ tool: 't', tool_result: { success: true, grant_key: 'x' } })).toBeNull();
+    expect(approvalGrant({ tool: 't', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"abc"}' })).toBeNull();
   });
   it('sends the parked tool name verbatim for remote write grants', () => {
-    const parked = { tool: 'create_document', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"k","grant_tool":"remote_site:create_document"}' };
-    expect(approvalGrant(parked)).toEqual({ tool: 'remote_site:create_document', grant_key: 'k' });
+    const parked = { tool: 'create_document', status: 'Pending', tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"k","grant_nonce":"n2","grant_tool":"remote_site:create_document"}' };
+    expect(approvalGrant(parked)).toEqual({ tool: 'remote_site:create_document', grant_key: 'k', nonce: 'n2' });
   });
   it('does not flag a successful tool call', () => {
     expect(toolCallFailed({ status: 'Completed', tool_result: { success: true } })).toBe(false);
@@ -109,7 +110,7 @@ describe('AgentTryPanel', () => {
 describe('AgentTryPanel inline approval', () => {
   const parked = {
     tool: 'fin_confirm_todo', status: 'Pending', tool_args: '{"title":"x"}',
-    tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"h1","summary":{"title":"Create ToDo x"}}',
+    tool_result: '{"type":"confirmation_request","state":"pending","grant_key":"h1","grant_nonce":"n3","summary":{"title":"Create ToDo x"}}',
   };
   it('approve re-runs the same prompt with the grant; deny runs nothing', async () => {
     run.mockReset();
@@ -120,7 +121,7 @@ describe('AgentTryPanel inline approval', () => {
     expect(await screen.findByTestId('draft-approval')).toHaveTextContent('Create ToDo x');
     await userEvent.click(screen.getByRole('button', { name: 'Approve and run' }));
     expect(await screen.findByText('Created')).toBeInTheDocument();
-    expect(run).toHaveBeenLastCalledWith('A', 'Make it', {}, [{ tool: 'fin_confirm_todo', grant_key: 'h1' }]);
+    expect(run).toHaveBeenLastCalledWith('A', 'Make it', {}, [{ tool: 'fin_confirm_todo', grant_key: 'h1', nonce: 'n3' }]);
     expect(run).toHaveBeenCalledTimes(2);
   });
   it('deny does not call the API again', async () => {
