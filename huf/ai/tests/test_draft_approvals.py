@@ -47,11 +47,26 @@ class TestDraftApprovals(IntegrationTestCase):
 	def _park(self, run_id="RUN-1"):
 		return json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), run_id, True))
 
+	def _draft_park(self):
+		"""A Try-panel draft test: only these cards carry a grant (a real pending row never does)."""
+		real = frappe.db.get_value
+
+		def get_value(*a, **k):
+			return "draft_test" if (a[:1] or (k.get("doctype"),))[0] == "Agent Run" else real(*a, **k)
+
+		with patch.object(frappe.db, "get_value", side_effect=get_value):
+			return json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "DRAFT-RUN", True))
+
+	def test_real_pending_row_carries_no_grant(self):
+		card = self._park(None)
+		self.assertNotIn("grant_nonce", card)
+		self.assertNotIn("grant_key", card)
+
 	def _grant(self, card, tool="send_campaign"):
 		return {"tool": tool, "grant_key": card["grant_key"], "nonce": card["grant_nonce"]}
 
 	def test_replayed_grant_in_a_new_request_is_refused(self):
-		grant = self._grant(self._park(None))
+		grant = self._grant(self._draft_park())
 		da.set_grants("RUN-1", [grant])
 		self.assertIsNone(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-1", True))
 		da.clear_grants()
@@ -59,7 +74,7 @@ class TestDraftApprovals(IntegrationTestCase):
 		self.assertEqual(json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-2", True))["state"], "pending")
 
 	def test_grant_without_or_with_forged_nonce_is_refused(self):
-		card = self._park(None)
+		card = self._draft_park()
 		for nonce in (None, "", "forged"):
 			da.set_grants("RUN-1", [{"tool": "send_campaign", "grant_key": card["grant_key"], "nonce": nonce}])
 			self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
@@ -67,13 +82,13 @@ class TestDraftApprovals(IntegrationTestCase):
 		self.assertTrue(da.consume("send_campaign", ARGS, "RUN-1"))
 
 	def test_nonce_of_another_user_is_refused(self):
-		grant = self._grant(self._park(None))
+		grant = self._grant(self._draft_park())
 		with patch("huf.ai.draft_approvals.frappe.session", frappe._dict(user="other@example.com")):
 			da.set_grants("RUN-1", [grant])
 			self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
 
 	def test_expired_nonce_is_refused(self):
-		grant = self._grant(self._park(None))
+		grant = self._grant(self._draft_park())
 		self.cache.data.clear()  # TTL elapsed
 		da.set_grants("RUN-1", [grant])
 		self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
@@ -85,7 +100,7 @@ class TestDraftApprovals(IntegrationTestCase):
 		self.assertFalse(da.consume("send_campaign", ARGS, "RUN-1"))
 
 	def test_parked_payload_carries_grant_key_without_run_ids(self):
-		req = self._park(None)
+		req = self._draft_park()
 		self.assertEqual(req["grant_key"], da.grant_key("send_campaign", ARGS))
 
 	def test_grant_key_ignores_run_scoped_args(self):
@@ -96,14 +111,14 @@ class TestDraftApprovals(IntegrationTestCase):
 		self.assertNotEqual(a, da.grant_key("send_other", ARGS))
 
 	def test_grant_lets_matching_call_run_once_only(self):
-		grant = self._grant(self._park(None))
+		grant = self._grant(self._draft_park())
 		da.set_grants("RUN-1", [grant])
 		self.assertIsNone(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-1", True))
 		again = json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-1", True))
 		self.assertEqual(again["type"], "confirmation_request")
 
 	def test_grant_is_bound_to_tool_args_and_run(self):
-		grant = self._grant(self._park(None))
+		grant = self._grant(self._draft_park())
 		da.set_grants("RUN-1", [grant])
 		other_run = json.loads(tool_policy.check_tool_call("send_campaign", dict(ARGS), "RUN-2", True))
 		self.assertEqual(other_run["state"], "pending")
@@ -117,7 +132,7 @@ class TestDraftApprovals(IntegrationTestCase):
 
 		args = {"doctype": "ToDo", "values": {"description": "x"}}
 		doc = SimpleNamespace(
-			state="pending", raw_args=json.dumps(args), tool="remote_site:create_document", name="C1",
+			state="pending", raw_args=json.dumps(args), tool="remote_site:create_document", name="draft-C1",
 			summary="{}", expires_at=None, conversation=None, error=None, reason=None,
 			get=lambda k, d=None: None,
 		)
@@ -131,7 +146,7 @@ class TestDraftApprovals(IntegrationTestCase):
 		self.assertFalse(da.consume("remote_site:create_document", args, "RUN-1"))
 
 	def test_cleared_grant_no_longer_applies(self):
-		da.set_grants("RUN-1", [self._grant(self._park(None))])
+		da.set_grants("RUN-1", [self._grant(self._draft_park())])
 		da.clear_grants()
 		self.assertEqual(self._park("RUN-1")["state"], "pending")
 
@@ -149,7 +164,7 @@ class TestDraftApprovals(IntegrationTestCase):
 		run = frappe.get_doc({"doctype": "Agent Run", "agent": agent[0], "status": "Started", "prompt": "x", "run_kind": "draft_test"}).insert()
 		try:
 			name = process_tool_call(run.name, None, name="send_campaign", args="{}", tool_call_id="c1")
-			parked = tc._serialize(frappe._dict(name="ATC-X", tool="send_campaign", state="pending", summary="{}", expires_at=frappe.utils.now_datetime(), conversation=None, error=None, grant_key="h"))
+			parked = tc._serialize(frappe._dict(name="draft-X", tool="send_campaign", state="pending", summary="{}", expires_at=frappe.utils.now_datetime(), conversation=None, error=None, grant_key="h"))
 			process_tool_call(run.name, None, result=parked, is_output=True, tool_call_id="c1")
 			self.assertEqual(frappe.db.get_value("Agent Tool Call", name, "status"), "Awaiting Approval")
 			name2 = process_tool_call(run.name, None, name="ok_tool", args="{}", tool_call_id="c2")
