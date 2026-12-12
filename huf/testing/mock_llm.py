@@ -399,6 +399,14 @@ async def _mock_completion(**completion_kwargs):
 
 	text = _render_text(rnd, user_text)
 	tool_calls = _tool_calls_for(rnd, name, idx, messages, user_text)
+	if tool_calls and not completion_kwargs.get("tools"):
+		# Tools are off for this request (e.g. per-conversation tools toggle): a real
+		# provider cannot call a tool it was not offered, so drop the scripted calls
+		# and answer with the scenario's final text instead.
+		tool_calls = []
+		if not text:
+			final = next((r for r in reversed(scenario.get("rounds") or []) if r.get("text")), None)
+			text = _render_text(final, user_text) if final else ""
 	if stream:
 		return _build_stream(model, messages, text, tool_calls, rnd, scenario)
 	return _build_response(model, messages, text, tool_calls, rnd)
