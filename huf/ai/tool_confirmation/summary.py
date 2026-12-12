@@ -40,7 +40,7 @@ def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | N
 
 		return approval.card(args)
 	if mcp_capability.is_plain_mcp_row(SimpleNamespace(tool=tool)):  # gated tool on an ordinary MCP server
-		from huf.ai.mcp_support import tool_approval
+		from huf.ai.remote_site import tool_approval
 
 		return tool_approval.card(args)
 	meta = _tool_meta(tool) if meta is None else meta

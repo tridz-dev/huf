@@ -410,7 +410,7 @@ def _create_mcp_function_tool(
                     and _tool_requires_approval(server_name, original_tool_name)
                 ):
                     # Gated tool on an ordinary MCP server inside an agent run: park it as a real approval (RFS-085).
-                    from huf.ai.mcp_support import tool_approval
+                    from huf.ai.remote_site import tool_approval
                     from huf.ai.tools.support.run_context import _frappe_run_context_dict
 
                     return tool_approval.park_call(

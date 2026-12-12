@@ -5130,7 +5130,7 @@ async def _run_agent_stream_impl(
                 )
 
 # Re-exported: hooks.py and tests import these from this module.
-from huf.ai.agent.permission_conditions import (  # noqa: E402
+from huf.ai.agent.integration_parts.permission_conditions import (  # noqa: E402
 	get_context_artifact_permission_conditions,
 	get_conversation_permission_conditions,
 	get_message_permission_conditions,

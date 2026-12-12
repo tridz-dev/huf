@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from huf.ai import mcp_client, tool_confirmation as tc
-from huf.ai.mcp_support import tool_approval as ta
+from huf.ai.remote_site import tool_approval as ta
 from huf.ai.tool_confirmation import RoleDenied
 
 ARGS = {"to": "a@example.com", "body": "hi"}

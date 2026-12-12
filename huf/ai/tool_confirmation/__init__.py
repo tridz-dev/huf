@@ -247,7 +247,7 @@ def _execute(doc, args: dict):
 
 		return approval.execute(doc, args)
 	if mcp_capability.is_plain_mcp_row(doc):  # re-checked and run through execute_mcp_tool(approved=True)
-		from huf.ai.mcp_support import tool_approval
+		from huf.ai.remote_site import tool_approval
 
 		return tool_approval.execute(doc, args)
 	from huf.ai.tools.invocation import RunContext, invoke_tool_sync
