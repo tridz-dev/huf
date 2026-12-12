@@ -9,7 +9,8 @@
   "status",
   "source_url",
   "source_ref",
-  "error_message"
+  "error_message",
+  "warnings"
  ],
  "fields": [
   {
@@ -42,6 +43,13 @@
    "fieldname": "error_message",
    "fieldtype": "Small Text",
    "label": "Error Message"
+  },
+  {
+   "description": "Notes from the import, such as files that were skipped.",
+   "fieldname": "warnings",
+   "fieldtype": "Small Text",
+   "label": "Warnings",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,

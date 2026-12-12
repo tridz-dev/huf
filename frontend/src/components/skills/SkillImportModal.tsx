@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { GitBranch, Loader2, Upload, Globe } from 'lucide-react';
+import { GitBranch, Loader2, Upload, Globe, Server } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -20,6 +20,8 @@ import {
   getSkillDestinations,
   type SkillDestination,
 } from '@/services/skillApi';
+import { SkillImportMcpTab } from './SkillImportMcpTab';
+import { useMcpSkillImport } from './useMcpSkillImport';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { toast } from 'sonner';
 
@@ -38,6 +40,7 @@ export function SkillImportModal({ open, onOpenChange, onSuccess }: SkillImportM
   const [destinations, setDestinations] = useState<SkillDestination[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const mcp = useMcpSkillImport({ open, loading, setLoading, onSuccess });
 
   useEffect(() => {
     if (open) {
@@ -53,6 +56,7 @@ export function SkillImportModal({ open, onOpenChange, onSuccess }: SkillImportM
     setRef('main');
     setDestinationName('');
     setSelectedFile(null);
+    mcp.reset();
     setActiveTab('git');
   };
 
@@ -130,6 +134,7 @@ export function SkillImportModal({ open, onOpenChange, onSuccess }: SkillImportM
   };
 
   const handleImport = () => {
+    if (activeTab === 'mcp') return mcp.handleImport();
     if (activeTab === 'git') return handleGitImport();
     if (activeTab === 'huf') return handleHufImport();
     return handleCommonImport();
@@ -137,16 +142,16 @@ export function SkillImportModal({ open, onOpenChange, onSuccess }: SkillImportM
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className={activeTab === 'mcp' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}>
         <DialogHeader>
           <DialogTitle>Import skills</DialogTitle>
           <DialogDescription>
-            Import skills from a Git repository or a configured common destination.
+            Import skills from a Git repository, a common destination, a .huf file or an MCP server.
           </DialogDescription>
         </DialogHeader>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="git">
               <GitBranch className="w-4 h-4 mr-2" />
               Git
@@ -158,6 +163,10 @@ export function SkillImportModal({ open, onOpenChange, onSuccess }: SkillImportM
             <TabsTrigger value="huf">
               <Upload className="w-4 h-4 mr-2" />
               Upload .huf
+            </TabsTrigger>
+            <TabsTrigger value="mcp">
+              <Server className="w-4 h-4 mr-2" />
+              MCP server
             </TabsTrigger>
           </TabsList>
 
@@ -241,15 +250,26 @@ export function SkillImportModal({ open, onOpenChange, onSuccess }: SkillImportM
               </p>
             </div>
           </TabsContent>
+
+          <SkillImportMcpTab mcp={mcp} />
         </Tabs>
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>
-            Cancel
+            {activeTab === 'mcp' && mcp.hasImported
+              ? 'Close'
+              : 'Cancel'}
           </Button>
-          <Button onClick={handleImport} disabled={loading}>
+          <Button
+            onClick={handleImport}
+            disabled={loading || (activeTab === 'mcp' && mcp.selectedUris.length === 0)}
+          >
             {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-            Import
+            {activeTab === 'mcp'
+              ? mcp.selectedUris.length > 0
+                ? `Import selected (${mcp.selectedUris.length})`
+                : 'Import selected'
+              : 'Import'}
           </Button>
         </DialogFooter>
       </DialogContent>

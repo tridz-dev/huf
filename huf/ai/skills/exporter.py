@@ -6,7 +6,8 @@ Skill exporter for Huf.
 
 Packages a ``Skill`` document and its linked resources into a portable ``.huf``
 zip archive. The archive contains only ``SKILL.md`` — the canonical format for
-Huf skills. No separate ``manifest.json`` is generated.
+Huf skills. No separate ``manifest.json`` is generated. Supporting files (Skill File rows) are not
+carried yet, and skills imported from an MCP server are refused.
 """
 
 from __future__ import annotations
@@ -155,6 +156,18 @@ def build_huf_archive(skill_name: str) -> bytes:
 		frappe.throw(_("Skill '{0}' does not exist.").format(skill_name), SkillExportError)
 
 	skill_doc = frappe.get_doc(SKILL_DOCTYPE, {"skill_name": skill_name})
+	frappe.has_permission(SKILL_DOCTYPE, "read", doc=skill_doc, throw=True)
+	if skill_doc.get("source_type") == "MCP":
+		# The archive holds only SKILL.md and no origin, so importing it elsewhere would turn remote text
+		# into an Active, unlabelled Local skill. Import it from the server on the other site instead.
+		frappe.throw(
+			_(
+				"Skill '{0}' was imported from an MCP server and cannot be exported as a .huf file: the "
+				"file would drop its supporting files and its MCP label. Import it from the server on "
+				"the other site instead."
+			).format(skill_name),
+			SkillExportError,
+		)
 	skill_md = build_skill_md(skill_doc)
 
 	buffer = io.BytesIO()

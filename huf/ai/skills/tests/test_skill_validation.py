@@ -29,7 +29,10 @@ class TestFrontmatterValidation(IntegrationTestCase):
 		self.assertEqual(warnings, [])
 
 	def test_invalid_names_rejected(self):
-		for bad in ("Upper", "-lead", "trail-", "dou--ble", "sp ace", "a" * 65, "", 5, None):
+		for bad in (
+			"Upper", "-lead", "trail-", "dou--ble", "sp ace", "a" * 65, "", 5, None,
+			"x\n", "my-skill\n", "a\nb",  # a trailing newline is not part of a valid name
+		):  # fmt: skip
 			with self.assertRaises(SkillImportError, msg=repr(bad)):
 				validate_frontmatter(_fm(name=bad))
 

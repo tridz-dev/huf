@@ -4,10 +4,39 @@
 """
 
 import asyncio
+import re
+
+
+_URL_RE = re.compile(r"\w+://\S+")
+# What may stand just before a status code in an error text: ``HTTP 503``, ``HTTP/1.1 503``, ``status: 503``,
+# ``status_code=503``, ``Error code: 503``, ``server error 503``, or an opening quote or bracket as in
+# ``Client error '503 Service Unavailable'``. A bare number ("after 500 ms", "line 404") has none of these.
+_STATUS_MARKER = r"(?:(?:\bhttp(?:/\d(?:\.\d)?)?|\bstatus(?:[_ ]?code)?|\bcode|\berror)[\s:=]*|[\"'(\[])"
+
+
+def _text_has_status(text: str, code: str) -> bool:
+    """True when ``text`` names ``code`` as an HTTP status, ignoring URLs and bare numbers."""
+    text = _URL_RE.sub(" ", text)
+    number = rf"{re.escape(code)}(?!\w|\.\d)"  # "HTTP 503." ends a sentence; "5.03" and "5031" are not 503
+    if re.search(rf"{_STATUS_MARKER}{number}", text, re.IGNORECASE):
+        return True
+    # "429 Too Many Requests" as the start of the message or of a line
+    return bool(re.search(rf"^[ \t]*{number}(?:[ \t]+[A-Z]|[ \t]*[.,;:-]|[ \t]*$)", text, re.MULTILINE))
 
 
 def _has_status_code(exc, code: str) -> bool:
-    if code in str(exc):
+    """True when `exc` (or a sub-exception) carries HTTP status `code`.
+
+    An exception with a numeric ``response.status_code`` is judged by that alone. Otherwise the code
+    must appear in the message as a status (see ``_STATUS_MARKER``) outside any URL, so a port such as
+    ``:50041``, a path such as ``/v500/`` or a number in prose such as ``after 500 ms`` is never read
+    as a 500.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        if str(status) == code:
+            return True
+    elif _text_has_status(str(exc), code):
         return True
     if hasattr(exc, "exceptions"):
         for sub_exc in exc.exceptions:

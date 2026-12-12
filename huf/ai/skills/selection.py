@@ -29,6 +29,8 @@ from typing import Optional
 
 import frappe
 
+from huf.ai.skills.auto_load import is_mcp_origin, mcp_preamble_line
+
 
 SKILL_SELECTION_SURFACE = "Skill Selection"
 
@@ -91,6 +93,9 @@ def _wide_skill_option(skill):
     from huf.ai.decision.types import Option
 
     description = (getattr(skill, "description", None) or "").strip()
+    if description and is_mcp_origin(skill):
+        # Remote text: labelled and quoted exactly like the shortlist option, cut to the budget first.
+        return Option(id=skill.skill_name, description=mcp_preamble_line(skill, _WIDE_DESCRIPTION_CHARS))
     if len(description) > _WIDE_DESCRIPTION_CHARS:
         description = description[:_WIDE_DESCRIPTION_CHARS].rstrip()
     return Option(id=skill.skill_name, description=description)
@@ -100,7 +105,11 @@ def _shortlist_skill_option(skill):
     from huf.ai.decision.types import Option
 
     description = (getattr(skill, "description", None) or "").strip()
-    instructions = (getattr(skill, "instructions", None) or "").strip()
+    if description and is_mcp_origin(skill):
+        # Remote text: hand it to the selector labelled and quoted, like the prompt lines.
+        description = mcp_preamble_line(skill)
+    # MCP-origin instructions are remote text: never preview them to the selector LLM.
+    instructions = "" if is_mcp_origin(skill) else (getattr(skill, "instructions", None) or "").strip()
     preview = instructions[:_SHORTLIST_INSTRUCTIONS_PREVIEW_CHARS]
     body = f"{description}\n{preview}" if description and preview else (description or preview)
     return Option(id=skill.skill_name, description=body)

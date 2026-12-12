@@ -16,8 +16,18 @@ import frappe
 from agents import FunctionTool
 
 from huf.ai.prompts.lineage import latest_row
-from huf.ai.skills.auto_load import format_skill_content, is_injected_up_front
+from huf.ai.skills.auto_load import (
+    INJECTED_FILE_HINT_LIMIT,
+    format_supporting_files_hint,
+    is_injected_up_front,
+    is_mcp_origin,
+    mcp_preamble_line,
+    mcp_preamble_note,
+    skill_file_paths,
+)
 from huf.ai.skills.selection import _DEFAULT_LATENCY_BUDGET_MS, _decide_skill_selection, skill_selection_extra_args  # noqa: F401  (re-exported)
+from huf.ai.skills.skill_files import create_load_skill_tool, handle_load_skill  # noqa: F401  (re-exported)
+from huf.ai.skills.skill_preamble import get_optional_skills_preamble  # noqa: F401  (re-exported)
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES
 
 
@@ -95,10 +105,14 @@ def get_agent_skills(agent_name: str, mode: Optional[str] = None):
 
 
 def get_deferred_skills(agent_name: str):
-    """Return Active skills attached as Optional that are not injected up front."""
+    """Return Active skills attached to the agent that are not injected up front.
+
+    That is Optional skills that stay deferred, plus every MCP-origin skill (also when
+    Mandatory), since those only reach the model through ``load_skill``.
+    """
     return [
         skill
-        for skill, row in get_agent_skill_entries(agent_name, "Optional")
+        for skill, row in get_agent_skill_entries(agent_name)
         if not is_injected_up_front(skill, row)
     ]
 
@@ -303,8 +317,15 @@ def get_skill_instructions(agent_name: str) -> str:
         if not is_injected_up_front(skill, row):
             continue
         instructions = getattr(skill, "instructions", None)
-        if instructions and instructions.strip():
-            parts.append(instructions.strip())
+        text = instructions.strip() if instructions and instructions.strip() else ""
+        # The files stay out of the prompt; tell the model they exist and how to read them.
+        hint = format_supporting_files_hint(
+            skill_file_paths(skill), skill_name=skill.skill_name, limit=INJECTED_FILE_HINT_LIMIT
+        )
+        if hint:
+            text = f"{text}\n\n{hint}" if text else hint
+        if text:
+            parts.append(text)
 
     if not parts:
         return ""
@@ -353,69 +374,6 @@ def _skill_prompts(skill) -> list[dict[str, str]]:
     return prompts
 
 
-def get_optional_skills_preamble(agent_name: str) -> str:
-    """Return a system prompt section listing optional skills."""
-    optional_skills = []
-    has_deferred = False
-
-    for skill, row in get_agent_skill_entries(agent_name, mode="Optional"):
-        description = getattr(skill, "description", None) or ""
-        line = f"- {skill.skill_name}: {description}".strip()
-        if not is_injected_up_front(skill, row):
-            has_deferred = True
-            line += " (not loaded yet)"
-        optional_skills.append(line)
-
-    if not optional_skills:
-        return ""
-
-    preamble = (
-        "\n\nOptional skills available. "
-        "Only use an optional skill when the user's request clearly matches its description:\n"
-        + "\n".join(optional_skills)
-    )
-    if has_deferred:
-        preamble += (
-            "\nSkills marked (not loaded yet) are not in your instructions. "
-            "Call load_skill with the skill name to read one before using it."
-        )
-    return preamble
-
-
-def handle_load_skill(agent_name: str, skill_name: str = "", **kwargs) -> str:
-    """Handler for the runtime load_skill tool."""
-    wanted = (skill_name or "").strip()
-    for skill in get_agent_skills(agent_name):
-        if wanted in (skill.skill_name, skill.name):
-            bodies = [p["body"] for p in _skill_prompts(skill)]
-            return format_skill_content(skill, bodies)
-    return f"Skill '{wanted}' is not attached to this agent. Use list_skills to see available skills."
-
-
-def create_load_skill_tool(agent_name: str) -> FunctionTool | None:
-    """Build a runtime load_skill tool when the agent has skills not injected up front."""
-    if not get_deferred_skills(agent_name):
-        return None
-
-    # Lazy import to avoid circular dependency.
-    from huf.ai.sdk_tools import create_function_tool
-
-    return create_function_tool(
-        name="load_skill",
-        description=(
-            "Load the instructions of an optional skill that is not already "
-            "in your instructions, by skill name."
-        ),
-        tool_name="huf.ai.skills.loader.handle_load_skill",
-        parameters={
-            "type": "object",
-            "properties": {"skill_name": {"type": "string", "description": "Name of the skill to load."}},
-            "required": ["skill_name"],
-        },
-        extra_args={"agent_name": agent_name},
-    )
-
-
 def handle_list_skills(
     agent_name: str,
     skill_selection_ids: Optional[list[str]] = None,
@@ -439,7 +397,12 @@ def handle_list_skills(
         # falls back to the full list rather than reporting "no skills" (escape hatch).
 
     skills = []
+    has_mcp = False
     for skill in selected:
+        if is_mcp_origin(skill):
+            skills.append(mcp_preamble_line(skill))
+            has_mcp = True
+            continue
         description = getattr(skill, "description", None) or ""
         skills.append(f"- {skill.skill_name}: {description}".strip())
 
@@ -447,6 +410,8 @@ def handle_list_skills(
         return "No skills are attached to this agent."
 
     output = "Skills available to this agent:\n" + "\n".join(skills)
+    if has_mcp:
+        output += "\n\n" + mcp_preamble_note()
     if skill_selection_hint:
         output += "\n\n" + skill_selection_hint
     return output

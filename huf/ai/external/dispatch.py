@@ -8,7 +8,8 @@ principal resolution (``X-Huf-Api-Key`` or ``X-Huf-Authorization: Bearer <oauth 
 the per-key rate limit and the user switch. Browser-session requests are refused: an MCP
 client is always a credential, which is also what the capability client list matches.
 
-Methods: ``initialize``, ``ping``, ``tools/list``, ``tools/call`` and notifications (no reply).
+Methods: ``initialize``, ``ping``, ``tools/list``, ``tools/call`` and notifications (no reply), plus the
+SEP-2640 skills methods in ``skill_methods`` when ``huf_mcp_publish_skills`` is on.
 The tool registry is ``TOOLS`` below. It deliberately has no tool that decides an approval.
 """
 
@@ -18,12 +19,13 @@ import json
 
 import frappe
 
-from huf.ai.external import audit
+from huf.ai.external import audit, skill_methods
 from huf.ai.external.capabilities import CapabilityError, discover
 from huf.ai.external.invoke import invoke
 from huf.ai.external.limits import count_call
+from huf.ai.skills.publishing.catalog import skills_enabled
 
-PROTOCOL_VERSION = "2025-06-18"
+PROTOCOL_VERSION = skill_methods.DEFAULT_VERSION
 SERVER_INFO = {"name": "huf", "version": "1"}
 MAX_REQUEST_BYTES = 256 * 1024
 
@@ -155,14 +157,17 @@ def handle_message(context, message) -> dict | None:
 	if not isinstance(params, dict):
 		return _error(rpc_id, INVALID_PARAMS, "params must be an object.")
 	if method == "initialize":
+		tools_on = bool(frappe.conf.get("huf_mcp_published_capabilities"))
 		return _result(
 			rpc_id,
 			{
-				"protocolVersion": PROTOCOL_VERSION,
-				"capabilities": {"tools": {"listChanged": False}},
+				"protocolVersion": skill_methods.negotiate_version(params.get("protocolVersion")),
+				"capabilities": skill_methods.capabilities(tools_on or not skills_enabled()),
 				"serverInfo": SERVER_INFO,
 			},
 		)
+	if method in skill_methods.METHODS:
+		return skill_methods.reply(context, rpc_id, method, params)
 	if method == "ping":
 		return _result(rpc_id, {})
 	if method == "tools/list":
@@ -191,23 +196,37 @@ def _read_body():
 	return form, None
 
 
+def _audit_skill_refusal(context, method, reason: str) -> None:
+	"""A skills or resources request refused before dispatch (no session, no ``mcp:read``)."""
+	if isinstance(method, str) and method in skill_methods.METHODS:
+		audit.emit("deny", context, method=method, code=UNAUTHORIZED, reason=reason)
+
+
 def handle_mcp_request(context) -> dict:
 	"""v1 route handler for ``POST /mcp`` (raw JSON-RPC response, no v1 envelope)."""
 	from werkzeug.wrappers import Response
 
 	mode = getattr(context.auth_mode, "value", context.auth_mode)
 	message, error = _read_body()
+	method = message.get("method") if isinstance(message, dict) else None
 	if error is None and mode not in ("api_key", "oauth"):
 		error = _error(
 			None,
 			UNAUTHORIZED,
 			"Use an API key (X-Huf-Api-Key) or OAuth token; browser sessions are not accepted.",
 		)
+		_audit_skill_refusal(context, method, "session_refused")
 	scopes = context.credential_scopes
 	if error is None and scopes is not None and "mcp:read" not in scopes:
 		error = _error(None, UNAUTHORIZED, "This credential lacks the 'mcp:read' scope.")
-	if error is None and not frappe.conf.get("huf_mcp_published_capabilities"):
+		_audit_skill_refusal(context, method, "scope_missing")
+	tools_on = frappe.conf.get("huf_mcp_published_capabilities")
+	if error is None and not (tools_on or skills_enabled()):
 		error = _error(None, METHOD_NOT_FOUND, "Published capabilities are not enabled on this site.")
+	if error is None and not tools_on and method in ("tools/list", "tools/call"):
+		error = _error(
+			message.get("id"), METHOD_NOT_FOUND, "Published capabilities are not enabled on this site."
+		)
 	if error is not None:
 		return error
 	if isinstance(message, list):

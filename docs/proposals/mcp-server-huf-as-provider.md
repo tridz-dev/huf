@@ -1,6 +1,6 @@
 # MCP Server: Huf as a Tool Provider
 
-Status: proposal, no code written yet.
+Status: proposal. The MCP dispatch is implemented in `huf/ai/external/dispatch.py` (served at `POST /huf/api/v1/mcp`); the rest is still design.
 
 ## What
 
@@ -91,8 +91,8 @@ Existing Huf source files referenced below (read directly, not yet modified):
 ## Phased plan
 
 This is the working plan a human executes
-from directly. No code has been written yet; everything below is design plus file:line
-citations against code read live.
+from directly. The MCP dispatch is implemented in `huf/ai/external/dispatch.py`; everything
+else below is design plus file:line citations against code read live.
 
 ## 1. Problem statement, and why this is the cheapest piece on the table
 

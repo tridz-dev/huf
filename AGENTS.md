@@ -119,3 +119,16 @@ When a change alters observable behavior (a DocType field, a whitelisted method,
 default), update the relevant `docs/architecture/*.md` page in the same change — don't let docs
 drift further behind code. Temporary status (incomplete features, TODOs) belongs in
 [`docs/plans/`](docs/plans/known-issues.md), not here.
+
+## Frontend component discipline
+
+To prevent god-component sprawl:
+
+1. Page and view components must not exceed 400 lines or 10 `useState` hooks. Split the
+   component or extract custom domain hooks before adding features to one that exceeds these
+   limits.
+2. Do not add new hand-wired fields to `frontend/src/pages/AgentFormPage.tsx`; agent form
+   fields belong in per-tab schema configurations once the schema-driven refactor lands.
+3. Reject PR diffs that grow a component beyond 400 lines without a documented extraction plan.
+4. See [`docs/architecture/god-component-inventory.md`](docs/architecture/god-component-inventory.md)
+   for the verified list of over-limit components and recommended splits.
