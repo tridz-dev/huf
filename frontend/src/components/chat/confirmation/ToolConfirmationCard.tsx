@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
 	Confirmation,
@@ -50,12 +50,18 @@ export interface ToolConfirmationCardProps {
 
 export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now = Date.now }: ToolConfirmationCardProps) {
 	const [busy, setBusy] = useState(false);
+	const wrapRef = useRef<HTMLDivElement>(null);
 	const [tick, setTick] = useState(() => now());
 	const expiry = parseExpiresAt(confirmation.expires_at);
 	const isPending = confirmation.state === 'pending';
 	const locallyExpired = isPending && expiry !== null && tick >= expiry;
 	const state = locallyExpired ? 'expired' : confirmation.state;
 	const actionable = state === 'pending' && !busy;
+
+	// A card that needs a decision must not sit below the assistant prose: bring it into view when it appears.
+	useEffect(() => {
+		if (confirmation.state === 'pending') wrapRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+	}, [confirmation.id, confirmation.state]);
 
 	useEffect(() => {
 		if (!isPending || expiry === null) return;
@@ -91,6 +97,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 	};
 
 	return (
+		<div ref={wrapRef} className="w-full max-w-chat-measure">
 		<Confirmation
 			data-testid="tool-confirmation-card"
 			data-state={state}
@@ -128,5 +135,6 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 			<ConfirmationAccepted><span className="sr-only">Approved</span></ConfirmationAccepted>
 			<ConfirmationRejected><span className="sr-only">Not approved</span></ConfirmationRejected>
 		</Confirmation>
+		</div>
 	);
 }
