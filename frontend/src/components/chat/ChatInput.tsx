@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardR
 import { toast } from "sonner";
 import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import {
   sendMessage,
   streamingAvailable,
@@ -1449,18 +1450,34 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             )}
                             {!showVoice && !message.trim() && !hasPending && (
                                 // Voice is the agent's switch (Voice calls): keep the control visible but off, and say how to turn it on.
-                                <span title={VOICE_OFF_HINT} className="inline-flex shrink-0">
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled
-                                        aria-label="Voice input is off for this agent"
-                                        className="bg-transparent text-steel hover:bg-transparent"
-                                    >
-                                        <Mic className="size-[17px]" />
-                                    </Button>
-                                </span>
+                                // The disabled button cannot take focus, so the focusable wrapper carries the Tooltip (keyboard + touch).
+                                <TooltipProvider delayDuration={150}>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span
+                                            tabIndex={0}
+                                            role="button"
+                                            aria-disabled="true"
+                                            aria-label="Voice input is off for this agent"
+                                            data-testid="voice-off-hint-trigger"
+                                            className="inline-flex shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        >
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled
+                                                tabIndex={-1}
+                                                aria-hidden="true"
+                                                className="bg-transparent text-steel hover:bg-transparent"
+                                            >
+                                                <Mic className="size-[17px]" />
+                                            </Button>
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{VOICE_OFF_HINT}</TooltipContent>
+                                </Tooltip>
+                                </TooltipProvider>
                             )}
                             {showVoice && (voiceOnly || !message.trim()) && !hasPending && voiceCall.status === 'idle' && (
                                 <Button
