@@ -276,7 +276,14 @@ class TestGvisorForUntrusted(MicroVMBase):
 
 		def probe(rc, out, runtime="runsc"):
 			fake = SimpleNamespace(_remote_oneshot=lambda transport, cmd, timeout=5: (rc, out))
-			with mock.patch.dict("sys.modules", {"huf.ai.tools.ssh_execution": fake}):
+			# `from huf.ai.tools import ssh_execution` prefers the package attribute (set once the real
+			# module was imported by an earlier test) over sys.modules, so patch both.
+			import huf.ai.tools as tools_pkg
+
+			with (
+				mock.patch.dict("sys.modules", {"huf.ai.tools.ssh_execution": fake}),
+				mock.patch.object(tools_pkg, "ssh_execution", fake, create=True),
+			):
 				provider._require_remote_runtime(object(), runtime)
 
 		probe(0, json.dumps({"runc": {}, "runsc": {}}))
