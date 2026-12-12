@@ -44,11 +44,8 @@ test.describe('chat harness smoke', () => {
   });
 });
 
-// KNOWN BROKEN (baseline): the server returns 403 "Not Permitted" for every /huf/* URL for the
-// chat-only user (seed role Huf Chat Only), including /huf/ui/chat. test.fail() flips to a
-// failure when this is fixed, so the expectation gets updated.
+// Fixed: the chat-only user (role Huf Chat Only) can open the chat-only mount.
 test('chat-only user can open /huf/ui/chat', async ({ page }) => {
-  test.fail();
   await login(page, CHAT_USER);
   await gotoApp(page, '/ui/chat/e2e-conv-chat-user');
   await expect(page).toHaveURL(/\/huf\/ui\/chat/);
