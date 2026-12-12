@@ -171,7 +171,6 @@ def test_resume_after_approval_completes_run(monkeypatch):
 	assert out.status == rt.ProcedureOutcome.SUCCESS and w.run.status == "Completed"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R4#3: resume re-executes completed nodes and appends duplicate step rows")
 def test_resume_skips_already_completed_steps(monkeypatch):
 	w = World(monkeypatch, _graph())
 	w.pending = True
@@ -184,7 +183,6 @@ def test_resume_skips_already_completed_steps(monkeypatch):
 
 
 @pytest.mark.parametrize("status", ["Completed", "Cancelled"])
-@pytest.mark.xfail(strict=True, reason="BUG R4#3: re-invoking a terminal run re-executes the whole graph")
 def test_terminal_run_reinvocation_is_a_noop(monkeypatch, status):
 	w = World(monkeypatch, _graph(), status=status)
 	w.go()
