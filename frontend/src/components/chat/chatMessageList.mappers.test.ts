@@ -77,6 +77,38 @@ describe('upsertAgentRunStatusFromSocket', () => {
     expect(next[0].error).toBe('provider exploded');
   });
 
+  it('clears an earlier failure when the run later succeeds (B-09)', () => {
+    const failed = upsertAgentRunStatusFromSocket([pendingRun('AR-1')], {
+      type: 'agent_run_status',
+      agent_run_id: 'AR-1',
+      conversation_id: 'CONV-1',
+      status: 'Failed',
+      error: 'transient',
+    });
+    expect(failed[0].error).toBe('transient');
+    const next = upsertAgentRunStatusFromSocket(failed, {
+      type: 'agent_run_status',
+      agent_run_id: 'AR-1',
+      conversation_id: 'CONV-1',
+      status: 'Success',
+      response: 'recovered',
+    });
+    expect(next[0].runStatus).toBe('Success');
+    expect(next[0].error).toBeUndefined();
+  });
+
+  it('clears an earlier failure when the run is pending again (B-09)', () => {
+    const failed: MessageType[] = [{ ...pendingRun('AR-1'), runStatus: 'Failed', error: 'old' }];
+    const next = upsertAgentRunStatusFromSocket(failed, {
+      type: 'agent_run_status',
+      agent_run_id: 'AR-1',
+      conversation_id: 'CONV-1',
+      status: 'Started',
+    });
+    expect(next[0].runStatus).toBe('Started');
+    expect(next[0].error).toBeUndefined();
+  });
+
   it('does not duplicate an already reconciled message on success', () => {
     const prev: MessageType[] = [
       {

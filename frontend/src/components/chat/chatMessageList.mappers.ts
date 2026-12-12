@@ -248,6 +248,8 @@ export function upsertAgentRunStatusFromSocket(
         ...updated[runIndex],
         runStatus: event.status,
         agentRunId: event.agent_run_id || updated[runIndex].agentRunId,
+        // A run that is (again) pending has not failed: drop an earlier error.
+        error: undefined,
       };
       return updated;
     }
@@ -268,6 +270,8 @@ export function upsertAgentRunStatusFromSocket(
       ...existing,
       runStatus: 'Success',
       agentRunId: event.agent_run_id || existing.agentRunId,
+      // A later success must not leave the earlier failure card showing (B-09).
+      error: undefined,
       versions: existing.versions.map((v, i) =>
         i === 0 ? { ...v, content: event.response ?? v.content } : v
       ),

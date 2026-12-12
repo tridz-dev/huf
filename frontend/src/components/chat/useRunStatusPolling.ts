@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { getAgentRunStatus } from '@/services/chatApi';
-import { applyPolledRunStatus, upsertAgentRunStatusFromSocket } from './chatMessageList.mappers';
+import { applyPolledRunStatus } from './chatMessageList.mappers';
 import type { MessageType } from './types';
 
 export const RUN_STATUS_POLL_GRACE_MS = 8000;
 export const RUN_STATUS_POLL_INTERVAL_MS = 5000;
-export const RUN_STATUS_POLL_TIMEOUT_MS = 10 * 60 * 1000;
-
-const RUN_STATUS_POLL_TIMEOUT_ERROR =
-  'The agent run did not finish within 10 minutes. Please try sending the message again.';
 
 function isPendingRun(message: MessageType): boolean {
   return message.runStatus === 'Queued' || message.runStatus === 'Started';
@@ -22,6 +18,10 @@ function isPendingRun(message: MessageType): boolean {
  * would stay Queued/Started forever, so while pending runs exist we poll
  * `get_agent_run_status` and replay the same mapper transitions the socket
  * handler would apply. Polling stops when no pending runs remain.
+ *
+ * The server is the only source of truth for how a run ended, so there is no
+ * client-side deadline: a long run that is still Started stays pending instead
+ * of being declared Failed after a fixed time (B-09).
  */
 export function useRunStatusPolling(
   messages: MessageType[],
@@ -30,7 +30,6 @@ export function useRunStatusPolling(
 ) {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-  const firstSeenRef = useRef<Map<string, number>>(new Map());
   const inFlightRef = useRef(false);
 
   // Joined key only changes when the set of pending runs changes, so a
@@ -47,20 +46,6 @@ export function useRunStatusPolling(
 
     const runIds = pendingKey.split(',');
 
-    // Track when each run was first seen (for the per-run timeout) and prune
-    // runs that are no longer pending.
-    const now = Date.now();
-    for (const runId of runIds) {
-      if (!firstSeenRef.current.has(runId)) {
-        firstSeenRef.current.set(runId, now);
-      }
-    }
-    for (const runId of firstSeenRef.current.keys()) {
-      if (!runIds.includes(runId)) {
-        firstSeenRef.current.delete(runId);
-      }
-    }
-
     const pollOnce = async () => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
@@ -69,20 +54,6 @@ export function useRunStatusPolling(
           runIds.map(async (runId) => {
             const current = messagesRef.current.find((message) => message.key === runId);
             if (!current || !isPendingRun(current)) return;
-
-            const firstSeen = firstSeenRef.current.get(runId) ?? now;
-            if (Date.now() - firstSeen >= RUN_STATUS_POLL_TIMEOUT_MS) {
-              setMessages((prev) =>
-                upsertAgentRunStatusFromSocket(prev, {
-                  type: 'agent_run_status',
-                  agent_run_id: runId,
-                  conversation_id: conversationId,
-                  status: 'Failed',
-                  error: RUN_STATUS_POLL_TIMEOUT_ERROR,
-                })
-              );
-              return;
-            }
 
             try {
               const result = await getAgentRunStatus(runId);
