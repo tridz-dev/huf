@@ -152,6 +152,7 @@ describe('ModelsPage first-use create and retry', () => {
       {
         model_name: 'duplicate-chat-model',
         provider: 'test-provider',
+        price_source: 'Use provider default',
         modalities: '',
         use_custom_pricing: 0,
         disable_ask_user: 0,
@@ -161,6 +162,7 @@ describe('ModelsPage first-use create and retry', () => {
       {
         model_name: 'corrected-chat-model',
         provider: 'test-provider',
+        price_source: 'Use provider default',
         modalities: '',
         use_custom_pricing: 0,
         disable_ask_user: 0,

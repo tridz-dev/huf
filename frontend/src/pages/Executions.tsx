@@ -257,9 +257,7 @@ function ExecutionsRunsTab() {
       {
         accessorKey: 'cost',
         header: 'Cost',
-        cell: ({ row }) => {
-          return <RunCostCell cost={row.original.cost} totals={row.original} />;
-        },
+        cell: ({ row }) => <RunCostCell run={row.original} />,
       },
       {
         accessorKey: 'cached_tokens',

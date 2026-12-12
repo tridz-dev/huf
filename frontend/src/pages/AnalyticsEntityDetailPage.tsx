@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { withAggregateNote } from '@/lib/cost/costSourceNote';
+import { unpricedNoteProps } from '@/lib/cost/costLabels';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Activity } from 'lucide-react';
 import {
@@ -207,7 +209,12 @@ export default function AnalyticsEntityDetailPage() {
                   info={`${number.format(summary.cached_tokens)} cached of ${number.format(summary.input_tokens)} input`}
                 />
               )}
-              <MetricGauge label="LLM cost" value={`$${summary.total_cost.toFixed(4)}`} info="Aggregated completed runs" />
+              <MetricGauge
+ label="LLM cost"
+ value={`$${summary.total_cost.toFixed(4)}`}
+ info={withAggregateNote('Aggregated completed runs', summary.cost_source)}
+ {...unpricedNoteProps(summary.unpriced_runs)}
+ />
               {summary.average_duration_ms === null ? (
                 <div className="px-[18px] py-4 min-w-0">
                   <EmptyStat label="Average duration" caption="No completed runs in this period." />

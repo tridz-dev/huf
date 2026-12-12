@@ -5,6 +5,7 @@ import itertools
 import unittest
 from unittest.mock import patch
 
+from huf.ai.cost_calculator import CostResult
 from huf.ai.providers.litellm import run_stream
 from huf.ai.run_budget import MAX_TURNS_ERROR
 from huf.ai.tests.test_litellm_public_error_chunks import TestPublicErrorChunks, _tool_chunks
@@ -24,7 +25,10 @@ class TestMaxTurnsStream(unittest.TestCase):
 			chunks[0].choices[0].delta.tool_calls[0].function.arguments = '{"n": %d}' % next(counter)
 			return chunks
 
-		with patch("huf.ai.providers.litellm.effective_max_turns", side_effect=lambda v: min(v or 20, ceiling)):
+		with (
+			patch("huf.ai.providers.litellm.effective_max_turns", side_effect=lambda v: min(v or 20, ceiling)),
+			patch("huf.ai.cost_calculator.calculate_cost_detailed", return_value=CostResult(cost=0.001, source="test")),
+		):
 			chunks = self._run(always_tools)
 		return chunks, calls
 

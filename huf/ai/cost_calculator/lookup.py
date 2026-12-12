@@ -1,39 +1,7 @@
 # Copyright (c) 2025, Tridz Technologies Pvt Ltd
 # For license information, please see license.txt
 
-"""
-HUF Cost Calculator
-===================
-Single source of truth for all LLM cost calculations.
-
-Priority order:
-  1. Custom prices defined on the AI Model DocType (user-configured, highest priority)
-  2. litellm.completion_cost() auto-lookup from LiteLLM's built-in price table
-  3. 0.0 with source="local_no_pricing" for local/self-hosted providers (e.g. Ollama)
-  4. 0.0 with source="unknown" (never silently wrong)
-
-Formula (industry standard — same as Langfuse, Portkey, Anthropic):
-  cost = (input_tokens  / 1_000_000) * input_cost_per_1m_tokens
-       + (output_tokens / 1_000_000) * output_cost_per_1m_tokens
-       + (cached_tokens / 1_000_000) * cached_input_cost_per_1m_tokens              # optional
-       + (cache_creation_tokens / 1_000_000) * cached_input_write_cost_per_1m_tokens  # optional
-
-cached_tokens and cache_creation_tokens are both subsets of input_tokens (not
-additional tokens on top of it), so they are subtracted from input_tokens
-before the regular input rate is applied.
-
-Usage:
-  from huf.ai.cost_calculator import calculate_cost
-
-  cost_usd, source = calculate_cost(
-      model_name="gpt-4o",
-      input_tokens=1000,
-      output_tokens=500,
-      cached_tokens=200,
-      litellm_response=response,   # pass the raw litellm response for auto-fallback
-  )
-  # source is one of: "custom" | "litellm" | "local_no_pricing" | "unknown"
-"""
+"""Per-model price lookups (custom prices, price source, genai-prices) and the pricing cache."""
 
 import frappe
 
@@ -110,9 +78,12 @@ def get_model_pricing(model_name: str) -> dict | None:
     pricing = {
         "input_cost_per_1m_tokens": float(input_price),
         "output_cost_per_1m_tokens": float(output_price),
+        # Cache-READ rate. Frappe Float fields store an empty value as 0, so
+        # 0 cannot mean "free" (it would silently bill cache hits at $0 for
+        # anyone who only filled input/output). 0/blank => bill at input rate.
         "cached_input_cost_per_1m_tokens": (
             float(model_doc["cached_input_cost_per_1m_tokens"])
-            if model_doc.get("cached_input_cost_per_1m_tokens") is not None
+            if model_doc.get("cached_input_cost_per_1m_tokens")
             else None
         ),
         # Cache-CREATION (write) rate. Treated as "configured" only when
@@ -131,6 +102,106 @@ def get_model_pricing(model_name: str) -> dict | None:
         frappe.logger("huf").debug(f"Model pricing cache operation failed: {exc!s}")
 
     return pricing
+
+
+def get_model_price_meta(model_name: str) -> dict:
+	"""Price source choice plus provider/brand for an AI Model (Redis-cached like get_model_pricing).
+
+	``price_source`` is the effective choice from the global -> provider -> model hierarchy:
+	"Automatic", "LiteLLM", "genai-prices", "models.dev" or "Custom" (a model with the legacy
+	``use_custom_pricing`` flag is always Custom). ``price_source_level`` says where it was set
+	(model | provider | global); ``price_source_provider`` is the provider name.
+	"""
+	default = {
+		"price_source": "Automatic",
+		"provider": None,
+		"brand": None,
+		"price_source_level": "global",
+		"price_source_provider": None,
+	}
+	if not model_name:
+		return default
+	cache_key = f"huf_model_price_meta:{model_name}"
+	try:
+		cached = frappe.cache().get_value(cache_key)
+		if cached:
+			return cached
+	except Exception as exc:  # best-effort pricing cache operation
+		frappe.logger("huf").debug(f"Model price meta cache operation failed: {exc!s}")
+	meta = dict(default)
+	try:
+		from huf.ai.cost_calculator.price_source import resolve_price_source
+
+		row = frappe.db.get_value(
+			"AI Model", model_name, ["price_source", "use_custom_pricing", "provider"], as_dict=True
+		)
+		if row:
+			info = resolve_price_source(model_name, model_row=row)
+			meta["provider"] = row.get("provider")
+			meta["price_source"] = info["effective"]
+			meta["price_source_level"] = info["level"]
+			meta["price_source_provider"] = info["provider"]
+			meta["model_setting"] = info["model_setting"]
+			meta["provider_setting"] = info["provider_setting"]
+			meta["global_setting"] = info["global_setting"]
+			if meta["provider"]:
+				meta["brand"] = frappe.db.get_value("AI Provider", meta["provider"], "provider_brand")
+	except Exception:
+		return default
+	try:
+		frappe.cache().set_value(cache_key, meta, expires_in_sec=_PRICING_CACHE_TTL)
+	except Exception:
+		pass
+	return meta
+
+
+def get_price_source(model_name: str) -> str:
+    return get_model_price_meta(model_name)["price_source"]
+
+
+def price_list_order(price_source: str, genai_fresh: bool, modelsdev_fresh: bool = False) -> list[str]:
+    """Price lists to try after custom pricing, in order, for a Price Source choice.
+
+    Shared by the run (calculate_cost_detailed) and the panel (get_effective_pricing)
+    so they always agree. "Custom" only reaches here when the model has no usable
+    custom rates, and then behaves like Automatic.
+    """
+    if price_source == "genai-prices":
+        return ["genai_prices"]
+    if price_source == "LiteLLM":
+        return ["litellm"]
+    if price_source == "models.dev":
+        return ["models_dev"]
+    # Automatic: models.dev is the last resort when genai-prices and LiteLLM both miss.
+    return (["genai_prices"] if genai_fresh else []) + ["litellm"] + (["models_dev"] if modelsdev_fresh else [])
+
+
+def _genai_pricing(model_name: str, litellm_model, resp_model, model_meta: dict, input_tokens=None):
+    """``(pricing dict, found)`` from the genai-prices list, or None when unknown.
+
+    ``found`` is price_sync.get_genai_entry's result; its rates reflect a tier
+    only when ``input_tokens`` is given and above a stored tier start.
+    """
+    from huf.ai import price_sync
+
+    names = [n for n in (litellm_model, resp_model) if n]
+    found = price_sync.get_genai_entry(
+        model_name,
+        model_meta.get("provider"),
+        model_meta.get("brand"),
+        extra_names=names,
+        input_tokens=input_tokens,
+    )
+    if not found:
+        return None
+    rates = found["rates"]
+    pricing = {
+        "input_cost_per_1m_tokens": rates["input"],
+        "output_cost_per_1m_tokens": rates["output"],
+        "cached_input_cost_per_1m_tokens": rates["cache_read"],
+        "cached_input_write_cost_per_1m_tokens": rates["cache_write"],
+    }
+    return pricing, found
 
 
 def _calculate_from_custom_pricing(
@@ -176,9 +247,8 @@ def _calculate_from_custom_pricing(
     # normalises it, and this check keeps the invariant even for a caller that
     # builds a pricing dict without going through it. Unconfigured cache-write
     # tokens stay in the base-rate pool rather than being billed as free.
-    # (The cache-READ rate deliberately keeps its existing `is not None` check:
-    # 0 has always meant a genuinely free read there, and changing it would
-    # alter costs already being reported.)
+    # (A 0 cache-READ rate passed in here is honoured as free; get_model_pricing
+    # already maps a stored 0/blank AI Model value to None, i.e. input rate.)
     if cache_write_price and cache_creation_tokens > 0:
         # Cache-creation (write) tokens are likewise a subset of input tokens.
         # Same treatment: bill separately at the write rate, remove from the
@@ -197,107 +267,6 @@ def _calculate_from_custom_pricing(
     return round(cost, 10)
 
 
-def _is_local_model(model_name: str, litellm_response=None) -> bool:
-    """
-    Return True when the model is served by a local/self-hosted provider.
-
-    Detection order:
-      1. Model prefix on the model name (or on the litellm response's model):
-         ``ollama`` / ``ollama_chat``.
-      2. Provider lookup: the linked AI Provider doc has ``is_local_llm`` set.
-    """
-    candidates = [model_name or ""]
-    if litellm_response is not None:
-        if isinstance(litellm_response, dict):
-            resp_model = litellm_response.get("model")
-        else:
-            resp_model = getattr(litellm_response, "model", None)
-        if resp_model:
-            candidates.append(resp_model)
-
-    for candidate in candidates:
-        if "/" in candidate and candidate.split("/", 1)[0].lower() in ("ollama", "ollama_chat"):
-            return True
-
-    try:
-        provider = frappe.db.get_value("AI Model", model_name, "provider")
-        if provider and frappe.db.get_value("AI Provider", provider, "is_local_llm"):
-            return True
-    except Exception:
-        pass
-
-    return False
-
-
-def calculate_cost(
-    model_name: str,
-    input_tokens: int,
-    output_tokens: int,
-    cached_tokens: int = 0,
-    litellm_response=None,
-    *,
-    cache_creation_tokens: int = 0,
-) -> tuple[float, str]:
-    """
-    Calculate the cost of an LLM call and return ``(cost_usd, source)``.
-
-    source values:
-      "custom"          — HUF custom pricing from AI Model DocType
-      "litellm"         — LiteLLM built-in price table
-      "local_no_pricing"— local/self-hosted provider with no pricing; cost is 0.0
-      "unknown"         — neither source has pricing; cost is 0.0
-
-    Args:
-        model_name:            The model name (AI Model docname, e.g. "gpt-4o")
-        input_tokens:          Number of prompt/input tokens
-        output_tokens:         Number of completion/output tokens
-        cached_tokens:         Number of cached tokens (prompt cache reads), default 0
-        litellm_response:      Raw litellm completion response object for fallback
-        cache_creation_tokens: Number of cache-creation tokens (prompt cache writes),
-                                default 0. Only consulted by the custom-pricing branch —
-                                the LiteLLM branch derives it from ``litellm_response``
-                                itself. Keyword-only so existing callers are unaffected.
-    """
-    # ── Priority 1: HUF custom pricing ──────────────────────────────────────
-    try:
-        pricing = get_model_pricing(model_name)
-        if pricing is not None:
-            cost = _calculate_from_custom_pricing(
-                pricing,
-                input_tokens=int(input_tokens or 0),
-                output_tokens=int(output_tokens or 0),
-                cached_tokens=int(cached_tokens or 0),
-                cache_creation_tokens=int(cache_creation_tokens or 0),
-            )
-            return cost, "custom"
-    except Exception as e:
-        frappe.log_error(
-            title="Cost Calculator",
-            message=f"HUF custom cost calculation failed for '{model_name}': {str(e)}",
-        )
-
-    # ── Priority 2: LiteLLM auto-lookup ─────────────────────────────────────
-    if litellm_response is not None:
-        try:
-            from litellm import completion_cost
-
-            litellm_cost = completion_cost(completion_response=litellm_response)
-            if litellm_cost and float(litellm_cost) > 0:
-                return float(litellm_cost), "litellm"
-        except Exception as e:
-            frappe.log_error(
-                title="Cost Calculator Priority 2",
-                message=f"LiteLLM auto-lookup failed for '{model_name}': {str(e)}",
-            )
-
-    # ── Priority 3: Local provider without pricing ───────────────────────────
-    if _is_local_model(model_name, litellm_response):
-        return 0.0, "local_no_pricing"
-
-    # ── Priority 4: Unknown ──────────────────────────────────────────────────
-    return 0.0, "unknown"
-
-
 def invalidate_model_pricing_cache(model_name: str):
     """
     Invalidate the Redis pricing cache for a specific model.
@@ -307,5 +276,34 @@ def invalidate_model_pricing_cache(model_name: str):
         return
     try:
         frappe.cache().delete_key(f"huf_model_pricing:{model_name}")
+        frappe.cache().delete_key(f"huf_model_price_meta:{model_name}")
     except Exception as exc:  # best-effort pricing cache operation
         frappe.logger("huf").debug(f"Model pricing cache operation failed: {exc!s}")
+
+
+def clear_price_caches() -> None:
+	"""Delete every cached price lookup (model meta, custom pricing and provider discounts)."""
+	try:
+		cache = frappe.cache()
+		cache.delete_keys("huf_model_price_meta:")
+		cache.delete_keys("huf_model_pricing:")
+		cache.delete_keys("huf_provider_discount:")
+	except Exception as exc:  # best-effort pricing cache operation
+		frappe.logger("huf").debug(f"Price cache clear failed: {exc!s}")
+	try:
+		# Per-request cached single value (the global default price source).
+		frappe.db.value_cache.pop("Agent Settings", None)
+	except Exception:
+		pass
+
+
+def invalidate_price_caches_after_commit() -> None:
+	"""Clear price caches once the current transaction commits.
+
+	Clearing before the commit would let a concurrent run repopulate the cache from the
+	old committed values. Outside a transaction hook (no ``after_commit``) it clears now.
+	"""
+	try:
+		frappe.db.after_commit.add(clear_price_caches)
+	except Exception:
+		clear_price_caches()

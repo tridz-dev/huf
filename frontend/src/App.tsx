@@ -118,6 +118,7 @@ const SolutionDetailPage = lazy(() => import('./pages/SolutionDetailPage'));
 const ChannelsRoutes = lazy(() => import('./components/channels/routes'));
 import { WhatsAppRedirect } from './components/channels/WhatsAppRedirect';
 const TelegramManagePage = lazy(() => import('./pages/TelegramManagePage'));
+const PriceChecksPage = lazy(() => import('./components/priceChecks/PriceChecksPage'));
 const AgentSettingsPage = lazy(() => import('./pages/AgentSettingsPage'));
 const DeskAiSettingsPage = lazy(() => import('./pages/SettingsPage'));
 const GeneralSettingsPage = lazy(() => import('./pages/GeneralSettingsPage'));
@@ -623,6 +624,7 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          <Route path="/settings/price-checks" element={<ProtectedRoute requiredCapability="system.settings.manage" pageName="Price checks"><UnifiedLayout><Suspense fallback={<PageLoader />}><PriceChecksPage /></Suspense></UnifiedLayout></ProtectedRoute>} />
           <Route
             path="/settings/general"
             element={

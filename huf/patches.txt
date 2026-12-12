@@ -75,3 +75,6 @@ huf.patches.v1.retire_openai_gpt_oss
 huf.patches.v1.unpublish_unconfirmed_mcp_skills
 huf.patches.v1.add_project_management_integration_services
 huf.patches.v1.allow_unrestricted_ssh_network_for_existing
+huf.patches.v1.ai_model_price_source
+huf.patches.v1.ai_model_price_source_inherit
+huf.patches.v1.agent_run_has_pricing_snapshot
