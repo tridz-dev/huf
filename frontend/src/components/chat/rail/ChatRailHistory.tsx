@@ -44,8 +44,6 @@ export interface ChatRailHistoryProps {
    * project-scoped variant. Omit for the global/unscoped rail.
    */
   project?: string;
-  /** When set, scopes Recents to conversations belonging to this agent. */
-  agent?: string;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -204,7 +202,6 @@ export function ChatRailHistory({
   selectedChatId,
   pinnedChats = [],
   project,
-  agent,
   onRename,
   onFork,
   titleRefs,
@@ -223,7 +220,7 @@ export function ChatRailHistory({
     scrollRef,
     addItem,
     refresh,
-  } = useChatList({ refreshOnRouteChange: false, project, agent });
+  } = useChatList({ refreshOnRouteChange: false, project });
 
   // A12: a conversation moved in/out of a Project (via ConversationMenu)
   // may enter or leave this list's scope - re-fetch from the first page
@@ -298,7 +295,6 @@ export function ChatRailHistory({
         // unmount discards the result.
         if (!mountedRef.current || selectedIdRef.current !== selectedChatId || !doc) return;
         if (project && doc.project !== project) return;
-        if (agent && doc.agent !== agent) return;
         addItem({
           id: selectedChatId,
           title: doc.title || 'Untitled Chat',
@@ -310,7 +306,7 @@ export function ChatRailHistory({
         });
       })
       .catch(() => undefined);
-  }, [selectedChatId, initialLoading, error, chats, pinnedChats, project, agent, addItem]);
+  }, [selectedChatId, initialLoading, error, chats, pinnedChats, project, addItem]);
 
   // §19 collapse-state-persistence: Pinned/Recents each persist their
   // expand/collapse choice separately for the global vs. project-scoped
@@ -328,12 +324,8 @@ export function ChatRailHistory({
 
   // A conversation shown under Pinned must not also appear under Recents.
   const { pinned: visiblePinned, recents: recentChats } = useMemo(
-    () =>
-      partitionRailChats(
-        agent ? chats.filter((chat) => chat.agent === agent) : chats,
-        agent ? pinnedChats.filter((chat) => chat.agent === agent) : pinnedChats
-      ),
-    [agent, chats, pinnedChats]
+    () => partitionRailChats(chats, pinnedChats),
+    [chats, pinnedChats]
   );
   const hasPinned = visiblePinned.length > 0;
 
