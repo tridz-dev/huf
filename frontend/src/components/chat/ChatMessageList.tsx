@@ -1,22 +1,20 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
-import { getConversationMessages, createAgentRunFeedback, getConversation, hostFromConversation, type ChatMessage } from "@/services/chatApi";
+import { getConversationMessages, type ChatMessage } from "@/services/chatApi";
 import { ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ErrorState } from '@/components/ui/resource-state';
-import { Skeleton } from '@/components/ui/skeleton';
 
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
-import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
-import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
 import { ChatMessage as ChatMessageComponent, RunningLine } from './ChatMessage';
 import { OlderMessagesRetry } from '../chat-recovery/OlderMessagesRetry';
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
-import { useFrontendToolCall } from './realtime/useFrontendToolCall';
-import { useToolConfirmations } from './confirmation/useToolConfirmations';
 import { extractConfirmationOutcomes, resolveConfirmations } from './confirmation/confirmationHistory';
+import { MessagesSkeleton } from './message/MessagesSkeleton';
+import { useConversationMeta } from './message/useConversationMeta';
+import { useChatSocketBindings } from './message/useChatSocketBindings';
+import { useChatFeedback } from './message/useChatFeedback';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { ColdStartHero, StarterPromptGrid } from './EmptyChatState';
 import { OutputsCard } from './OutputsCard';
@@ -29,7 +27,6 @@ import { useChatScrollToBottom } from './useChatScrollToBottom';
 import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
-import { submitWithStoreRetry } from './feedbackRetry';
 import { lastUserText } from './composer/inputGuards';
 import { dropSupersededMarkers, isLastUserTurn } from './regenerateTurn';
 import { useCancelledRuns } from './composer/cancelledRuns';
@@ -43,7 +40,6 @@ import {
     type RegeneratedTurns,
 } from './regeneratedTurns';
 import {
-    dispatchConversationTitleUpdated,
     useConversationTitlePostSuccessFallback,
 } from './useConversationTitleFallback';
 import {
@@ -51,30 +47,7 @@ import {
     groupTurnRows,
     hasStaleConversationItems,
     mergeConversationItemsIntoMessages,
-    upsertAgentMessageFromSocket,
-    upsertAgentRunStatusFromSocket,
-    upsertToolUpdateFromSocket,
 } from './chatMessageList.mappers';
-
-/** Placeholder rows while history loads; announced to assistive tech as a status. */
-function MessagesSkeleton() {
-    return (
-        <div role="status" aria-live="polite" aria-label="Loading messages" className="flex flex-col gap-6 py-6" data-testid="messages-skeleton">
-            <span className="sr-only">Loading messages</span>
-            <Skeleton className="ml-auto h-9 w-2/5" />
-            <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-4/5" />
-                <Skeleton className="h-4 w-3/5" />
-                <Skeleton className="h-4 w-2/5" />
-            </div>
-            <Skeleton className="ml-auto h-9 w-1/3" />
-            <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-4 w-1/2" />
-            </div>
-        </div>
-    );
-}
 
 interface ChatMessageListProps {
     chatId?: string | null;
@@ -117,11 +90,8 @@ export function ChatMessageList({
     const newlyCreatedConversationIdRef = useRef<string | null>(null);
     const chatInputRef = useRef<ChatInputHandle>(null);
     const [isTransitioningToNewConversation, setIsTransitioningToNewConversation] = useState(false);
-    const [conversationTitle, setConversationTitle] = useState<string | null>(null);
-    const [runSucceeded, setRunSucceeded] = useState(false);
-    // Device id when this conversation is hosted on a desktop (ChatInput uses it to keep such
-    // turns on the request/response path).
-    const [hostedDeviceId, setHostedDeviceId] = useState<string | null>(null);
+    // hostedDeviceId: device id when hosted on a desktop (ChatInput keeps such turns on request/response).
+    const { conversationTitle, setConversationTitle, runSucceeded, setRunSucceeded, hostedDeviceId } = useConversationMeta(chatId);
 
     const {
         agentName,
@@ -137,35 +107,6 @@ export function ChatMessageList({
         autonamingOfConversationTitle,
     } = useChatAgentIdentity(chatId, searchParams);
 
-
-    useEffect(() => {
-        if (!chatId) {
-            setConversationTitle(null);
-            setRunSucceeded(false);
-            setHostedDeviceId(null);
-            return;
-        }
-
-        let cancelled = false;
-
-        getConversation(chatId)
-            .then((conversation) => {
-                if (!cancelled) {
-                    setConversationTitle(conversation?.title ?? null);
-                    setHostedDeviceId(conversation ? (hostFromConversation(conversation)?.deviceId ?? null) : null);
-                }
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setConversationTitle(null);
-                    setHostedDeviceId(null);
-                }
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [chatId]);
 
     // Memoize initialParams to ensure stable reference but detect chatId changes
     const initialParams = useMemo(() => {
@@ -234,58 +175,8 @@ export function ChatMessageList({
         autoLoadMore: shouldFetchMessages,
     });
 
-    // Handle tool updates from socket
-    const handleToolUpdate = useCallback((event: ToolCallEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setMessages((prev) => upsertToolUpdateFromSocket(prev, event));
-    }, [chatId]);
-
-    // Handle new agent message events (e.g., Image messages)
-    const handleNewMessage = useCallback((event: NewAgentMessageEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setMessages((prev) => upsertAgentMessageFromSocket(prev, event));
-    }, [chatId]);
-
-    // Handle queued agent run lifecycle events
-    const handleAgentRunStatus = useCallback((event: AgentRunStatusEvent) => {
-        if (event.conversation_id !== chatId) return;
-        if (event.status === 'Success') {
-            setRunSucceeded(true);
-        }
-        setMessages((prev) => upsertAgentRunStatusFromSocket(prev, event));
-    }, [chatId]);
-
-    const handleConversationTitleUpdated = useCallback((event: ConversationTitleUpdatedEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setConversationTitle(event.title);
-        setRunSucceeded(false);
-        dispatchConversationTitleUpdated({
-            conversationId: event.conversation_id,
-            title: event.title,
-            animate: true,
-        });
-    }, [chatId]);
-
-    // Socket events are best-effort/at-least-once, and the same call can
-    // also arrive via the send-message HTTP response (see ChatInput), so
-    // de-duplication is shared across both channels in clientToolDispatcher.
-    // Clear tracked ids whenever the active conversation changes.
-    useEffect(() => {
-        resetClientToolCallTracking();
-    }, [chatId]);
-
-    const handleFrontendToolCall = useFrontendToolCall(chatId ?? undefined);
-
-    const { confirmations, confirmationResolutions, upsertConfirmation, handleApproval, handleConfirmationDecided } = useToolConfirmations(chatId ?? undefined, appendConversationItems, messages);
-
-    useChatSocket({
-        conversationId: chatId,
-        onApproval: handleApproval,
-        onToolUpdate: handleToolUpdate,
-        onNewMessage: handleNewMessage,
-        onAgentRunStatus: handleAgentRunStatus,
-        onConversationTitleUpdated: handleConversationTitleUpdated,
-        onFrontendToolCall: handleFrontendToolCall,
+    const { confirmations, confirmationResolutions, upsertConfirmation, handleConfirmationDecided } = useChatSocketBindings({
+        chatId, messages, setMessages, setConversationTitle, setRunSucceeded, appendConversationItems,
     });
 
     useConversationTitlePostSuccessFallback({
@@ -413,36 +304,7 @@ export function ChatMessageList({
         messages: shownMessages,
     });
 
-    const handleFeedback = useCallback(
-        async (
-            feedbackType: 'Thumbs Up' | 'Thumbs Down',
-            options?: { agentMessageId?: string; comments?: string }
-        ): Promise<boolean> => {
-            if (!agentName) {
-                toast.error('Select an agent before submitting feedback');
-                return false;
-            }
-
-            try {
-                await submitWithStoreRetry(() =>
-                    createAgentRunFeedback({
-                        agent: agentName,
-                        feedback: feedbackType,
-                        comments: options?.comments,
-                        conversation: chatId ?? undefined,
-                        agent_message: options?.agentMessageId,
-                    }),
-                );
-                toast.success('Thanks for the feedback!');
-                return true;
-            } catch (error) {
-                console.error(error);
-                toast.error('Could not send feedback. Please try again.');
-                return false;
-            }
-        },
-        [agentName, chatId]
-    );
+    const handleFeedback = useChatFeedback(agentName, chatId);
 
     // Regenerate/retry of the latest turn re-runs the stored user message on the server (no new
     // user message). An older turn cannot be re-run that way, so it is sent again as a new turn

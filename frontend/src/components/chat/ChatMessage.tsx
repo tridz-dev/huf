@@ -1,24 +1,21 @@
 import { Fragment, type ReactNode } from 'react';
 import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
 import { renderDecisionResult } from './decision/DecisionToolCard';
-import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import { Message, MessageContent } from '@/components/ai-elements/message';
-import { Tool, ToolHeader, ToolContent, ToolInput, ToolOutput, ToolGroup, ProcedureRunRow, type ToolGroupCall } from '@/components/ai-elements/tool';
-import { useProcedureRunLookup } from './useProcedureRunLookup';
-import { useProcedureRunSummaries } from './useProcedureRunSummaries';
+import { Tool, ToolHeader, ToolContent, ToolInput, ToolOutput, ToolGroup, ProcedureRunRow} from '@/components/ai-elements/tool';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Loader } from '@/components/ai-elements/loader';
 import type { ToolUIPart } from 'ai';
-import type { ExtendedToolState } from '../ai-elements/types';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
 import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
 import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
 import { isInternalKnowledgeTool } from '@/lib/knowledge/toolGroupSummary';
 import { ProposeProcedureAction, MIN_TOOL_CALLS_FOR_PROCEDURE } from './ProposeProcedureAction';
+import { useMessageToolRows } from './message/useMessageToolRows';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
 import { ChatErrorCard, StoppedNotice, isStoppedByUser } from './ChatErrorCard';
@@ -28,11 +25,9 @@ import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
-import { approvalStateOf } from './confirmation/confirmationHistory';
 import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
-import { deriveToolRows, groupToolRows } from './confirmation/toolRowState';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -124,16 +119,9 @@ export function ChatMessage({
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
 
-    // Approvals are decided on the ToolConfirmationCard (huf.ai.tool_confirmation.decide);
-    // a tool row only reports that it is awaiting one.
-    const toolState = (tool: NonNullable<MessageType['tools']>[number]): ExtendedToolState => {
-        // deriveToolRows already settled cancelled / denied outcomes (recorded or resolved); keep them.
-        if (tool.status === 'output-cancelled' || tool.status === 'output-denied') return tool.status;
-        const approval = approvalStateOf(tool.result, confirmationOverrides ?? {});
-        if (approval === 'pending') return 'approval-requested';
-        if (approval === 'denied') return 'output-denied';
-        return tool.status;
-    };
+    const { toolState, toToolGroupCall, openProcedureGraph, procedureRunSummaries, looseTools, procedureGroups } = useMessageToolRows({
+        message, showToolExecutionDetails, confirmationOverrides, confirmationResolutions,
+    });
 
     const isStopping = !!message.stopping && !message.error && message.runStatus !== 'Success';
     const showLoading = isAssistant && !message.error && !isStopping && (
@@ -141,49 +129,6 @@ export function ChatMessage({
         message.runStatus === 'Queued' ||
         message.runStatus === 'Started'
     );
-
-    // T-51 / D8: tool calls whose `Agent Tool Call` record carries the same
-    // `agent_procedure_run` came from one deterministic procedure execution,
-    // so they collapse into a single `ProcedureRunRow` instead of N `Tool`
-    // rows — the atomic calls are still all rendered, just folded, when the
-    // row is expanded (invariant I5).
-    const navigate = useNavigate();
-    const toolCallIds = message.tools?.map((tool) => tool.tool_call_id) ?? [];
-    const resolvedProcedureRuns = useProcedureRunLookup(
-        showToolExecutionDetails && (message.tools?.length ?? 0) > 0 ? toolCallIds : []
-    );
-    const procedureRunByToolCallId: Record<string, string> = { ...resolvedProcedureRuns };
-    message.tools?.forEach((tool) => {
-        if (tool.agentProcedureRun) procedureRunByToolCallId[tool.tool_call_id] = tool.agentProcedureRun;
-    });
-    const distinctProcedureRunIds = Array.from(new Set(Object.values(procedureRunByToolCallId)));
-    const procedureRunSummaries = useProcedureRunSummaries(distinctProcedureRunIds);
-
-    const { rowTools, parkedCallIds } = deriveToolRows(message.tools ?? [], confirmationOverrides, confirmationResolutions);
-    const { looseTools, procedureGroups } = groupToolRows(rowTools, procedureRunByToolCallId);
-
-    const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
-        callId: parkedCallIds.has(tool.tool_call_id) ? undefined : tool.tool_call_id,
-        name: tool.name,
-        state: toolState(tool),
-        input: tool.parameters,
-        output: tool.result,
-        errorText: tool.error,
-        durationMs: tool.durationMs,
-    });
-
-    // Click-through to the graph viewer (D8): most runs execute an Agent Procedure
-    // (this row only renders for procedure-backed runs), so route to the Procedure
-    // detail page, which now exists. Fall back to the Flow canvas only if a run
-    // somehow carries a source Flow id but no procedure id.
-    const openProcedureGraph = (procedureRunId: string) => {
-        const summary = procedureRunSummaries[procedureRunId];
-        if (summary?.procedureId) {
-            navigate(`/procedures/${encodeURIComponent(summary.procedureId)}`);
-        } else {
-            navigate(`/flows/${encodeURIComponent(procedureRunId)}`);
-        }
-    };
 
     // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
     // for every tool of a live run, whether or not the collapsed tool rows are expanded.

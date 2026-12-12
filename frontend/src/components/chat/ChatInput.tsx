@@ -13,8 +13,8 @@ import {
   createdConversationIdOf,
 } from "@/services/streamChatApi";
 import { patchMessage, streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./stream/streamTools";
-import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
-import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
+import { prepareMessageWithFile} from "@/services/chatApi";
+import type { PrepareMessageWithFileFile, ClientToolCallPayload } from "@/services/chatApi";
 import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
 import { ChatAttachmentCard } from "@/components/chat/ChatAttachmentCard";
@@ -22,6 +22,8 @@ import { getFileTypeInfo } from "@/utils/fileTypeUtils";
 import { getFrappeErrorMessage } from "@/lib/frappe-error";
 import { cn } from "@/lib/utils";
 import type { MessageType } from './types';
+import { useAudioRecordedHandler } from './composer/voice/useAudioRecordedHandler';
+import { useStagedFiles, type PendingFile } from './composer/staging/useStagedFiles';
 import { cacheReasoning } from './chatMessageList.mappers';
 import { cacheAgentNameForChat } from './useChatAgentIdentity';
 import { useVoiceCall } from '@/hooks/useVoiceCall';
@@ -34,7 +36,7 @@ import { createSendLock, createStopGuard, releaseCreatingConversation } from './
 import { FailedRecordingBanner } from './composer/FailedRecordingBanner';
 import { clearDraft, draftKey, loadDraft, saveDraft } from './composer/draftStore';
 import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/inputGuards';
-import { MAX_ATTACHMENTS, LIMIT_REASON_PREFIX, limitToastText, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
+import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles} from './composer/attachments';
 import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
@@ -97,16 +99,6 @@ interface ChatInputProps {
 }
 
 const VOICE_OFF_HINT = "Voice is off for this agent. Turn on Voice calls in the agent's Channels settings to dictate or record.";
-
-interface PendingFile {
-    id: string;
-    file: File;
-    name: string;
-    fileId?: string;
-    fileUrl?: string;
-    status: 'uploading' | 'ready' | 'error';
-    error?: string;
-}
 
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
     chatId,
@@ -898,163 +890,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         await sendTextMessage(message.trim());
     }, [message, agentName, pendingFiles, uploading, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, persistOffForCreated, toolsEnabledRef]);
 
-    const handleAudioRecorded = useCallback(async (blob: Blob): Promise<string> => {
-        const filename = `recording-${Date.now()}.webm`;
-        const reader = new FileReader();
-        const b64 = await new Promise<string>((resolve, reject) => {
-            reader.onloadend = () => {
-                const result = reader.result as string;
-                const base64 = result.includes(',') ? result.split(',')[1] : result;
-                resolve(base64 ?? '');
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-        });
-
-        const userMessageKey = `user-${Date.now()}`;
-        const assistantMessageId = `assistant-${Date.now()}`;
-        setMessages((prev) => [
-            ...prev,
-            { key: assistantMessageId, from: 'assistant' as const, versions: [{ id: assistantMessageId, content: '' }] },
-        ]);
-        onStatusChange('submitted');
-        onLoadingTypeChange?.('transcribing');
-
-        const failTranscription = (title: string, description: string): never => {
-            setFailedRecording(blob);
-            setMessages((prev) => prev.filter((m) => m.key !== assistantMessageId));
-            onStatusChange('error');
-            onLoadingTypeChange?.('default');
-            isCreatingConversationRef.current = false;
-            toast.error(title, { description });
-            throw new Error(description);
-        };
-
-        let res: TranscribeAudioResponse | undefined;
-        try {
-            res = await transcribeAudio({
-                filename,
-                b64data: b64,
-                agent: agentName,
-                conversation: chatId ?? undefined,
-            });
-        } catch (err) {
-            failTranscription(
-                'Transcription failed',
-                err instanceof Error ? err.message : 'The audio could not be transcribed. Please try again.'
-            );
-        }
-
-        if (!res?.success) {
-            failTranscription(
-                'Transcription failed',
-                (typeof res?.error === 'string' && res.error) || 'The audio could not be transcribed. Please try again.'
-            );
-        }
-
-        const transcript = (res?.transcript ?? '').trim();
-        if (!transcript) {
-            failTranscription(
-                'No speech detected',
-                'The recording was transcribed but no text was detected. Please try again and speak clearly.'
-            );
-        }
-
-        setFailedRecording(null);
-        isAudioRecordingFlowRef.current = true;
-        setMessages((prev) => {
-            const idx = prev.findIndex((m) => m.key === assistantMessageId);
-            const userMessage: MessageType = {
-                key: userMessageKey,
-                from: 'user',
-                kind: 'Audio',
-                voiceMessage: res?.file_url,
-                versions: [{ id: userMessageKey, content: transcript }],
-            };
-            if (idx < 0) return [...prev, userMessage];
-            return [...prev.slice(0, idx), userMessage, ...prev.slice(idx)];
-        });
-        onLoadingTypeChange?.('default');
-        if (!chatId) isCreatingConversationRef.current = true;
-        const updateAssistantContent = (content: string) => {
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.key === assistantMessageId ? { ...m, versions: [{ id: assistantMessageId, content }] } : m
-                )
-            );
-            scrollToBottomAfterPaint?.(false);
-        };
-        const updateAssistantReasoning = (reasoning: string) => {
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.key === assistantMessageId ? { ...m, reasoning, reasoningStreaming: true } : m
-                )
-            );
-            scrollToBottomAfterPaint?.(false);
-        };
-        let currentAssistantKey = assistantMessageId;
-        try {
-            if (!chatId && res?.conversation_id) await persistOffForCreated(res.conversation_id);
-            // The transcribe endpoint already persisted the user message;
-            // skip persisting it again in the run (queue-first workers
-            // otherwise add a second user message).
-            const { agentMessageId, agentRunId, queued } = await runAgentAndUpdateAssistant({
-                message: transcript,
-                conversationId: res?.conversation_id,
-                assistantMessageId,
-                updateAssistantContent,
-                updateAssistantReasoning,
-                skipUserMessage: true,
-            });
-            if (runTimedOutRef.current) {
-                // Hang guard already converted the bubble to an error card.
-                isCreatingConversationRef.current = false;
-                return transcript;
-            }
-            currentAssistantKey = (queued && agentRunId) ? agentRunId : assistantMessageId;
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    (msg.key === currentAssistantKey || msg.key === assistantMessageId)
-                        ? { ...msg, reasoningStreaming: false }
-                        : msg
-                )
-            );
-            if (queued && agentRunId) {
-                linkUserMessageToRun(userMessageKey, agentRunId);
-                setMessages((prev) =>
-                    prev.map((msg) =>
-                        msg.key === assistantMessageId
-                            ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
-                            : msg
-                    )
-                );
-            }
-            if (agentMessageId && !queued) {
-                syncAssistantMessageId(currentAssistantKey, agentMessageId);
-            }
-            onStatusChange('ready');
-            const createdByVoiceNote = !!(res?.conversation_id && onConversationCreated);
-            if (res?.conversation_id && onConversationCreated) {
-                newlyCreatedConversationIdRef.current = res.conversation_id;
-                cacheAgentNameForChat(res.conversation_id, agentName);
-                onConversationCreated(res.conversation_id, agentName);
-            }
-            // B-08: this path set the ref before the run and never cleared it.
-            releaseCreatingConversation(isCreatingConversationRef, createdByVoiceNote);
-            return transcript;
-        } catch (agentErr) {
-            isCreatingConversationRef.current = false;
-            onStatusChange('error');
-            const agentErrorText = agentErr instanceof Error ? agentErr.message : 'An error occurred';
-            if (!runTimedOutRef.current) {
-                markAssistantError(currentAssistantKey, agentErrorText);
-            }
-            toast.error('Failed to send message', {
-                description: agentErrorText,
-            });
-            throw agentErr;
-        }
-    }, [agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, persistOffForCreated]);
+    const handleAudioRecorded = useAudioRecordedHandler({
+        agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef,
+        newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant,
+        syncAssistantMessageId, linkUserMessageToRun, markAssistantError, persistOffForCreated, setFailedRecording,
+        isAudioRecordingFlowRef, runTimedOutRef,
+    });
 
     const handleRetryRecording = useCallback(() => {
         if (failedRecording) void handleAudioRecorded(failedRecording).catch(() => undefined);
@@ -1068,87 +909,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         setMessage((prev) => (prev ? `${prev} ${text}` : text));
     }, []);
 
-    const patchPending = useCallback((id: string, patch: Partial<PendingFile>) => {
-        // A file the user removed mid-upload is simply not found: its late result is dropped.
-        setPendingFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
-    }, []);
-
-    const uploadOne = useCallback(async (item: PendingFile) => {
-        if (!agentName) return;
-        try {
-            const b64 = await readFileAsBase64(item.file);
-            const res = await uploadFileAttachment({
-                filename: item.name,
-                b64data: b64,
-                agent: agentName,
-            });
-            if (!res?.success || !res.file_id) {
-                patchPending(item.id, {
-                    status: 'error',
-                    error: typeof res?.error === 'string'
-                        ? res.error
-                        : getFrappeErrorMessage(res?.error) || 'Upload failed',
-                });
-                return;
-            }
-            patchPending(item.id, { fileId: res.file_id, fileUrl: res.file_url, status: 'ready', error: undefined });
-            textareaRef.current?.focus();
-        } catch (err) {
-            patchPending(item.id, {
-                status: 'error',
-                error: getFrappeErrorMessage(err) || (err instanceof Error ? err.message : 'Upload failed'),
-            });
-        }
-    }, [agentName, readFileAsBase64, patchPending]);
-
-    // Picker, drop and paste all come through here.
-    const addFiles = useCallback((files: File[]) => {
-        if (!files.length || !agentName) return;
-        if (!allowFileUpload) {
-            toast.error('File uploads are disabled for this agent.');
-            return;
-        }
-        const plan = planAdd(pendingFiles, files, {
-            caps: uploadCaps,
-            maxMb: maxUploadSizeMb ?? 25,
-            modelLabel: agentModel,
-        });
-        const limitToast = limitToastText(plan.rejected);
-        if (limitToast) toast.error(limitToast.title, { description: limitToast.description });
-        const otherRejected = plan.rejected.filter((r) => !r.reason.startsWith(LIMIT_REASON_PREFIX));
-        for (const r of otherRejected) toast.error(r.reason, { description: otherRejected.length > 1 ? r.name : undefined });
-        if (!plan.accepted.length) return;
-        const items: PendingFile[] = plan.accepted.map((file) => ({
-            id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            file,
-            name: file.name,
-            status: 'uploading',
-        }));
-        setPendingFiles((prev) => [...prev, ...items]);
-        items.forEach((item) => void uploadOne(item));
-    }, [agentName, allowFileUpload, pendingFiles, uploadCaps, maxUploadSizeMb, agentModel, uploadOne]);
-
-    const handleFileSelected = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files ?? []);
-        e.target.value = '';
-        addFiles(files);
-    }, [addFiles]);
-
-    const removePending = useCallback((id: string) => {
-        setPendingFiles((prev) => prev.filter((f) => f.id !== id));
-    }, []);
-
-    // Retry: re-upload when the upload failed, otherwise (the send failed) just make the staged file sendable again.
-    const retryPending = useCallback((id: string) => {
-        const item = pendingFiles.find((f) => f.id === id);
-        if (!item) return;
-        if (item.fileId) {
-            patchPending(id, { status: 'ready', error: undefined });
-            return;
-        }
-        patchPending(id, { status: 'uploading', error: undefined });
-        void uploadOne({ ...item, status: 'uploading', error: undefined });
-    }, [pendingFiles, patchPending, uploadOne]);
+    const { addFiles, handleFileSelected, removePending, retryPending } = useStagedFiles({
+        agentName, agentModel, allowFileUpload, maxUploadSizeMb, uploadCaps, pendingFiles, setPendingFiles, readFileAsBase64, textareaRef,
+    });
 
     const handlePaste = useCallback((e: React.ClipboardEvent) => {
         if (!hasFiles(e.clipboardData)) return;
