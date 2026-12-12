@@ -61,9 +61,9 @@ function RatesGrid({ rates, muted }: { rates: EffectivePricingRates; muted?: boo
     ['Cache write', fmt(rates.cache_write, 'Input rate')],
   ];
   return (
-    <dl className={`grid grid-cols-4 gap-x-3 font-mono text-[12px] ${muted ? 'text-steel-soft' : 'text-ink'}`}>
+    <dl className={`grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4 font-mono text-[12px] ${muted ? 'text-steel-soft' : 'text-ink'}`}>
       {cells.map(([label, value]) => (
-        <div key={label} className="min-w-0">
+        <div key={label}>
           <dt className="whitespace-nowrap text-[10px] uppercase tracking-wide text-steel-soft">{label}</dt>
           <dd className="whitespace-nowrap tabular-nums">{value}</dd>
         </div>
