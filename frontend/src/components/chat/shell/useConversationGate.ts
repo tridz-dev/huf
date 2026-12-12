@@ -2,12 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { getConversation } from '@/services/chatApi';
 import { gateFromError, type GateState } from './conversationGate';
 
-export const CONVERSATION_STATUS_EVENT = 'huf:conversation-status-changed';
+import { CONVERSATION_STATUS_EVENT, type ConversationStatusDetail } from './statusEvent';
 
-export interface ConversationStatusDetail {
-  conversationId: string;
-  status: string;
-}
+export { CONVERSATION_STATUS_EVENT };
 
 /**
  * Resolves whether the open conversation exists, is accessible and what its

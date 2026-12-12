@@ -7,6 +7,9 @@ import {
     Check,
     ChevronDown,
     MoreVertical,
+    Archive,
+    Trash2,
+    Undo2,
     PanelLeft,
     PanelLeftOpen,
     Pencil,
@@ -25,6 +28,9 @@ import {
 } from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/utils/getInitials";
+import { lifecycleActionsFor } from "./conversationActions";
+import { changeConversationStatus } from "./shell/changeStatus";
+import { CONVERSATION_STATUS_EVENT } from "./shell/useConversationGate";
 import { getConversation, hostFromConversation, type DesktopHostRef } from "@/services/chatApi";
 import { getAgent, getChatAgents, type ChatAgentItem } from "@/services/agentApi";
 import type { AgentDoc } from "@/types/agent.types";
@@ -85,6 +91,7 @@ export function ChatWindowHeader({
     // whether `agent` has resolved yet.
     const [conversationProject, setConversationProject] = useState<string | null>(null);
     // Where the open conversation runs when Huf Desktop hosts it; null for server conversations.
+    const [conversationStatus, setConversationStatusState] = useState<string>('Active');
     const [conversationHost, setConversationHost] = useState<DesktopHostRef | null>(null);
     // Bumped when a rebind moves the conversation to another workspace, so the label re-reads.
     const [hostRefreshKey, setHostRefreshKey] = useState(0);
@@ -166,6 +173,7 @@ export function ChatWindowHeader({
                             setConversationModel(model);
                             setConversationTitle(title);
                             setConversationProject(conversation?.project ?? null);
+                            setConversationStatusState((conversation as { status?: string } | undefined)?.status ?? 'Active');
                             setConversationHost(conversation ? (hostFromConversation(conversation) ?? null) : null);
                         }
                     } catch (error) {
@@ -221,6 +229,15 @@ export function ChatWindowHeader({
             cancelled = true;
         };
     }, [chatId, searchParams, hostRefreshKey]);
+
+    useEffect(() => {
+        const onStatus = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; status: string }>).detail;
+            if (detail?.conversationId === chatId) setConversationStatusState(detail.status);
+        };
+        window.addEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+        return () => window.removeEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+    }, [chatId]);
 
     // Project crumb (U-06): resolve the conversation's project to its display name.
     const [projectName, setProjectName] = useState<string | null>(null);
@@ -467,6 +484,26 @@ export function ChatWindowHeader({
                             Create automation from this chat
                         </DropdownMenuItem>
                     )}
+                    {chatId && lifecycleActionsFor(conversationStatus).filter((a) => a !== 'delete').map((action) => {
+                        const Icon = action === 'archive' ? Archive : action === 'trash' ? Trash2 : Undo2;
+                        const label = action === 'archive' ? 'Archive' : action === 'trash' ? 'Move to trash' : 'Restore';
+                        return (
+                            <DropdownMenuItem
+                                key={action}
+                                onSelect={() => {
+                                    void changeConversationStatus(
+                                        chatId,
+                                        action as 'archive' | 'trash' | 'restore',
+                                        (conversationStatus as 'Active' | 'Archived' | 'Trashed') ?? 'Active'
+                                    );
+                                }}
+                                className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            >
+                                <Icon className="size-[15px]" />
+                                {label}
+                            </DropdownMenuItem>
+                        );
+                    })}
                 </DropdownMenuContent>
             </DropdownMenu>
 
