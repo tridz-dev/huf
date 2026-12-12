@@ -34,6 +34,8 @@ export interface ChatRailHistoryProps {
   /** Fired after a conversation is pinned/unpinned from a row's menu, so the
    * caller (ChatRail) can refetch the Pinned section for this scope. */
   onPinChange?: (conversationId: string, isPinned: boolean) => void;
+  /** Fired after a row's menu archives / trashes / restores / deletes a conversation. */
+  onStatusChange?: (conversationId: string, status: string) => void;
 }
 
 interface ConversationRowProps {
@@ -46,6 +48,7 @@ interface ConversationRowProps {
   animatingConversationId?: string | null;
   onProjectChange?: (conversationId: string, project: string | null) => void;
   onPinChange?: (conversationId: string, isPinned: boolean) => void;
+  onStatusChange?: (conversationId: string, status: string) => void;
 }
 
 function ConversationRow({
@@ -58,6 +61,7 @@ function ConversationRow({
   animatingConversationId,
   onProjectChange,
   onPinChange,
+  onStatusChange,
 }: ConversationRowProps) {
   const RowIcon = chat.isVoice ? Mic : MessageSquare;
   return (
@@ -69,6 +73,7 @@ function ConversationRow({
       onFork={() => onFork(chat.id, chat.title, chat.agent)}
       onProjectChange={onProjectChange}
       onPinChange={onPinChange}
+      onStatusChange={onStatusChange}
     >
       <Link
         to={`/chat/${chat.id}`}
@@ -154,6 +159,7 @@ export function ChatRailHistory({
   animatingConversationId,
   onAddItemReady,
   onPinChange,
+  onStatusChange,
 }: ChatRailHistoryProps) {
   const {
     chats,
@@ -180,6 +186,12 @@ export function ChatRailHistory({
   const handlePinChange = (conversationId: string, isPinned: boolean) => {
     refresh();
     onPinChange?.(conversationId, isPinned);
+  };
+
+  // Archived / trashed / restored rows leave (or re-enter) Recents and Pinned.
+  const handleStatusChange = (conversationId: string, status: string) => {
+    refresh();
+    onStatusChange?.(conversationId, status);
   };
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -242,6 +254,7 @@ export function ChatRailHistory({
                 animatingConversationId={animatingConversationId}
                 onProjectChange={handleProjectChange}
                 onPinChange={handlePinChange}
+                onStatusChange={handleStatusChange}
               />
             ))}
         </>
@@ -280,6 +293,7 @@ export function ChatRailHistory({
                   animatingConversationId={animatingConversationId}
                   onProjectChange={handleProjectChange}
                   onPinChange={handlePinChange}
+                  onStatusChange={handleStatusChange}
                 />
               ))}
               {hasMore && <div ref={sentinelRef} className="h-2 w-full opacity-0" aria-hidden="true" />}

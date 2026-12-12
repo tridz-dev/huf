@@ -169,6 +169,19 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
     setPinVersion((version) => version + 1);
   }, []);
 
+  // Archive / trash / delete removes the row from Recents (handled by the
+  // history list) and may remove a pin; if the open chat left the list, go to
+  // a fresh chat rather than leaving the user on a hidden conversation.
+  const handleStatusChange = useCallback(
+    (conversationId: string, status: string) => {
+      setPinVersion((version) => version + 1);
+      if (conversationId === selectedChatId && status !== 'Active') {
+        navigate('/chat/new');
+      }
+    },
+    [selectedChatId, navigate]
+  );
+
   useEffect(() => {
     let cancelled = false;
 
@@ -319,6 +332,7 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
           animatingConversationId={animatingConversationId}
           onAddItemReady={handleAddItemReady}
           onPinChange={handlePinChange}
+          onStatusChange={handleStatusChange}
         />
         <ChatRailFooter />
       </aside>

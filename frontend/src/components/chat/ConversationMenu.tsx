@@ -1,8 +1,14 @@
 import { useState } from "react";
-import { PencilIcon, GitBranchIcon, PinIcon, PinOffIcon, FolderInputIcon, FolderMinusIcon } from "lucide-react";
+import { PencilIcon, GitBranchIcon, PinIcon, PinOffIcon, FolderInputIcon, FolderMinusIcon, ArchiveIcon, Trash2Icon, Undo2Icon } from "lucide-react";
+import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
 import { pinConversation, unpinConversation, setConversationProject } from "@/services/projectApi";
-import { handleFrappeError } from "@/lib/frappe-error";
+import { setConversationStatus, hardDeleteConversation } from "@/services/conversationLifecycleApi";
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+    AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { lifecycleActionsFor, runConversationAction, TARGET_STATUS, type LifecycleAction } from "./conversationActions";
 import { MoveToProjectDialog } from "./projects/MoveToProjectDialog";
 
 type ConversationMenuProps ={
@@ -13,6 +19,10 @@ type ConversationMenuProps ={
      * the spec §13 label switch ("Move to Project…" vs "Move to another
      * Project…") and whether "Remove from Project" is shown at all. */
     currentProject?: string | null
+    /** Conversation status; drives which Archive / Trash / Restore / Delete entries show. */
+    status?: string | null
+    /** Fired after a successful archive / trash / restore / permanent delete. */
+    onStatusChange?: (conversationId: string, status: 'Active' | 'Archived' | 'Trashed' | 'Deleted') => void
     onRename?: () => void
     onFork?: () => void
     onPinChange?: (conversationId: string, isPinned: boolean) => void
@@ -20,8 +30,9 @@ type ConversationMenuProps ={
      * the caller can refresh whatever list/view is currently showing it. */
     onProjectChange?: (conversationId: string, project: string | null) => void
 }
-export default function ConversationMenu({children, conversationId, isPinned, currentProject, onRename, onFork, onPinChange, onProjectChange}:ConversationMenuProps){
+export default function ConversationMenu({children, conversationId, isPinned, currentProject, status, onStatusChange, onRename, onFork, onPinChange, onProjectChange}:ConversationMenuProps){
     const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+    const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
     function handleRename(e: Event){
         // Don't prevent default - let the menu close naturally
@@ -41,17 +52,12 @@ export default function ConversationMenu({children, conversationId, isPinned, cu
     async function handleTogglePin(e: Event){
         e.stopPropagation();
         if (!conversationId) return;
-        try {
-            if (isPinned) {
-                await unpinConversation(conversationId);
-                onPinChange?.(conversationId, false);
-            } else {
-                await pinConversation(conversationId);
-                onPinChange?.(conversationId, true);
-            }
-        } catch (error) {
-            handleFrappeError(error, isPinned ? 'Error unpinning conversation' : 'Error pinning conversation');
-        }
+        const next = !isPinned;
+        const ok = await runConversationAction(
+            () => (next ? pinConversation(conversationId) : unpinConversation(conversationId)),
+            next ? 'Could not pin conversation' : 'Could not unpin conversation'
+        );
+        if (ok) onPinChange?.(conversationId, next);
     }
 
     function handleOpenMoveDialog(e: Event){
@@ -61,24 +67,65 @@ export default function ConversationMenu({children, conversationId, isPinned, cu
 
     async function handleMoveToProject(project: string){
         if (!conversationId) return;
-        try {
-            await setConversationProject(conversationId, project);
-            onProjectChange?.(conversationId, project);
-        } catch (error) {
-            handleFrappeError(error, 'Error moving conversation to project');
-        }
+        const ok = await runConversationAction(
+            () => setConversationProject(conversationId, project),
+            'Could not move conversation to project'
+        );
+        if (ok) onProjectChange?.(conversationId, project);
     }
 
     async function handleRemoveFromProject(e: Event){
         e.stopPropagation();
         if (!conversationId) return;
-        try {
-            await setConversationProject(conversationId, null);
-            onProjectChange?.(conversationId, null);
-        } catch (error) {
-            handleFrappeError(error, 'Error removing conversation from project');
+        const ok = await runConversationAction(
+            () => setConversationProject(conversationId, null),
+            'Could not remove conversation from project'
+        );
+        if (ok) onProjectChange?.(conversationId, null);
+    }
+
+    async function changeStatus(action: Exclude<LifecycleAction, 'delete'>, undoTo?: 'Active'){
+        if (!conversationId) return;
+        const target = TARGET_STATUS[action];
+        const previous = (status as 'Active' | 'Archived' | 'Trashed' | null | undefined) ?? 'Active';
+        const ok = await runConversationAction(
+            () => setConversationStatus(conversationId, target),
+            action === 'restore' ? 'Could not restore conversation'
+                : action === 'archive' ? 'Could not archive conversation' : 'Could not move conversation to trash'
+        );
+        if (!ok) return;
+        onStatusChange?.(conversationId, target);
+        if (action === 'archive' || action === 'trash') {
+            toast(action === 'archive' ? 'Conversation archived' : 'Conversation moved to trash', {
+                action: {
+                    label: 'Undo',
+                    onClick: () => {
+                        void runConversationAction(
+                            () => setConversationStatus(conversationId, undoTo ?? previous),
+                            'Could not undo'
+                        ).then((undone) => { if (undone) onStatusChange?.(conversationId, undoTo ?? previous); });
+                    },
+                },
+            });
+        } else {
+            toast.success('Conversation restored');
         }
     }
+
+    async function confirmDelete(){
+        if (!conversationId) return;
+        const ok = await runConversationAction(
+            () => hardDeleteConversation(conversationId),
+            'Could not delete conversation'
+        );
+        if (ok) {
+            setConfirmDeleteOpen(false);
+            onStatusChange?.(conversationId, 'Deleted');
+            toast.success('Conversation deleted');
+        }
+    }
+
+    const lifecycle = conversationId ? lifecycleActionsFor(status) : [];
 
     return (
         <>
@@ -122,9 +169,54 @@ export default function ConversationMenu({children, conversationId, isPinned, cu
                         Remove from Project
                     </ContextMenuItem>
                 )}
+                {lifecycle.includes('restore') && (
+                    <ContextMenuItem onSelect={(e) => { e.stopPropagation(); void changeStatus('restore'); }}>
+                        <Undo2Icon className="w-4 h-4 mr-2"/>
+                        Restore
+                    </ContextMenuItem>
+                )}
+                {lifecycle.includes('archive') && (
+                    <ContextMenuItem onSelect={(e) => { e.stopPropagation(); void changeStatus('archive'); }}>
+                        <ArchiveIcon className="w-4 h-4 mr-2"/>
+                        Archive
+                    </ContextMenuItem>
+                )}
+                {lifecycle.includes('trash') && (
+                    <ContextMenuItem onSelect={(e) => { e.stopPropagation(); void changeStatus('trash'); }}>
+                        <Trash2Icon className="w-4 h-4 mr-2"/>
+                        Move to trash
+                    </ContextMenuItem>
+                )}
+                {lifecycle.includes('delete') && (
+                    <ContextMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onSelect={(e) => { e.stopPropagation(); setConfirmDeleteOpen(true); }}
+                    >
+                        <Trash2Icon className="w-4 h-4 mr-2"/>
+                        Delete forever…
+                    </ContextMenuItem>
+                )}
             </ContextMenuGroup>
             </ContextMenuContent>
         </ContextMenu>
+        <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>Delete this conversation forever?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                        This cannot be undone. The agent's retention policy must allow permanent deletion.
+                    </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                        onClick={(e) => { e.preventDefault(); void confirmDelete(); }}
+                    >
+                        Delete forever
+                    </AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
         {conversationId && (
             <MoveToProjectDialog
                 open={moveDialogOpen}
