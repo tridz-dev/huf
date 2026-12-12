@@ -65,6 +65,8 @@ class TestParking:
 		{"action": "run_container", "image": "alpine", "volumes": "data:/d"},
 		{"action": "run_container", "image": "alpine", "network": "bridge"},
 		{"action": "run_container", "image": "alpine", "user": "1000"},
+		{"action": "run_container", "image": "alpine", "ports": "8080:80"},
+		{"action": "exec_container", "container": "c1", "command": "id", "user": "1000"},
 	])
 	def test_confirmed_action_still_parks_and_runs_nothing(self, env, kw):
 		res = env.call(confirm_destructive=True, **kw)
@@ -77,6 +79,33 @@ class TestParking:
 	def test_confirm_flag_alone_is_not_enough_even_with_a_false_agent_context(self, env):
 		assert env.call(action="remove_container", container="c1")["success"] is False
 		assert env.frappe.created == []
+
+	def test_privileged_exec_is_hard_blocked_and_the_gate_would_also_cover_it(self, env):
+		res = env.call(action="exec_container", container="c1", command="id", privileged=True)
+		assert res["success"] is False and env.frappe.created == []
+		assert da.needs_approval("exec_container", {"privileged": True}) is True
+
+	def test_plain_exec_and_start_need_no_approval(self, env):
+		assert env.call(action="exec_container", container="c1", command="ls")["success"] is True
+		assert env.call(action="start_container", container="c1")["success"] is True
+		assert env.frappe.created == []
+
+	@pytest.mark.parametrize("svc", [
+		{"volumes": [{"type": "volume", "source": "data", "target": "/d"}]}, {"network_mode": "bridge"},
+		{"user": "1000"}, {"ports": [{"target": 80, "published": "8080"}]},
+	])
+	def test_compose_up_with_reaching_options_parks(self, env, monkeypatch, svc):
+		cfg = json.dumps({"services": {"a": {"image": "x", **svc}}})
+		monkeypatch.setattr(dx.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
+			cmd, 0, cfg if "config" in cmd else "up", ""))
+		res = env.call(action="compose_up", compose_file="c.yml")
+		assert res["status"] == "Pending Approval" and not any("up" in c for c in env.calls)
+
+	def test_clean_compose_up_needs_no_approval(self, env, monkeypatch):
+		cfg = json.dumps({"services": {"a": {"image": "x"}}})
+		monkeypatch.setattr(dx.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(
+			cmd, 0, cfg if "config" in cmd else "up", ""))
+		assert env.call(action="compose_up", compose_file="c.yml")["success"] is True and env.frappe.created == []
 
 	def test_plain_run_container_needs_no_approval(self, env):
 		assert env.call(action="run_container", image="alpine")["success"] is True and len(env.calls) == 1

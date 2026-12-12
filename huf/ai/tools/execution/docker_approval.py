@@ -1,9 +1,10 @@
 """Human approval for the docker tool's destructive and host-touching actions.
 
 ``confirm_destructive`` is a model-supplied boolean, so on its own it confirms nothing. Actions that stop
-or remove containers, tear down a compose project, or start a container with mounts, a network or a user
-override are parked behind an ``Agent Execution Approval`` (kind ``docker_exec``), the way SSH commands
-are. The resumable payload is held in the cache only (the audit rows carry a digest), and the approved
+or remove containers, tear down a compose project, start a container with mounts, a network, published ports
+or a user override, run a privileged or user-switched exec, or bring up a compose file with such options are
+parked behind an ``Agent Execution Approval`` (kind ``docker_exec``), the way SSH commands are. The resumable
+payload is held in the cache only (the audit rows carry a digest), and the approved
 job re-runs the full docker policy as the original requester. Read-only actions never come here.
 """
 
@@ -27,8 +28,11 @@ _PREFIX = "huf_pending_docker_execution"
 _JOB = "huf.ai.tools.execution.docker_approval.execute_job"
 
 APPROVAL_ACTIONS = frozenset({"stop_container", "restart_container", "remove_container", "compose_down"})
-# run_container options that reach beyond the container: bind/volume mounts, networks, a user override
-_RUN_OPTIONS = ("volumes", "network", "user")
+# run_container options that reach beyond the container: bind/volume mounts, networks, a user override,
+# host port publishing
+_RUN_OPTIONS = ("volumes", "network", "user", "ports")
+# compose service keys with the same reach (the rendered config of a compose_up is inspected)
+_COMPOSE_SERVICE_OPTIONS = ("volumes", "network_mode", "user", "ports", "privileged")
 
 # Set only by ``execute_job`` (never by a model-supplied argument) while an approved action runs.
 _approved: contextvars.ContextVar[bool] = contextvars.ContextVar("huf_docker_approved", default=False)
@@ -51,11 +55,25 @@ def is_approved() -> bool:
 	return _approved.get()
 
 
-def needs_approval(action: str | None, kwargs: dict) -> bool:
+def _compose_is_sensitive(config) -> bool:
+	services = config.get("services") if isinstance(config, dict) else None
+	if not isinstance(services, dict):
+		return True  # fail closed: a config we cannot read is not known to be harmless
+	return any(not isinstance(svc, dict) or any(svc.get(opt) for opt in _COMPOSE_SERVICE_OPTIONS)
+		for svc in services.values())
+
+
+def needs_approval(action: str | None, kwargs: dict, compose_config: dict | None = None) -> bool:
+	"""``compose_config`` is the rendered ``docker compose config`` of a compose_up. ``start_container`` only
+	starts an existing container with its existing settings, so it stays ungated."""
 	if action in APPROVAL_ACTIONS:
 		return True
 	if action == "run_container":
 		return any(kwargs.get(option) for option in _RUN_OPTIONS)
+	if action == "exec_container":
+		return bool(kwargs.get("privileged") or kwargs.get("user"))
+	if action == "compose_up":
+		return _compose_is_sensitive(compose_config)
 	return False
 
 

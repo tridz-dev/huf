@@ -194,7 +194,7 @@ def _check_image_allowlist(image, strict):
 
 
 def _check_compose_policy(kwargs, up_args, ssh_connection, timeout):
-    """Render `docker compose config --format json` and enforce the policy; None if OK."""
+    """Render `docker compose config --format json` and enforce the policy; (error or None, config)."""
     from huf.ai.runtime.isolation import reject_compose_config
 
     # Reuse the global compose flags (project dir, -f, -p) of the up command.
@@ -205,11 +205,11 @@ def _check_compose_policy(kwargs, up_args, ssh_connection, timeout):
         else:
             result = _run_subprocess(_build_docker_base_cmd({}) + base, timeout=timeout)
         if not result.get("success"):
-            return "compose config is not renderable"
+            return "compose config is not renderable", None
         config = json.loads(result.get("output") or "")
     except Exception:
-        return "compose config is not renderable"
-    return reject_compose_config(config)
+        return "compose config is not renderable", None
+    return reject_compose_config(config), config
 
 
 def _check_ssh_connection(agent_doc, ssh_connection):
@@ -395,15 +395,16 @@ def _handle_action(**kwargs):
         if reason:
             return {"success": False, "error": f"Rejected by isolation policy: {reason}"}
 
+    compose_config = None
     if action == "compose_up":
         # Fail closed: render the effective config and apply the run policy per service.
-        compose_error = _check_compose_policy(kwargs, args, ssh_connection, timeout)
+        compose_error, compose_config = _check_compose_policy(kwargs, args, ssh_connection, timeout)
         if compose_error:
             return {"success": False, "error": f"Rejected by isolation policy: {compose_error}"}
 
     from huf.ai.tools.execution import docker_approval
 
-    if docker_approval.needs_approval(action, kwargs) and not docker_approval.is_approved():
+    if docker_approval.needs_approval(action, kwargs, compose_config) and not docker_approval.is_approved():
         return docker_approval.park(action, kwargs, agent_doc)
 
     if ssh_connection:
