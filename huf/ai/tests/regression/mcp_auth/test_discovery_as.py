@@ -124,3 +124,16 @@ def test_private_token_endpoint_in_metadata_is_refused_at_discovery(env):
     w = env.world()
     w.asm["token_endpoint"] = "https://internal.corp/token"
     assert resolve()["discovery_status"] == "Failed"
+
+
+def test_server_advertising_enterprise_managed_auth_still_uses_standard_flow(env):
+    """EMA (ext-auth) is an optional extension: advertised extras must be ignored, the standard flow runs."""
+    w = env.world()
+    w.prm["extensions"] = {"io.modelcontextprotocol/enterprise-managed-authorization": {}}
+    w.asm["grant_types_supported"] = [
+        "authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ]
+    w.asm["token_endpoint_auth_methods_supported"] = ["none", "private_key_jwt"]
+    out = resolve()
+    assert out["discovery_status"] == "Ready"
+    assert out["authorization_endpoint"] and out["token_endpoint"]
