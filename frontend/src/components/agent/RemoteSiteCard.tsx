@@ -5,6 +5,16 @@ import { Button } from '@/components/ui/button';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { getAgentRemoteSites, unbindAgent, type AgentRemoteSite } from '@/services/remoteSitesApi';
 
+/** One clean summary sentence pair for the compact Setup line. */
+export function compactSummary(r: AgentRemoteSite): string {
+  const writes = r.tool_mode === 'read_write';
+  const access = writes ? 'Can read and change records.' : 'Can only read records.';
+  const approval = writes ? (r.require_write_approval ? ' Asks for your approval first.' : ' Changes run without asking.') : '';
+  const who = `${r.site_name} as ${r.remote_user || 'the key user'}.`;
+  const problem = r.revoked ? 'This key was revoked.' : r.error_code ? r.friendly_message || 'This key needs attention.' : '';
+  return [who, problem || access + approval].join(' ');
+}
+
 /** Read-only summary of the remote Frappe sites this agent uses. Hidden when the agent has none. */
 export function RemoteSiteCard({ agentId, compact = false }: { agentId?: string; compact?: boolean }) {
   const [rows, setRows] = useState<AgentRemoteSite[]>([]);
@@ -40,11 +50,9 @@ export function RemoteSiteCard({ agentId, compact = false }: { agentId?: string;
     return (
       <section className="mt-5 space-y-2" aria-label="Remote site summary">
         {rows.map((r) => {
-          const writes = r.tool_mode === 'read_write';
-          const approval = writes ? (r.require_write_approval ? 'approval on' : 'approval off') : 'no changes';
           return (
             <p key={r.credential} className="rounded-lg border p-3 text-sm">
-              <strong>{r.site_name}</strong> as {r.remote_user || 'the key user'}, {r.tier_label || r.tier || 'not checked yet'}, {approval}.{' '}
+              {compactSummary(r)}{' '}
               <Link className="underline" to="/mcp/remote-sites">Manage remote sites</Link>
             </p>
           );
@@ -68,7 +76,7 @@ export function RemoteSiteCard({ agentId, compact = false }: { agentId?: string;
               <dt className="text-steel">Acts as</dt>
               <dd>{r.remote_user || 'the key user'}</dd>
               <dt className="text-steel">Access level</dt>
-              <dd>{r.tier_label || r.tier || 'Not checked yet'}</dd>
+              <dd>{r.error_code && !r.revoked ? 'Needs attention' : r.tier_label || r.tier || 'Not checked yet'}</dd>
               <dt className="text-steel">Approval</dt>
               <dd>{writes ? (r.require_write_approval ? 'On: you approve every change' : 'Off: changes run without asking') : 'Not needed (read only)'}</dd>
             </dl>

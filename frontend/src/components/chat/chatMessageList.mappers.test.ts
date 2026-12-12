@@ -631,3 +631,32 @@ describe('mergeConversationItemsIntoMessages with a live tool bubble', () => {
     expect(next.find((m) => m.key === 'AR-1')?.tools?.map((t) => t.tool_call_id)).toEqual(['tc2']);
   });
 });
+
+describe('mergeConversationItemsIntoMessages: approval follow-up order and ids', () => {
+  const liveTool = (id: string, parameters: Record<string, unknown> = { name: 'A' }) =>
+    ({ tool_call_id: id, name: 'frappe_create_doc', description: 'x', status: 'output-available' as const, parameters, result: undefined, error: undefined });
+  const stored = (id: string, tc: string, args: string) =>
+    ({ id, conversation: 'C', content: 'res', isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: 'frappe_create_doc', toolCallId: tc, toolArgs: args, toolStatus: 'Completed' }) as unknown as ChatMessage;
+
+  it('keeps the live answer above the persisted follow-up of the same run', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: 'I need approval.' }], tools: [liveTool('call_1')] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'U1', conversation: 'C', content: 'do it', isAgent: false, agentRun: 'AR-1' },
+      { id: 'F1', conversation: 'C', content: 'The action was denied.', isAgent: true, agentRun: 'AR-1', kind: 'Message' },
+    ];
+    const keys = mergeConversationItemsIntoMessages(prev, items, false).map((m) => m.key);
+    expect(keys).toEqual(['U1', 'AR-1', 'F1']);
+  });
+
+  it('shows the tool group once when the live id differs from the stored id', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: '' }], tools: [liveTool('call_1'), liveTool('call_2', { name: 'B' })] },
+    ];
+    const items = [stored('M1', 'ATC-1', '{"name":"A"}'), stored('M2', 'ATC-2', '{"name":"B"}')];
+    const next = mergeConversationItemsIntoMessages(prev, items, false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    expect(next.flatMap((m) => m.tools ?? [])).toHaveLength(2);
+  });
+});

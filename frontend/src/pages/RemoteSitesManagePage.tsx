@@ -137,7 +137,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
         )}
       </div>
       <p className="text-steel" title={cred.probed_at ? `Last checked ${cred.probed_at}` : undefined}>{lastCheckedText(cred.probed_at)}</p>
-      {cred.error_code && !cred.revoked && <p className="text-destructive">{cred.friendly_message}</p>}
+      {cred.error_code && !cred.revoked && message !== cred.friendly_message && <p className="text-destructive">{cred.friendly_message}</p>}
       {message && <p role={messageIsError ? 'alert' : 'status'} className={messageIsError ? 'text-destructive' : undefined}>{message}</p>}
       <div>
         <strong>Agents using this key:</strong>
