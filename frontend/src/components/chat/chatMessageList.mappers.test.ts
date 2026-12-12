@@ -660,3 +660,33 @@ describe('mergeConversationItemsIntoMessages: approval follow-up order and ids',
     expect(next.flatMap((m) => m.tools ?? [])).toHaveLength(2);
   });
 });
+
+describe('mergeConversationItemsIntoMessages: live shapes captured after Approve (RFS-143)', () => {
+  // Shapes captured from a real chat: the live bubble was re-keyed to the persisted answer row, its calls came from
+  // the socket (the completed events carry no arguments, create_document stayed "input-available" in the tool row).
+  const schemaCall = { tool_call_id: 'call_SCHEMA', name: 'get_doctype_schema', description: 'get_doctype_schema', status: 'output-available' as const, parameters: {}, result: '{"module":"Selling"}', error: undefined };
+  const createRunning = { tool_call_id: 'call_CREATE', name: 'create_document', description: 'create_document', status: 'input-available' as const, parameters: { doctype: 'Customer', data: { customer_name: 'R7 approve 2' } }, result: undefined, error: undefined };
+  const createDone = { ...createRunning, status: 'output-available' as const, parameters: {}, result: '{"denied":true,"id":"ATC-1"}', error: undefined };
+  const toolRow = (id: string, name: string, tc: string, args: string, status: string) =>
+    ({ id, conversation: 'C', content: `Requesting Tool: ${name}`, isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: name, toolCallId: tc, toolArgs: args, toolStatus: status }) as unknown as ChatMessage;
+
+  it('shows one tool group and the finished state of the approved call', () => {
+    const prev: MessageType[] = [
+      { key: 'M-schema', from: 'assistant', agentRunId: 'AR-1', kind: 'Tool Result', versions: [{ id: 'M-schema', content: '' }], tools: [schemaCall, createRunning] },
+      { key: 'M-answer', from: 'assistant', agentRunId: 'AR-1', kind: 'Message', versions: [{ id: 'M-answer', content: 'Please approve.' }], tools: [schemaCall, createDone] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'U1', conversation: 'C', content: 'create it', isAgent: false, agentRun: 'AR-1' } as ChatMessage,
+      toolRow('M-schema', 'get_doctype_schema', 'call_SCHEMA', '{"doctype": "Customer"}', 'Completed'),
+      toolRow('M-create', 'create_document', 'call_CREATE', '{"doctype": "Customer", "data": {"customer_name": "R7 approve 2"}}', 'Completed'),
+      { id: 'M-answer', conversation: 'C', content: 'Please approve.', isAgent: true, agentRun: 'AR-1', kind: 'Message' } as ChatMessage,
+      { id: 'F1', conversation: 'C', content: 'The action was approved and has been done.', isAgent: true, agentRun: 'AR-1', kind: 'Message' } as ChatMessage,
+    ];
+    const next = mergeConversationItemsIntoMessages(prev, items, false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    const calls = next.flatMap((m) => m.tools ?? []);
+    expect(calls.map((t) => t.tool_call_id)).toEqual(['call_SCHEMA', 'call_CREATE']);
+    expect(calls[1].status).toBe('output-available');
+    expect(next.find((m) => m.key === 'M-answer')?.tools).toBeUndefined();
+  });
+});

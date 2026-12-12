@@ -157,9 +157,9 @@ describe('expiry parsing and sending state', () => {
 		expect(parseExpiresAt('nope')).toBeNull();
 		expect(parseExpiresAt(null)).toBeNull();
 	});
-	it('shows Sending… for approved without actions', () => {
+	it('shows Running… for approved without actions', () => {
 		render(<ToolConfirmationCard confirmation={{ ...pending, state: 'approved' }} now={() => T0} />);
-		expect(screen.getByTestId('confirmation-state').textContent).toBe('Sending…');
+		expect(screen.getByTestId('confirmation-state').textContent).toBe('Running…');
 		expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
 	});
 });

@@ -739,7 +739,7 @@ export function mergeConversationItemsIntoMessages(
   // A live bubble keeps its tools until its run is persisted. Once the persisted "Tool Result" rows carry the same
   // calls (the refresh after an approval decision), showing both renders the same "Ran N tools" group twice: strip
   // the calls the persisted messages already hold, and drop the bubble when nothing else is left in it.
-  const merged = mergeToolCallGroups(mapped);
+  const merged = dropToolsHeldByToolRows(mergeToolCallGroups(mapped));
   const persistedCallIds = new Set(merged.flatMap((m) => (m.tools ?? []).map((t) => t.tool_call_id)));
   // The live event id (the model's call id) can differ from the id on the stored row, so a call also counts as
   // persisted when a stored call has the same tool name and arguments (each stored call matches at most once).
@@ -774,6 +774,46 @@ export function mergeConversationItemsIntoMessages(
     return messageContent(msg).trim() ? [{ ...msg, tools: undefined }] : [];
   });
   return placeLiveBubbles(merged, dedupedTemp);
+}
+
+const TOOL_RUNNING_STATES = new Set<string>(['input-streaming', 'input-available']);
+
+/**
+ * A live bubble re-keys to the persisted answer row, and every persisted "Tool Result" row of the run also
+ * inherits the live calls, so after the approval refresh the same calls sit on the tool rows AND on the answer
+ * (two identical "Ran N tools" groups; a reload shows one because nothing is inherited then). Keep each call on
+ * the tool-row group only, and carry the finished state over when the tool row still holds the running one.
+ */
+function dropToolsHeldByToolRows(messages: MessageType[]): MessageType[] {
+  const held = new Map<string, NonNullable<MessageType['tools']>[number]>();
+  messages.forEach((m) => {
+    if (m.kind !== 'Tool Result') return;
+    (m.tools ?? []).forEach((t) => held.set(t.tool_call_id, t));
+  });
+  if (held.size === 0) return messages;
+  const finished = new Map<string, NonNullable<MessageType['tools']>[number]>();
+  const stripped = messages.map((m) => {
+    if (m.kind === 'Tool Result' || !m.tools?.length) return m;
+    const kept = m.tools.filter((t) => {
+      const twin = held.get(t.tool_call_id);
+      if (!twin) return true;
+      if (TOOL_RUNNING_STATES.has(twin.status) && !TOOL_RUNNING_STATES.has(t.status)) finished.set(t.tool_call_id, t);
+      return false;
+    });
+    if (kept.length === m.tools.length) return m;
+    return { ...m, tools: kept.length ? kept : undefined };
+  });
+  if (finished.size === 0) return stripped;
+  return stripped.map((m) => {
+    if (m.kind !== 'Tool Result' || !m.tools?.some((t) => finished.has(t.tool_call_id))) return m;
+    return {
+      ...m,
+      tools: m.tools.map((t) => {
+        const done = finished.get(t.tool_call_id);
+        return done ? { ...t, status: done.status, result: done.result ?? t.result, error: done.error ?? t.error } : t;
+      }),
+    };
+  });
 }
 
 function stableStringify(value: unknown): string {
