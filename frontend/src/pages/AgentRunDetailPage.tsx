@@ -9,7 +9,7 @@ import { PageFrame } from '@/layouts/PageFrame';
 import type { AgentRunDoc } from '@/services/agentRunApi';
 import { getAgentRuns } from '@/services/agentRunApi';
 import { checkCacheableModels } from '@/services/agentApi';
-import { call, db } from '@/lib/frappe-sdk';
+import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { calculateDuration, formatTimeAgo } from '@/utils/time';
@@ -35,7 +35,7 @@ import {
 } from '@/components/ui/table';
 import { getFlowStepLabels } from '@/services/flowApi';
 import { ContextStat, CopyableTextPanel, DefinitionColumn, DefinitionRow } from '@/components/executions/RunDetailParts';
-import { RunCostBreakdown, RunCostRows } from '@/components/executions/RunCostSection';
+import { RunCostBreakdown, RunCostRows, fetchRunPricingSnapshot } from '@/components/executions/RunCostSection';
 import { humanizeToolPrompt } from '@/lib/flow/flowIntegrations';
 interface AgentRunDetail extends AgentRunDoc {
   flow_id?: string | null;
@@ -59,13 +59,7 @@ interface AgentRunDetail extends AgentRunDoc {
 async function fetchAgentRunDetail(name: string): Promise<AgentRunDetail | null> {
   try {
     const doc = (await db.getDoc(doctype['Agent Run'], name)) as AgentRunDetail;
-    // The snapshot is permlevel 1; this call returns it with negotiated discount details removed for non-System Managers.
-    try {
-      const res = await call.get('huf.ai.cost_calculator.snapshot_access.get_run_pricing_snapshot', { run: name });
-      doc.pricing_snapshot = res.message ?? null;
-    } catch {
-      doc.pricing_snapshot = null;
-    }
+    doc.pricing_snapshot = await fetchRunPricingSnapshot(name);
     return doc;
   } catch (error) {
     handleFrappeError(error, `Error fetching agent run ${name}`);

@@ -1,3 +1,4 @@
+import { call } from '@/lib/frappe-sdk';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { DefinitionRow } from '@/components/executions/RunDetailParts';
@@ -13,6 +14,16 @@ export interface RunCostFields {
   pricing_snapshot?: unknown;
   model?: string | null;
   provider?: string | null;
+}
+
+/** The snapshot is permlevel 1; this returns it with negotiated discount details removed for non-System Managers. */
+export async function fetchRunPricingSnapshot(run: string): Promise<unknown> {
+  try {
+    const res = await call.get('huf.ai.cost_calculator.snapshot_access.get_run_pricing_snapshot', { run });
+    return res.message ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** The source note for one run, from its snapshot when it has one. */
