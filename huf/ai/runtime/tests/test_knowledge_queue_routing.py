@@ -34,10 +34,11 @@ class _Conf(dict):
 def _capture(conf, call, workers=True):
 	"""Run ``call`` with a patched conf and return the frappe.enqueue mock."""
 	with patch.object(q.frappe, "conf", _Conf(conf), create=True), \
-		patch.object(q.frappe, "log_error"), \
+		patch.object(q.frappe, "log_error") as log, \
 		patch.object(q.frappe, "enqueue") as enq, \
 		patch.object(q, "_queue_has_workers", return_value=workers):
 		call()
+	enq.log_error = log
 	return enq
 
 
@@ -127,11 +128,10 @@ class TestStrictMode(unittest.TestCase):
 		doc = MagicMock()
 		doc.name = "FILE-1"
 		with patch("huf.ai.ocr_engine._mime_type_and_extension", return_value=("application/pdf", "pdf")), \
-			patch.object(q.frappe, "throw", side_effect=frappe.ValidationError("no worker")), \
-			patch.object(ocr_local.frappe, "log_error") as log:
+			patch.object(q.frappe, "throw", side_effect=frappe.ValidationError("no worker")):
 			enq = _capture(self.CONF, lambda: ocr_local.process_file_upload(doc, None), workers=False)
 		enq.assert_not_called()
-		log.assert_called_once()
+		enq.log_error.assert_called_once()
 
 	def test_strict_with_workers_routes(self):
 		from huf.ai.knowledge import bulk_api
