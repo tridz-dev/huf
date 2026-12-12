@@ -173,7 +173,9 @@ def run_prompt_sync(
 		"latency_ms": latency_ms,
 		"input_tokens": int(result.get("input_tokens") or 0),
 		"output_tokens": int(result.get("output_tokens") or 0),
-		"cost": round(flt(result.get("cost") or 0.0), 6),
+		"cost": round(flt(result["cost"]), 6) if result.get("cost") is not None else None,
+		"cost_source": result.get("cost_source"),
+		"cost_calculation_status": result.get("cost_status"),
 	}
 
 

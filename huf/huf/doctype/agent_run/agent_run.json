@@ -28,6 +28,7 @@
   "cost",
   "cost_source",
   "cost_calculation_status",
+  "pricing_snapshot",
   "call_recording",
   "prompt_template",
   "column_break_qy3x",
@@ -305,7 +306,7 @@
    "fieldname": "cost_source",
    "fieldtype": "Select",
    "label": "Cost Source",
-   "options": "unknown\nprovider_reported\ncustom\nlitellm",
+   "options": "unknown\nprovider_reported\ncustom\nlitellm\ngenai_prices\nmodels_dev\nlocal_no_pricing\nmixed",
    "read_only": 1
   },
   {
@@ -313,6 +314,13 @@
    "fieldtype": "Select",
    "label": "Cost Calculation Status",
    "options": "calculated\nunavailable\nfailed",
+   "read_only": 1
+  },
+  {
+   "description": "How this run's cost was priced: source, rates (USD per 1M tokens), token counts and pricing version at run time.",
+   "fieldname": "pricing_snapshot",
+   "fieldtype": "JSON",
+   "label": "Pricing Snapshot",
    "read_only": 1
   },
   {
@@ -521,7 +529,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-21 12:00:00.000000",
+ "modified": "2026-12-12 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Run",

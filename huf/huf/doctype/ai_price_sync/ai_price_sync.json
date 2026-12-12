@@ -1,0 +1,120 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "source_url",
+  "last_synced_at",
+  "last_status",
+  "model_count",
+  "feed_version",
+  "prices_json",
+  "modelsdev_section",
+  "modelsdev_last_synced_at",
+  "modelsdev_last_status",
+  "modelsdev_model_count",
+  "modelsdev_feed_version",
+  "modelsdev_prices_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "source_url",
+   "fieldtype": "Data",
+   "label": "Source URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Synced At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_status",
+   "fieldtype": "Data",
+   "label": "Last Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "model_count",
+   "fieldtype": "Int",
+   "label": "Model Count",
+   "read_only": 1
+  },
+  {
+   "fieldname": "feed_version",
+   "fieldtype": "Data",
+   "label": "Feed Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "prices_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Prices",
+   "read_only": 1
+  },
+  {
+   "fieldname": "modelsdev_section",
+   "fieldtype": "Section Break",
+   "label": "models.dev"
+  },
+  {
+   "fieldname": "modelsdev_last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "models.dev Last Synced At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "modelsdev_last_status",
+   "fieldtype": "Data",
+   "label": "models.dev Last Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "modelsdev_model_count",
+   "fieldtype": "Int",
+   "label": "models.dev Model Count",
+   "read_only": 1
+  },
+  {
+   "fieldname": "modelsdev_feed_version",
+   "fieldtype": "Data",
+   "label": "models.dev Feed Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "modelsdev_prices_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "models.dev Prices",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-12 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "AI Price Sync",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

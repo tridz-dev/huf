@@ -22,6 +22,7 @@ import {
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group';
 import {
   Select,
   SelectContent,
@@ -35,6 +36,7 @@ import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../co
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import {
   getModels,
+  getEffectivePricing,
   getModel,
   updateModel,
   createModel,
@@ -47,12 +49,14 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { AIModel, AIProvider } from '../types/agent.types';
+import type { AIModel, AIProvider, PriceSource } from '../types/agent.types';
+import { useTimeAgo } from '@/utils/time';
 import { LinkFieldControl } from '../components/ui/link-field-control';
 import { MultiSelectCombobox } from '../components/ui/multi-select-combobox';
 import { linkRoutes } from '../lib/link-routes';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { EffectivePricePanel } from '@/components/settings/EffectivePricePanel';
 import { ModelsHeaderActions } from '@/components/ModelsHeaderActions';
 
 interface ModelsPageProps {
@@ -63,10 +67,11 @@ interface ModelFormData {
   model_name: string;
   provider: string;
   modalities: string[];
-  use_custom_pricing: boolean;
+  price_source: PriceSource;
   input_cost_per_1m_tokens: string;
   output_cost_per_1m_tokens: string;
   cached_input_cost_per_1m_tokens: string;
+  cached_input_write_cost_per_1m_tokens: string;
   disable_ask_user: boolean;
   disable_rich_elements: boolean;
   disable_document_artifacts: boolean;
@@ -76,10 +81,11 @@ const emptyFormData: ModelFormData = {
   model_name: '',
   provider: '',
   modalities: [],
-  use_custom_pricing: false,
+  price_source: 'Automatic',
   input_cost_per_1m_tokens: '',
   output_cost_per_1m_tokens: '',
   cached_input_cost_per_1m_tokens: '',
+  cached_input_write_cost_per_1m_tokens: '',
   disable_ask_user: false,
   disable_rich_elements: false,
   disable_document_artifacts: false,
@@ -109,12 +115,57 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
   const [configureModalOpen, setConfigureModalOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState<AIModel | null>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [litellmVersion, setLitellmVersion] = useState<string | null>(null);
+  const [genaiSyncedAt, setGenaiSyncedAt] = useState<string | null>(null);
+  const [modelsdevSyncedAt, setModelsdevSyncedAt] = useState<string | null>(null);
   const [loadingModel, setLoadingModel] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<ModelFormData>(emptyFormData);
   const [deleteTarget, setDeleteTarget] = useState<AIModel | null>(null);
   const access = useResourceAccess('model');
   const [deleting, setDeleting] = useState(false);
+
+  const genaiSyncedAgo = useTimeAgo(genaiSyncedAt);
+  const modelsdevSyncedAgo = useTimeAgo(modelsdevSyncedAt);
+
+  const priceSourceOptions: Array<{ value: PriceSource; id: string; label: string; description: string }> = [
+    {
+      value: 'Automatic',
+      id: 'automatic',
+      label: 'Automatic',
+      description:
+        "genai-prices list when available and fresh, otherwise LiteLLM's bundled list, then the models.dev list if neither knows the model",
+    },
+    {
+      value: 'genai-prices',
+      id: 'genai',
+      label: 'genai-prices list',
+      description: `Curated community price list, synced daily${
+        genaiSyncedAt ? ` · last synced ${genaiSyncedAgo}` : ''
+      }`,
+    },
+    {
+      value: 'models.dev',
+      id: 'modelsdev',
+      label: 'models.dev list',
+      description: `Community model catalogue used by opencode, synced daily${
+        modelsdevSyncedAt ? ` · last synced ${modelsdevSyncedAgo}` : ''
+      }`,
+    },
+    {
+      value: 'LiteLLM',
+      id: 'litellm',
+      label: 'LiteLLM bundled list',
+      description: `Prices shipped with LiteLLM${litellmVersion ? ` v${litellmVersion}` : ''}`,
+    },
+    {
+      value: 'Custom',
+      id: 'custom',
+      label: 'Custom prices',
+      description:
+        "Use the prices below (USD per 1M tokens), e.g. for negotiated rates or models the lists don't know. An amount billed by the provider still takes priority.",
+    },
+  ];
 
   const providerMap = useMemo(() => buildProviderNameMap(providers), [providers]);
 
@@ -163,6 +214,35 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
     debounceMs: 300,
     autoLoad: true,
   });
+
+  const editedModelName = isEditing ? selectedModel?.name : undefined;
+  useEffect(() => {
+    if (!editedModelName) {
+      setLitellmVersion(null);
+      setGenaiSyncedAt(null);
+      setModelsdevSyncedAt(null);
+      return;
+    }
+    let cancelled = false;
+    getEffectivePricing(editedModelName)
+      .then((result) => {
+        if (!cancelled) {
+          setLitellmVersion(result?.litellm_version ? String(result.litellm_version).replace(/^v/, '') : null);
+          setGenaiSyncedAt(result?.genai_synced_at ?? null);
+          setModelsdevSyncedAt(result?.modelsdev_synced_at ?? null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLitellmVersion(null);
+          setGenaiSyncedAt(null);
+          setModelsdevSyncedAt(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editedModelName]);
 
   useEffect(() => {
     getProviders().then((data) => {
@@ -218,14 +298,18 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         modalities: details.modalities
           ? details.modalities.split(',').map((m) => m.trim()).filter(Boolean)
           : [],
-        use_custom_pricing: details.use_custom_pricing === 1,
+        price_source: details.use_custom_pricing === 1 ? 'Custom' : details.price_source || 'Automatic',
         input_cost_per_1m_tokens:
           details.input_cost_per_1m_tokens != null ? String(details.input_cost_per_1m_tokens) : '',
         output_cost_per_1m_tokens:
           details.output_cost_per_1m_tokens != null ? String(details.output_cost_per_1m_tokens) : '',
         cached_input_cost_per_1m_tokens:
-          details.cached_input_cost_per_1m_tokens != null
+          details.cached_input_cost_per_1m_tokens // 0 = not set (billed at input rate)
             ? String(details.cached_input_cost_per_1m_tokens)
+            : '',
+        cached_input_write_cost_per_1m_tokens:
+          details.cached_input_write_cost_per_1m_tokens
+            ? String(details.cached_input_write_cost_per_1m_tokens)
             : '',
         disable_ask_user: details.disable_ask_user === 1,
         disable_rich_elements: details.disable_rich_elements === 1,
@@ -282,22 +366,27 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
       model_name: formData.model_name.trim(),
       provider: formData.provider,
       modalities: formData.modalities.join(','),
-      use_custom_pricing: formData.use_custom_pricing ? 1 : 0,
+      price_source: formData.price_source,
+      use_custom_pricing: formData.price_source === 'Custom' ? 1 : 0,
       disable_ask_user: formData.disable_ask_user ? 1 : 0,
       disable_rich_elements: formData.disable_rich_elements ? 1 : 0,
       disable_document_artifacts: formData.disable_document_artifacts ? 1 : 0,
     };
 
-    if (formData.use_custom_pricing) {
-      payload.input_cost_per_1m_tokens = formData.input_cost_per_1m_tokens
-        ? parseFloat(formData.input_cost_per_1m_tokens)
-        : 0;
-      payload.output_cost_per_1m_tokens = formData.output_cost_per_1m_tokens
-        ? parseFloat(formData.output_cost_per_1m_tokens)
-        : 0;
-      payload.cached_input_cost_per_1m_tokens = formData.cached_input_cost_per_1m_tokens
-        ? parseFloat(formData.cached_input_cost_per_1m_tokens)
-        : 0;
+    if (formData.price_source === 'Custom') {
+      const parseRate = (raw: string): number | null => {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const value = parseFloat(trimmed);
+        return Number.isFinite(value) ? value : null;
+      };
+      payload.input_cost_per_1m_tokens = parseRate(formData.input_cost_per_1m_tokens) ?? 0;
+      payload.output_cost_per_1m_tokens = parseRate(formData.output_cost_per_1m_tokens) ?? 0;
+      // Blank cache rates are stored empty so they are billed at the input rate; 0 is treated the same as blank.
+      payload.cached_input_cost_per_1m_tokens = parseRate(formData.cached_input_cost_per_1m_tokens);
+      payload.cached_input_write_cost_per_1m_tokens = parseRate(
+        formData.cached_input_write_cost_per_1m_tokens,
+      );
     }
 
     return payload;
@@ -544,26 +633,29 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
               </div>
 
               <div className="border-t pt-4 space-y-4">
-                <p className="text-xs text-steel-soft">
-                  Enable custom prices to override LiteLLM&apos;s automatic pricing lookup. When disabled, LiteLLM&apos;s built-in price table is used as fallback. Values are in USD per 1 million tokens.
-                </p>
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <Label htmlFor="use_custom_pricing">Enable custom pricing</Label>
-                    <p className="text-xs text-steel-soft">
-                      Check this to activate the custom prices below. When unchecked, LiteLLM&apos;s automatic pricing is used regardless of what is entered below.
-                    </p>
-                  </div>
-                  <Switch
-                    id="use_custom_pricing"
-                    checked={formData.use_custom_pricing}
-                    onCheckedChange={(checked) =>
-                      setFormData({ ...formData, use_custom_pricing: checked })
-                    }
-                  />
+                {isEditing && selectedModel && (
+                  <EffectivePricePanel modelName={selectedModel.name} />
+                )}
+                <div className="space-y-2">
+                  <Label id="price_source_label">Price source</Label>
+                  <RadioGroup
+                    aria-labelledby="price_source_label"
+                    value={formData.price_source}
+                    onValueChange={(value) => setFormData({ ...formData, price_source: value as PriceSource })}
+                  >
+                    {priceSourceOptions.map((option) => (
+                      <div key={option.value} className="flex items-start gap-3">
+                        <RadioGroupItem value={option.value} id={`price_source_${option.id}`} className="mt-0.5" />
+                        <div className="space-y-0.5">
+                          <Label htmlFor={`price_source_${option.id}`}>{option.label}</Label>
+                          <p className="text-xs text-steel-soft">{option.description}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </RadioGroup>
                 </div>
 
-                {formData.use_custom_pricing && (
+                {formData.price_source === 'Custom' && (
                   <div className="space-y-3">
                     <div className="space-y-2">
                       <Label htmlFor="input_cost">Input cost per 1M tokens (USD)</Label>
@@ -600,19 +692,36 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="cached_input_cost">Cached Input Cost per 1M Tokens (USD)</Label>
+                      <Label htmlFor="cached_input_cost">Cache read cost per 1M tokens (USD)</Label>
                       <p className="text-xs text-steel-soft">
-                        Optional. Cost for prompt cache reads (cache hits) in USD per 1M tokens. E.g. Anthropic charges $0.30/1M for cache reads vs $3.00/1M for regular input. Leave as 0 if not applicable.
+                        Price for prompt cache hits. Leave blank to bill cached tokens at the input rate.
                       </p>
                       <Input
                         id="cached_input_cost"
                         type="number"
                         min="0"
                         step="0.00000001"
-                        placeholder="Optional, e.g. 0.30"
+                        placeholder="Blank = input rate"
                         value={formData.cached_input_cost_per_1m_tokens}
                         onChange={(e) =>
                           setFormData({ ...formData, cached_input_cost_per_1m_tokens: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="cached_input_write_cost">Cache write cost per 1M tokens (USD)</Label>
+                      <p className="text-xs text-steel-soft">
+                        Price for tokens written to the prompt cache (for example Anthropic cache creation). Leave blank to bill them at the input rate.
+                      </p>
+                      <Input
+                        id="cached_input_write_cost"
+                        type="number"
+                        min="0"
+                        step="0.00000001"
+                        placeholder="Blank = input rate"
+                        value={formData.cached_input_write_cost_per_1m_tokens}
+                        onChange={(e) =>
+                          setFormData({ ...formData, cached_input_write_cost_per_1m_tokens: e.target.value })
                         }
                       />
                     </div>

@@ -1,7 +1,7 @@
 import type { Filter } from 'frappe-js-sdk/lib/db/types';
 import { db, call } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
-import type { AIProvider, AIModel } from '@/types/agent.types';
+import type { AIProvider, AIModel, EffectivePricing, PriceSource } from '@/types/agent.types';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { fetchPaginatedCount } from './utilsApi';
 
@@ -14,6 +14,7 @@ const MODEL_LIST_FIELDS = [
   'provider',
   'modalities',
   'use_custom_pricing',
+  'price_source',
   'input_cost_per_1m_tokens',
   'output_cost_per_1m_tokens',
   'cached_input_cost_per_1m_tokens',
@@ -26,6 +27,7 @@ function mapModelListItem(m: Record<string, unknown>): AIModel {
     provider: m.provider as string,
     modalities: m.modalities as string | undefined,
     use_custom_pricing: m.use_custom_pricing as number | undefined,
+    price_source: m.price_source as AIModel['price_source'],
     input_cost_per_1m_tokens: m.input_cost_per_1m_tokens as number | null | undefined,
     output_cost_per_1m_tokens: m.output_cost_per_1m_tokens as number | null | undefined,
     cached_input_cost_per_1m_tokens: m.cached_input_cost_per_1m_tokens as number | null | undefined,
@@ -357,9 +359,11 @@ export interface AIModelDoc {
   provider: string;
   modalities?: string;
   use_custom_pricing?: number;
+  price_source?: PriceSource;
   input_cost_per_1m_tokens?: number | null;
   output_cost_per_1m_tokens?: number | null;
   cached_input_cost_per_1m_tokens?: number | null;
+  cached_input_write_cost_per_1m_tokens?: number | null;
   disable_ask_user?: number;
   disable_rich_elements?: number;
   disable_document_artifacts?: number;
@@ -429,5 +433,41 @@ export async function getModalityOptions(): Promise<string[]> {
   } catch (error) {
     console.error('Error fetching modality options:', error);
     return ['Text', 'Image', 'Text-to-Speech', 'Transcription', 'Embeddings']; // Fallback
+  }
+}
+
+/**
+ * Resolve the price actually used for a model (custom override, genai-prices list, LiteLLM table, local, or none).
+ */
+export async function getEffectivePricing(modelName: string): Promise<EffectivePricing> {
+  try {
+    const response = (await call.post('huf.huf.doctype.ai_model.ai_model.get_effective_pricing', {
+      model_name: modelName,
+    })) as { message?: EffectivePricing };
+    return response?.message as EffectivePricing;
+  } catch (error) {
+    handleFrappeError(error, `Error fetching effective pricing for ${modelName}`);
+  }
+}
+
+export type PriceSyncResult = {
+  ok: boolean;
+  status: string;
+  last_synced_at?: string | null;
+  model_count?: number | null;
+  stale?: boolean;
+  /** True only when both genai-prices and models.dev synced (``ok`` mirrors genai-prices). */
+  combined_ok?: boolean;
+  genai?: { ok: boolean; status: string };
+  modelsdev?: { ok: boolean; status: string };
+};
+
+/** Refresh the genai-prices and models.dev lists now (System Manager only). */
+export async function syncPricesNow(): Promise<PriceSyncResult> {
+  try {
+    const response = (await call.post('huf.ai.price_sync.sync_prices_now')) as { message?: PriceSyncResult };
+    return response?.message as PriceSyncResult;
+  } catch (error) {
+    handleFrappeError(error, 'Error syncing the price list');
   }
 }

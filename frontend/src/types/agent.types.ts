@@ -14,9 +14,11 @@ export type AIModel = {
   provider: string;
   modalities?: string;
   use_custom_pricing?: number;
+  price_source?: PriceSource;
   input_cost_per_1m_tokens?: number | null;
   output_cost_per_1m_tokens?: number | null;
   cached_input_cost_per_1m_tokens?: number | null;
+  cached_input_write_cost_per_1m_tokens?: number | null;
   supports_reasoning?: number;
   reasoning_config_override?: string;
   disable_ask_user?: number;
@@ -363,3 +365,35 @@ export interface AgentDoc {
     enabled?: 0 | 1 | boolean;
   }>;
 }
+
+export type EffectivePricingRates = {
+  input: number | null;
+  output: number | null;
+  cache_read: number | null;
+  cache_write: number | null;
+};
+
+export type PriceSource = 'Automatic' | 'LiteLLM' | 'genai-prices' | 'models.dev' | 'Custom';
+
+export type EffectivePricing = {
+  source: 'custom' | 'genai_prices' | 'models_dev' | 'litellm' | 'local_no_pricing' | 'none';
+  rates: EffectivePricingRates;
+  litellm_rates: EffectivePricingRates | null;
+  price_source?: PriceSource;
+  custom_rates?: EffectivePricingRates | null;
+  genai_rates?: EffectivePricingRates | null;
+  /** True when the genai-prices list was not synced in the last 14 days (or never). */
+  genai_stale?: boolean;
+  genai_synced_at?: string | null;
+  genai_tiered?: boolean;
+  /** Input-token count above which the higher tier rate applies; null when unknown. */
+  genai_tier_threshold?: number | null;
+  genai_status?: string | null;
+  modelsdev_rates?: EffectivePricingRates | null;
+  modelsdev_stale?: boolean;
+  modelsdev_synced_at?: string | null;
+  modelsdev_status?: string | null;
+  pricing_version?: string | null;
+  litellm_version?: string | null;
+  custom_overrides_litellm: boolean;
+};

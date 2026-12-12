@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { unpricedNoteProps } from '@/lib/costLabels';
 import { ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { PageFrame } from '../layouts/PageFrame';
@@ -22,10 +23,11 @@ import type { AgentDoc, AIProvider } from '../types/agent.types';
 import { settleAll } from '@/lib/utils';
 
 interface DashboardMetrics {
-  totalRuns: number;
+  totalRuns: number | undefined;
   successRate: number | null;
   avgRuntime: number | null;
   totalCost: number;
+  unpricedRuns: number;
 }
 
 /**
@@ -82,10 +84,11 @@ function HomePage() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('agents');
   const [metrics, setMetrics] = useState<DashboardMetrics>({
-    totalRuns: 0,
+    totalRuns: undefined,
     successRate: null,
     avgRuntime: null,
     totalCost: 0,
+    unpricedRuns: 0,
   });
   const [metricsLoading, setMetricsLoading] = useState(true);
   
@@ -130,10 +133,11 @@ function HomePage() {
         if (analytics) {
           const { summary } = analytics;
           setMetrics({
-            totalRuns: totalRuns ?? 0,
+            totalRuns: totalRuns ?? undefined,
             successRate: summary.success_rate,
             avgRuntime: summary.average_duration_ms,
             totalCost: summary.total_cost,
+            unpricedRuns: summary.unpriced_runs ?? 0,
           });
         }
 
@@ -177,7 +181,7 @@ function HomePage() {
           <MetricGauge
             label="Total agent runs"
             period="Last 7 days"
-            value={metricsLoading ? '...' : formatNumber(metrics.totalRuns)}
+            value={metricsLoading ? '...' : metrics.totalRuns === undefined ? '—' : formatNumber(metrics.totalRuns)}
             info="Total number of agent executions in the last 7 days"
           />
           {/* success_rate is null when there are no completed runs to compute
@@ -212,6 +216,7 @@ function HomePage() {
             period="Last 7 days"
             value={metricsLoading ? '...' : formatCurrency(metrics.totalCost)}
             info="Total API costs for LLM usage across all agents"
+            {...unpricedNoteProps(metrics.unpricedRuns)}
           />
         </GaugeRow>
 

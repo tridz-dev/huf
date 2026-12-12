@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { formatCost } from '@/lib/costLabels';
 import { Activity, ArrowUpDown, Loader2 } from 'lucide-react';
 import { PageFrame } from '@/layouts/PageFrame';
 import { FilterBar, LoadMoreButton, EmptyState } from '@/components/dashboard';
@@ -259,7 +260,11 @@ function ExecutionsRunsTab() {
           const cost = row.original.cost;
           return (
             <div className="text-right font-mono text-xs tabular-nums text-steel">
-              {typeof cost === 'number' ? `$${cost.toFixed(6)}` : 'Not available'}
+              {row.original.status === 'Failed' && !cost
+                ? '—' // failed before any billable model call
+                : typeof cost === 'number' || row.original.cost_source
+                  ? formatCost(cost, row.original.cost_source, row.original.cost_calculation_status)
+                  : 'Not available'}
             </div>
           );
         },

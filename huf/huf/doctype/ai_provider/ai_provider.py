@@ -27,6 +27,13 @@ class AIProvider(Document):
 					indicator="orange",
 				)
 
+	def on_update(self):
+		# get_model_price_meta caches each model's provider brand.
+		try:
+			frappe.cache().delete_keys("huf_model_price_meta:")
+		except Exception:
+			pass
+
 	def validate_api_key(self):
 		if self.is_local_llm:
 			if not (self.api_base_url or self.url):
