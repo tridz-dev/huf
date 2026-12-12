@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { ChatShellFrame } from "@/components/chat/rail/ChatShellFrame";
 import ChatWindow from "@/components/chat/ChatWindowV2";
@@ -10,6 +10,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardShortcut } from "@/lib/shortcuts/useKeyboardShortcut";
 import { ConversationAnalyticsPane } from "@/components/chat/analytics/ConversationAnalyticsPane";
 import { useConversationAnalyticsPane } from "@/components/chat/analytics/useConversationAnalyticsPane";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
 export { ChatPage };
@@ -40,7 +41,6 @@ function ChatPage() {
     // triggered server-side instead of by the user.
     const handleOpenArtifactPane = useCallback(
         async (event: OpenArtifactPaneEvent) => {
-            if (isMobile) return;
             if (event.conversation_id !== chatId) return;
 
             const known = conversationArtifacts.find((a) => a.name === event.artifact_id);
@@ -57,7 +57,7 @@ function ChatPage() {
                 artifactPane.open({ name: found.name, title: found.title, artifact_type: found.artifact_type });
             }
         },
-        [isMobile, chatId, conversationArtifacts, refetchArtifacts, artifactPane.open]
+        [chatId, conversationArtifacts, refetchArtifacts, artifactPane.open]
     );
 
     useChatSocket({
@@ -155,15 +155,29 @@ function ChatPage() {
               : artifactAvailable
                 ? "artifact"
                 : "analytics";
-    const rightPaneVisible = !isMobile && (artifactAvailable || analyticsAvailable);
+    const rightPaneVisible = artifactAvailable || analyticsAvailable;
+    // Full viewport width when the pane is a mobile sheet.
+    const paneWidth = isMobile && typeof window !== "undefined" ? window.innerWidth : artifactPane.width;
     const showRightPaneTabs = artifactAvailable && analyticsAvailable;
 
+    // On mobile the pane is a full-screen sheet: trap focus inside it and
+    // hand focus back to whatever opened it (chip / header toggle) on close.
+    const sheetRef = useRef<HTMLDivElement>(null);
+    useDialogFocus(isMobile && rightPaneVisible, sheetRef);
+
     // Esc closes the right pane, unless a menu/dialog/popover has it or focus is in a field.
+    // The mobile sheet is itself role=dialog, so it is excluded from the check.
     useKeyboardShortcut(
         { key: "Escape" },
         (event) => {
             if (event.defaultPrevented) return;
-            if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
+            if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
+            // An inline artifact card in fullscreen (owned by ArtifactRenderer) takes Esc first.
+            const exitFullscreen = document.querySelector<HTMLElement>('button[aria-label="Exit fullscreen"]');
+            if (exitFullscreen) {
+                exitFullscreen.click();
+                return;
+            }
             if (artifactPane.isOpen) artifactPane.close();
             if (analyticsPane.isOpen) analyticsPane.close();
         },
@@ -182,19 +196,29 @@ function ChatPage() {
             onToggleSidebar={toggleSidebar}
             rightPane={
                 rightPaneVisible ? (
-                    <div className="flex h-full flex-col">
+                    <div
+                        ref={sheetRef}
+                        className={
+                            isMobile
+                                ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] [&>div]:max-w-full"
+                                : "flex h-full flex-col"
+                        }
+                        {...(isMobile
+                            ? { role: "dialog", "aria-modal": true, "aria-label": "Artifact preview", "data-pane-sheet": "" }
+                            : {})}
+                    >
                         {showRightPaneTabs && (
                             <RightPaneTabStrip
                                 active={effectiveVisiblePane}
                                 onSelect={setVisibleRightPane}
-                                width={artifactPane.width}
+                                width={paneWidth}
                             />
                         )}
                         {effectiveVisiblePane === "artifact" ? (
                             <ArtifactPreviewPane
                                 artifact={artifactPane.currentArtifact}
                                 onClose={artifactPane.close}
-                                width={artifactPane.width}
+                                width={paneWidth}
                                 onWidthChange={artifactPane.setWidth}
                                 artifacts={conversationArtifacts}
                                 onSelectArtifact={artifactPane.open}
@@ -203,7 +227,7 @@ function ChatPage() {
                             <ConversationAnalyticsPane
                                 conversationId={chatId}
                                 onClose={analyticsPane.close}
-                                width={artifactPane.width}
+                                width={paneWidth}
                                 onWidthChange={artifactPane.setWidth}
                             />
                         )}
@@ -219,7 +243,7 @@ function ChatPage() {
                 onExpandRail={toggleSidebar}
                 artifactPaneOpen={artifactAvailable}
                 onToggleArtifactPane={
-                    !isMobile && (artifactAvailable || conversationArtifacts.length > 0)
+                    artifactAvailable || conversationArtifacts.length > 0
                         ? handleToggleArtifactPane
                         : undefined
                 }
