@@ -8,7 +8,7 @@ export default async function globalSetup() {
   const bench = process.env.CHAT_E2E_BENCH_DIR || path.join(os.homedir(), 'frappe/benches/chate2e-main');
   const site = process.env.CHAT_E2E_SITE || 'harness.localhost';
   for (const fn of ['reset', 'seed']) {
-    execSync(`bench --site ${site} execute huf.testing.chat_seed.${fn}`, {
+    execSync(`bench --site ${site} execute huf.testing.chat_e2e.seed.${fn}`, {
       cwd: bench,
       stdio: 'inherit',
       timeout: 300_000,
