@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MeetingStartProvider } from '@/components/meetings/MeetingStartProvider';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -40,20 +41,21 @@ describe('DocType-gated header actions', () => {
     ['prompts', () => <AgentPromptsHeaderActions />, 'Agent Prompt', /new agent prompt/i],
     ['skills import', () => <SkillsHeaderActions />, 'Skill', /import/i],
     ['skills marketplace', () => <SkillsHeaderActions />, 'Skill', /marketplace/i],
-    ['meetings', () => <MeetingsHeaderActions />, 'Meeting', /quick start/i],
+    ['meetings', () => <MeetingStartProvider><MeetingsHeaderActions /></MeetingStartProvider>, 'Meeting', /quick start/i],
     ['knowledge', () => <KnowledgeHeaderActions />, 'Knowledge Source', /new knowledge source/i],
     ['mcp', () => <McpHeaderActions />, 'MCP Server', /new mcp server/i],
   ];
 
   it.each(cases)('%s follows the DocType permission and hides while loading', (_name, node, doctype, label) => {
     const allowed = wrap(node(), { docs: all(doctype, true) });
-    expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    // Knowledge also renders a phone-only FAB with the same name, so allow more than one match.
+    expect(screen.getAllByRole('button', { name: label }).length).toBeGreaterThan(0);
     allowed.unmount();
     const denied = wrap(node(), { docs: all(doctype, false) });
-    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: label })).toHaveLength(0);
     denied.unmount();
     wrap(node(), { docs: all(doctype, true), isLoading: true });
-    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: label })).toHaveLength(0);
   });
 
   it('keeps offering the action when the server does not report DocType permissions', () => {

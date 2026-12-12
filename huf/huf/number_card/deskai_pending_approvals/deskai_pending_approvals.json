@@ -1,0 +1,17 @@
+{
+ "creation": "2026-12-07 06:26:02.606747",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "Huf DeskAI Action Approval",
+ "filters_json": "[[\"Huf DeskAI Action Approval\",\"status\",\"=\",\"Pending\",false]]",
+ "function": "Count",
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Pending approvals",
+ "modified": "2026-12-07 12:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "DeskAI Pending Approvals",
+ "owner": "Administrator",
+ "type": "Document Type"
+}

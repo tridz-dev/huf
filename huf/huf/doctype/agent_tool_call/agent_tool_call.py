@@ -7,6 +7,9 @@ from frappe.model.document import Document
 
 class AgentToolCall(Document):
 	def validate(self):
+		from huf.ai.observability.guard import guard_trace_fields
+
+		guard_trace_fields(self)
 		# Credentials must never persist in run logs (see huf.ai.secrets).
 		from huf.ai.secrets import redact_json_field
 

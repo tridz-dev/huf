@@ -1,0 +1,5 @@
+extend = "../../../../pyproject.toml"
+
+[lint]
+# Adversarial fixtures intentionally use fake secrets, /tmp literals and blind catches.
+extend-ignore = ["S105", "S108", "S607", "BLE001", "TRY003"]

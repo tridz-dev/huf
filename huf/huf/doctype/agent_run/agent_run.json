@@ -56,6 +56,8 @@
   "knowledge_section",
   "knowledge_sources_used",
   "chunks_injected",
+  "knowledge_citations",
+  "knowledge_sources_skipped",
   "flow_section",
   "flow_run",
   "flow_node_id",
@@ -68,11 +70,37 @@
   "reference_name",
   "automation",
   "automation_trigger",
+  "decisions_section",
+  "decision_call_count",
+  "decision_input_tokens",
+  "decision_output_tokens",
+  "decision_cost",
+  "model_selection_source",
   "gateway",
   "gateway_event",
   "requester_external_id",
   "requester_user",
-  "solution"
+  "solution",
+  "trace_section",
+  "trace_id",
+  "span_id",
+  "parent_span_id",
+  "attempt_section",
+  "attempt",
+  "max_attempts",
+  "lease_owner",
+  "lease_expires_at",
+  "last_heartbeat_at",
+  "column_break_attempt",
+  "runtime_pool",
+  "queue_name",
+  "deadline_at",
+  "billing_mode",
+  "usage_source",
+  "provider_session_id_snapshot",
+  "runtime",
+  "runtime_mode",
+  "auth_challenge"
  ],
  "fields": [
   {
@@ -452,6 +480,18 @@
    "read_only": 1
   },
   {
+   "fieldname": "knowledge_citations",
+   "fieldtype": "JSON",
+   "label": "Knowledge Citations",
+   "read_only": 1
+  },
+  {
+   "fieldname": "knowledge_sources_skipped",
+   "fieldtype": "JSON",
+   "label": "Knowledge Sources Skipped",
+   "read_only": 1
+  },
+  {
    "fieldname": "flow_section",
    "fieldtype": "Section Break",
    "label": "Flow"
@@ -484,7 +524,7 @@
    "fieldname": "run_kind",
    "fieldtype": "Select",
    "label": "Run Kind",
-   "options": "agent\ntool\norchestrator\nmemory_extraction\ndraft_test",
+   "options": "agent\ntool\norchestrator\nmemory_extraction\ndraft_test\neval",
    "read_only": 1
   },
   {
@@ -524,6 +564,185 @@
    "label": "Solution",
    "options": "Solution",
    "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "trace_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Trace"
+  },
+  {
+   "fieldname": "trace_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Trace ID",
+   "length": 32,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_span_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Parent Span ID",
+   "length": 16,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt_section",
+   "fieldtype": "Section Break",
+   "label": "Attempts & Lease",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
+   "read_only": 1,
+   "description": "Execution attempt number (T01-PR4). 0/empty = never leased."
+  },
+  {
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Max Attempts",
+   "read_only": 1,
+   "description": "Snapshot of the retry policy taken when the first attempt started."
+  },
+  {
+   "fieldname": "lease_owner",
+   "fieldtype": "Data",
+   "label": "Lease Owner",
+   "read_only": 1,
+   "description": "Worker id (hostname:pid) holding the lease; not a credential."
+  },
+  {
+   "fieldname": "lease_expires_at",
+   "fieldtype": "Datetime",
+   "label": "Lease Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_heartbeat_at",
+   "fieldtype": "Datetime",
+   "label": "Last Heartbeat At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_attempt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "options": "Runtime Pool",
+   "label": "Runtime Pool",
+   "read_only": 1
+  },
+  {
+   "fieldname": "queue_name",
+   "fieldtype": "Data",
+   "label": "Queue Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deadline_at",
+   "fieldtype": "Datetime",
+   "label": "Deadline At",
+   "read_only": 1
+  },
+  {
+   "description": "The billing mode for this run.",
+   "fieldname": "billing_mode",
+   "fieldtype": "Select",
+   "label": "Billing Mode",
+   "options": "api\nsubscription\nlocal\nunknown"
+  },
+  {
+   "description": "The source of usage data for this run.",
+   "fieldname": "usage_source",
+   "fieldtype": "Select",
+   "label": "Usage Source",
+   "options": "provider_reported\nestimated\nunavailable"
+  },
+  {
+   "description": "Snapshot of the provider session ID at the time of execution.",
+   "fieldname": "provider_session_id_snapshot",
+   "fieldtype": "Data",
+   "label": "Provider Session ID Snapshot"
+  },
+  {
+   "description": "Link to the subscription runtime configuration for this run.",
+   "fieldname": "runtime",
+   "fieldtype": "Link",
+   "label": "Runtime",
+   "options": "Subscription Runtime"
+  },
+  {
+   "description": "The runtime mode used for this run.",
+   "fieldname": "runtime_mode",
+   "fieldtype": "Select",
+   "label": "Runtime Mode",
+   "options": "subscription_passthrough"
+  },
+  {
+   "description": "Link to the authentication challenge if the run is waiting for authentication.",
+   "fieldname": "auth_challenge",
+   "fieldtype": "Link",
+   "label": "Auth Challenge",
+   "options": "Subscription Auth Challenge"
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decisions"
+  },
+  {
+   "description": "Total number of decision calls made during this run.",
+   "fieldname": "decision_call_count",
+   "fieldtype": "Int",
+   "label": "Decision Call Count",
+   "read_only": 1
+  },
+  {
+   "description": "Total input tokens used across all decision calls in this run.",
+   "fieldname": "decision_input_tokens",
+   "fieldtype": "Int",
+   "label": "Decision Input Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Total output tokens generated across all decision calls in this run.",
+   "fieldname": "decision_output_tokens",
+   "fieldtype": "Int",
+   "label": "Decision Output Tokens",
+   "read_only": 1
+  },
+  {
+   "description": "Total cost in USD of all decision calls made during this run.",
+   "fieldname": "decision_cost",
+   "fieldtype": "Float",
+   "label": "Decision Cost",
+   "read_only": 1
+  },
+  {
+   "description": "The source that determined which model was selected for decisions: agent_default, caller_override, decision_policy, or orchestration_override.",
+   "fieldname": "model_selection_source",
+   "fieldtype": "Select",
+   "label": "Model Selection Source",
+   "options": "agent_default\ncaller_override\ndecision_policy\norchestration_override",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -556,6 +775,18 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "share": 1,
    "write": 1
   },

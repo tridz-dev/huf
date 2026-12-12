@@ -22,6 +22,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+from redis.exceptions import ResponseError
+
 
 def _install_standalone_frappe_stub():
 	existing = sys.modules.get("frappe")
@@ -67,6 +69,7 @@ class FakeCache:
 
 	def __init__(self):
 		self._store = {}
+		self.renewals = []
 
 	def set(self, key, value, ex=None, nx=False):
 		if nx and key in self._store:
@@ -74,15 +77,19 @@ class FakeCache:
 		self._store[key] = value
 		return True
 
-	def expire(self, key, ttl):
-		if key not in self._store:
-			raise KeyError(key)
+	def eval(self, script, key_count, key, owner, *args):
+		if self._store.get(key) != owner:
+			return 0
+		if script == procedure_lock._RENEW_LEASE:
+			self.renewals.append((key, args[0]))
+		elif script == procedure_lock._RELEASE_LEASE:
+			self.delete(key)
+		else:
+			raise AssertionError("Unexpected lease script")
+		return 1
 
 	def delete(self, key):
 		self._store.pop(key, None)
-
-	def get(self, key):
-		return self._store.get(key)
 
 
 class TestProcedureRunLock(unittest.TestCase):
@@ -110,8 +117,9 @@ class TestProcedureRunLock(unittest.TestCase):
 		self.assertTrue(procedure_lock.acquire_run_lock("run-2"))
 
 	def test_release_then_reacquire_succeeds(self):
-		self.assertTrue(procedure_lock.acquire_run_lock("run-1"))
-		procedure_lock.release_run_lock("run-1")
+		owner = procedure_lock.acquire_run_lock("run-1")
+		self.assertTrue(owner)
+		procedure_lock.release_run_lock("run-1", owner)
 		self.assertTrue(procedure_lock.acquire_run_lock("run-1"))
 
 	def test_context_manager_releases_on_exit(self):
@@ -134,10 +142,42 @@ class TestProcedureRunLock(unittest.TestCase):
 				raise ValueError("boom")
 		self.assertTrue(procedure_lock.acquire_run_lock("run-1"))
 
+	def test_release_error_does_not_mask_body_exception(self):
+		with patch.object(self.cache, "eval", side_effect=ResponseError("cleanup failed")):
+			with self.assertRaisesRegex(ValueError, "body failed"):
+				with procedure_lock.ProcedureRunLock("run-1") as lock:
+					self.assertTrue(lock.acquired)
+					raise ValueError("body failed")
+
+	def test_renewal_error_does_not_interrupt_caller(self):
+		owner = procedure_lock.acquire_run_lock("run-1")
+		with patch.object(self.cache, "eval", side_effect=ResponseError("renewal failed")):
+			procedure_lock.extend_run_lock("run-1", owner)
+
 	def test_extend_does_not_raise_when_lock_missing(self):
 		# extend_run_lock must be safe to call defensively; it must never raise into
 		# the caller's execution loop even if the key already expired.
-		procedure_lock.extend_run_lock("no-such-run")
+		procedure_lock.extend_run_lock("no-such-run", "expired-owner")
+
+	def test_expired_owner_cannot_renew_or_release_successor(self):
+		run_name = "run-1"
+		key = procedure_lock._run_lock_key(run_name)
+		prior_owner = procedure_lock.acquire_run_lock(run_name)
+		self.assertTrue(prior_owner)
+		self.cache.delete(key)
+		successor = procedure_lock.acquire_run_lock(run_name)
+		self.assertTrue(successor)
+		self.assertNotEqual(prior_owner, successor)
+
+		procedure_lock.extend_run_lock(run_name, prior_owner, ttl=80)
+		procedure_lock.release_run_lock(run_name, prior_owner)
+		self.assertEqual(self.cache.renewals, [])
+		self.assertFalse(procedure_lock.acquire_run_lock(run_name))
+
+		procedure_lock.extend_run_lock(run_name, successor, ttl=90)
+		self.assertEqual(self.cache.renewals, [(key, 90)])
+		procedure_lock.release_run_lock(run_name, successor)
+		self.assertTrue(procedure_lock.acquire_run_lock(run_name))
 
 	def test_lock_key_is_scoped_per_run_not_per_procedure(self):
 		self.assertNotEqual(

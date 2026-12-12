@@ -8,6 +8,7 @@ documents and permissions, the scheduler tick, Flow Run dedup query, flow_webhoo
 
 import json
 import unittest
+from unittest.mock import patch
 from datetime import datetime
 from pathlib import Path
 
@@ -118,15 +119,17 @@ class TestDocEventIndex(unittest.TestCase):
 
 class TestNodeSchemas(unittest.TestCase):
 	def setUp(self):
-		self.out = flow_api.build_node_schemas(SCHEMA)
+		with patch("huf.ai.flow.parallel.safety.parallel_enabled", return_value=False):
+			self.out = flow_api.build_node_schemas(SCHEMA)
 
 	def test_all_flow_node_types_advertised(self):
 		defs = SCHEMA["$defs"]
 		expected = set()
 		for entry in defs["FlowNode"]["oneOf"]:
 			expected.add(flow_api._node_config_schema(defs[entry["$ref"].rsplit("/", 1)[-1]])[0])
+		expected.discard("parallel")  # T05-PR2: offered only while Agent Settings.flow_parallel_enabled is on
 		self.assertEqual(set(self.out), expected)
-		self.assertEqual(len(expected), 33)  # every FlowNode.oneOf entry (incl. trigger.app, send.message, split, knowledge.search, handoff)
+		self.assertEqual(len(expected), 34)  # every FlowNode.oneOf entry (incl. trigger.app, send.message, split, knowledge.search, handoff)
 
 	def test_fields_match_schema_exactly(self):
 		for node_type, desc in self.out.items():

@@ -394,9 +394,10 @@ class TestPairingReplyEnabled(unittest.TestCase):
         self.now_datetime.start()
         self.addCleanup(self.now_datetime.stop)
 
+    @patch("huf.ai.gateway_adapters.telegram_pipeline.build_sender")
     @patch("huf.ai.gateway_webhook._adapter_class_for_provider")
     @patch("huf.ai.gateway_service.frappe")
-    def test_reply_sent_when_enabled(self, mock_frappe, mock_adapter_cls):
+    def test_reply_sent_when_enabled(self, mock_frappe, mock_adapter_cls, mock_build_sender):
         mock_frappe.get_all.return_value = []
         mock_frappe.get_doc.side_effect = self._get_doc_side_effect
         adapter = MagicMock()
@@ -408,12 +409,13 @@ class TestPairingReplyEnabled(unittest.TestCase):
         code = gateway_service._create_pairing_request(gw, "42")
 
         mock_adapter_cls.assert_called_once_with("Telegram")
-        adapter.send_reply.assert_called_once()
-        call_args = adapter.send_reply.call_args
-        reply = call_args[0][0]
-        assert isinstance(reply, GatewayReply)
-        assert reply.conversation_id == "42"
-        assert code in reply.text
+        # Telegram sends through the gateway's own sender (parse mode applied), not adapter.send_reply.
+        mock_build_sender.assert_called_once_with(adapter, gw)
+        adapter.send_reply.assert_not_called()
+        mock_build_sender.return_value.send_text.assert_called_once()
+        conversation_id, text = mock_build_sender.return_value.send_text.call_args[0]
+        assert conversation_id == "42"
+        assert code in text
 
     @patch("huf.ai.gateway_webhook._adapter_class_for_provider")
     @patch("huf.ai.gateway_service.frappe")

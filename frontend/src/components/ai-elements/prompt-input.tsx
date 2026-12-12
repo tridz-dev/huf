@@ -639,16 +639,13 @@ export const PromptInput = ({
     };
   }, [add, globalDrop]);
 
-  useEffect(
-    () => () => {
-      if (!usingProvider) {
-        for (const f of files) {
-          if (f.url) URL.revokeObjectURL(f.url);
-        }
-      }
-    },
-    [usingProvider, files]
-  );
+  const localItems = useRef(items);
+  useEffect(() => { localItems.current = items; }, [items]);
+  useEffect(() => () => {
+    for (const item of localItems.current) {
+      if (item.url) URL.revokeObjectURL(item.url);
+    }
+  }, []);
 
   const handleChange: ChangeEventHandler<HTMLInputElement> = (event) => {
     if (event.currentTarget.files) {

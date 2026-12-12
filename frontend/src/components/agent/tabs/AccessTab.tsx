@@ -17,7 +17,7 @@
  * values are then adjustable.
  * Owner always retains access (note rendered from `owner`).
  */
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -82,6 +82,10 @@ export function AccessTab({
   const desktopOn = desktopLevels.some((l) => l !== 'off') || remote;
   const desktopDisabled = desktopAccessStatus !== 'ready' || locked;
 
+  // A saved 'off' for every capability (switch was on only via remote control) would make re-enabling a no-op.
+  const allOff = () => DESKTOP_ACCESS_FIELDS.every((f) => lastLevels.current[f.name] === 'off');
+  const restoreLevel = (l: DesktopAccessLevel | undefined): DesktopAccessLevel => (l === undefined || allOff() ? 'ask' : l);
+  const lastLevels = useRef<Record<string, DesktopAccessLevel>>({});
   const setLevel = (name: DesktopAccessFieldName, level: DesktopAccessLevel) => {
     set(name, level);
     onDesktopAccessChange?.(name, level);
@@ -181,7 +185,13 @@ export function AccessTab({
           <ToggleReveal label="Use Huf Desktop" checked={desktopOn} disabled={desktopDisabled}
             description="What it may do on a computer running Huf Desktop. Each setting is a ceiling; the person at the desktop can restrict it further."
             onCheckedChange={(on) => {
-              for (const f of DESKTOP_ACCESS_FIELDS) setLevel(f.name, on ? 'ask' : 'off');
+              if (!on) {
+                lastLevels.current = Object.fromEntries(DESKTOP_ACCESS_FIELDS.map((f) => [f.name, toDesktopAccessLevel(get(f.name))]));
+                for (const f of DESKTOP_ACCESS_FIELDS) setLevel(f.name, 'off');
+                if (remote) { set('allow_remote_desktop', false); onRemoteDesktopChange?.(false); }
+              } else {
+                for (const f of DESKTOP_ACCESS_FIELDS) setLevel(f.name, restoreLevel(lastLevels.current[f.name]));
+              }
             }}>
             {desktopAccessStatus === 'error' && <p role="alert" className="text-micro text-destructive">Desktop access settings could not be loaded. Reload the page to edit them.</p>}
             {desktopAccessStatus === 'loading' && <p className="text-micro text-steel">Loading desktop access...</p>}

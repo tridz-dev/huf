@@ -21,6 +21,7 @@ import frappe
 
 from huf.ai.agent import integration as ai
 from huf.ai.desktop import executor as dx
+from huf.huf.doctype.ai_model.ai_model import get_first_non_decision_model
 from huf.ai.desktop.policy import default_policy
 from huf.ai.sdk_tools import create_agent_tools
 from huf.testing import desktop_test_helpers as h
@@ -625,7 +626,7 @@ class TestExposure(LocalSkillsBase):
 		super().setUpClass()
 		frappe.set_user("Administrator")
 		cls.provider = frappe.db.get_value("AI Provider", {}, "name") or cls._mk_provider()
-		cls.model = frappe.db.get_value("AI Model", {"provider": cls.provider}, "name") or cls._mk_model(cls.provider)
+		cls.model = get_first_non_decision_model(cls.provider) or cls._mk_model(cls.provider)
 		cls.rows = cls._ensure_rows()
 
 	@staticmethod

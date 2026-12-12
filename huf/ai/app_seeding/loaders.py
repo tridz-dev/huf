@@ -69,8 +69,11 @@ def _snapshot_security(doc) -> dict:
     return snap
 
 
-def _enforce_only_tighten(doc, before: dict, data: dict) -> list:
-    """Restore the stricter of existing/seed for security fields. Returns warning strings."""
+def _enforce_only_tighten(doc, before: dict, data: dict, strict: bool = False) -> list:
+    """Restore the stricter of existing/seed for security fields. Returns warning strings.
+
+    ``strict`` (declarative plugins, T08-PR11): any loosening attempt raises instead of warning.
+    """
     warnings = []
     label = f"{doc.doctype} {doc.name}"
     for k, tight in _TIGHT_CHECKS.items():
@@ -96,13 +99,32 @@ def _enforce_only_tighten(doc, before: dict, data: dict) -> list:
             warnings.append(f"{label}: ignored seed additions to {k} {sorted(set(seeded) - set(existing))}")
         if final != seeded:
             doc.set(k, [{"role": r} for r in final] if is_table else ", ".join(final))
+    if strict and warnings:
+        from huf.ai.plugins.boundary import BoundaryViolation
+
+        raise BoundaryViolation("Declarative plugin update rejected: " + "; ".join(warnings))
     for w in warnings:
         frappe.logger("huf").warning("[app_seeding] %s", w)
     return warnings
 
 
-def _apply_seed_preserving_edits(doc, data: dict) -> list:
-    """Apply seed values; returns warnings about ignored security-loosening changes."""
+def _apply_seed_preserving_edits(doc, data: dict, trust: str | None = None) -> list:
+    """Apply seed values; returns warnings about ignored security-loosening changes.
+
+    ``trust`` is the owning plugin's trust level. For ``Declarative`` the payload is checked
+    against the restricted boundary, write tools are forced to confirmation, and any attempt
+    to loosen a security field raises ``BoundaryViolation``.
+    """
+    from huf.ai.plugins import boundary
+
+    if trust is None:
+        trust = boundary.plugin_trust(boundary.plugin_id_from_tag(data.get("source_app")))
+    strict = boundary.is_declarative(trust)
+    if strict and doc.doctype == "Agent Tool Function":
+        data = {**boundary.harden_tool_data(data, trust), "source_app": data.get("source_app"),
+                "source_file": data.get("source_file")}
+    elif strict and (issues := boundary.tool_data_violations(data)):
+        raise boundary.BoundaryViolation("; ".join(issues))
     before = _snapshot_security(doc)
     new = _seed_values(data)
     try:
@@ -117,7 +139,7 @@ def _apply_seed_preserving_edits(doc, data: dict) -> list:
         doc.set(key, data[key])
     doc.source_app = data.get("source_app")
     doc.source_file = data.get("source_file")
-    warnings = _enforce_only_tighten(doc, before, data)
+    warnings = _enforce_only_tighten(doc, before, data, strict=strict)
     doc.seed_snapshot = json.dumps(new)
     return warnings
 
@@ -217,6 +239,20 @@ def _validate_link_refs(doctype: str, data: dict) -> list:
     return missing
 
 
+def _harden_new_seed(doctype: str, data: dict) -> dict:
+    """First insert of a record owned by a declarative plugin passes the same boundary checks."""
+    from huf.ai.plugins import boundary
+
+    trust = boundary.plugin_trust(boundary.plugin_id_from_tag(data.get("source_app")))
+    if not boundary.is_declarative(trust):
+        return data
+    if doctype == "Agent Tool Function":
+        return boundary.harden_tool_data(data, trust)
+    if issues := boundary.tool_data_violations(data):
+        raise boundary.BoundaryViolation("; ".join(issues))
+    return data
+
+
 def _upsert_doc(doctype: str, key_field: str, data: dict, source_app: str, source_file: str) -> tuple:
     """
     Generic upsert for a seed document.
@@ -247,6 +283,7 @@ def _upsert_doc(doctype: str, key_field: str, data: dict, source_app: str, sourc
             doc.save(ignore_permissions=True)
         else:
             data["doctype"] = doctype
+            data = _harden_new_seed(doctype, data)
             doc = frappe.get_doc(data)
             if tracks:
                 doc.seed_snapshot = json.dumps(_seed_values(data))
@@ -254,6 +291,36 @@ def _upsert_doc(doctype: str, key_field: str, data: dict, source_app: str, sourc
         return True, ({"warnings": warnings} if warnings else None)
     except Exception as e:
         return False, str(e)
+
+def _force_decision_bindings_off(existing_agent_name, bindings: list) -> list:
+    """Force imported Agent Decision Binding rows to mode=Off unless a binding for
+    the same surface/policy is already enabled on the target site.
+
+    Decision bindings are behavior-changing (they can route/filter/enforce), so an
+    imported Agent must never silently turn one on. A binding only stays enabled if
+    the target site *already* has an enabled binding on that exact surface+policy
+    pair; every other imported row (including ones the source app shipped as
+    Advise/Enforce) is downgraded to Off.
+    """
+    already_enabled = set()
+    if existing_agent_name:
+        existing_rows = frappe.get_all(
+            "Agent Decision Binding",
+            filters={"parent": existing_agent_name, "parenttype": "Agent", "enabled": 1},
+            fields=["surface", "policy", "mode"],
+        )
+        for row in existing_rows:
+            if row.mode and row.mode != "Off":
+                already_enabled.add((row.surface, row.policy))
+
+    result = []
+    for row in bindings:
+        row = dict(row)
+        key = (row.get("surface"), row.get("policy"))
+        if key not in already_enabled:
+            row["mode"] = "Off"
+        result.append(row)
+    return result
 
 def upsert_agent(data: dict, source_app: str, source_file: str) -> tuple:
     data = data.copy()
@@ -265,7 +332,38 @@ def upsert_agent(data: dict, source_app: str, source_file: str) -> tuple:
     if "knowledge" in data and isinstance(data["knowledge"], list):
         data["agent_knowledge"] = [{"knowledge_source": k} for k in data["knowledge"]]
         del data["knowledge"]
+    if "decision_bindings" in data and isinstance(data["decision_bindings"], list):
+        existing_agent_name = frappe.db.get_value("Agent", {"agent_name": data.get("agent_name")})
+        data["decision_bindings"] = _force_decision_bindings_off(existing_agent_name, data["decision_bindings"])
     return _upsert_doc("Agent", "agent_name", data, source_app, source_file)
+
+def upsert_decision_policy(data: dict, source_app: str, source_file: str) -> tuple:
+    """Upsert a Decision Policy and re-publish its imported definition locally.
+
+    Never trusts the source site's version fingerprint/current_version -- those are
+    stripped from seed data (see `export_decision_policy_to_seed`) and, if present
+    anyway (e.g. hand-authored seed file), are ignored here too. Instead the
+    imported `definition_json` is published fresh via `Decision Policy.publish_version()`,
+    so the target site computes its own Decision Policy Version and fingerprint.
+    Decision Deployments and AI Provider keys are never part of this payload; they
+    are site-specific and are not seeded.
+    """
+    data = data.copy()
+    data.pop("current_version", None)
+    data.pop("fingerprint", None)
+
+    ok, error = _upsert_doc("Decision Policy", "policy_name", data, source_app, source_file)
+    if not ok:
+        return ok, error
+
+    if data.get("definition_json"):
+        try:
+            doc = frappe.get_doc("Decision Policy", data["policy_name"])
+            doc.publish_version()
+        except Exception as e:
+            return False, f"Failed to publish imported policy '{data['policy_name']}': {str(e)}"
+
+    return True, None
 
 VALID_TYPES = [
     "Get Document", "Get Multiple Documents", "Get List", "Create Document",
@@ -274,7 +372,7 @@ VALID_TYPES = [
     "Cancel Document", "Get Amended Document", "Custom Function", "App Provided",
     "Attach File to Document", "Get Report Result", "Get Value", "Set Value",
     "GET", "POST", "Run Agent", "Client Side Tool", "Get Conversation Data",
-    "Set Conversation Data", "Load Conversation Data", "Perplexity Search"
+    "Set Conversation Data", "Load Conversation Data", "Perplexity Search", "HTTP Operation",
 ]
 
 def upsert_tool(data: dict, source_app: str, source_file: str) -> tuple:
@@ -284,6 +382,11 @@ def upsert_tool(data: dict, source_app: str, source_file: str) -> tuple:
     if is_otp_tool_path(data.get("function_path")):
         return False, "OTP functions cannot be seeded as agent tools"
     if data.get("types") not in VALID_TYPES:
+        from huf.ai.plugins import boundary
+
+        if boundary.is_declarative(boundary.plugin_trust(boundary.plugin_id_from_tag(source_app))):
+            # Coercing to App Provided would hand a declarative plugin a code path.
+            return False, f"Tool type '{data.get('types')}' is not allowed in a declarative plugin"
         data["types"] = "App Provided"
         
     # Agent Tool Function.tool_type is mandatory; external apps rarely know the category taxonomy.

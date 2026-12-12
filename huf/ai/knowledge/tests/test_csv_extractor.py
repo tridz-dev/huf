@@ -22,12 +22,20 @@ def _load():
 	pkg.ExtractedText = ExtractedText
 	pkg.TextExtractor = TextExtractor
 	pkg.__path__ = []
-	sys.modules["huf.ai.knowledge.extractors"] = pkg
-	path = pathlib.Path(__file__).parent.parent / "extractors" / "csv_extractor.py"
-	spec = importlib.util.spec_from_file_location("huf.ai.knowledge.extractors.csv_extractor", path)
-	mod = importlib.util.module_from_spec(spec)
-	spec.loader.exec_module(mod)
-	return mod
+	name = "huf.ai.knowledge.extractors"
+	original = sys.modules.get(name)
+	sys.modules[name] = pkg  # stub only while the module loads; never leak it into other tests
+	try:
+		path = pathlib.Path(__file__).parent.parent / "extractors" / "csv_extractor.py"
+		spec = importlib.util.spec_from_file_location("huf.ai.knowledge.extractors.csv_extractor", path)
+		mod = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(mod)
+		return mod
+	finally:
+		if original is None:
+			sys.modules.pop(name, None)
+		else:
+			sys.modules[name] = original
 
 
 m = _load()

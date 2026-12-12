@@ -642,7 +642,7 @@ def _stamp_write_node_idempotency_keys(
 	# frappe) ever reaches this line.
 	from huf.huf.doctype.agent_procedure.agent_procedure import _next_version
 
-	next_version = str(_next_version(procedure_id))
+	next_version = str(_next_version(procedure_id, reserve=False))
 	for node, tool_id, bound_input in candidates:
 		bound_input["idempotency_key"] = derive_idempotency_key(
 			procedure_name=procedure_name,

@@ -131,7 +131,10 @@ class TestEmbedHeaders(IntegrationTestCase):
 		frappe.set_user("Guest")
 		with self.assertRaises(page.EmbedNotPermitted) as raised:
 			self._open()
-		response = handle_exception(raised.exception, "huf", "/huf/embed/flow/missing-flow", 200)
+		# The error page includes the website bundle; a bench built with --skip-assets (CI) has no assets.json and
+		# get_assets_json() returns None, so the page cannot render. The bundle paths are irrelevant here.
+		with patch("frappe.utils.get_assets_json", return_value={}):
+			response = handle_exception(raised.exception, "huf", "/huf/embed/flow/missing-flow", 200)
 		self.assertEqual(response.status_code, 403)
 		self.assertEqual(self._policy(), "frame-ancestors 'none'")
 		body = response.get_data(as_text=True)

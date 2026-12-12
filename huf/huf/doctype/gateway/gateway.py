@@ -16,7 +16,13 @@ class Gateway(Document):
     inbound trust boundary, routing policy, and execution principal.
     """
 
+    def _validate_pre_filter(self):
+        mode = self.get("pre_filter_mode") or "Off"
+        if mode != "Off" and not self.get("pre_filter_policy"):
+            frappe.throw(_("Choose a pre-filter policy, or set the pre-filter mode to Off."))
+
     def validate(self):
+        self._validate_pre_filter()
         hours = self.get("telegram_web_session_hours")
         if hours is not None and hours != 0 and not 1 <= int(hours) <= 720:
             frappe.throw(_("Telegram session length must be between 1 and 720 hours."))
@@ -379,6 +385,9 @@ class Gateway(Document):
         attempts = self.get("retry_max_attempts")
         if attempts is not None and not 0 <= int(attempts) <= 10:
             frappe.throw(_("Reply send attempts must be between 1 and 10 (0 uses the default of 4)."))
+        cta = (self.get("unsupported_reply_flow_cta") or "").strip()
+        if len(cta) > 20:
+            frappe.throw(_("The unsupported reply button label must be 20 characters or fewer."))
         text = (self.get("error_reply_text") or "").strip()
         if len(text) > 1000:
             frappe.throw(_("Error reply text must be 1000 characters or fewer."))

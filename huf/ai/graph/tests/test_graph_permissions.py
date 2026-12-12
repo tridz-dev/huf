@@ -366,6 +366,31 @@ class TestStaticToolClosure(unittest.TestCase):
 		self.assertIn("erpnext.existing_followup_check", closure)
 
 
+class TestCompensateToolInClosure(unittest.TestCase):
+	def _graph(self):
+		return {
+			"nodes": [
+				{
+					"id": "n1",
+					"type": "tool.call",
+					"config": {
+						"tool_id": "erpnext.get_customer",
+						"recovery": "compensate",
+						"on_compensate": {"tool_id": "erpnext.create_todo", "input": {}},
+					},
+				}
+			],
+			"entry": "n1",
+		}
+
+	def test_closure_includes_on_compensate_tool(self):
+		self.assertIn("erpnext.create_todo", static_tool_closure(self._graph()))
+
+	def test_envelope_includes_on_compensate_tool(self):
+		env = compute_static_envelope(self._graph(), classify_tool=_fake_classify_tool)
+		self.assertIn({"doctype": "ToDo"}, env["write"] + env["read"])
+
+
 class TestEnvelopeDeclares(unittest.TestCase):
 	def test_declares_true_for_present_read(self):
 		envelope = {"read": [{"doctype": "Sales Invoice"}], "write": [], "http": "none", "code": "none"}

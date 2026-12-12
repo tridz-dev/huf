@@ -121,7 +121,7 @@ class TestRunCoroInRunningLoop(unittest.TestCase):
 	def test_runs_inside_a_running_event_loop(self):
 		import asyncio
 
-		from huf.ai.whatsapp import voice_reply as wv
+		from huf.ai.whatsapp.support import voice_reply as wv
 
 		async def inner():
 			return 7

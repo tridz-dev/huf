@@ -11,6 +11,7 @@ import { usePermissions } from "@/contexts/PermissionsContext"
 import { PAGE_ACCESS } from "@/lib/permissions/pageAccess"
 import { fetchDocCountQuiet } from "@/services/utilsApi"
 import { doctype } from "@/data/doctypes"
+import { useProblemCount } from "@/components/knowledge/problems/useProblems"
 import { ShortcutKey } from "@/components/ui/shortcut-key"
 import { useShortcutsHelp } from "@/components/shortcuts/ShortcutsHelpContext"
 import {
@@ -84,6 +85,13 @@ export const buildNavItems = [
     url: "/procedures",
     icon: Layers,
     capability: "flows.use",
+    badge: "Experimental",
+  },
+  {
+    title: "Decisions",
+    url: "/decisions",
+    icon: SquareChevronRight,
+    capability: "decision.author",
     badge: "Experimental",
   },
   {
@@ -176,7 +184,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
   {
     items: [
       { title: "General", url: "/settings/general", icon: SlidersHorizontal, capability: null },
-      { title: "AI providers & models", url: "/providers", icon: Cpu, capability: "system.providers.manage" },
+      { title: "AI providers & models", url: "/providers", icon: Cpu, capability: ["system.providers.manage", "decision.admin"] },
       { title: "MCP servers", url: "/mcp", icon: Server, capability: "system.mcp.manage" },
       { title: "Gateways", url: "/gateways", icon: GlobeLock, capability: "system.integrations.manage" },
       { title: "Channels", url: "/channels", icon: MessageCircle, capability: "system.integrations.manage" },
@@ -184,12 +192,15 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
       { title: "Integrations", url: "/integrations", icon: Link2, capability: "system.integrations.manage" },
       { title: "Code execution", url: "/execution-profiles", icon: SquareChevronRight, capability: "agent.use" },
       { title: "SSH connections", url: "/ssh-connections", icon: ChevronsLeftRightEllipsis, capability: "agent.use" },
+      { title: "Subscription runtimes", url: "/subscription-runtimes", icon: Cpu, capability: "agent.use" },
       {
         title: "Members",
         url: "/members",
         icon: Users,
         capability: ["users.manage", "roles.manage"],
       },
+      { title: "DeskAI", url: "/settings/deskai", icon: Sparkles, capability: "roles.manage" },
+      { title: "Extensions", url: "/settings/extensions", icon: Terminal, capability: "roles.manage" },
       { title: "Developer", url: "/settings/developer", icon: Terminal, capability: null },
     ],
   },
@@ -250,7 +261,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading).map((item) =>
 		item.title === "Agents" ? { ...item, count: agentCount } : item
 	)
-	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading)
+	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
+	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
+		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
+	)
 	const operateItems = filterItemsByCapability(operateNavItems, hasCapability, isLoading)
   const settingsGroups = settingsNavGroups
     .map((group) => ({
@@ -288,7 +302,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   className="font-medium"
                 >
                   <ArrowLeft strokeWidth={1.6} />
-                  <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">
+                  <span className="font-body text-ui-text group-data-[collapsible=icon]:hidden">
                     Settings
                   </span>
                 </SidebarMenuButton>
@@ -314,7 +328,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuItem>
               <SidebarMenuButton tooltip="Settings" onClick={() => setSettingsMode(true)}>
                 <Settings strokeWidth={1.6} />
-                <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">Settings</span>
+                <span className="font-body text-ui-text group-data-[collapsible=icon]:hidden">Settings</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -328,7 +342,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 className="group/shortcut-hint group-data-[collapsible=icon]:justify-center"
               >
                 <Keyboard strokeWidth={1.6} />
-                <span className="font-body text-[13.5px] flex-1 group-data-[collapsible=icon]:hidden">
+                <span className="font-body text-ui-text flex-1 group-data-[collapsible=icon]:hidden">
                   Keyboard shortcuts
                 </span>
                 <ShortcutKey

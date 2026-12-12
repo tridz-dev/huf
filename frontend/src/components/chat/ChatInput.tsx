@@ -1,3 +1,5 @@
+import { SourceMention } from '@/components/knowledge/mention/SourceMention';
+import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { toast } from "sonner";
 import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
@@ -10,6 +12,7 @@ import {
   withCreatedConversationId,
   createdConversationIdOf,
 } from "@/services/streamChatApi";
+import { patchMessage, streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./stream/streamTools";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
 import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
@@ -37,6 +40,7 @@ import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
 import { refreshDesktopHosts } from '@/hooks/useDesktopHosts';
+import { applyComposerHeight, ComposerScrollCue } from './composer/composerHeight';
 
 export type LoadingType = 'default' | 'transcribing';
 
@@ -50,6 +54,7 @@ const RUN_RESPONSE_TIMEOUT_MS = 180_000;
 export interface ChatInputHandle {
     /** `regenerate` re-runs the last user message server-side instead of sending it as a new turn. */
     send(text: string, options?: { regenerate?: boolean }): Promise<void>;
+    insertText(text: string): void;
 }
 
 interface ChatInputProps {
@@ -162,6 +167,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         newlyCreatedConversationIdRef,
     );
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const knownSources = useAgentKnows(agentName);
     const isAudioRecordingFlowRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     // Hang guard refs (see RUN_RESPONSE_TIMEOUT_MS): the pending bubble
@@ -265,7 +271,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }, [setMessages]);
     
     const MIN_HEIGHT = 60;
-    const MAX_HEIGHT = 200;
+    const [draftOverflows, setDraftOverflows] = useState(false);
 
     // Auto-focus input field when chat window opens or chatId changes
     useEffect(() => {
@@ -286,6 +292,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             assistantMessageId: string;
             updateAssistantContent: (content: string) => void;
             updateAssistantReasoning?: (reasoning: string) => void;
+            updateAssistantTools?: ToolsUpdater;
             skipUserMessage?: boolean;
             regenerate?: boolean;
             files?: PrepareMessageWithFileFile[];
@@ -326,6 +333,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         useStreaming,
                         onDelta: useStreaming ? trackActivity : undefined,
                         onReasoningDelta: useStreaming ? trackReasoningActivity : undefined,
+                        ...(useStreaming ? streamToolHandlers(params.updateAssistantTools) : {}),
                         skipUserMessage: params.skipUserMessage,
                         files: params.files,
                         signal: params.signal,
@@ -487,16 +495,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             scrollToBottomAfterPaint?.(false);
         };
         const updateAssistantReasoning = (reasoning: string) => {
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    msg.key === assistantMessageId
-                        ? { ...msg, reasoning, reasoningStreaming: true }
-                        : msg
-                )
-            );
+            patchMessage(setMessages, assistantMessageId, { reasoning, reasoningStreaming: true });
             scrollToBottomAfterPaint?.(false);
         };
 
+        const updateAssistantTools = toolsUpdater(setMessages, assistantMessageId);
         let assistantKey = assistantMessageId;
         try {
             if (!chatId) isCreatingConversationRef.current = true;
@@ -506,6 +509,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 assistantMessageId,
                 updateAssistantContent,
                 updateAssistantReasoning,
+                updateAssistantTools,
                 signal: controller.signal,
                 regenerate,
             });
@@ -589,6 +593,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
     useImperativeHandle(ref, () => ({
         send: sendTextMessage,
+        insertText: (t) => { setMessage((m) => (m ? `${m.trimEnd()} ` : '') + t); textareaRef.current?.focus(); },
     }));
 
     const { canStop, handleStop: stopRun } = useRunStop({
@@ -770,7 +775,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     voiceMessage: prepareRes.voice_message,
                                     sttModel: prepareRes.stt_model,
                                     versions: [{ id: userMessageKey, content: prepareRes.transcript || prepareRes.agent_prompt || '' }],
-                                    attachment: undefined
+                                    attachment: undefined,
+                                    attachments: undefined
                                 }
                                 : msg
                         )
@@ -1212,18 +1218,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // Restore min-height
                 textarea.style.minHeight = currentMinHeight || '';
                 
-                // Calculate new height, ensuring it's within bounds
-                const newHeight = Math.min(Math.max(scrollHeight, MIN_HEIGHT), MAX_HEIGHT);
-                
-                // Always apply the calculated height to ensure accuracy
-                textarea.style.height = `${newHeight}px`;
-                
-                // Enable scrolling if content exceeds max height
-                if (scrollHeight > MAX_HEIGHT) {
-                    textarea.style.overflowY = 'auto';
-                } else {
-                    textarea.style.overflowY = 'hidden';
-                }
+                setDraftOverflows(applyComposerHeight(textarea, scrollHeight, MIN_HEIGHT));
             });
         });
     }, []);
@@ -1237,6 +1232,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             const textarea = textareaRef.current;
             textarea.style.height = `${MIN_HEIGHT}px`;
             textarea.style.overflowY = 'hidden';
+            setDraftOverflows(false);
             return;
         }
         
@@ -1372,6 +1368,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     dragActive && "border-dashed border-ink bg-muted/40",
                     artifactPaneOpen && "px-[12px] py-[10px]"
                 )}>
+                    {!voiceOnly && <SourceMention textareaRef={textareaRef} value={message} onChange={setMessage} sources={knownSources} />}
                     {!voiceOnly && <textarea
                         ref={textareaRef}
                         data-chat-composer
@@ -1391,8 +1388,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         style={{
                             height: `${MIN_HEIGHT}px`
                         }}
+                        aria-describedby={draftOverflows ? 'chat-composer-scroll-cue' : undefined}
                         disabled={isSubmitting}
                     />}
+                    {!voiceOnly && draftOverflows && <ComposerScrollCue />}
                     {hasPending && (
                         <div className="flex w-full flex-col gap-1.5 px-3 pt-2" data-testid="pending-files">
                             {pendingFiles.map((f) => (

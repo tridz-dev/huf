@@ -12,8 +12,10 @@ class AgentFlowRun(Document):
 
 	def validate(self):
 		from huf.ai.flow.runs.write_guard import require_server_write
+		from huf.ai.observability.guard import guard_trace_fields
 
 		require_server_write(self)
+		guard_trace_fields(self)
 
 	def before_rename(self, old, new, merge=False):
 		from huf.ai.flow.runs.write_guard import refuse

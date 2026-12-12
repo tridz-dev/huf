@@ -1,4 +1,4 @@
-import { ReactNode, createContext, useContext, useMemo, useState } from 'react';
+import { ReactNode, createContext, useContext, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '../components/app-sidebar';
 import { UnifiedHeader, AncestryCrumb, HeaderApprovals } from './UnifiedHeader';
@@ -9,6 +9,8 @@ import {
 } from '../components/ui/sidebar';
 import { Separator } from '../components/ui/separator';
 import { ShortcutsHelpProvider } from '../components/shortcuts/ShortcutsHelpContext';
+import { SkipLink, FallbackH1, MAIN_ID } from './a11yLandmarks';
+import { getPageTitle } from './pageTitle';
 import { cn } from '../lib/utils';
 import { NAV_COLLAPSE_AT } from '../lib/ui/responsive';
 
@@ -78,6 +80,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
   const location = useLocation();
   const defaultOpen = location.pathname !== '/';
   const [framed, setFramed] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
 
   const railToggle = useMemo(
     () => (
@@ -101,9 +104,10 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
 
   return (
     <ShortcutsHelpProvider>
+      <SkipLink />
       <SidebarProvider defaultOpen={defaultOpen} collapseBelow={NAV_COLLAPSE_AT}>
         {!hideRail && <AppSidebar />}
-        <SidebarInset asDiv={/^\/chat(\/|$)/.test(location.pathname)} className="h-svh max-h-svh overflow-hidden">
+        <SidebarInset className="h-svh max-h-svh overflow-hidden">
           {!hideHeader && !framed && (
             <header
               className={cn(
@@ -126,7 +130,8 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
               </div>
             </header>
           )}
-          <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+          <main ref={mainRef} id={MAIN_ID} tabIndex={-1} className="flex-1 overflow-hidden flex flex-col min-h-0 focus:outline-none">
+            <FallbackH1 mainRef={mainRef} title={breadcrumbs?.[breadcrumbs.length - 1]?.label || getPageTitle(location.pathname)} />
             {hideHeader ? (
               children || <Outlet />
             ) : (
@@ -134,7 +139,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
                 {children || <Outlet />}
               </PageChromeContext.Provider>
             )}
-          </div>
+          </main>
         </SidebarInset>
       </SidebarProvider>
     </ShortcutsHelpProvider>

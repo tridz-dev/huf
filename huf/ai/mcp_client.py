@@ -30,7 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from huf.ai.flow.testrun.gate import agent_tool_gate
+from huf.ai.mcp_support.call_gate import gate_mcp_call
 from huf.ai.mcp_support.errors import (
     _extract_retry_after_seconds,
     _format_mcp_error,
@@ -39,6 +39,8 @@ from huf.ai.mcp_support.errors import (
     _is_retryable_status,
     _is_timeout_error,
 )
+from huf.ai.mcp_support import scope_selection as _scopes
+from huf.ai.mcp_support.sync_helpers import MCPToolError, call_mcp_tool_sync, extract_tool_payload  # noqa: F401
 from huf.ai.transaction import commit_if_background
 
 if TYPE_CHECKING:
@@ -330,8 +332,8 @@ def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names: set[str] |
                     ctx = None
                 
                 args_dict = json.loads(args_json or "{}")
-                if (simulated := agent_tool_gate(original_tool_name, args_dict, ctx)) is not None:
-                    return simulated  # a test run never calls an MCP tool that could send or change something
+                if (held := gate_mcp_call(server_name, original_tool_name, args_dict, ctx)) is not None:
+                    return held
                 result = await execute_mcp_tool(
                     server_name=server_name,
                     tool_name=original_tool_name,
@@ -397,11 +399,19 @@ async def execute_mcp_tool(
             return {"error": f"Permission denied: You do not have access to MCP Server {server_name}", "success": False}
 
         mcp_server = frappe.get_doc("MCP Server", server_name)
-        
-        return await _execute_mcp_tool_via_sdk(
-            mcp_server, tool_name, arguments, approved=approved
-        )
-            
+
+        from huf.ai.observability.redact import content_hash
+        from huf.ai.observability.spans import recorded_span
+
+        attrs = {"server": server_name, "tool": tool_name, "approved": bool(approved),
+                 "args_len": len(str(arguments or "")), "args_hash": content_hash(arguments or "")}
+        with recorded_span("mcp_call", f"mcp.{tool_name}", attrs) as span:
+            result = await _execute_mcp_tool_via_sdk(
+                mcp_server, tool_name, arguments, approved=approved
+            )
+            if isinstance(result, dict) and (result.get("error") or result.get("success") is False):
+                span.set_status("error")
+            return result
     except Exception as e:
         frappe.log_error(
             message=f"Error executing MCP tool {tool_name} on {server_name}: {str(e)}\n\n{frappe.get_traceback()}",
@@ -427,11 +437,11 @@ _NEEDS_OAUTH_MESSAGE = (
 
 def _probe_unauthorized(mcp_server, headers) -> bool:
     """POST a bare initialize to the endpoint and report whether it answers 401."""
-    import requests
+    from huf.ai.mcp_support.oauth_security import safe_request
 
     try:
-        response = requests.post(
-            mcp_server.server_url,
+        response = safe_request(
+            "POST", mcp_server.server_url,
             headers=headers,
             json={
                 "jsonrpc": "2.0",
@@ -483,16 +493,16 @@ async def execute_with_mcp_session(
                 e, mcp_server, headers
             )
             if unauthorized and "Authorization" not in headers:
-                # Never signed in: nothing to refresh. Say so plainly.
-                raise Exception(_NEEDS_OAUTH_MESSAGE)
+                raise Exception(_NEEDS_OAUTH_MESSAGE)  # never signed in: nothing to refresh
+            asked = _scopes.insufficient_scope(e) if mcp_server.auth_type == "oauth" else None
+            if asked is not None:  # 403 step-up: ask for re-authorization, never retry
+                raise Exception(_scopes.request_reauthorization(mcp_server, asked, bool(frappe.has_permission("MCP Server", "read", mcp_server.name))))
 
-            # If it's a 401 and we use OAuth, refresh the token and retry once.
-            if unauthorized:
+            if unauthorized:  # 401 with OAuth: refresh the token and retry once
                 from huf.ai.mcp_oauth import refresh_oauth_token
                 try:
                     refresh_oauth_token(mcp_server.name)
-                    # Rebuild headers with fresh token and drop any pooled session
-                    # created with the stale token so the retry opens a fresh one.
+                    # Fresh token; drop the pooled session built with the stale one.
                     headers = _build_mcp_headers(mcp_server)
                     _evict_pooled_session(mcp_server.name)
                     return await _do_execute_mcp_session(mcp_server, headers, operation)
@@ -793,10 +803,17 @@ def sync_mcp_server_tools(server_name: str) -> dict:
         mcp_server.save(ignore_permissions=True)
         commit_if_background()
         
+        # Tools an agent cannot run until an admin clears "Requires Approval": the caller shows them
+        # instead of leaving the first agent run to hit the block.
+        gated = [
+            row.tool_name for row in mcp_server.tools
+            if getattr(row, "enabled", 1) and getattr(row, "requires_approval", 0)
+        ]
         return {
             "success": True,
             "tool_count": len(tools),
-            "tools": [t.get("function", t).get("name", "unknown") for t in tools]
+            "tools": [t.get("function", t).get("name", "unknown") for t in tools],
+            "requires_approval": gated,
         }
         
     except Exception as e:

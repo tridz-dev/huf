@@ -439,6 +439,8 @@ class TestJoinRequests(E2EBase):
 	def test_guard_captcha_required_defers_then_approves_on_correct_answer(self):
 		self.gate.telegram_guard_captcha = 1
 		self.patch("frappe.utils.get_url", return_value="https://huf.example.com")
+		# A site host_name with a scheme wins over get_url; pin it so the site config does not decide.
+		self.patch("huf.ai.telegram_public_url.configured_host", return_value="https://huf.example.com")
 		self.patch("huf.ai.telegram_guard._bot_token", return_value=TOKEN)
 		self.patch(
 			"huf.ai.telegram_guard.make_question",
@@ -462,6 +464,8 @@ class TestJoinRequests(E2EBase):
 	def test_guard_captcha_wrong_user_and_three_wrong_answers_decline(self):
 		self.gate.telegram_guard_captcha = 1
 		self.patch("frappe.utils.get_url", return_value="https://huf.example.com")
+		# A site host_name with a scheme wins over get_url; pin it so the site config does not decide.
+		self.patch("huf.ai.telegram_public_url.configured_host", return_value="https://huf.example.com")
 		self.patch("huf.ai.telegram_guard._bot_token", return_value=TOKEN)
 		self.patch(
 			"huf.ai.telegram_guard.make_question",

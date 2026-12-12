@@ -7,9 +7,13 @@ import { getAgent } from '../services/agentApi';
 export { AgentFormPageWrapper };
 export default AgentFormPageWrapper;
 
+function isNewId(id?: string) {
+  return !id || id === 'new';
+}
+
 function AgentFormPageWrapper() {
   const { id } = useParams<{ id: string }>();
-  const [agentName, setAgentName] = useState<string>('New Agent');
+  const [agentName, setAgentName] = useState<string>(isNewId(id) ? 'New Agent' : id ?? 'Agent');
   const isNew = id === 'new';
 
   useEffect(() => {
@@ -18,7 +22,7 @@ function AgentFormPageWrapper() {
         setAgentName(agent.agent_name || agent.name);
       }).catch((error) => {
         console.error('Error loading agent:', error);
-        setAgentName('Agent');
+        setAgentName(id);
       });
     } else {
       setAgentName('New Agent');

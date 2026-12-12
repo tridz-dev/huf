@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useLayoutEffect, type Dispatch, type SetStateAction } from 'react';
 import type { Flow } from '../../types/flow.types';
 
 /** Live per-step status on the canvas, from the flow run realtime events. */
@@ -7,13 +7,20 @@ export function useFlowRealtimeStatus(
   setActiveFlowState: Dispatch<SetStateAction<Flow | null>>,
   refreshFlows: () => void,
 ) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeFlowId) return;
 
+    const eventForActiveFlow = (event: Event): FlowRealtimeDetail | undefined => {
+      const detail = (event as CustomEvent<FlowRealtimeDetail | null>).detail;
+      if (detail?.flow_id !== activeFlowId) return;
+      return detail;
+    };
+
     const handleNodeStart = (e: Event) => {
-      const data = (e as CustomEvent).detail;
+      const data = eventForActiveFlow(e);
+      if (!data) return;
       setActiveFlowState(prev => {
-        if (!prev) return prev;
+        if (prev?.id !== activeFlowId) return prev;
         const nodes = prev.nodes.map(n =>
           n.id === data.node_id ? { ...n, data: { ...n.data, status: 'running' as const } } : n
         );
@@ -22,9 +29,10 @@ export function useFlowRealtimeStatus(
     };
 
     const handleNodeEnd = (e: Event) => {
-      const data = (e as CustomEvent).detail;
+      const data = eventForActiveFlow(e);
+      if (!data) return;
       setActiveFlowState(prev => {
-        if (!prev) return prev;
+        if (prev?.id !== activeFlowId) return prev;
         const nodes = prev.nodes.map(n =>
           n.id === data.node_id ? { ...n, data: { ...n.data, status: data.status === 'success' ? ('success' as const) : ('error' as const) } } : n
         );
@@ -33,9 +41,10 @@ export function useFlowRealtimeStatus(
     };
 
     const handleFlowPaused = (e: Event) => {
-      const data = (e as CustomEvent).detail;
+      const data = eventForActiveFlow(e);
+      if (!data) return;
       setActiveFlowState(prev => {
-        if (!prev) return prev;
+        if (prev?.id !== activeFlowId) return prev;
         const nodes = prev.nodes.map(n =>
           n.id === data.node_id ? { ...n, data: { ...n.data, status: 'waiting' as const } } : n
         );
@@ -44,9 +53,10 @@ export function useFlowRealtimeStatus(
     };
 
     const handleFlowCompleted = (e: Event) => {
-      const data = (e as CustomEvent).detail;
+      const data = eventForActiveFlow(e);
+      if (!data) return;
       setActiveFlowState(prev => {
-        if (!prev) return prev;
+        if (prev?.id !== activeFlowId) return prev;
         // Mark node as success if provided
         const nodes = prev.nodes.map(n =>
           data.node_id && n.id === data.node_id ? { ...n, data: { ...n.data, status: 'success' as const } } : n
@@ -57,10 +67,11 @@ export function useFlowRealtimeStatus(
     };
 
     const handleFlowError = (e: Event) => {
-      const data = (e as CustomEvent).detail;
+      const data = eventForActiveFlow(e);
+      if (!data) return;
       // Mark flow as error
       setActiveFlowState(prev => {
-        if (!prev) return prev;
+        if (prev?.id !== activeFlowId) return prev;
         // Mark the active node as error
         const nodes = prev.nodes.map(n =>
           n.data.status === 'running' || (data.node_id && n.id === data.node_id)
@@ -85,4 +96,10 @@ export function useFlowRealtimeStatus(
       window.removeEventListener('frappe:flow_error', handleFlowError);
     };
   }, [activeFlowId, refreshFlows, setActiveFlowState]);
+}
+
+interface FlowRealtimeDetail {
+  flow_id: string;
+  node_id?: string;
+  status?: string;
 }

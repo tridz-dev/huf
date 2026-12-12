@@ -270,6 +270,62 @@ class TestEstimateCost(IntegrationTestCase):
         cost = estimate_run_cost(agent_doc)
         assert cost == 0.0
 
+    @patch("huf.ai.run_budget.get_model_pricing", return_value=None)
+    def test_estimate_cost_falls_back_to_litellm_price_map(self, _pricing):
+        """With no custom pricing, litellm.model_cost supplies the estimate."""
+        import litellm
+
+        agent_doc = Mock()
+        agent_doc.name = "test_agent"
+        agent_doc.model = "fake-model"
+        agent_doc.provider = "fake"
+
+        fake_map = {"fake-model": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6}}
+        with patch.object(litellm, "model_cost", fake_map):
+            cost = estimate_run_cost(agent_doc)
+        assert abs(cost - (1000 * 1e-6 + 500 * 2e-6)) < 1e-12
+
+    @patch("huf.ai.run_budget.get_model_pricing", return_value=None)
+    def test_estimate_cost_provider_prefixed_model(self, _pricing):
+        """A prefixed model name resolves to the bare price-map key."""
+        import litellm
+
+        agent_doc = Mock()
+        agent_doc.name = "test_agent"
+        agent_doc.model = "openai/gpt-4o-mini"
+        agent_doc.provider = "OpenAI"
+
+        fake_map = {"gpt-4o-mini": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6}}
+        with patch.object(litellm, "model_cost", fake_map):
+            cost = estimate_run_cost(agent_doc)
+        assert cost > 0.0
+
+    @patch("huf.ai.run_budget.get_model_pricing", return_value=None)
+    def test_estimate_cost_docname_provider(self, _pricing):
+        """A provider docname such as 'Google' maps to the 'gemini/' price-map key."""
+        import litellm
+
+        agent_doc = Mock()
+        agent_doc.name = "test_agent"
+        agent_doc.model = "gemini-x"
+        agent_doc.provider = "Google"
+
+        fake_map = {"gemini/gemini-x": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6}}
+        with patch.object(litellm, "model_cost", fake_map):
+            cost = estimate_run_cost(agent_doc)
+        assert cost > 0.0
+
+    @patch("huf.ai.run_budget.get_model_pricing", return_value=None)
+    def test_estimate_cost_unknown_to_litellm_returns_zero(self, _pricing):
+        import litellm
+
+        agent_doc = Mock()
+        agent_doc.name = "test_agent"
+        agent_doc.model = "nope"
+        agent_doc.provider = "fake"
+        with patch.object(litellm, "model_cost", {}):
+            assert estimate_run_cost(agent_doc) == 0.0
+
     def test_estimate_cost_no_model_returns_zero(self):
         """estimate_run_cost returns 0 when agent has no model."""
         agent_doc = Mock()

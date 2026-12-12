@@ -10,6 +10,7 @@
   "llm_configuration_section",
   "agent_name",
   "agent_modality",
+  "execution_mode",
   "provider",
   "provider_brand",
   "temperature",
@@ -84,6 +85,9 @@
   "skills_tab",
   "skills_section",
   "agent_skill",
+  "decisions_tab",
+  "decisions_section",
+  "decision_bindings",
   "advance_settings_tab",
   "context_settings_section",
   "context_strategy",
@@ -131,6 +135,7 @@
   "code_execution_section",
   "allow_code_execution",
   "execution_profile",
+  "runtime_pool",
   "column_break_code_exec",
   "execution_shared_dir_limit_mb",
   "ssh_section",
@@ -166,7 +171,10 @@
   "source_file",
   "is_system",
   "agent_icon",
-  "seed_snapshot"
+  "seed_snapshot",
+  "publication_section",
+  "publication_mode",
+  "published_snapshot"
  ],
  "fields": [
   {
@@ -189,6 +197,15 @@
    "label": "Modality",
    "options": "Text\nVoice\nBoth",
    "reqd": 1
+  },
+  {
+   "default": "Native",
+   "description": "Who supplies the intelligence for this agent. External modes are driven through the External Intelligence gateway instead of a configured provider.",
+   "fieldname": "execution_mode",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Execution Mode",
+   "options": "Native\nConnected External\nManaged External"
   },
   {
    "depends_on": "eval:doc.agent_modality != 'Voice'",
@@ -420,7 +437,7 @@
   },
   {
    "default": "0",
-   "description": "If checked, planning and runs execute immediately in the request. Default is to queue (recommended for stability). Existing agents retain their setting.",
+   "description": "If checked, planning and runs execute immediately in the request. Default is to queue (recommended for stability). Existing agents retain their setting. Enable for live token streaming; queued runs show the full reply on completion.",
    "fieldname": "run_immediately",
    "fieldtype": "Check",
    "label": "Run immediately (advanced)"
@@ -964,7 +981,8 @@
    "description": "Maximum size (in MB) for a single uploaded file. Capped by the global 25 MB limit.",
    "fieldname": "max_upload_size_mb",
    "fieldtype": "Int",
-   "label": "Max Upload Size (MB)"
+   "label": "Max Upload Size (MB)",
+   "non_negative": 1
   },
   {
    "description": "Opt-in to the elevated-risk Python Code Execution tool. Requires both this flag and a Code Execution tool assigned in the Tools tab, plus an Execution Profile below, before the tool becomes active.",
@@ -985,6 +1003,13 @@
    "fieldtype": "Link",
    "label": "Execution Profile",
    "options": "Execution Profile"
+  },
+  {
+   "description": "Optional Runtime Pool for this agent's runs (concurrency cap, queue, priority). Overrides the Execution Profile pool. Empty = default routing.",
+   "fieldname": "runtime_pool",
+   "fieldtype": "Link",
+   "label": "Runtime Pool",
+   "options": "Runtime Pool"
   },
   {
    "fieldname": "column_break_code_exec",
@@ -1247,6 +1272,45 @@
    "label": "Seed Snapshot",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "publication_section",
+   "fieldtype": "Section Break",
+   "label": "Publication",
+   "collapsible": 1
+  },
+  {
+   "default": "off",
+   "fieldname": "publication_mode",
+   "fieldtype": "Select",
+   "label": "Publication Mode",
+   "options": "off\ngated",
+   "description": "off: edits take effect immediately (default). gated: publishing requires a passing Evaluation Gate and creates an Agent Config Snapshot."
+  },
+  {
+   "fieldname": "published_snapshot",
+   "fieldtype": "Link",
+   "label": "Published Snapshot",
+   "options": "Agent Config Snapshot",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "decisions_tab",
+   "fieldtype": "Tab Break",
+   "label": "Decisions"
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decision Bindings"
+  },
+  {
+   "description": "Policies binding decisions to this agent across different surfaces (Tool Selection, Routing, Filtering, etc.). Each binding controls when and how a policy advises or enforces a decision.",
+   "fieldname": "decision_bindings",
+   "fieldtype": "Table",
+   "label": "Decision Bindings",
+   "options": "Agent Decision Binding"
   }
  ],
  "grid_page_length": 50,
@@ -1281,6 +1345,19 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "select": 1,
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "select": 1,
    "share": 1,
    "write": 1

@@ -49,7 +49,7 @@ export function WorkSurfaceFrame({ title, actions, tabs, children }: WorkSurface
         </Tabs>
       )}
 
-      <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
 import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
 import { ChatMessage as ChatMessageComponent, RunningLine } from './ChatMessage';
+import { OlderMessagesRetry } from '../chat-recovery/OlderMessagesRetry';
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
 import { useFrontendToolCall } from './realtime/useFrontendToolCall';
 import { useToolConfirmations } from './confirmation/useToolConfirmations';
@@ -205,6 +206,7 @@ export function ChatMessageList({
         error: messagesError,
         appendItems: appendConversationItems,
         reset,
+        loadMore,
     } = useInfiniteScroll<
         { limit?: number; start?: number },
         ChatMessage
@@ -273,7 +275,7 @@ export function ChatMessageList({
 
     const handleFrontendToolCall = useFrontendToolCall(chatId ?? undefined);
 
-    const { confirmations, upsertConfirmation, handleApproval, handleConfirmationDecided } = useToolConfirmations(chatId ?? undefined, appendConversationItems);
+    const { confirmations, confirmationResolutions, upsertConfirmation, handleApproval, handleConfirmationDecided } = useToolConfirmations(chatId ?? undefined, appendConversationItems, messages);
 
     useChatSocket({
         conversationId: chatId,
@@ -471,10 +473,16 @@ export function ChatMessageList({
     // Don't show loading state if we already have messages (e.g., during transition)
     const shouldShowLoading = initialLoading && shownMessages.length === 0;
     const isColdStart = isNewChat && shownMessages.length === 0;
-
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
             <div className="relative flex min-h-0 flex-1 flex-col">
+            <OlderMessagesRetry
+                error={messagesError}
+                chatId={chatId}
+                canRetry={!!messagesError && hasMore && !initialLoading && shownMessages.length > 0}
+                loading={loadingMore}
+                onRetry={() => { void loadMore(); }}
+            />
             <div
                 className="flex-1 overflow-y-auto min-h-0 focus-visible:outline-none"
                 ref={scrollContainerRef}
@@ -551,7 +559,7 @@ export function ChatMessageList({
                                         onSendText={(text) => chatInputRef.current?.send(text)}
                                         stillRunning={stalledRuns.has(message.key)}
                                         onCheckStatus={() => void checkStatus(message.key)}
-                                        confirmationOverrides={resolvedConfirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
+                                        confirmationOverrides={resolvedConfirmations} confirmationResolutions={confirmationResolutions} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
                               });
@@ -564,7 +572,7 @@ export function ChatMessageList({
                             })}
                             {(status === 'submitted' || status === 'streaming') &&
                                 shownMessages[shownMessages.length - 1]?.from === 'user' && <RunningLine />}
-                            <PendingConfirmationCards confirmations={resolvedConfirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
+                            <PendingConfirmationCards confirmations={resolvedConfirmations} messages={messages} resolutions={confirmationResolutions} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (
                                 <OutputsCard
                                     artifacts={artifacts}

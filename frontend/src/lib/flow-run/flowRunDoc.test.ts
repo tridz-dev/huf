@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deskDocUrl, htmlToText, summarizeDocPayload } from './flowRunDoc';
+import { deskDocUrl, htmlToText, stripTags, summarizeDocPayload } from './flowRunDoc';
 
 const doc = {
   doctype: 'ToDo', name: 'abc123', owner: 'Administrator', modified_by: 'Administrator', docstatus: 0, idx: 0,
@@ -57,5 +57,13 @@ describe('document header', () => {
   });
   it('links to the Desk document', () => {
     expect(deskDocUrl('Sales Order', 'SO 1')).toBe('/app/sales-order/SO%201');
+  });
+});
+
+describe('stripTags', () => {
+  it('removes nested tags that would reassemble after one pass', () => {
+    expect(stripTags('<scr<b>ipt>alert(1)</scr</b>ipt>')).not.toMatch(/<\/?script/i);
+    expect(stripTags('<<b>b>x')).not.toMatch(/<[a-z]/i);
+    expect(stripTags('a <b>bold</b> c')).toBe('a bold c');
   });
 });

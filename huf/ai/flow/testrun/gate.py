@@ -54,6 +54,10 @@ def live_send_on(flow_id) -> bool:
 	"""The flow's ``live_send`` switch. Fails CLOSED: no flow, or a read error, means off."""
 	if not flow_id:
 		return False
+	from huf.ai.evals.sandbox import live_send_blocked
+
+	if live_send_blocked():
+		return False  # evaluations never send for real
 	try:
 		return bool(frappe.db.get_value("Flow Definition", flow_id, "live_send"))
 	except Exception as exc:
@@ -268,6 +272,10 @@ def agent_run_is_test(agent_run_id) -> bool:
 
 def agent_tool_gate(name: str, args: dict | None, ctx) -> str | None:
 	"""JSON text an agent's tool call returns instead of running, or ``None`` to run it (not a test, or a read)."""
+	from huf.ai.evals.sandbox import gate_tool_call
+
+	if (blocked := gate_tool_call(name, args, _run_context(ctx))) is not None:
+		return blocked  # evaluation sandbox (default-deny for write/external)
 	if not agent_run_is_test(_run_context(ctx).get("agent_run_id")):
 		return None
 	effect = effect_for_call(name, args)

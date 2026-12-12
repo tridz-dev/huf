@@ -46,3 +46,22 @@ describe('flowValue', () => {
     expect(textToValue('reference', 'a.b')).toEqual({ $from: 'a.b' });
   });
 });
+
+describe('aggregation ops', () => {
+  it('are registered with their params and help', async () => {
+    const { TRANSFORM_HELP, transformParamHelp } = await import('@/lib/flow/flowHelp');
+    const expected: Record<string, string[]> = {
+      coalesce_non_empty: ['values'],
+      concat_lists: ['lists'],
+      merge_object: ['objects', 'strategy'],
+      branch_map: ['mappings'],
+    };
+    for (const [name, params] of Object.entries(expected)) {
+      const op = TRANSFORM_OPS.find((o) => o.name === name);
+      expect(op?.params).toEqual(params);
+      expect(TRANSFORM_HELP[name]?.summary).toBeTruthy();
+      for (const p of params) expect(transformParamHelp(name, p).label).toBeTruthy();
+    }
+    expect(TRANSFORM_OPS.find((o) => o.name === 'merge_object')?.optional).toEqual(['strategy']);
+  });
+});

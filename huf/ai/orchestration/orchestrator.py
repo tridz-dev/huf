@@ -213,17 +213,21 @@ def _execute_next_step(orch):
         estimated_cost = estimate_run_cost(agent_doc, model=agent_doc.model, provider=agent_doc.provider)
         budget.check_spend(estimated_cost)
 
-        result = run_agent_sync(
-            agent_name=orch.agent,
-            prompt=step_prompt,
-            provider=agent_doc.provider,
-            model=agent_doc.model,
-            channel_id="orchestration",
-            parent_run_id=orch.parent_run,
-            orchestration_id=orch.name,
-            conversation_id=orch.conversation,
-            now=True
-        )
+        from huf.ai.observability import propagation
+
+        # the worker has no span: step runs hang off the parent run's span (same trace)
+        with propagation.adopt_row("Agent Run", orch.parent_run):
+            result = run_agent_sync(
+                agent_name=orch.agent,
+                prompt=step_prompt,
+                provider=agent_doc.provider,
+                model=agent_doc.model,
+                channel_id="orchestration",
+                parent_run_id=orch.parent_run,
+                orchestration_id=orch.name,
+                conversation_id=orch.conversation,
+                now=True
+            )
 
         if result.get("success"):
             response = result.get("response", "")

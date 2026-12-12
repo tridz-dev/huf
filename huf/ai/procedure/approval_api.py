@@ -88,6 +88,11 @@ def request_procedure_approval(procedure_name: str) -> dict:
 	_require_procedure_read()
 	procedure = _get_procedure(procedure_name)
 	_guard_write_tier(procedure)
+	if not frappe.has_permission("Agent Procedure", "write", doc=procedure):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	if procedure.approval_status == "Rejected":
+		# A reviewer's rejection is only reversible by a manager (re-approve or re-request).
+		_require_approval_manager()
 
 	if procedure.approval_status == "Approved":
 		# Idempotency: already approved, requesting review again is a clean no-op.

@@ -114,7 +114,7 @@ describe('default plan generation', () => {
     remote.getAgentSection.mockImplementation(async () => ({ name: 'A1', modified: 'r1', values: { ...server, default_plan: rows } }));
     remote.updateAgentSection.mockImplementation(async (_n: string, _s: string, values: object) => { Object.assign(server, values); return { name: 'A1', modified: 'r2' }; });
     remote.updateAgentSection.mockClear();
-    const abilities = { tools: [], mcp: [], knowledge: [], skills: [], dirty: { tools: false, knowledge: false, skills: false }, hydrate: vi.fn(), markSaved: vi.fn() } as never;
+    const abilities = { tools: [], mcp: [], knowledge: [], skills: [], decisionBindings: [], dirty: { tools: false, knowledge: false, skills: false, decisions: false }, hydrate: vi.fn(), markSaved: vi.fn() } as never;
     const { result } = renderHook(() => {
       const form = useForm<AgentFormValues>({ defaultValues: mapAgentDocToFormValues({}) });
       const sections = useAgentSections({ id: 'A1', isNew: false, form, abilities, canSave: true, onRenamed: vi.fn(), onTabWithError: vi.fn() });

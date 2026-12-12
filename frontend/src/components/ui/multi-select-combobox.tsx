@@ -31,6 +31,12 @@ interface MultiSelectComboboxProps {
   disabled?: boolean;
   className?: string;
   maxBadges?: number;
+  /** Let long selected labels wrap onto a second line instead of being cut. */
+  wrapLabels?: boolean;
+  /** Accessible name when no visible label element is associated. */
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  id?: string;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
 }
@@ -46,8 +52,12 @@ export function MultiSelectCombobox({
   disabled = false,
   className,
   maxBadges = 3,
+  wrapLabels = false,
   searchValue,
   onSearchChange,
+  id,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
 
@@ -79,6 +89,9 @@ export function MultiSelectCombobox({
             type="button"
             variant="outline"
             role="combobox"
+            id={id}
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             aria-expanded={open}
             className="w-full justify-between"
             disabled={disabled}
@@ -151,8 +164,8 @@ export function MultiSelectCombobox({
       {selectedOptions.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {visibleBadges.map((option) => (
-            <Badge key={option.value} variant="secondary" className="gap-1 pr-1">
-              <span className="max-w-[180px] truncate">{option.label}</span>
+            <Badge key={option.value} variant="secondary" className={wrapLabels ? 'h-auto max-w-full gap-1 whitespace-normal py-0.5 pr-1' : 'gap-1 pr-1'}>
+              <span className={wrapLabels ? 'min-w-0 break-words text-left' : 'max-w-[180px] truncate'} title={option.label}>{option.label}</span>
               <button
                 type="button"
                 className="rounded-sm p-0.5 hover:bg-background/70"

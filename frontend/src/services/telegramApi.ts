@@ -162,7 +162,7 @@ export function capabilityList(bot: TelegramBot | null): Capability[] {
 }
 
 const CHECK_COPY: Record<string, string> = {
-	bot_reachable: 'Telegram accepts the bot token.',
+	bot_reachable: 'Telegram rejected the bot token. Paste a fresh token from BotFather.',
 	webhook_info: 'Telegram could not be reached to read the connection.',
 	webhook_url: 'Telegram is not sending messages to this site yet.',
 	webhook_error: 'Telegram had trouble delivering recent messages.',

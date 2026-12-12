@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Send, Sparkles, Plus, Home } from 'lucide-react';
@@ -11,12 +11,17 @@ import { MessageContentWithArtifacts } from '@/components/chat/MessageContentWit
 import type { HubRemediation } from '@/services/hubApi';
 import { ProviderKeyNotice } from '@/components/chat/shell/ProviderKeyNotice';
 import { HUB_PROVIDER_KEY_SENTINEL } from './hubSentinels';
+import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { renderToolResultCard } from '@/components/chat/flow-builder-cards';
+import { collectResolutions, isConfirmationResult } from '@/components/chat/confirmation/confirmationResult';
+import type { HubMessage } from './hubTurn';
+import { dedupeCardResults } from './hubCardResults';
 
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  _key?: string;
-}
+type Message = HubMessage;
+
+/** A saved row holding only a recorded approval outcome: it feeds the card's state and has nothing to show. */
+const isOutcomeOnly = (m: Message): boolean =>
+  m.role === 'assistant' && !m.content && !!m.toolResults?.length && m.toolResults.every((r) => isConfirmationResult(r));
 
 interface HubConversationViewProps {
   messages: Message[];
@@ -31,16 +36,25 @@ interface HubConversationViewProps {
   onSendText?: (text: string) => void;
   isStreaming?: boolean;
   remediation?: HubRemediation[];
+  confirmations?: Record<string, ToolConfirmation>;
+  onConfirmationUpdated?: (c: ToolConfirmation) => void;
+  onConfirmationDecided?: (c: ToolConfirmation) => void;
 }
 
 export function HubConversationView({
   messages, inputValue, setInputValue, onSend,
   showSlashMenu, slashQuery, onSlashSelect, onNewChat, onHome,
   onSendText, isStreaming, remediation,
+  confirmations, onConfirmationUpdated, onConfirmationDecided,
 }: HubConversationViewProps) {
   const { user } = useUser();
   const navigate = useNavigate();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Recorded approval outcomes (persisted `confirmation_result`) so a reloaded card renders resolved.
+  const resolutions = useMemo(
+    () => collectResolutions(messages.flatMap((m) => [m.content, ...(m.toolResults ?? [])])),
+    [messages],
+  );
 
   const initials = (user?.full_name || user?.name || 'U')
     .split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
@@ -87,7 +101,7 @@ export function HubConversationView({
       {/* Messages */}
       <div ref={scrollRef} onClick={handleMessageAreaClick} className="flex-1 min-h-0 overflow-y-auto px-4 py-6">
         <div className="max-w-3xl w-full mx-auto space-y-4">
-          {messages.map((msg, i) => (
+          {messages.map((msg, i) => isOutcomeOnly(msg) ? null : (
             <motion.div
               key={msg._key ?? i}
               initial={{ opacity: 0, y: 8 }}
@@ -119,16 +133,16 @@ export function HubConversationView({
                     provider={msg.content.slice(HUB_PROVIDER_KEY_SENTINEL.length) || null}
                   />
                 ) : msg.content === '__NO_PROVIDER__' ? (
-                  <div className="inline-block max-w-[85%] px-4 py-3 rounded-sm bg-warning border border-warning text-left">
+                  <div className="inline-block max-w-[85%] px-4 py-3 rounded-sm bg-warning-tint border border-warning text-left">
                     <p className="text-sm font-medium text-warning mb-1">No AI Provider configured</p>
                     {remediation && remediation.length > 0 ? (
-                      <ul className="text-xs text-warning mb-3 space-y-1">
+                      <ul className="text-xs text-ink mb-3 space-y-1">
                         {remediation.map((item) => (
                           <li key={item.code}>{item.message}</li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-warning mb-3">Add a provider and model to start using Hub Orchestrator.</p>
+                      <p className="text-xs text-ink mb-3">Add a provider and model to start using Hub Orchestrator.</p>
                     )}
                     <a href={remediation?.[0]?.action_route || '/models'} className="text-xs px-3 py-1.5 rounded-sm bg-signal text-white hover:bg-signal-ink transition-colors inline-block">
                       Add Provider →
@@ -141,7 +155,8 @@ export function HubConversationView({
                 ) : (
                   <div className="text-sm text-ink">
                     {(() => {
-                      const { text, blocks } = splitAskUserBlocks(msg.content);
+                      const { text: rawText, blocks } = splitAskUserBlocks(msg.content);
+                      const text = isConfirmationResult(rawText) ? '' : rawText;
                       return (
                         <>
                           {text && (
@@ -150,6 +165,15 @@ export function HubConversationView({
                               messageId={msg._key ?? `hub-msg-${i}`}
                             />
                           )}
+                          {dedupeCardResults(msg.toolResults ?? []).filter((raw) => !isConfirmationResult(raw)).map((raw, ti) => {
+                            const card = renderToolResultCard(raw, {
+                              confirmationOverrides: confirmations,
+                              resolutions,
+                              onUpdated: onConfirmationUpdated,
+                              onDecided: onConfirmationDecided,
+                            });
+                            return card ? <div key={`${msg._key ?? i}-card-${ti}`} className="mb-2">{card}</div> : null;
+                          })}
                           {blocks.map((block, bi) => (
                             <HubAskUser
                               key={`${msg._key ?? i}-ask-${bi}`}
@@ -170,7 +194,7 @@ export function HubConversationView({
 
           {/* Typing indicator */}
           {(messages.length > 0 && messages[messages.length - 1].role === 'user') || isStreaming ? (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
+            <motion.div data-testid="hub-typing-indicator" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
               <div className="w-7 h-7 rounded-full bg-panel border border-line flex items-center justify-center">
                 <Sparkles className="w-3.5 h-3.5 text-signal" />
               </div>

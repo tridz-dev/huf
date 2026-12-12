@@ -53,7 +53,7 @@ def _affected_dimensions(since):
         filters={
             "status": ["in", TERMINAL_STATUSES],
             "start_time": [">=", since],
-            "run_kind": ["!=", "draft_test"],
+            "run_kind": ["not in", ["draft_test", "eval"]],
         },
         fields=["start_time", *DIMENSION_FIELDS],
         limit_page_length=0,
@@ -121,7 +121,7 @@ def _recompute_rollup(granularity: str, bucket_start, dimension_key: str):
         ["status", "in", TERMINAL_STATUSES],
         ["start_time", ">=", bucket_start],
         ["start_time", "<", bucket_end],
-        ["run_kind", "!=", "draft_test"],
+        ["run_kind", "not in", ["draft_test", "eval"]],
     ]
     for field, value in zip(DIMENSION_FIELDS, dimensions):
         filters.append([field, "is", "not set"] if value == "__none__" else [field, "=", value])

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 _FALLBACK_TEXTS = {
     "en": {
-        "error": "Sorry, something went wrong on our side and I could not answer. Please try again in a moment.",
+        "error": "Sorry, something went wrong. Please try again.",
         "attachment": "Sorry, I could not open the file you sent. Please send it again or describe it in a message.",
     },
     "es": {

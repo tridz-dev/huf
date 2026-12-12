@@ -8,7 +8,7 @@ export type ToolCallEvent = {
     message_id: string;
     tool_call_id: string;
     tool_name: string;
-    tool_status: 'Queued' | 'Started' | 'Completed' | 'Failed';
+    tool_status: 'Queued' | 'Started' | 'Awaiting Approval' | 'Completed' | 'Failed' | 'Pending';
     tool_args?: Record<string, unknown>;
     tool_result?: Record<string, unknown>;
     error?: string | null;
@@ -33,11 +33,13 @@ export type AgentRunStatusEvent = {
     agent_run_id: string;
     conversation_id: string;
     session_id?: string;
-    status: 'Queued' | 'Started' | 'Success' | 'Failed';
+    status: 'Queued' | 'Started' | 'Success' | 'Failed' | 'Waiting Authentication';
     response?: string;
     error?: string;
     agent_message_id?: string;
     sequence?: number;
+    /** Subscription Runtime the run is parked on (only while status is 'Waiting Authentication'). */
+    runtime_name?: string;
 };
 
 export type ConversationTitleUpdatedEvent = {

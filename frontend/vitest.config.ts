@@ -15,6 +15,8 @@ export default defineConfig({
 		hookTimeout: 30000,
 		setupFiles: ['./src/setupTests.ts'],
 	},
+	// The Desk launcher script lives outside frontend/; a test reads it as text.
+	server: { fs: { allow: ['..'] } },
 	resolve: {
 		alias: {
 			'@': path.resolve(__dirname, './src'),

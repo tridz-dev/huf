@@ -52,6 +52,9 @@ def get_permission_query_conditions(user=None):
 
 class AgentProcedureRun(Document):
 	def validate(self):
+		from huf.ai.observability.guard import guard_trace_fields
+
+		guard_trace_fields(self)
 		if self.is_new():
 			self._pin_definition()
 		else:

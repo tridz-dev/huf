@@ -1,0 +1,269 @@
+#huf-deskai-root {
+	--deskai-paper: var(--card-bg, #fbfcfa);
+	--deskai-deep: var(--control-bg, #eef0ec);
+	--deskai-ink: var(--text-color, #20252b);
+	--deskai-muted: #4b5560;
+	--deskai-line: var(--border-color, #cdd2d6);
+	--deskai-signal: #c6511f;
+	--deskai-danger: #9b1c1c;
+	--deskai-success: #2e7d32;
+	--deskai-amber: #8a5a00;
+	--deskai-primary: #20252b;
+	--deskai-on-primary: #fff;
+	--deskai-launcher-edge: #20252b;
+	--deskai-field-line: #767f88;
+	color: var(--deskai-ink);
+	font: 14px/1.5 var(--font-stack, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+	z-index: 1050;
+	position: fixed;
+	bottom: 22px;
+}
+#huf-deskai-root.right { right: 24px; }
+#huf-deskai-root.left { left: 24px; }
+#huf-deskai-root.middle { bottom: 45%; }
+#huf-deskai-root.top { top: 22px; bottom: auto; }
+#huf-deskai-root *, #huf-deskai-root *::before, #huf-deskai-root *::after { box-sizing: border-box; }
+#huf-deskai-root button, #huf-deskai-root textarea { color: inherit; font: inherit; }
+#huf-deskai-root button:focus-visible, #huf-deskai-root textarea:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
+.huf-deskai-launcher {
+	align-items: center; background: #20252b; border: 1px solid var(--deskai-launcher-edge);
+	border-radius: 28px; box-shadow: 0 5px 18px #10182030; color: #fff !important;
+	cursor: pointer; display: flex; font-weight: 600; gap: 10px; min-height: 52px;
+	padding: 7px 18px 7px 9px; transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.huf-deskai-launcher:hover { box-shadow: 0 7px 22px #10182040; transform: translateY(-1px); }
+/* Panel open: the launcher is hidden (Close returns it) so it never floats over the panel header or form sidebar. */
+#huf-deskai-root.open .huf-deskai-launcher { display: none; }
+/* While a list scrolls the pill collapses to a small translucent icon; hover/focus restores it. */
+#huf-deskai-root .huf-deskai-launcher { transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease, padding 140ms ease, gap 140ms ease; }
+#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover):not(:focus-visible) {
+	gap: 0; font-size: 0; min-height: 40px; opacity: .6; padding: 3px;
+}
+#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover):not(:focus-visible) .huf-deskai-mark { height: 32px; width: 32px; }
+.huf-deskai-mark { align-items: center; background: var(--deskai-signal); border-radius: 50%; color: var(--deskai-on-primary); display: inline-flex; font-size: 17px; height: 34px; justify-content: center; width: 34px; }
+.huf-deskai-panel {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-line); box-shadow: 0 12px 44px #10182035;
+	display: flex; flex-direction: column; height: min(680px, calc(100vh - 112px)); margin-bottom: 12px;
+	max-height: 720px; width: min(390px, calc(100vw - 32px));
+}
+.huf-deskai-panel[hidden] { display: none; }
+.huf-deskai-header { align-items: center; border-bottom: 1px solid var(--deskai-line); display: flex; justify-content: space-between; min-height: 76px; padding: 14px 18px; }
+.huf-deskai-header h2 { font-size: 19px; line-height: 1.15; margin: 4px 0 0; }
+.huf-deskai-eyebrow, .huf-deskai-context-label { color: var(--deskai-muted); font-size: 10px; letter-spacing: .1em; }
+.huf-deskai-close { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; min-width: 44px; padding: 0 12px; }
+.huf-deskai-context { align-items: baseline; background: var(--deskai-deep); display: flex; flex-wrap: wrap; gap: 8px; padding: 11px 18px; }
+.huf-deskai-body {
+	--deskai-cue: color-mix(in srgb, var(--deskai-ink) 24%, transparent);
+	background:
+		linear-gradient(var(--deskai-paper) 30%, #0000) 0 0 / 100% 22px no-repeat local,
+		linear-gradient(#0000, var(--deskai-paper) 70%) 0 100% / 100% 22px no-repeat local,
+		linear-gradient(var(--deskai-cue), #0000) 0 0 / 100% 8px no-repeat scroll,
+		linear-gradient(#0000, var(--deskai-cue)) 0 100% / 100% 8px no-repeat scroll,
+		var(--deskai-paper);
+	flex: 1; min-height: 0; overflow: auto; padding: 18px 18px 28px; scroll-padding: 12px 0 28px;
+}
+.huf-deskai-composer, .huf-deskai-voice-dock, .huf-deskai-header, .huf-deskai-context { flex: none; }
+.huf-deskai-intro { margin: 0 0 14px; }
+.huf-deskai-status { border-left: 3px solid var(--deskai-signal); background: var(--deskai-deep); color: var(--deskai-muted); font-size: 13px; padding: 12px; }
+.huf-deskai-composer { border-top: 1px solid var(--deskai-line); display: flex; gap: 8px; padding: 12px; }
+.huf-deskai-composer textarea { background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); min-height: 48px; padding: 12px; resize: vertical; width: 100%; }
+.huf-deskai-composer button { background: var(--deskai-deep); border: 1px solid var(--deskai-line); min-height: 48px; padding: 0 14px; }
+.huf-deskai-composer button:disabled, .huf-deskai-composer textarea:disabled { cursor: not-allowed; opacity: .72; }
+.huf-deskai-composer button:disabled { border-color: var(--deskai-field-line); }
+#huf-deskai-root .huf-deskai-composer .huf-deskai-send:not(:disabled) { background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; }
+@media (max-width: 600px) {
+	/* Phone: ride above Desk's bottom tab bar (Home, Search, Notifications, Profile) instead of covering it. */
+	#huf-deskai-root { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); right: 12px; }
+	#huf-deskai-root.left { left: 12px; }
+	.huf-deskai-panel { bottom: 0; height: 100dvh; left: 0; margin: 0; max-height: none; position: fixed; right: 0; width: 100vw; }
+	.huf-deskai-header { min-height: 64px; }
+	.huf-deskai-composer textarea { resize: none; }
+}
+@media (prefers-reduced-motion: reduce) { .huf-deskai-launcher { transition: none; } }
+
+.huf-deskai-body h3 { font-size: 18px; margin: 0 0 14px; }
+.huf-deskai-diff { background: var(--deskai-deep); border: 1px solid var(--deskai-line); margin: 0 0 14px; }
+.huf-deskai-diff dt { color: var(--deskai-muted); font-size: 12px; padding: 8px 12px 0; }
+.huf-deskai-diff dt:not(:first-child) { border-top: 1px solid var(--deskai-line); }
+.huf-deskai-diff dd { margin: 0; overflow-wrap: anywhere; padding: 4px 12px 10px; white-space: pre-wrap; }
+.huf-deskai-draft-input {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); display: block;
+	min-height: 64px; padding: 8px 10px; resize: vertical; width: 100%;
+}
+.huf-deskai-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.huf-deskai-draft-actions button, .huf-deskai-studio-link {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-line); cursor: pointer;
+	min-height: 44px; padding: 10px 12px;
+}
+#huf-deskai-root .huf-deskai-draft-actions button:nth-child(2) {
+	background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); font-weight: 600;
+}
+.huf-deskai-draft-actions button:disabled { border-color: var(--deskai-field-line); cursor: not-allowed; opacity: .72; }
+.huf-deskai-draft-actions[hidden] { display: none; }
+.huf-deskai-studio-link { color: var(--deskai-ink); display: inline-flex; align-items: center; }
+#huf-deskai-root .huf-deskai-studio-link:focus-visible {
+	outline: 3px solid var(--deskai-signal); outline-offset: 2px;
+}
+.huf-deskai-draft-input[hidden] { display: none; }
+.huf-deskai-draft-target { color: var(--deskai-muted); font-size: 12px; overflow-wrap: anywhere; }
+.huf-deskai-context { overflow-wrap: anywhere; }
+
+.huf-deskai-publish { border-top: 1px solid var(--deskai-line); margin-top: 20px; padding-top: 18px; }
+.huf-deskai-publish-actions { align-items: center; }
+.huf-deskai-publish-error { color: var(--deskai-danger); flex: 1 1 14rem; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.huf-deskai-publish-error[hidden] { display: none; }
+#huf-deskai-root .huf-deskai-publish-actions button:nth-child(2) {
+	background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); font-weight: 600;
+}
+
+:root[data-theme="dark"] #huf-deskai-root {
+	--deskai-danger: #ff9b9b; --deskai-success: #5cb85c; --deskai-amber: #f0b34a; --deskai-signal: #ff8a57; --deskai-muted: #b6bec7;
+	--deskai-primary: #ff8a57; --deskai-on-primary: #1a1006; --deskai-launcher-edge: #8b95a0; --deskai-field-line: #8a939c;
+}
+.huf-deskai-fields { display: grid; gap: 12px; margin: 0 0 12px; }
+.huf-deskai-field { display: grid; gap: 4px; }
+.huf-deskai-field-check { align-items: center; column-gap: 10px; grid-template-columns: 24px 1fr; min-height: 44px; }
+.huf-deskai-field-check .huf-deskai-help { grid-column: 2; }
+.huf-deskai-field-check label { align-items: center; cursor: pointer; display: flex; min-height: 44px; }
+.huf-deskai-field-check .huf-deskai-input { cursor: pointer; }
+.huf-deskai-field label { font-size: 13px; }
+.huf-deskai-input {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); color: var(--deskai-ink);
+	min-height: 44px; padding: 8px 10px; width: 100%;
+}
+.huf-deskai-field-check .huf-deskai-input { height: 24px; min-height: 24px; width: 24px; }
+.huf-deskai-help { color: var(--deskai-muted); font-size: 12px; }
+#huf-deskai-root .huf-deskai-input:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
+.huf-deskai-denied { border: 1px solid var(--deskai-danger); color: var(--deskai-danger); margin: 0 0 12px; padding: 10px 12px; }
+.huf-deskai-denied[hidden] { display: none; }
+.huf-deskai-review-note { background: var(--deskai-paper); border-bottom: 1px solid var(--deskai-line); border-left: 3px solid var(--deskai-danger); position: sticky; top: 0; z-index: 2; color: var(--deskai-ink); font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; padding: 6px 10px; }
+.huf-deskai-review-note[hidden], .huf-deskai-status[hidden] { display: none; }
+.huf-deskai-denied { overflow-wrap: anywhere; }
+.huf-deskai-denied p { margin: 4px 0 0; }
+.huf-deskai-preview { border: 1px solid var(--deskai-line); margin: 0 0 14px; overflow-x: auto; }
+.huf-deskai-preview-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.huf-deskai-preview-table th, .huf-deskai-preview-table td { border-bottom: 1px solid var(--deskai-line); padding: 6px 10px; text-align: left; white-space: nowrap; }
+.huf-deskai-action [hidden] { display: none; }
+
+.huf-deskai-sr { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; }
+.huf-deskai-voice { border-top: 0; margin-top: 0; padding-top: 0; }
+.huf-deskai-voice-state { align-items: center; display: flex; font-size: 16px; font-weight: 600; gap: 10px; margin: 0 0 10px; }
+.huf-deskai-voice-state::before { background: var(--deskai-muted); border-radius: 50%; content: ""; flex: none; height: 12px; width: 12px; }
+.huf-deskai-voice-state[data-state="listening"]::before { background: #2b7a3d; }
+.huf-deskai-voice-state[data-state="speaking"]::before { background: var(--deskai-signal); border-radius: 2px; }
+.huf-deskai-voice-state[data-state="connecting"]::before { background: transparent; border: 2px dashed var(--deskai-muted); }
+.huf-deskai-voice-state[data-state="muted"]::before { background: transparent; border: 2px solid var(--deskai-ink); }
+.huf-deskai-voice-state[data-state="interrupted"]::before { background: var(--deskai-ink); border-radius: 0; transform: rotate(45deg); }
+.huf-deskai-voice-state[data-state="disconnected"]::before { background: var(--deskai-danger); border-radius: 0; }
+.huf-deskai-voice-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.huf-deskai-voice-controls button, .huf-deskai-voice-back, .huf-deskai-voice-proposal button {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-line); cursor: pointer; flex: 1 1 5.5rem;
+	min-height: 44px; padding: 10px 12px;
+}
+.huf-deskai-voice-controls button[hidden], .huf-deskai-voice-back[hidden] { display: none; }
+/* The id selector beats the root's `button { color: inherit }`, so the pressed label keeps its own colour. */
+#huf-deskai-root .huf-deskai-voice-controls button[aria-pressed="true"] { background: var(--deskai-ink); border-color: var(--deskai-ink); color: var(--deskai-paper); }
+.huf-deskai-voice-note { border-left: 3px solid var(--deskai-signal); color: var(--deskai-muted); margin: 0 0 12px; padding: 8px 12px; }
+.huf-deskai-voice-note[hidden], .huf-deskai-voice-log[hidden], .huf-deskai-voice-proposal[hidden] { display: none; }
+.huf-deskai-voice-log { background: var(--deskai-deep); border: 1px solid var(--deskai-line); margin: 0 0 12px; max-height: 180px; overflow: auto; padding: 8px 12px; }
+.huf-deskai-voice-turn { margin: 4px 0; overflow-wrap: anywhere; }
+.huf-deskai-voice-proposal { align-items: center; border: 1px solid var(--deskai-signal); display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 8px 12px; }
+.huf-deskai-voice-proposal > span { flex: 1 1 10rem; overflow-wrap: anywhere; }
+.huf-deskai-voice-proposal.stale { border-color: var(--deskai-danger); border-style: dashed; color: var(--deskai-danger); }
+.huf-deskai-voice-back { display: block; margin-bottom: 14px; width: 100%; }
+#huf-deskai-root .huf-deskai-voice-controls button:focus-visible, #huf-deskai-root .huf-deskai-voice-back:focus-visible,
+#huf-deskai-root .huf-deskai-voice-log:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
+@media (max-width: 600px) {
+	.huf-deskai-voice-controls button { min-height: 52px; }
+}
+.huf-deskai-voice-dock { background: var(--deskai-paper); border-top: 1px solid var(--deskai-line); padding: 10px 18px 12px; }
+.huf-deskai-voice-dock .huf-deskai-voice-state { font-size: 15px; margin: 0 0 8px; }
+.huf-deskai-voice-dock .huf-deskai-voice-controls { margin: 0; }
+.huf-deskai-voice-controls button:disabled { background: transparent; border-style: solid; color: var(--deskai-ink); cursor: not-allowed; opacity: .5; }
+#huf-deskai-root .huf-deskai-voice-controls button[aria-pressed="true"]:disabled { background: transparent; border-color: var(--deskai-line); color: var(--deskai-ink); }
+
+.huf-deskai-chat-log { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.huf-deskai-chat-log > * { margin: 0; scroll-margin: 12px 0 28px; }
+.huf-deskai-chat-log:empty { display: none; }
+.huf-deskai-action { scroll-margin-top: 12px; }
+.huf-deskai-status:empty { display: none; }
+.huf-deskai-chat-log:not(:empty) { margin-bottom: 22px; }
+.huf-deskai-chat-log:not(:empty) + * { margin-top: 0; }
+.huf-deskai-inline-card { border: 1px solid var(--deskai-line); padding: 12px; }
+.huf-deskai-inline-card h3 { font-size: 15px; margin: 0 0 8px; }
+#huf-deskai-root button.huf-deskai-apply { background: var(--deskai-primary); border: 1px solid var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; min-height: 44px; padding: 0 16px; }
+#huf-deskai-root button.huf-deskai-apply:disabled { cursor: progress; opacity: .7; }
+/* An accent ring on the accent fill disappears, so the ring on Apply uses the text colour. */
+#huf-deskai-root button.huf-deskai-apply:focus-visible,
+#huf-deskai-root .huf-deskai-draft-actions button:nth-child(2):focus-visible,
+#huf-deskai-root .huf-deskai-publish-actions button:nth-child(2):focus-visible { outline-color: var(--deskai-ink); outline-offset: 3px; }
+.huf-deskai-chip { align-items: center; background: var(--deskai-deep); border: 1px solid var(--deskai-line); display: flex; gap: 10px; justify-content: space-between; padding: 8px 12px; }
+.huf-deskai-undo { background: transparent; border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; padding: 0 12px; }
+.huf-deskai-read { color: var(--deskai-muted); font-size: 12px; }
+.huf-deskai-read-body { margin: 6px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; }
+
+.huf-deskai-working { align-items: center; display: flex; gap: 10px; }
+.huf-deskai-elapsed { font-variant-numeric: tabular-nums; margin-left: auto; }
+.huf-deskai-spinner { animation: huf-deskai-spin 900ms linear infinite; border: 3px solid color-mix(in srgb, var(--deskai-ink) 28%, transparent); border-top-color: var(--deskai-signal); border-radius: 50%; flex: none; height: 16px; width: 16px; }
+@keyframes huf-deskai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .huf-deskai-spinner { animation: none; border-color: var(--deskai-signal); } }
+
+/* Desk pages end clear of the floating launcher so the last list rows are never covered. */
+body.huf-deskai-active .page-body { padding-bottom: 88px; }
+/* Desk lists scroll inside .result-container, so give its end the same clearance. */
+body.huf-deskai-active .result-container { padding-bottom: 76px; }
+
+/* Huf workspace. Blocks the viewer's role cannot read render as empty rows; collapse them so a non-admin sees no gaps. */
+body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-child:empty:not(.spacer)) { display: none; }
+/* Shortcut cards meet the 44px target on a phone. */
+@media (max-width: 480px) {
+	body[data-route^="Workspaces/Huf"] .shortcut-widget-box { min-height: 44px; }
+}
+
+/* Applied: a success note, not a caution. The reviewed rows stay visible but muted. */
+.huf-deskai-note { align-items: flex-start; background: var(--deskai-deep); border-left: 3px solid var(--deskai-signal); display: flex; font-size: 13px; gap: 8px; padding: 12px; }
+.huf-deskai-note > div { display: grid; gap: 2px; }
+.huf-deskai-note--success { border-left-color: var(--deskai-success); color: var(--deskai-ink); }
+.huf-deskai-note--success .huf-deskai-icon { color: var(--deskai-success); flex: none; margin-top: 1px; }
+.huf-deskai-inline-card.is-applied .huf-deskai-diff { opacity: .8; }
+
+/* Earlier cards cannot be acted on while a new turn runs. */
+.huf-deskai-inline-card.is-stale, .huf-deskai-chip.is-stale { opacity: .45; pointer-events: none; }
+.huf-deskai-context-cards[hidden] { display: none; }
+.huf-deskai-suggested { border: 1px solid var(--deskai-line); margin: 0 0 14px; padding: 0 12px; }
+.huf-deskai-suggested > summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
+.huf-deskai-suggested[open] > summary { border-bottom: 1px solid var(--deskai-line); margin-bottom: 8px; }
+
+/* Empty conversation. */
+.huf-deskai-empty[hidden] { display: none; }
+.huf-deskai-prompts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+#huf-deskai-root .huf-deskai-prompt { background: var(--deskai-deep); border: 1px solid var(--deskai-line); border-radius: 22px; cursor: pointer; min-height: 44px; padding: 8px 14px; text-align: left; }
+.huf-deskai-voice-help { color: var(--deskai-muted); font-size: 13px; margin: 0 0 12px; }
+.huf-deskai-voice-help[hidden] { display: none; }
+
+/* Voice: the proposal Review button is secondary-filled. */
+#huf-deskai-root .huf-deskai-voice-proposal button { background: var(--deskai-deep); border-color: var(--deskai-field-line); font-weight: 600; }
+/* One glyph per state; the glyph replaces the legacy dot. */
+.huf-deskai-voice-state[data-glyph]::before { display: none; }
+.huf-deskai-voice-state .huf-deskai-icon { flex: none; height: 18px; width: 18px; }
+.huf-deskai-voice-state[data-state="disconnected"] .huf-deskai-icon { color: var(--deskai-muted); }
+.huf-deskai-voice-state[data-state="mic_blocked"] .huf-deskai-icon { color: var(--deskai-amber); }
+.huf-deskai-voice-state[data-state="error"] .huf-deskai-icon { color: var(--deskai-danger); }
+
+/* Launcher: hidden on Frappe's error pages; a plain 44px circle on lists, inset 16px like everywhere else. */
+#huf-deskai-root[hidden] { display: none; }
+@media (min-width: 601px) {
+	#huf-deskai-root.compact.right { right: 16px; }
+	#huf-deskai-root.compact.left { left: 16px; }
+	#huf-deskai-root.compact { bottom: 16px; }
+	#huf-deskai-root.compact:not(.open) .huf-deskai-launcher { border-radius: 50%; font-size: 0; gap: 0; height: 44px; min-height: 44px; padding: 0; width: 44px; justify-content: center; }
+	#huf-deskai-root.compact:not(.open) .huf-deskai-mark { height: 36px; width: 36px; }
+}
+
+/* Phone: shortcut labels centre vertically in their 44px+ box; the arrow stays pinned to the right edge. */
+@media (max-width: 480px) {
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box, [data-page-route='Workspaces/Huf'] .shortcut-widget-box { align-items: center; display: flex; flex-direction: row; position: relative; }
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-head { align-items: center; margin: 0; padding: 0; width: 100%; }
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-subtitle:empty { display: none; }
+	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-control { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
+}

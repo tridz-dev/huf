@@ -41,7 +41,7 @@ validator, and this module simply has no handler registered for any Flow-only ty
 ``Unknown node type`` failure, not a silent skip, if one ever reached here).
 
 Synchronous fast path (GOAL.md section 10): this module never routes a run through RQ or
-Flow Run persistence. ``execute_procedure`` runs to completion (or a fail-closed error) in
+Agent Flow Run persistence. ``execute_procedure`` runs to completion (or a fail-closed error) in
 one call, in memory, using ``InMemoryStateStore`` -- the default T-22 gives any caller that
 doesn't opt into a persisting store.
 """
@@ -77,6 +77,8 @@ from huf.ai.graph.idempotency import (
 	release_idempotency_key,
 	reserve_idempotency_key,
 )
+from huf.ai.graph.parallel.helpers import evaluate_join, policy_from_config
+from huf.ai.graph.replay import FenceFn, GuardDecision, ReplayGuardHooks, StatusCheckFn
 from huf.ai.graph.scheduler import (
 	DEFAULT_MAX_GRAPH_CONCURRENCY,
 	DEFAULT_MAX_TOOL_CONCURRENCY,
@@ -176,6 +178,29 @@ class ToolInvocation:
 	success: bool = False
 	result: Any = None
 	error: str | None = None
+	soft_failure: bool = False
+	"""True when the tool handler did not raise but returned ``{"success": false, ...}``.
+	``success`` is already False in that case; a ``tool.call`` node may opt out of failing
+	the step with ``fail_on_tool_error: false``."""
+
+
+def soft_failure_error(result: Any) -> str | None:
+	"""Error text when a tool handler *returned* a failure payload (``success`` is False).
+
+	Handlers report most errors as ``{"success": False, "error": ...}`` instead of
+	raising, so the invoker alone cannot tell them from a real success. Returns None
+	when ``result`` is not such a payload.
+	"""
+	payload = result
+	if isinstance(payload, str) and payload.lstrip().startswith("{"):
+		try:
+			payload = json.loads(payload)
+		except ValueError:
+			return None
+	if isinstance(payload, dict) and payload.get("success") is False:
+		err = payload.get("error") or payload.get("message") or payload.get("exc")
+		return str(err) if err else "tool returned success=false"
+	return None
 
 
 ToolInvoker = Callable[[str, dict], ToolInvocation]
@@ -392,7 +417,7 @@ class _VisitRecorder:
 # ---------------------------------------------------------------------------
 
 
-class _Runner:
+class _Runner(ReplayGuardHooks):
 	"""Holds the per-run state a set of node handlers close over. Not part of the public
 	API -- :func:`execute_procedure` is. Kept as a class only so the seven handlers can share
 	counters/limits/the tool invoker without a dozen module-level globals.
@@ -409,8 +434,20 @@ class _Runner:
 		classify_tool: Callable[[str], Any] | None = None,
 		procedure_name: str = "",
 		dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
+		inline_parallel: bool = False,
+		needs_confirmation: Callable[[str], bool] | None = None,
+		replay_guard_enabled: bool = False,
+		status_check_fn: StatusCheckFn | None = None,
+		fence_fn: FenceFn | None = None,
+		resume=None,
 	):
+		# inline_parallel=True means a `parallel` node runs its branches SEQUENTIALLY, in branch
+		# order, on the calling thread (wall time = sum of the branches, not the max). The
+		# production entry point always sets it, so in production there is no concurrency.
+		self.inline_parallel = inline_parallel
+		self.needs_confirmation = needs_confirmation
 		self.version = version
+		self.resume = resume
 		self.tool_invoker = tool_invoker
 		self.limits = limits
 		self.recorder = recorder
@@ -430,6 +467,7 @@ class _Runner:
 		self.procedure_name = procedure_name
 		self.dedup_window_seconds = dedup_window_seconds
 
+		self._init_replay_guard(replay_guard_enabled, status_check_fn, fence_fn)
 		# -- T-30 concurrency bounds -------------------------------------------------
 		# One graph-wide semaphore for the whole run (shared by every parallel node,
 		# including nested ones inside a branch running on a worker thread -- see
@@ -555,6 +593,9 @@ class _Runner:
 		self.tool_invocations.append(entry)
 
 	def _handle_tool_call(self, node: NodeSpec, context: GraphContext, state: ExecutionState) -> Outcome:
+		replayed, output = self.resume.replay_output(node) if self.resume else (False, None)
+		if replayed:  # resume: a Completed step is replayed from its stored output, never re-invoked
+			return Outcome.succeeded(output)
 		self._check_wall_time()
 		resolved = context.resolve(node.config)
 		tool_id = resolved.get("tool_id")
@@ -565,6 +606,19 @@ class _Runner:
 		self._charge_external_call()
 		with self._counters_lock:
 			self.tool_call_count += 1
+
+		if (
+			self.needs_confirmation is not None
+			and node.config.get("approved") is not True
+			and self.needs_confirmation(tool_id)
+		):
+			# Fail closed: a procedure has no way to park a node for a human, so a tool that
+			# an agent could only run after confirmation must not run unattended here.
+			return Outcome.failed(
+				f"tool.call node '{node.id}' invokes '{tool_id}', which requires confirmation. A "
+				"procedure cannot wait for it; set \"approved\": true on the node once a reviewer has "
+				"accepted that this step runs without a prompt."
+			)
 
 		is_write = self._is_write_tool(tool_id)
 
@@ -625,45 +679,37 @@ class _Runner:
 				tool_id=tool_id, args=args, success=False, result=None, error=f"tool.call '{tool_id}' raised: {exc}"
 			)
 
+		if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+			invocation.success = True
+
+		guard_extra: dict[str, Any] = {}
 		if is_write and not invocation.success and recovery == RECOVERY_RETRY:
-			# Bounded: exactly one extra attempt, never a loop. Safe only because the
-			# reservation above already guarantees a genuinely-committed first attempt
-			# cannot be duplicated by this retry (the tool's own idempotency_key arg is the
-			# same value both times).
-			try:
-				invocation = self._invoke_tool_once(tool_id, args)
-			except ProcedureLimitExceeded:
-				raise
-			except Exception as exc:  # noqa: BLE001
-				invocation = ToolInvocation(
-					tool_id=tool_id,
-					args=args,
-					success=False,
-					result=None,
-					error=f"tool.call '{tool_id}' raised on retry: {exc}",
-				)
+			decision = self._replay_precheck(tool_id, str(operation_key))
+			if decision is not None and not decision.allowed:
+				# Do NOT retry: keep the failed invocation; the reservation is held below.
+				guard_extra = {"guard_rejected": True, "guard_rejection_reason": decision.reason}
+			else:
+				try:
+					invocation = self._invoke_tool_once(tool_id, args)
+				except ProcedureLimitExceeded:
+					raise
+				except Exception as exc:  # noqa: BLE001
+					invocation = ToolInvocation(
+						tool_id=tool_id,
+						args=args,
+						success=False,
+						result=None,
+						error=f"tool.call '{tool_id}' raised on retry: {exc}",
+					)
+				if invocation.soft_failure and node.config.get("fail_on_tool_error", True) is False:
+					invocation.success = True
 
 		if is_write:
 			if not invocation.success and recovery == RECOVERY_COMPENSATE:
 				self._run_compensation(node, context, args)
-			# Release the reservation on EVERY path -- success, failure, or compensated --
-			# not just failure. The reservation's job is narrower than "block this key for
-			# the rest of the dedup window": it exists to close the race between two
-			# attempts that are truly CONCURRENT (both pass ``reserve``'s ``nx`` check
-			# before either has finished), which is the one gap the graph's own
-			# read-before-write (``existing_check`` in benchmark-3's shape) cannot close by
-			# itself. Holding it for the full window on a SUCCESSFUL write would also block
-			# every legitimate SEQUENTIAL replay within that window from ever reaching the
-			# tool again -- and a sequential replay is exactly what a checkpoint-resume or
-			# a duplicate-invocation-after-full-success needs to be able to do (the graph's
-			# own existing_check is what turns that replay into a correct idempotent no-op,
-			# but only if it is actually allowed to run). ``window_seconds`` (D5's
-			# proposed 24h) is therefore best understood as an orphan-reservation TTL, not
-			# a hold duration this module normally waits out: it only ever matters if a
-			# worker crashes between ``reserve`` and this release, leaving a stuck
-			# reservation that must still self-heal eventually rather than block that key
-			# forever.
-			release_idempotency_key(str(idempotency_key))
+			# A guard-rejected retry keeps its reservation; every other path releases it.
+			if not guard_extra:
+				release_idempotency_key(str(idempotency_key))
 
 		self._record_invocation(
 			node.id,
@@ -673,6 +719,7 @@ class _Runner:
 			operation_key=operation_key,
 			idempotency_key=idempotency_key,
 			recovery=recovery,
+			**guard_extra,
 		)
 
 		if not invocation.success:
@@ -843,7 +890,7 @@ class _Runner:
 		visits into a private, local listener; never touches the run's real recorder.
 		"""
 		branch_context = self._branch_context_copy(context)
-		original_output_keys = set(branch_context.node_outputs)
+		original_outputs = dict(branch_context.node_outputs)
 		original_data = dict(branch_context.data)
 
 		local_recorder = _VisitRecorder(on_visit=None)
@@ -859,8 +906,11 @@ class _Runner:
 		if sub_result.status != ExecutionResult.SUCCESS:
 			return BranchResult(index=index, ok=False, visits=pairs, error=sub_result.error)
 
+		# A node re-run inside a foreach overwrites its earlier output, so merge changed keys too.
 		node_outputs_diff = {
-			k: v for k, v in branch_context.node_outputs.items() if k not in original_output_keys
+			k: v
+			for k, v in branch_context.node_outputs.items()
+			if k not in original_outputs or original_outputs[k] is not v
 		}
 		data_diff = {
 			k: v for k, v in branch_context.data.items() if k not in original_data or original_data[k] != v
@@ -872,7 +922,9 @@ class _Runner:
 	def _handle_parallel(self, node: NodeSpec, context: GraphContext, state: ExecutionState) -> Outcome:
 		"""Bounded, deterministic concurrent fan-out over ``config.branches`` (T-30).
 
-		Branches run on real OS threads, bounded by ``config.max_parallel_calls`` (falling
+		Note: the production path passes ``inline_parallel=True``, so branches actually run
+		one after another, in order, with no speed-up (see docs/procedure-parallel-nodes.md).
+		When threaded, branches run on real OS threads, bounded by ``config.max_parallel_calls`` (falling
 		back to ``contract.limits.max_parallel_calls``) and this run's graph-wide
 		concurrency semaphore. Results are always reassembled and merged back into
 		``context`` in ascending branch-index (declaration) order regardless of which
@@ -899,10 +951,22 @@ class _Runner:
 		]
 
 		try:
-			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore}
+			policy = policy_from_config(cfg)
+			kwargs = {"max_parallel_calls": max_parallel_calls, "graph_semaphore": self.graph_semaphore, "policy": policy}
 			if timeout_s is not None:
 				kwargs["timeout_s"] = timeout_s
-			results = run_parallel_branches(branch_fns, **kwargs)
+			if self.inline_parallel:
+				# A frappe-backed tool_invoker (frappe.db, frappe.local) is not safe off the
+				# request thread, so run the branches one after another in branch order. Same
+				# result merge and join policy, no concurrency.
+				if len(branch_fns) > max_parallel_calls:
+					raise ParallelLimitExceeded(
+						f"parallel node has {len(branch_fns)} branches, exceeds max_parallel_calls "
+						f"({max_parallel_calls})"
+					)
+				results = [fn() for fn in branch_fns]
+			else:
+				results = run_parallel_branches(branch_fns, **kwargs)
 		except ParallelLimitExceeded as exc:
 			# Fail closed (I7 / T-30 "Done when"): a deliberate breach of max_parallel_calls
 			# is rejected before any branch starts, never silently serialized or queued.
@@ -911,13 +975,12 @@ class _Runner:
 		# Replay every branch's locally-recorded visits, and merge its context diffs, in
 		# ascending branch-index order -- the only order this method ever produces,
 		# regardless of actual completion order (determinism).
-		failure: BranchResult | None = None
+		verdict = evaluate_join(results, policy)
+		failure: BranchResult | None = verdict.failure
 		for result in results:
 			for visit_node, visit_outcome in result.visits:
 				self.recorder.node_end(visit_node, visit_outcome)
 			if not result.ok:
-				if failure is None:
-					failure = result
 				continue
 			for key, value in result.node_outputs.items():
 				context.node_outputs[key] = value
@@ -932,11 +995,16 @@ class _Runner:
 				context.data[key] = value
 				context.dirty = True
 
-		if failure is not None:
+		if not verdict.ok:
+			if failure is None:
+				return Outcome.failed(f"parallel '{node.id}' join '{policy.join}' was not satisfied")
 			reason = "timed out" if failure.timed_out else failure.error
 			return Outcome.failed(f"parallel '{node.id}' branch {failure.index} failed: {reason}")
 
-		return Outcome.succeeded({"branches_completed": len(results), "join": cfg.get("join", "all")})
+		if policy.is_default:
+			return Outcome.succeeded({"branches_completed": len(results), "join": cfg.get("join", "all")})
+		failed = sum(1 for r in results if not r.ok and not r.skipped)
+		return Outcome.succeeded({"branches_completed": sum(1 for r in results if r.ok), "branches_failed": failed, "join": policy.join})
 
 
 def execute_procedure(
@@ -950,6 +1018,12 @@ def execute_procedure(
 	classify_tool: Callable[[str], Any] | None = None,
 	procedure_name: str = "",
 	dedup_window_seconds: int = DEDUP_WINDOW_SECONDS,
+	inline_parallel: bool = False,
+	needs_confirmation: Callable[[str], bool] | None = None,
+	replay_guard_enabled: bool = False,
+	status_check_fn: StatusCheckFn | None = None,
+	fence_fn: FenceFn | None = None,
+	resume=None,
 ) -> ProcedureOutcome:
 	"""Execute a pinned Procedure graph to completion, frappe-free.
 
@@ -969,10 +1043,15 @@ def execute_procedure(
 	(``classify_tool=None``), every ``tool.call`` is treated as non-write and this function's
 	behaviour is byte-for-byte unchanged from before T-40 -- callers must opt in explicitly
 	by passing a real classifier (see :func:`run_agent_procedure_run`).
+
+	``replay_guard_enabled`` (or ``contract.limits.replay_guard_enabled``) opts in to the
+	replay guard on the ``RECOVERY_RETRY`` retry; ``status_check_fn`` / ``fence_fn`` are its
+	optional hooks (see ``huf.ai.graph.replay.hooks``). All default off.
 	"""
 	graph = version.graph
 	contract = graph.get("contract") or {}
 	limits = contract.get("limits") or {}
+	replay_guard_enabled = bool(replay_guard_enabled) or bool(limits.get("replay_guard_enabled", False))
 
 	# GraphContext's own "input" reference root is its whole ``data`` namespace (see
 	# GraphContext.reference_roots), not a nested "input" key inside it -- so the payload
@@ -994,6 +1073,12 @@ def execute_procedure(
 		classify_tool=classify_tool,
 		procedure_name=procedure_name,
 		dedup_window_seconds=dedup_window_seconds,
+		inline_parallel=inline_parallel,
+		needs_confirmation=needs_confirmation,
+		replay_guard_enabled=replay_guard_enabled,
+		status_check_fn=status_check_fn,
+		fence_fn=fence_fn,
+		resume=resume,
 	)
 
 	program = build_program(version)
@@ -1133,6 +1218,19 @@ def _build_fallback_for_run(run, graph: dict, outcome: "ProcedureOutcome"):
 		return None
 
 
+def _tool_needs_confirmation(tool_id: str) -> bool:
+	"""True when the tool is flagged ``requires_confirmation`` or ``is_outbound`` (fails closed on a lookup error)."""
+	import frappe
+
+	try:
+		row = frappe.db.get_value(
+			"Agent Tool Function", {"tool_name": tool_id}, ["requires_confirmation", "is_outbound"], as_dict=True
+		)
+	except Exception:  # noqa: BLE001 -- unknown state: refuse rather than run unattended
+		return True
+	return bool(row and (row.requires_confirmation or row.is_outbound))
+
+
 def _pending_approval_name(tool_result: Any) -> str | None:
 	"""Detect the "Pending Approval" shape a tool returns instead of throwing (T-40).
 
@@ -1153,6 +1251,28 @@ def _pending_approval_name(tool_result: Any) -> str | None:
 
 
 _APPROVAL_PENDING_PREFIX = "approval_pending:"
+
+
+def stamp_cache_hit(run, now) -> None:
+	"""Mark a run answered from the read-only result cache.
+
+	No node executed, so ``steps`` stays empty by design; without a marker that reads like a lost
+	checkpoint. Record that explicitly and give the run real start/completion times."""
+	run.status = "Completed"
+	run.started_at = run.started_at or now
+	run.completed_at = now
+	run.intermediate_outputs = json.dumps({"__cache_hit__": True})
+	# One explicit step row, so a reader of ``steps`` sees "answered from cache" rather than an
+	# empty list that looks like lost checkpoints (round 9 finding 8b).
+	append = getattr(run, "append", None)
+	if callable(append):
+		row = append("steps", {})
+		row.node_id = "__cache_hit__"
+		row.node_type = "cache_hit"
+		row.status = "Completed"
+		row.attempt = 1
+		row.started_at = now
+		row.completed_at = now
 
 
 def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutcome":
@@ -1179,13 +1299,16 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 	from huf.ai.graph import permissions as _permissions
 	from huf.ai.graph.executor import fingerprint as _fingerprint
 	from huf.ai.graph.validator import validate_procedure_graph
-	from huf.ai.procedure.lock import ProcedureRunLock
+	from huf.ai.procedure.lock import ProcedureRunLock, extend_run_lock
+	from huf.ai.procedure.run_resume import ResumeState, terminal_result
 	from huf.ai.transaction import commit_if_background
 
 	from huf.ai.graph.cache import get_cached_result, set_cached_result
 	from huf.ai.procedure.versioning import verify_fingerprint
 
 	run = frappe.get_doc("Agent Procedure Run", run_name)
+	if (done := terminal_result(run)) is not None:  # Completed/Cancelled: never re-execute
+		return _terminal_outcome(done)
 
 	graph = run.pinned_definition_json
 	if isinstance(graph, str):
@@ -1193,9 +1316,8 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 	if not isinstance(graph, dict):
 		frappe.throw(f"Agent Procedure Run {run_name} has no pinned definition to execute")
 
-	# I6: the pinned definition is trusted from here on, so prove it was not rewritten under us.
-	# Document guards do not run for frappe.db.set_value or raw SQL; recomputing the hash makes
-	# that tampering detectable and fails the run closed rather than executing an altered graph.
+	# I6: prove the pinned definition was not rewritten (doc guards skip db.set_value/raw SQL);
+	# a hash mismatch fails the run closed rather than executing an altered graph.
 	verify_fingerprint(graph, run.pinned_fingerprint, label=f"Agent Procedure Run {run_name}")
 
 	is_read_only = bool(frappe.db.get_value("Agent Procedure", run.procedure, "is_read_only"))
@@ -1216,7 +1338,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			company=cache_company,
 		)
 		if cached_output is not None:
-			run.status = "Completed"
+			stamp_cache_hit(run, now_datetime())
 			run.output_payload = json.dumps(cached_output, default=str)
 			run.save(ignore_permissions=True)
 			return ProcedureOutcome(status=ProcedureOutcome.SUCCESS, output=cached_output)
@@ -1233,6 +1355,14 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			raise ProcedureExecutionError(
 				f"Agent Procedure Run {run_name} is already being advanced by another worker"
 			)
+		run = frappe.get_doc("Agent Procedure Run", run_name)  # re-read under the lease
+		if (done := terminal_result(run)) is not None:
+			return _terminal_outcome(done)
+		resume = ResumeState(run.steps)
+
+		def heartbeat() -> None:
+			if extend_run_lock(run.name, lock.owner) is False:
+				raise ProcedureExecutionError(f"Agent Procedure Run {run_name} lost its lease")
 
 		version = PinnedVersion(graph=graph, fingerprint=run.pinned_fingerprint or _fingerprint(graph))
 		contract = graph.get("contract") or {}
@@ -1240,6 +1370,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 		user = frappe.session.user
 
 		def tool_invoker(tool_id: str, args: dict) -> ToolInvocation:
+			heartbeat()
 			_permissions.authorize_tool_call(
 				tool_id=tool_id,
 				user=user,
@@ -1247,18 +1378,14 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 				envelope=envelope,
 				classify_tool=_permissions.default_tool_classifier,
 			)
-			ctx = _tool_invocation.RunContext(agent_run_id=run.agent_run, conversation_id=None)
+			ctx = _tool_invocation.RunContext(
+				agent_run_id=run.agent_run, conversation_id=None, procedure_run_id=run.name
+			)
 			result = _tool_invocation.invoke_tool_sync(tool_id, args, ctx=ctx, telemetry=True)
 			approval_name = _pending_approval_name(result.result) if result.success else None
 			if approval_name:
-				# T-40 approval passthrough (GOAL.md ss2.5): the underlying tool did NOT
-				# perform its side effect -- it parked behind ``Agent Execution Approval``
-				# and returned a "Pending Approval" acknowledgement instead. Reporting this
-				# tool.call node as a normal success would let the graph proceed as if the
-				# write happened (e.g. a downstream ``validate verify_*`` node would read
-				# stale/absent state); reporting it as a normal failure would lose the
-				# approval linkage. Encode it distinctly (see _APPROVAL_PENDING_PREFIX) so
-				# the status-mapping below can tell "blocked on a human" apart from "broke".
+				# T-40 approval passthrough: the tool parked behind Agent Execution Approval and did
+				# NOT perform its side effect, so this is neither a success nor a plain failure.
 				return ToolInvocation(
 					tool_id=tool_id,
 					args=args,
@@ -1266,29 +1393,38 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 					result=result.result,
 					error=f"{_APPROVAL_PENDING_PREFIX}{approval_name}",
 				)
+			soft_error = soft_failure_error(result.result) if result.success else None
+			if soft_error:
+				return ToolInvocation(
+					tool_id=tool_id,
+					args=args,
+					success=False,
+					result=result.result,
+					error=f"tool '{tool_id}' reported failure: {soft_error}",
+					soft_failure=True,
+				)
 			return ToolInvocation(
 				tool_id=tool_id, args=args, success=result.success, result=result.result, error=result.error
 			)
 
 		def on_node_start(node: NodeSpec) -> None:
-			# T-40 checkpoint 1/2 (GOAL.md ss2.2 "step started"): persisted BEFORE the
-			# node's handler (and any side effect it performs) runs. A crash between this
-			# save and the matching on_visit save below leaves a durable "Running" row a
-			# resume/audit pass can see -- never silence.
-			row = run.append("steps", {})
+			# T-40 checkpoint 1/2: "step started" is persisted BEFORE the node's handler runs.
+			heartbeat()
+			if resume.begin(node):
+				return  # replay of an already Completed step: keep its row
+			row = ResumeState.start_row(run, node)
 			row.node_id = node.id
 			row.node_type = node.type
 			row.status = "Running"
-			row.attempt = 1
 			row.started_at = now_datetime()
 			run.save(ignore_permissions=True)
 			commit_if_background()
 
 		def on_visit(node: NodeSpec, outcome: Outcome) -> None:
-			# T-40 checkpoint 2/2 ("result persisted -> step completed"): find the Running
-			# row on_node_start just checkpointed for this node and complete it in place --
-			# never append a second row, or a resume reading ``run.steps`` would see two
-			# rows for one visit and miscount "already done".
+			# T-40 checkpoint 2/2: complete the Running row in place (never a second row per visit).
+			heartbeat()
+			if resume.finish(node):
+				return
 			row = None
 			for candidate in reversed(run.steps):
 				if candidate.node_id == node.id and candidate.status == "Running":
@@ -1323,14 +1459,15 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			on_node_start=on_node_start,
 			classify_tool=_permissions.default_tool_classifier,
 			procedure_name=run.procedure_id or run.procedure,
+			# Production runs `parallel` nodes sequentially (see _Runner.__init__); the node
+			# keeps its merge and join semantics but gives no speed-up.
+			inline_parallel=True,
+			needs_confirmation=_tool_needs_confirmation,
+			resume=resume,
 		)
 
-		# T-40 idempotency/recovery audit trail: backfill operation_key / idempotency_key /
-		# recovery_mode onto the step rows on_visit already checkpointed above. This pass
-		# is annotation only -- it never changes a row's status/output/error, which are
-		# already durable from the per-node checkpoint; it exists because that metadata is
-		# only known inside ``_Runner._handle_tool_call`` (via ``outcome.tool_invocations``,
-		# not the ``Outcome`` object ``on_visit`` receives).
+		# T-40 audit trail: backfill operation_key / idempotency_key / recovery_mode onto the step
+		# rows already checkpointed (annotation only; status/output/error stay as persisted).
 		invocations_by_node = {inv["node_id"]: inv for inv in outcome.tool_invocations if inv.get("idempotency_key")}
 		for row in run.steps:
 			inv = invocations_by_node.get(row.node_id)
@@ -1357,24 +1494,16 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 					result=outcome.output,
 				)
 		elif outcome.status == ProcedureOutcome.NOT_APPLICABLE:
-			# Clean, pre-execution rejection: the run "completed" having done nothing.
-			# persist_fallback_state writes only output_payload for this class -- the
-			# partial-state recovery fields stay untouched (I9 / T-32).
+			# Clean, pre-execution rejection: "completed" having done nothing (I9 / T-32).
 			run.status = "Completed"
 			run.output_payload = json.dumps({"status": "not_applicable"})
 			result = _build_fallback_for_run(run, graph, outcome)
 			if result is not None:
 				outcome.fallback = persist_fallback_state(run, result)
 
-
 		elif outcome.error and outcome.error.startswith(_APPROVAL_PENDING_PREFIX):
-			# Approval passthrough (GOAL.md ss2.5, I8): a write behind "Ask Every Time" is
-			# NOT a failure -- it is this run correctly refusing to bypass the approval
-			# boundary. "Paused" (an existing Agent Procedure Run status) is the honest
-			# terminal state: nothing was skipped, nothing was faked as complete, and the
-			# run is resumable (re-invoke run_agent_procedure_run) once a human decides the
-			# Agent Execution Approval record -- the same resolution path
-			# huf.ai.tools.code_execution already implements, not a new one.
+			# Approval passthrough (GOAL.md ss2.5, I8): not a failure -- the run correctly
+			# refused to bypass the approval boundary; "Paused" is resumable once decided.
 			approval_name = outcome.error[len(_APPROVAL_PENDING_PREFIX) :]
 			run.status = "Paused"
 			run.error = json.dumps(
@@ -1387,19 +1516,15 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 		else:
 			run.status = "Failed"
 			run.error = json.dumps({"error": outcome.error, "node_id": outcome.node_id})
+			close_dangling_steps(run, outcome.error, now_datetime())
 			result = _build_fallback_for_run(run, graph, outcome)
 			if result is not None:
-				# Overwrites run.error with the structured form and fills the
-				# completed_steps / failed_step / committed_writes / pending_writes /
-				# intermediate_outputs / safe_recovery_actions recovery fields.
+				# Overwrites run.error with the structured form and fills the recovery fields.
 				outcome.fallback = persist_fallback_state(run, result)
 
-		# GOAL.md ss2.4 partial-failure state, for the states the fallback builder does NOT
-		# already cover. When persist_fallback_state ran above it has ALREADY written these
-		# fields from a budget-bounded payload; re-writing them here would overwrite
-		# intermediate_outputs with the raw, unbounded outcome.node_outputs and defeat I7.
-		# This branch therefore only fills in the Paused (approval) case, plus Failed runs
-		# where the fallback payload could not be built at all.
+		# GOAL.md ss2.4 partial-failure state for states the fallback builder does NOT cover
+		# (it already wrote budget-bounded fields; re-writing would defeat I7): Paused, plus
+		# Failed runs whose fallback payload could not be built.
 		if run.status == "Paused" or (run.status == "Failed" and not outcome.fallback):
 			completed_steps, failed_step = _completed_steps_for_run(run, outcome)
 			run.completed_steps = json.dumps(completed_steps, default=str)
@@ -1411,9 +1536,7 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 			]
 			run.committed_writes = json.dumps(committed_writes, default=str)
 			# Budget-bounded, never the raw node_outputs blob (I7).
-			run.intermediate_outputs = json.dumps(
-				_bounded_intermediate_outputs(outcome), default=str
-			)
+			run.intermediate_outputs = json.dumps(_bounded_intermediate_outputs(outcome), default=str)
 			if approval_name:
 				run.safe_recovery_actions = json.dumps(
 					[
@@ -1433,6 +1556,13 @@ def run_agent_procedure_run(run_name: str, *, agent_doc=None) -> "ProcedureOutco
 		run.save(ignore_permissions=True)
 		commit_if_background()
 		return outcome
+
+
+def _terminal_outcome(done) -> ProcedureOutcome:
+	status, output, error = done
+	if status == "Completed":
+		return ProcedureOutcome(status=ProcedureOutcome.SUCCESS, output=output)
+	return ProcedureOutcome(status=ProcedureOutcome.FAILED, error=error)
 
 
 def _bounded_intermediate_outputs(outcome: "ProcedureOutcome"):
@@ -1466,6 +1596,22 @@ def _bounded_intermediate_outputs(outcome: "ProcedureOutcome"):
 		}
 	except Exception:  # noqa: BLE001 -- I9: bounding must never fail the run
 		return {"summary": "intermediate outputs unavailable", "rows": [], "metadata": {}}
+
+
+def close_dangling_steps(run, error, when) -> int:
+	"""Mark every step still ``Running`` as ``Failed`` once the run itself has failed.
+
+	A node that raises (e.g. a foreach over its ``max_iterations`` cap) never reaches ``on_visit``, so its
+	"step started" row would stay ``Running`` on a Failed run. Returns how many rows were closed.
+	"""
+	closed = 0
+	for row in getattr(run, "steps", None) or []:
+		if row.status == "Running":
+			row.status = "Failed"
+			row.completed_at = when
+			row.error = row.error or (str(error)[:500] if error else None)
+			closed += 1
+	return closed
 
 
 def _completed_steps_for_run(run, outcome: "ProcedureOutcome") -> tuple[list[dict], str | None]:

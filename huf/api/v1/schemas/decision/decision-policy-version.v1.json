@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://huf.dev/schemas/decision/decision-policy-version.v1.json",
+  "title": "DecisionPolicyVersion",
+  "type": "object",
+  "required": [
+    "name",
+    "version_number",
+    "status",
+    "is_active"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "version_number": {
+      "type": "integer"
+    },
+    "status": {
+      "type": "string"
+    },
+    "is_active": {
+      "type": "boolean"
+    },
+    "published_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fingerprint": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

@@ -54,9 +54,14 @@ export function useFlowHeaderActions() {
   const startRun = async (payload: Record<string, unknown>, mode: RunMode) => {
     if (!activeFlow) return;
     try {
-      await reportFlowRun(await runFlow(activeFlow.id, payload, mode), mode, activeFlow.name);
+      const started = await runFlow(activeFlow.id, payload, mode);
+      await reportFlowRun(started, mode, activeFlow.name);
+      return { flowRunId: started.flow_run_id };
     } catch (err) {
-      toast.error('Could not run the flow', { description: humanizeFlowError(err) });
+      const reason = humanizeFlowError(err);
+      toast.error('Could not run the flow', { description: reason });
+      // Rethrow so the Run dialog stays open and shows why, instead of treating this as "started, nothing to report".
+      throw new Error(reason);
     }
   };
 
@@ -77,11 +82,11 @@ export function useFlowHeaderActions() {
     setShowPublish(true);
   };
 
-  const confirmPublish = async () => {
+  const confirmPublish = async (note?: string) => {
     if (!activeFlow) return;
     setIsPublishing(true);
     try {
-      await setFlowPublished(activeFlow.id, true);
+      await setFlowPublished(activeFlow.id, true, note);
       const trigger = activeFlow.nodes.find((n) => n.data.nodeType === 'trigger')?.data.triggerConfig;
       const toastText = publishedToast(startSummary(trigger, activeFlow.id, window.location.origin));
       toast.success(toastText.title, { description: toastText.description });

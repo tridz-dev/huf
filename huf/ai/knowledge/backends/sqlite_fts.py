@@ -14,6 +14,13 @@ import frappe
 from frappe.utils import get_files_path
 
 from . import ChunkResult, KnowledgeBackend
+from huf.ai.knowledge.filters import (
+	SQLITE_CAPABILITIES,
+	FilterSpec,
+	check_supported,
+	combine_scope,
+	compile_sqlite,
+)
 
 
 class SQLiteFTSBackend(KnowledgeBackend):
@@ -226,36 +233,42 @@ class SQLiteFTSBackend(KnowledgeBackend):
 			cursor = conn.execute("DELETE FROM chunks WHERE input_id = ?", (input_id,))
 			return cursor.rowcount
 
+	def filter_capabilities(self):
+		return SQLITE_CAPABILITIES
+
+	def search_with_filter(self, query: str, top_k: int = 5, spec: Any = None, scope: Any = None):
+		combined = combine_scope(scope, spec)
+		check_supported(combined, self.filter_capabilities(), type(self).__name__)
+		return self._search_spec(query, top_k, combined)
+
 	def search(self, query: str, top_k: int = 5, filters: dict[str, Any] | None = None) -> list[ChunkResult]:
-		"""Search using FTS5 with BM25 ranking."""
+		"""Search using FTS5 with BM25 ranking (``filters``: legacy dict or typed spec)."""
+		return self._search_spec(query, top_k, FilterSpec.parse(filters))
+
+	def search_indexed_inputs(
+		self, query: str, input_ids: list[str], top_k: int = 5, filters: dict[str, Any] | None = None,
+	) -> list[ChunkResult]:
+		return self._search_spec(query, top_k, FilterSpec.parse(filters), input_ids=input_ids)
+
+	def _search_spec(
+		self, query: str, top_k: int, spec: FilterSpec, input_ids: list[str] | None = None,
+	) -> list[ChunkResult]:
 		if not query or not query.strip():
 			return []
 
 		# Escape special FTS5 characters
 		safe_query = self._escape_fts_query(query)
 
-		from . import validate_filter_key
-
-		filter_clauses = []
-		filter_values: list[Any] = []
-		if filters:
-			top_level_cols = ["input_id", "input_type", "source_title", "chunk_index"]
-			for key, value in filters.items():
-				if key in top_level_cols:
-					filter_clauses.append(f"c.{key} = ?")
-				else:
-					validate_filter_key(key)
-					filter_clauses.append(f"json_extract(c.metadata, '$.{key}') = ?")
-				filter_values.append(value)
-
-		where_sql = ""
-		if filter_clauses:
-			where_sql = " AND " + " AND ".join(filter_clauses)
+		filter_sql, filter_values = compile_sqlite(spec)
+		where_sql = f" AND {filter_sql}" if filter_sql else ""
 
 		# BM25 column weights from config, cast to float so they are safe to
 		# interpolate as numeric literals (never raw config strings).
 		text_weight = float(self._config.get("fts_bm25_text_weight", 1.0))
 		title_weight = float(self._config.get("fts_bm25_title_weight", 0.75))
+		if input_ids is not None:
+			where_sql += " AND c.input_id IN (SELECT value FROM json_each(?))"
+			filter_values.append(json.dumps(input_ids))
 		params: list[Any] = [safe_query] + filter_values + [top_k]
 
 		with self._get_connection(readonly=True) as conn:
@@ -327,6 +340,13 @@ class SQLiteFTSBackend(KnowledgeBackend):
 		with self._get_connection() as conn:
 			conn.execute("DELETE FROM chunks")
 			conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
+
+	def destroy(self) -> None:
+		"""Delete the SQLite file(s) including WAL/SHM side files."""
+		from huf.ai.knowledge.sources.storage_cleanup import remove_sqlite_files
+
+		remove_sqlite_files(self.db_path)
+
 
 	def get_stats(self) -> dict[str, Any]:
 		"""Get database statistics."""

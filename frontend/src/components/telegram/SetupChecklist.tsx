@@ -76,7 +76,7 @@ export function SetupChecklist({ items, health, settingsHref = '' }: SetupCheckl
 						{CHECKLIST_ALL_DONE}
 					</p>
 					<p className="text-xs text-steel">
-						Health is {telegramHealthLabel(health).toLowerCase()}, so this is not a working setup yet. Fix the issue in the banner above.
+						Health check: {telegramHealthLabel(health).toLowerCase()}. This is not a working setup yet. Fix the issue in the banner above.
 					</p>
 				</div>
 				{list}

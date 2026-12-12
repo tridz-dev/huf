@@ -31,7 +31,11 @@ vi.mock('@/services/agentForm/agentFormApi', async (orig) => ({
 vi.mock('@/lib/frappe-sdk', () => ({ db: { getDocList: vi.fn().mockResolvedValue([]), getDoc: vi.fn() }, call: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/contexts/PermissionsContext', () => ({ usePermissions: () => ({ hufRole: 'Huf Admin', hasCapability: () => true }) }));
 vi.mock('@/components/agent/knowledge/useAttachableSources', () => ({ useAttachableSources: () => ({ sources: [], loading: false }) }));
-vi.mock('@/components/agent/try/AgentTryPanel', () => ({ AgentTryPanel: ({ agentName }: { agentName?: string }) => <div data-testid="try-panel">{agentName}</div> }));
+vi.mock('@/components/agent/try/AgentTryPanel', () => ({
+  AgentTryPanel: ({ agentName, chatEnabled }: { agentName?: string; chatEnabled: boolean }) => (
+    <div data-testid="try-panel" data-chat-enabled={chatEnabled}>{agentName}</div>
+  ),
+}));
 vi.mock('@/components/agent/delete/DeleteAgentFlow', () => ({ DeleteAgentFlow: () => null }));
 
 import { AgentFormPage } from './AgentFormPage';
@@ -62,6 +66,26 @@ describe('AgentFormPage', () => {
     expect(screen.queryByRole('tab', { name: 'Embed' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Voice' })).not.toBeInTheDocument();
     expect(screen.getByTestId('try-panel')).toHaveTextContent('support');
+  });
+
+  it('keeps the draft tester available when Chat in HUF is off', async () => {
+    api.getAgentSection.mockImplementation(async (_id: string, section: string) => ({
+      name: doc.name, section, modified: doc.modified,
+      values: section === 'general' ? { ...doc, allow_chat: 0 } : {},
+    }));
+    mount('/agents/support');
+    expect(await screen.findByRole('complementary', { name: 'Try it' })).toBeInTheDocument();
+    expect(screen.getByTestId('try-panel')).toHaveAttribute('data-chat-enabled', 'false');
+  });
+
+  it.each([{ enable_multi_run: 1 }, { agent_modality: 'Voice' }])('omits the text tester for %o', async (settings) => {
+    api.getAgentSection.mockImplementation(async (_id: string, section: string) => ({
+      name: doc.name, section, modified: doc.modified,
+      values: section === 'general' ? { ...doc, allow_chat: 0, ...settings } : {},
+    }));
+    mount('/agents/support');
+    expect(await screen.findByRole('tab', { name: 'Setup' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Try it' })).not.toBeInTheDocument();
   });
 
   it('autosaves an edited section with the expected revision and then reports saved', async () => {

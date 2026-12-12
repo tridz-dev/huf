@@ -77,8 +77,15 @@ class HufUserRole(Document):
 		# held alongside the user's Huf role (it lets them be a channel's Run as user), so it stays.
 		all_huf_frappe_roles = set(HUF_ROLE_FRAPPE_ROLE_MAP.values()) - {GATEWAY_FRAPPE_ROLE}
 		stale = all_huf_frappe_roles & current_roles - {target_frappe_role}
-		for role in stale:
-			user_doc.remove_roles(role)
+		if stale:
+			# Removing a role re-saves the User; without the flag that save would run sync_from_frappe_user
+			# against a half-updated role set and overwrite this very assignment with a lower Huf role.
+			frappe.flags.syncing_huf_roles = True
+			try:
+				for role in stale:
+					user_doc.remove_roles(role)
+			finally:
+				frappe.flags.syncing_huf_roles = False
 
 		# Grant the target Frappe role if not already present.
 		if self.enabled and target_frappe_role not in current_roles:
@@ -208,8 +215,10 @@ def ensure_default_huf_roles(
 ) -> bool:
 	"""Give a Frappe System User the default Huf roles. Returns True when any role changed.
 
-	- No Huf role yet: they become ``Huf Manager`` (DEFAULT_SYSTEM_USER_HUF_ROLE).
-	- Everyone gets the ``Huf Gateway User`` role on top, so they can be a channel's Run as user.
+	- Least privilege: every System User gets only ``Huf Gateway User`` (``agent.use``, which is all DeskAI
+	  chat, inline and voice check), so they can use DeskAI and be a channel's Run as user.
+	- ``Huf Manager`` is no longer granted by default. System Managers are already Huf Admin (a superset), and
+	  anyone else needs an explicit Huf User Role record, which stays authoritative.
 	- Except an app's user (holds a ``huf_app_roles`` role) with no assigned Huf role: they get nothing, and a
 	  default granted before they got the app role (``granted_by_default``) is taken back. If the hook cannot be
 	  read, nothing is granted or taken back.
@@ -252,21 +261,6 @@ def ensure_default_huf_roles(
 		if not existing and not roles & set(HUF_ROLE_FRAPPE_ROLE_MAP.values()):
 			return False
 	granted = []
-	if not existing and not roles & set(HUF_ROLE_FRAPPE_ROLE_MAP.values()):
-		record = frappe.get_doc(
-			{
-				"doctype": "Huf User Role",
-				"user": user,
-				"huf_role": DEFAULT_SYSTEM_USER_HUF_ROLE,
-				"enabled": 1,
-				"invited_by": "Administrator",
-				"granted_by_default": 1,
-			}
-		)
-		record.flags.default_grant = True
-		record.flags.skip_frappe_role_sync = True
-		record.insert(ignore_permissions=True)
-		granted.append(HUF_ROLE_FRAPPE_ROLE_MAP[DEFAULT_SYSTEM_USER_HUF_ROLE])
 	if GATEWAY_FRAPPE_ROLE not in roles:
 		granted.append(GATEWAY_FRAPPE_ROLE)
 	granted = [role for role in granted if role not in roles]
@@ -292,3 +286,29 @@ def grant_default_roles_to_system_users() -> int:
 	"""Backfill: run ensure_default_huf_roles for every enabled System User. Returns how many changed."""
 	users = frappe.get_all("User", {"user_type": "System User", "enabled": 1}, pluck="name")
 	return sum(1 for user in users if ensure_default_huf_roles(user, "System User", 1))
+
+
+def revoke_unearned_default_managers() -> int:
+	"""Patch helper: take back a default ``Huf Manager`` from users who lack System Manager.
+
+	Only records with ``granted_by_default=1`` are touched (explicit assignments stay). The user keeps
+	``Huf Gateway User``. Idempotent. Returns how many users changed.
+	"""
+	manager = HUF_ROLE_FRAPPE_ROLE_MAP[DEFAULT_SYSTEM_USER_HUF_ROLE]
+	rows = frappe.get_all(
+		"Huf User Role",
+		{"granted_by_default": 1, "huf_role": DEFAULT_SYSTEM_USER_HUF_ROLE},
+		["name", "user"],
+	)
+	changed = 0
+	for row in rows:
+		if row.user == "Administrator" or frappe.db.exists(
+			"Has Role", {"parent": row.user, "parenttype": "User", "role": "System Manager"}
+		):
+			continue
+		frappe.db.delete("Huf User Role", {"name": row.name})
+		frappe.db.delete("Has Role", {"parent": row.user, "parenttype": "User", "role": manager})
+		frappe.clear_cache(user=row.user)
+		_bust_cache(row.user)
+		changed += 1
+	return changed

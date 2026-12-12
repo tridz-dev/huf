@@ -10,11 +10,8 @@ source_link = "https://github.com/tridz-dev/huf.git"
 app_logo_url="/assets/huf/Images/huf.png"
 app_url="/huf"
 
-# Decision Runtime backend adapters are declared by installed apps. Runtime
-# configuration stores only these stable adapter IDs, never import paths.
-huf_decision_backends = {
-    "fake": "huf.ai.decision.backends.fake.FakeDecisionBackend",
-}
+from huf.hooks_decision import *  # noqa: F401,F403
+from huf.hooks_decision import huf_decision_backends
 
 # A STOP keyword (existing ``huf_gateway_opt_out`` notify hook) also exits the sender from every flow.
 huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
@@ -24,11 +21,6 @@ huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_stat
 # Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
 # WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
 huf_template_status_changed = []
-
-# Apps
-# ------------------
-
-# required_apps = []
 
 # Each item in the list will be shown as an app in the apps page
 add_to_apps_screen = [
@@ -44,34 +36,19 @@ add_to_apps_screen = [
 # Includes in <head>
 # ------------------
 
-# include js, css files in header of desk.html
-# app_include_css = "/assets/huf/css/huf.css"
-# app_include_js = "/assets/huf/js/huf.js"
+app_include_css = [
+	"/assets/huf/css/huf_deskai.bundle.css",
+	"/assets/huf/css/huf_generated_workspace.css",
+]
+app_include_js = [
+	"/assets/huf/js/huf_deskai.bundle.js",
+	"/assets/huf/js/huf_primary_action_guard.js",
+	"/assets/huf/js/huf_generated_workspace.js",
+]
+boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
 
-# include js, css files in header of web template
-# web_include_css = "/assets/huf/css/huf.css"
-# web_include_js = "/assets/huf/js/huf.js"
-
-# include custom scss in every website theme (without file extension ".scss")
-# website_theme_scss = "huf/public/scss/website"
-
-# include js, css files in header of web form
-# webform_include_js = {"doctype": "public/js/doctype.js"}
-# webform_include_css = {"doctype": "public/css/doctype.css"}
-
-# include js in page
-# page_js = {"page" : "public/js/file.js"}
-
-# include js in doctype views
-# doctype_js = {"doctype" : "public/js/doctype.js"}
-# doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
-# doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
-# doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
-
-# Svg Icons
-# ------------------
-# include app icons in desk
-# app_include_icons = "huf/public/icons.svg"
+# Legacy DeskAI launcher suppression (the legacy widget gates itself on this endpoint).
+override_whitelisted_methods = {"frappe.client.get_single_value": "huf.ai.deskai.suppression.get_single_value"}
 
 # Home Pages
 # ----------
@@ -116,39 +93,16 @@ page_renderer = [
     "huf.ai.app_portal_renderer.HufAppPortalRenderer",
 ]
 
-# application home page (will override Website Settings)
-# home_page = "login"
-
-# website user home page (by Role)
-# role_home_page = {
-# 	"Role": "home_page"
-# }
-
-# Generators
-# ----------
-
-# automatically create page for each record of this doctype
-# website_generators = ["Web Page"]
-
-# Jinja
-# ----------
-
-# add methods and filters to jinja environment
-# jinja = {
-# 	"methods": "huf.utils.jinja_methods",
-# 	"filters": "huf.utils.jinja_filters"
-# }
-
 # Installation
 # ------------
 
-# before_install = "huf.install.before_install"
 after_install = "huf.install.after_install"
 after_app_install = [
     "huf.install.setup_desktop_icon_as_workspace",
     "huf.install.on_app_installed_ensure_whatsapp_fields",
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
 ]
 after_migrate = [
     "huf.install.after_migrate",
@@ -157,48 +111,31 @@ after_migrate = [
     "huf.install.seed_voice_engines",
     "huf.ai.channels.run_as.ensure_all_audit_fields",
     "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
+    "huf.ai.plugins.lifecycle.sync_app_plugins",
+    "huf.patches.v1.migrate_deskai_settings.execute",
+    "huf.ai.deskai.suppression.after_migrate",
+    "huf.ai.deskai.tools.declarations.after_migrate",
 ]
 
 # Uninstallation
 # ------------
 
-# before_uninstall = "huf.uninstall.before_uninstall"
 after_uninstall = [
     "huf.ai.tools.registry.sync_app_tools",
     "huf.ai.skills.hooks.sync_app_skills",
 ]
 
-# Integration Setup
-# ------------------
-# To set up dependencies/integrations with other apps
-# Name of the app being installed is passed as an argument
-
-# before_app_install = "huf.utils.before_app_install"
-# after_app_install = "huf.utils.after_app_install"
-
-# Integration Cleanup
-# -------------------
-# To clean up dependencies/integrations with other apps
-# Name of the app being uninstalled is passed as an argument
-
-# before_app_uninstall = "huf.utils.before_app_uninstall"
-after_app_uninstall = "huf.ai.app_seeding.apps_loader.on_app_uninstalled"
-
-# Desk Notifications
-# ------------------
-# See frappe.core.notifications.get_notification_config
-
-# notification_config = "huf.notifications.get_notification_config"
+after_app_uninstall = [
+    "huf.ai.plugins.lifecycle.on_app_uninstalled",
+    "huf.ai.app_seeding.apps_loader.on_app_uninstalled",
+]
 
 # Permissions
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
 # Permission maps live in huf/hooks_permissions.py; re-exported here because Frappe reads module attributes.
-from huf.hooks_permissions import has_permission, permission_query_conditions  # noqa: F401
+from huf.hooks_permissions import has_permission, permission_query_conditions
 
 # DocType Class
 # ---------------
@@ -216,6 +153,11 @@ override_doctype_class = {
 # Hook on document methods and events
 
 doc_events = {
+	"Studio App": {"on_trash": "huf.ai.deskai.studio_authoring.generic_actions.on_studio_app_trash"},
+	"Loan": {
+		"validate": "huf.ai.deskai.studio_authoring.lending_lifecycle.validate_loan",
+		"on_trash": "huf.ai.deskai.studio_authoring.lending_lifecycle.guard_loan_deletion",
+	},
     "*": {
         "validate": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "before_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
@@ -288,16 +230,18 @@ doc_events = {
         "on_update": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
         "on_trash": "huf.ai.automation.hooks.clear_doc_event_automation_cache",
     },
-    "AI Provider": {
-        "on_update": "huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update",
-    },
+    "AI Provider": {"on_update": ["huf.ai.app_seeding.hub_orchestrator.on_ai_provider_update", "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"], "on_trash": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"},
+    "AI Model": {"on_update": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache", "on_trash": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"},
+    "Decision Deployment": {"on_update": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache", "on_trash": "huf.ai.decision.ops.deployment_loader.invalidate_deployment_chain_cache"},
     "Knowledge Source": {
         "after_insert": "huf.ai.knowledge.hooks.on_knowledge_source_created",
         "on_update": "huf.ai.knowledge.hooks.on_knowledge_source_updated",
-        "on_trash": "huf.ai.knowledge.hooks.on_knowledge_source_deleted",
     },
     "Knowledge Input": {
         "on_trash": "huf.ai.knowledge.hooks.on_knowledge_input_deleted",
+    },
+    "File": {
+        "after_insert": "huf.ai.handlers.ocr_local.process_file_upload",
     },
     "Agent Message": {
         "after_insert": "huf.ai.artifact_extraction.on_agent_message_change",
@@ -318,13 +262,16 @@ scheduler_events = {
         "huf.ai.knowledge.maintenance.cleanup_orphaned_files",
         "huf.ai.telegram_admin.send_daily_digests",
         "huf.ai.knowledge.maintenance.optimize_indexes",
+        "huf.ai.knowledge.ingestion.direct.resync_due_urls",
         "huf.ai.memory_tools.expire_stale_memory_records",
         "huf.ai.agent.chat.purge_trashed_conversations",
         "huf.ai.agent.agent_form_api.purge_draft_test_records",
         "huf.ai.context_artifacts.purge_expired_context_artifacts",
         "huf.ai.gateway_service.purge_old_rejected_gateway_events",
+        "huf.ai.whatsapp.inbound_detail.purge_expired",
         "huf.ai.gateway_service.cleanup_stale_access_entries",
         "huf.ai.flow.state.purge_expired",
+        "huf.ai.observability.retention.prune_trace_spans",
         "huf.ai.flow.runs.member.purge_inactive",
         "huf.ai.flow.policy.frequency_cap.purge_expired",
         "huf.ai.flow.code_node.purge_scratch",  # leftover Execute-code scratch folders (killed workers)
@@ -333,11 +280,14 @@ scheduler_events = {
         "huf.ai.channels.commerce.catalog.sync_all_catalogs",
         "huf.ai.channels.tools.lms.send_lesson_reminders",
         "huf.ai.price_sync.sync_all_prices",
+        # Step 3: mark expired Agent Execution Results and delete payload files.
+        "huf.ai.results.policy.expire_stale_results",
     ],
     "cron": {
         "*/1 * * * *": [
             "huf.ai.orchestration.scheduler.process_orchestrations",
             "huf.ai.agent.integration.recover_stalled_agent_runs",
+            "huf.ai.subscription.auth_service.sweep_expired_auth_challenges",
             "huf.ai.gateways.teams.outbox.retry_due",
             "huf.ai.channels.outbound.outbox.retry_due",  # flow sends: backoff passed, or a worker died mid-delivery
             "huf.ai.flow.triggers.run_due_schedule_flows",
@@ -345,6 +295,7 @@ scheduler_events = {
             "huf.ai.flow.runs.park.wake_due_waits",
             "huf.ai.flow.code_node.sweep_code_waits",  # runs parked on Execute code: continue finished, give up lost
             "huf.ai.knowledge.bulk_recovery.recover_stalled_ingestions",  # bulk ingestion safety net
+            "huf.ai.runtime.runners.mark_offline_runners",  # T01-PR7: runners that stopped heartbeating
         ],
         "*/10 * * * *": [
             "huf.ai.gateway_service.reap_stuck_gateway_events",
@@ -356,6 +307,8 @@ scheduler_events = {
             "huf.ai.whatsapp.broadcast.stale.resume_stale",
             # Flow Runs whose worker stopped (Queued/Running with no change for 30 min) -> Failed.
             "huf.ai.flow.engine.sweep_stale_runs",
+            "huf.ai.external.bridge.sessions.expire_stale_leases",
+            "huf.ai.external.bridge.approvals.expire_pending_approvals",
             "huf.ai.whatsapp.broadcast.schedule.start_due",
             "huf.ai.whatsapp.broadcast.status.sweep_pending",
         ],
@@ -368,6 +321,7 @@ scheduler_events = {
         ]
     },
     "hourly": [
+        "huf.ai.evals.scheduler.run_due_schedules",
         "huf.ai.tool_confirmation.sweep_expired",
         "huf.ai.channels.commerce.cart_recovery.run_cart_recovery",
         "huf.ai.mcp_client.auto_sync_mcp_server_tools",
@@ -379,17 +333,22 @@ scheduler_events = {
 
 # >>> H-W5-05 AI memory retention (site config huf_ai_memory_retention_days; unset keeps everything)
 scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
+scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_login.purge_expired")
 # <<< H-W5-05
+scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
+scheduler_events["all"].append("huf.ai.deskai.action_claims.expire_pending")  # Pending approvals past expiry -> Expired
+scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
 
 # Testing
 # -------
 
-# before_tests = "huf.install.before_tests"
+before_tests = "huf.testing.before_tests.before_tests"
 
 # Ignore links to specified DocTypes when deleting documents
 # -----------------------------------------------------------
 
-# ignore_links_on_delete = ["Communication", "ToDo"]
+# Knowledge Source deletion removes these itself (after_delete); they must not block it.
+ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge Retrieval Log"]
 
 # Request Events
 # ----------------
@@ -398,7 +357,7 @@ before_request = [
 	# Test-only: inert unless site_config huf_e2e_mock_llm is set (huf/testing/mock_llm.py).
 	"huf.testing.mock_llm.install_if_enabled",
 ]
-# after_request = ["huf.utils.after_request"]
+after_request = ["huf.api.v1.framework_errors.envelope_framework_errors", "huf.ai.external.oauth.add_auth_challenge"]
 
 # Job Events
 # ----------
@@ -415,12 +374,6 @@ auth_hooks = [
 	"huf.ai.gateway_webhook.exempt_gateway_webhook_auth"
 ]
 
-# Automatically update python controller files with type annotations for this app.
-# export_python_type_annotations = True
-
-# default_log_clearing_doctypes = {
-# 	"Logging DocType Name": 30  # days to retain logs
-# }
 # Flow Engine Tools
 # -----------------
 # Register flow tools so agents can interact with flows
@@ -447,17 +400,24 @@ huf_tools = [
     "huf.ai.tools.gateways.send.GATEWAY_SEND_TOOLS",
     "huf.ai.tools.gateways.handoff.GATEWAY_HANDOFF_TOOLS",
     "huf.ai.tools.messaging.whatsapp_broadcast_tools.WHATSAPP_BROADCAST_TOOLS",
+    "huf.ai.deskai.tools.declarations.DESKAI_TOOLS",
 ]
 
 # App-shipped runtime skills: {skill_name, function_path -> SKILL.md manifest},
 # upserted as "App Provided" Skills by huf.ai.skills.hooks.sync_app_skills.
 huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
 
-# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-ins
-# sqlite_fts/sqlite_vec/chroma/pgvector/zvec/weaviate/faiss/pinecone cannot be overridden).
+# Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
+# Built-in registry keys (including couchbase, which needs the optional "couchbase" extra) live in
+# _BUILTIN_BACKENDS; only backends registered through this hook belong here.
 huf_knowledge_backends = {
     "redis": "huf.ai.knowledge.backends.redis_backend.RedisBackend",
 }
+
+# Extra rerankers / pipeline stages / chunkers: {key: dotted path} (built-in keys cannot be overridden).
+huf_knowledge_rerankers = {}
+huf_knowledge_pipeline_stages = {}
+huf_knowledge_chunkers = {}
 
 # Voice Engines Hook
 # ------------------
@@ -469,8 +429,11 @@ huf_knowledge_backends = {
 huf_voice_engines = {}
 
 # PR3 Jev semantic adapter; provider transport is injected by deployment resolution.
+# "jev_system_one" is the canonical adapter_id seeded on the Jev family (T1.12); "system_one"
+# is a provider-neutral alias to the same class for future non-Jev deployments.
 huf_decision_backends.update({
-    "jev_system_one": "huf.ai.decision.backends.jev.JevSystemOneBackend",
+    "jev_system_one": "huf.ai.decision.backends.jev.SystemOneBackend",
+    "system_one": "huf.ai.decision.backends.jev.SystemOneBackend",
     "structured_llm": "huf.ai.decision.backends.structured.StructuredLLMBackend",
     "local_rules": "huf.ai.decision.backends.local.LocalRulesBackend",
     "classifier": "huf.ai.decision.backends.classifier.ClassifierBackend",

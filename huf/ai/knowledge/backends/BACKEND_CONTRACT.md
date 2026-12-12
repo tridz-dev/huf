@@ -25,8 +25,8 @@ Optional hooks and helpers that backends may override:
 |--------------------|---------|
 | `get_advanced_config_schema(cls) -> list[dict]` | Declare backend-specific tuning parameters that appear in the Desk UI under **Advanced Configuration**. See schema format below. |
 | `health_check(self) -> tuple[bool, str]` | Built into `LlamaIndexBackend`; custom backends may add their own. |
-| `supports_filters(self) -> bool` | Declare whether the backend supports metadata filters. |
-| `supports_hybrid_search(self) -> bool` | Declare whether the backend supports hybrid (keyword + vector) search. |
+| `supports_filters(self) -> bool` | *Planned (T02-PR2), not yet on the ABC.* Will declare whether the backend supports metadata filters. |
+| `supports_hybrid_search(self) -> bool` | *Planned (T02-PR2), not yet on the ABC.* Will declare whether the backend supports hybrid (keyword + vector) search. |
 
 ### `ChunkResult`
 
@@ -240,7 +240,7 @@ huf_knowledge_backends = {
 
 * The class must be importable.
 * The class must subclass `KnowledgeBackend`.
-* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`). Collisions are skipped and logged as a warning.
+* Hook-provided type keys **cannot override built-in backends** (`sqlite_fts`, `sqlite_vec`, `sqlite_hybrid`, `chroma`, `pgvector`, `zvec`, `weaviate`, `faiss`, `pinecone`, `qdrant`, `couchbase`, `elasticsearch`, `opensearch`; the same check as `_BUILTIN_BACKENDS` in `backends/__init__.py`). `redis` is shipped via `huf/hooks.py` and is not a built-in key. Collisions are skipped and logged as a warning.
 
 * Duplicate type keys across apps keep the first registration encountered and warn on subsequent ones.
 * Malformed hook entries (non-dict values) are skipped with a warning.
@@ -274,3 +274,132 @@ Before a new backend is considered production-ready, it must pass:
 - [ ] Register via `huf_knowledge_backends` in `hooks.py`.
 - [ ] Add tests covering discovery, schema round-trip, and index/search/delete/clear.
 - [ ] Run `ruff check` / `ruff format` on changed files.
+
+## Typed filter support per backend (T02-PR3)
+
+| Backend | Operators | or | not | Notes |
+| --- | --- | --- | --- | --- |
+| pgvector | eq ne in nin gt gte lt lte between | yes | no | ISO dates compare as text; values with `'`, `\` or `:name` are refused (adapter interpolates SQL) |
+| chroma | same | yes (depth 2) | no | range values must be numeric |
+| pinecone | same | yes | no | range values must be numeric |
+| weaviate | same | yes | no | `in`/`nin` expanded to OR(eq)/AND(ne); range values numeric |
+| zvec | same | yes | no | only `input_id`, `input_type`, `source_title`, `chunk_index`; ranges on `chunk_index` |
+| redis | eq ne in nin | yes | no | only tag fields `input_id`, `input_type`, `chunk_id`, `source_title` |
+| qdrant | same | yes | no | range values must be numeric; site+source payload filters always AND-ed (shared collection safe) |
+| couchbase | eq ne in nin gt gte lt lte between | yes | yes | range values must be numeric; needs `pip install 'huf[couchbase]'`; site+source filters are AND-ed into every search and each hit is re-checked client-side (shared collection safe); `score_kind` unknown |
+| elasticsearch | same + or/not | yes | yes (`elasticsearch_search_mode=hybrid`, client-side RRF) | range values must be numeric; site+source term filters pre-filter the kNN (shared index safe); `score_kind` cosine/bm25/rrf |
+| opensearch | same as elasticsearch | yes | yes (`opensearch_search_mode=hybrid`, client-side RRF) | same dialect; Lucene or Faiss k-NN engine |
+| faiss | none | no | no | any filter raises `UnsupportedFilterError` |
+
+Mandatory scope (site/source tags) is always AND-ed in; user `or` groups stay nested beneath it.
+
+FAISS release note: previously ignored filters now raise. Site config
+`knowledge_filter_unsupported_mode` = `warn_ignore` restores the old behaviour for user filters for one
+release; a mandatory scope filter on FAISS always raises.
+
+## Read-only external sources (T02-PR17)
+
+Two ways to serve knowledge from a system you already run. Both are read-only: writes raise
+`NotSupportedError`, the indexing UI is hidden, and `get_stats()` reports `read_only: True`.
+
+### `external_mcp`: call a tool on an MCP Server
+
+`backends/external_mcp_backend.py`. Configure it in `advanced_config`:
+
+| Key | Meaning |
+|-----|---------|
+| `mcp_server` | Name of an MCP Server document. Its OAuth tokens and headers are resolved by the existing connection resolver; they are never stored on the source. |
+| `tool_name` | The search tool on that server. |
+| `argument_template` | JSON object for the tool arguments. Placeholders: `{query}` (required), `{top_k}`, `{filters}`. Unknown placeholders are rejected. |
+| `response_mapping` | JSONPath over the tool result. `results` and `content` are required; optional `score`, `title`, `url`, `id`, `metadata`. |
+| `timeout_ms` | Per-call timeout (100 to 30000, default 5000). |
+| `call_budget` | Maximum tool calls per backend instance (one instance per request, default 50). |
+| `score_kind` | What the score means (see `scoring.py`). |
+
+The tool payload is `structuredContent` when present, otherwise the JSON (or text) of its text
+parts. Error results raise and never map into chunks. Calls go through
+`mcp_client.call_mcp_tool_sync`, so the `read` permission on the MCP Server and the
+"Requires Approval" gate apply. Filters are not supported (the source rejects them).
+
+### Custom Python sources: subclass `ExternalKnowledgeBackend`
+
+`ExternalKnowledgeBackend` (same module) is the read-only base class. It rejects writes,
+reports read-only stats, declares no filter support by default and routes `search` and
+`search_with_filter` to one method you implement:
+
+```python
+from huf.ai.knowledge.backends import ChunkResult
+from huf.ai.knowledge.backends.external_mcp_backend import ExternalKnowledgeBackend
+
+
+class CatalogBackend(ExternalKnowledgeBackend):
+    backend_type = "catalog"
+
+    def initialize(self, knowledge_source, config):
+        self.knowledge_source = knowledge_source
+        self.config = config
+        self._initialized = True
+
+    def _search(self, query, top_k, filters):
+        # Call your own system here. Return ChunkResult rows, best first.
+        return [ChunkResult(chunk_id="1", text="...", source=self.knowledge_source)][:top_k]
+```
+
+Register it from your app's `hooks.py`:
+
+```python
+huf_knowledge_backends = {
+    "catalog": "my_app.knowledge.catalog.CatalogBackend",
+}
+```
+
+A backend registered this way must pass the read-only conformance subset: writes raise
+`NotSupportedError`, `search` honours `top_k`, and unsupported filters raise
+`UnsupportedFilterError` rather than being dropped. Keep credentials in the source's secret
+field or in an MCP Server, never in `advanced_config`.
+
+## Why elasticsearch/opensearch do not use `llamaindex_base`
+
+`LlamaIndexBackend` fits stores whose LlamaIndex adapter owns the index: it embeds chunks,
+wraps them in `Document`s, and filters through `VectorStoreQuery` + `MetadataFilters`. The
+`elasticsearch` and `opensearch` backends deliberately use their raw Python clients instead:
+
+- They are hybrid engines: one query combines kNN vector search with BM25 text relevance
+  (`supports_hybrid_search`). `VectorStoreQuery` modes cannot express the engine-side score
+  fusion, per-field boosts or the lexical-only fallback these backends need.
+- Filters compile to the engine's native bool/term/range DSL, so the full typed contract
+  (`or`, `not`, `exists`, `contains`, date ranges) is honoured. The LlamaIndex
+  `MetadataFilters` translator (`filters.compile_llamaindex`) rejects `not`, `exists` and
+  `contains`, which would silently narrow what these engines can do.
+- Index mappings (dense-vector dimension, analyzers, lucene/faiss/nmslib engine choice,
+  shard settings) and bulk-write semantics are managed explicitly; the adapters hide them.
+- Elasticsearch and OpenSearch have separate client libraries and wire differences, so they
+  share a small raw-client base (`SearchEngineBackend`) rather than a LlamaIndex one.
+
+Both client libraries are optional (`pip install 'huf[search-engines]'`); initialising either
+backend without its client raises an error carrying the install hint.
+
+## Couchbase (`couchbase`)
+
+`backends/couchbase_backend/` builds on `LlamaIndexBackend` with the LlamaIndex Couchbase search
+vector store. The client libraries are an optional extra: `pip install 'huf[couchbase]'`.
+Without them the backend raises an error that names the install command.
+
+Settings live in `advanced_config` (schema from `get_advanced_config_schema()`): `couchbase_connection_string`,
+`couchbase_username`, `couchbase_password`, `couchbase_bucket`, `couchbase_scope`,
+`couchbase_collection` (optional override), `couchbase_index_name` (optional), `couchbase_similarity`,
+`couchbase_auto_create`, `couchbase_timeout_s`. The password is a secret key: the Knowledge Source keeps it
+encrypted in the password store, `advanced_config` (a permlevel 1 field) only holds the masked text, and
+API responses never carry it. `COUCHBASE_PASSWORD` is used when the field is empty. Plain `couchbase://`
+is refused for remote hosts when a password is set.
+
+* Isolation: one collection per source by default (`huf_<site>_<source>`). With a collection override
+  every write carries `site_name` and `knowledge_source`, and search, delete, count and listing are pinned
+  to them. Document keys are derived per tenant.
+* Index: `create_index()` / `delete_index()` on the backend; the collection, a primary query index and the
+  vector search index are created on initialise when `couchbase_auto_create` is on. `destroy()` drops the
+  index and collection only when the collection is the source's own.
+* Connection test: `test_connection()` connects and pings the bucket and creates nothing.
+* Filters: the typed contract is compiled to a Couchbase Search query (`couchbase_backend/filters.py`);
+  hits are evaluated against the same spec, so a server that ignores part of the query cannot return rows
+  that break the filter. `exists` and `contains` raise `UnsupportedFilterError`.

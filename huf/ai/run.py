@@ -33,7 +33,31 @@ class RunProvider:
     """
 
     @staticmethod
+    def _assert_not_subscription_cli(provider):
+        """Fail closed if a Subscription CLI provider ever reaches RunProvider.
+
+        Structurally unreachable given the passthrough branch in
+        `agent_integration.py` (`_execute_agent_run` / `run_agent_stream`
+        intercept and return before either ever calls into `RunProvider`) —
+        this guard exists only to catch a future code path that bypasses that
+        branch by mistake (Track-Item: T-06-C).
+        """
+        try:
+            from huf.ai.subscription.executor import is_subscription_cli_provider
+
+            if is_subscription_cli_provider(provider):
+                raise RuntimeError(
+                    "RunProvider must never be invoked for a Subscription CLI provider "
+                    f"({provider!r}); this indicates the subscription passthrough branch "
+                    "in agent_integration.py was bypassed."
+                )
+        except ImportError:
+            # Subscription module unavailable (e.g. partial install) — nothing to guard.
+            pass
+
+    @staticmethod
     async def run(agent, enhanced_prompt, provider, model, context=None):
+        RunProvider._assert_not_subscription_cli(provider)
         provider_lower = provider.lower()
         original_exception = None
 
@@ -63,7 +87,7 @@ class RunProvider:
                     "LiteLLM package is required but not installed.\n\n"
                     "To install:\n"
                     "1. Run: bench setup requirements\n"
-                    "2. Or manually: pip install litellm>=1.0.0\n"
+                    "2. Or manually: pip install 'litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113'\n"
                     "3. Then restart your site: bench restart\n\n"
                     "The litellm package is listed in pyproject.toml dependencies, "
                     "so running 'bench setup requirements' should install it automatically."
@@ -135,6 +159,7 @@ class RunProvider:
         followed by `async for` over it) already consumes it that way, so no
         change is needed here.
         """
+        RunProvider._assert_not_subscription_cli(provider)
         try:
             from huf.ai.providers import litellm
             return litellm.run_stream(
@@ -145,7 +170,7 @@ class RunProvider:
                 "LiteLLM package is required for streaming but not installed.\n\n"
                 "To install:\n"
                 "1. Run: bench setup requirements\n"
-                "2. Or manually: pip install litellm>=1.0.0\n"
+                "2. Or manually: pip install 'litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113'\n"
                 "3. Then restart your site: bench restart"
             )
             frappe.log_error(

@@ -235,12 +235,18 @@ class TestGuardChain(IntegrationTestCase):
 		self.assertEqual(frappe.db.sql("select 1")[0][0], 1)
 
 	def test_step_sees_the_site_and_the_callers_transaction(self):
+		caller_db = frappe.local.db
+
 		def read(request):
 			rows = frappe.db.sql("select @huf_guard_probe")
+			assert isinstance(frappe.local.db, guard._StepDB)
+			frappe.local.huf_guard_worker_marker = True
 			return {"allow": frappe.local.site == request["site"] and rows[0][0] == 7}
 
 		frappe.db.sql("set @huf_guard_probe = 7")
 		self.assertTrue(self.run_chain(read, request={"site": frappe.local.site}).allowed)
+		self.assertIs(frappe.local.db, caller_db)
+		self.assertFalse(hasattr(frappe.local, "huf_guard_worker_marker"))
 
 	def test_timeout_is_configurable_and_bad_values_use_the_default(self):
 		with patch.dict(frappe.conf, {guard.TIMEOUT_CONF: 0.5}):

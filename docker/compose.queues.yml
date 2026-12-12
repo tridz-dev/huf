@@ -1,0 +1,33 @@
+# Example: dedicated Huf queue workers. Merge with your main compose file:
+#   docker compose -f docker-compose.yml -f docker/compose.queues.yml up -d
+# Anchors/volumes mirror the stock worker services; adjust image and volumes.
+services:
+  worker-code-execution:
+    image: ${HUF_APP_IMAGE:-huf-app}:${HUF_IMAGE_TAG:-latest}
+    command: ["bench", "worker", "--queue", "code-execution"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+  # Only needed when site_config huf_queue_map routes kinds to this queue.
+  worker-huf-interactive:
+    image: ${HUF_APP_IMAGE:-huf-app}:${HUF_IMAGE_TAG:-latest}
+    command: ["bench", "worker", "--queue", "huf-interactive"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+  # Knowledge ingestion, bulk imports and indexing (kind "knowledge"). Needs
+  # huf_queue_map {"knowledge": {"queue": "huf-knowledge", "timeout": 1800}} and the queue
+  # declared under "workers" in common_site_config.json. See docs/ops/knowledge-queue.md.
+  worker-huf-knowledge:
+    image: ${HUF_APP_IMAGE:-huf-app}:${HUF_IMAGE_TAG:-latest}
+    command: ["bench", "worker", "--queue", "huf-knowledge"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+  # Optional: File-upload OCR / text extraction (kind "ocr"), huf_queue_map {"ocr": "huf-ocr"}.
+  worker-huf-ocr:
+    image: ${HUF_APP_IMAGE:-huf-app}:${HUF_IMAGE_TAG:-latest}
+    command: ["bench", "worker", "--queue", "huf-ocr"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs

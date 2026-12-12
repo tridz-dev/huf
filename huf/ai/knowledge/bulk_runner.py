@@ -16,6 +16,9 @@ import time
 import frappe
 from frappe import _
 from frappe.utils import now_datetime
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
+
+from .ingestion.embedding_usage import stored_error
 
 SLICE_LIMIT = 25
 SLICE_DEADLINE_SECONDS = 600
@@ -223,7 +226,7 @@ def run_ingestion(ingestion_name: str, entries: list | None = None, slice: int =
 				{
 					"status": "Failed",
 					"finished_at": now_datetime(),
-					"error_message": str(e)[:500],
+					"error_message": stored_error(e, None),
 				},
 			)
 			frappe.db.commit()
@@ -231,7 +234,7 @@ def run_ingestion(ingestion_name: str, entries: list | None = None, slice: int =
 				f"Bulk Ingestion {ingestion_name} failed: {frappe.get_traceback()}",
 				"Bulk Ingestion Runner Error",
 			)
-			return {"status": "error", "error": str(e)}
+			return {"status": "error", "error": stored_error(e, None)}
 	finally:
 		frappe.cache().delete(lock_key)
 
@@ -278,7 +281,7 @@ def _processed_slice(ingestion_name: str, lock_key: str) -> int:
 			# One bad item must not fail the whole batch.
 			frappe.db.rollback()
 			frappe.db.set_value(
-				"Knowledge Input", row.name, {"status": "Error", "error_message": str(e)[:500]}
+				"Knowledge Input", row.name, {"status": "Error", "error_message": stored_error(e, None)}
 			)
 			frappe.db.commit()
 			frappe.log_error(frappe.get_traceback(), f"Bulk ingestion item {row.name} failed")
@@ -386,9 +389,10 @@ def _finalize_or_self_chain(ingestion_name: str, slice: int) -> dict:
 		next_slice = (frappe.db.get_value("Knowledge Ingestion", ingestion_name, "slice_seq") or slice or 0) + 1
 		frappe.db.set_value("Knowledge Ingestion", ingestion_name, {"slice_seq": next_slice})
 		frappe.db.commit()
-		frappe.enqueue(
+		enqueue_job(
+			KIND_KNOWLEDGE,
 			run_ingestion,
-			queue="long",
+			legacy_queue="long",
 			timeout=1500,
 			enqueue_after_commit=True,
 			deduplicate=True,

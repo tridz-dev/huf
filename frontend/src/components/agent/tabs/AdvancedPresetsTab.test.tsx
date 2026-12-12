@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UseFormReturn } from 'react-hook-form';
 import type { AgentFormValues } from '../types';
@@ -10,6 +10,7 @@ import { renderTab } from './testHarness';
 // Radix Slider needs ResizeObserver, absent in jsdom.
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 
+vi.mock('@/services/agentSettingsApi', () => ({ getAgentSettings: vi.fn().mockResolvedValue({ max_turns_ceiling: 12 }) }));
 vi.mock('@/components/ui/select', () => import('./selectMock').then((m) => m.selectMock()));
 
 function mount(values: Partial<AgentFormValues> = {}, props: Partial<AdvancedPresetsTabProps> = {}) {
@@ -18,7 +19,14 @@ function mount(values: Partial<AgentFormValues> = {}, props: Partial<AdvancedPre
   return () => form;
 }
 
+
 describe('AdvancedPresetsTab', () => {
+  it('Max turns shows the default placeholder and the site ceiling hint', () => {
+    mount();
+    expect(screen.getAllByPlaceholderText('20').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Capped at 20 by Agent Settings/)).toBeInTheDocument();
+  });
+
   it('Creativity presets write temperature', async () => {
     const f = mount({ temperature: 1 });
     expect(screen.getByRole('radio', { name: /Creative/ })).toHaveAttribute('aria-checked', 'true');
@@ -79,6 +87,17 @@ describe('AdvancedPresetsTab', () => {
     mount({}, { dangerZone: <div data-testid="dz">Delete</div> });
     for (const l of ['History limit', 'Max turns', 'Max knowledge tokens', 'Max context characters', 'When a conversation gets long']) expect(screen.getByText(l)).toBeInTheDocument();
     expect(screen.getByTestId('dz')).toBeInTheDocument();
+  });
+
+  it('Max turns explains the site ceiling and shows the 20-turn default placeholder', async () => {
+    mount({ max_turns: 5 });
+    await waitFor(() => expect(screen.getByText(/Capped at 12 by Agent Settings/)).toBeInTheDocument());
+    expect(screen.getByPlaceholderText('20')).toBeInTheDocument();
+  });
+
+  it('Max turns above the ceiling says the agent will stop at the ceiling', async () => {
+    mount({ max_turns: 50 });
+    await waitFor(() => expect(screen.getByText(/this agent will stop after 12/)).toBeInTheDocument());
   });
 
   it('voice-only hides text-model blocks', () => {

@@ -1,3 +1,6 @@
+import { Fragment, type ReactNode } from 'react';
+import { KNOWLEDGE_SEARCH_TOOL, toolTitle } from './stream/streamTools';
+import { renderDecisionResult } from './decision/DecisionToolCard';
 import { useNavigate } from 'react-router-dom';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import { cn } from "@/lib/utils";
@@ -11,18 +14,24 @@ import { Loader } from '@/components/ai-elements/loader';
 import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
+import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
+import { useRunKnowledge } from '@/lib/knowledge/useRunKnowledge';
+import { isInternalKnowledgeTool } from '@/lib/knowledge/toolGroupSummary';
 import { ProposeProcedureAction, MIN_TOOL_CALLS_FOR_PROCEDURE } from './ProposeProcedureAction';
 import { MessageLoadingState } from './MessageLoadingState';
 import { StoppingIndicator } from './composer/StoppingIndicator';
 import { ChatErrorCard, StoppedNotice, isStoppedByUser } from './ChatErrorCard';
+import { SubscriptionAuthCard } from './realtime/SubscriptionAuthCard';
 import { CopyButton } from './CopyButton';
 import { Image } from '@/components/ai-elements/image';
 import { Video } from '@/components/ai-elements/video';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageType } from './types';
-import { ToolConfirmationCard } from './confirmation/ToolConfirmationCard';
 import { approvalStateOf } from './confirmation/confirmationHistory';
-import { parseConfirmationRequest, type ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { renderFlowBuilderResult, renderToolResultCard } from './flow-builder-cards';
+import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
+import { isConfirmationResult, type ConfirmationResolution } from './confirmation/confirmationResult';
+import { deriveToolRows, groupToolRows } from './confirmation/toolRowState';
 import { MessageContentWithArtifacts } from './MessageContentWithArtifacts';
 import { ChatAttachmentCard } from './ChatAttachmentCard';
 import {
@@ -38,18 +47,7 @@ import {
 } from '@/components/ai-elements/audio-player';
 import type { LoadingType } from './ChatInput';
 import { MemoryContextBadge } from '../memory/MemoryContextBadge';
-
-const frappeUrl = import.meta.env.VITE_FRAPPE_URL || window.location.origin;
-
-function resolveAudioSrc(src: string): string {
-	if (src.startsWith('http://') || src.startsWith('https://')) return src;
-	return `${frappeUrl}${src.startsWith('/') ? '' : '/'}${src}`;
-}
-
-function resolveVideoSrc(src: string): string {
-	if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:') || src.startsWith('blob:')) return src;
-	return `${frappeUrl}${src.startsWith('/') ? '' : '/'}${src}`;
-}
+import { resolveAudioSrc, resolveVideoSrc } from './stream/mediaSrc';
 
 /** Shown while a run is still working and has no answer text yet (U-11). */
 export function RunningLine({ label = 'Working...' }: { label?: string }) {
@@ -80,6 +78,8 @@ interface ChatMessageProps {
     onSendText?: (text: string) => void;
     /** Latest known confirmation states (realtime / decide results) keyed by confirmation id. */
     confirmationOverrides?: Record<string, ToolConfirmation>;
+    /** Recorded outcomes (`confirmation_result`) keyed by confirmation id: resolved cards never show live buttons. */
+    confirmationResolutions?: Record<string, ConfirmationResolution>;
     onConfirmationUpdated?: (confirmation: ToolConfirmation) => void;
     onConfirmationDecided?: (confirmation: ToolConfirmation) => void;
     /** The run has been pending for over 10 minutes: show a neutral hint (never a failure). */
@@ -101,6 +101,7 @@ export function ChatMessage({
     onRegenerate,
     onSendText,
     confirmationOverrides,
+    confirmationResolutions,
     onConfirmationUpdated,
     onConfirmationDecided,
     stillRunning = false,
@@ -114,6 +115,10 @@ export function ChatMessage({
     );
 
     const isBusy = status === 'submitted' || status === 'streaming';
+    const runDone = isAssistant && !!runId && message.runStatus !== 'Started' && message.runStatus !== 'Queued';
+    const { data: runKnowledge, settled: knowledgeSettled } = useRunKnowledge(runDone ? runId : undefined);
+    // Hide raw [n] markers only while citations may still arrive; once the load settles (even empty or failed) show the text as is.
+    const citationsPending = !!message.tools?.some((t) => t.name === KNOWLEDGE_SEARCH_TOOL) && (runDone ? !knowledgeSettled : isBusy);
     const handleRegenerate = precedingUserMessage && onRegenerate
         ? () => onRegenerate(precedingUserMessage)
         : undefined;
@@ -151,26 +156,11 @@ export function ChatMessage({
     const distinctProcedureRunIds = Array.from(new Set(Object.values(procedureRunByToolCallId)));
     const procedureRunSummaries = useProcedureRunSummaries(distinctProcedureRunIds);
 
-    type ToolGroupItem = { kind: 'tool'; tool: NonNullable<MessageType['tools']>[number] };
-    type ProcedureGroupItem = { kind: 'procedure'; procedureRunId: string; tools: NonNullable<MessageType['tools']> };
-    const toolGroups: (ToolGroupItem | ProcedureGroupItem)[] = [];
-    (message.tools ?? []).forEach((tool) => {
-        const procedureRunId = procedureRunByToolCallId[tool.tool_call_id];
-        if (procedureRunId) {
-            const existing = toolGroups.find(
-                (group): group is ProcedureGroupItem => group.kind === 'procedure' && group.procedureRunId === procedureRunId
-            );
-            if (existing) existing.tools.push(tool);
-            else toolGroups.push({ kind: 'procedure', procedureRunId, tools: [tool] });
-        } else {
-            toolGroups.push({ kind: 'tool', tool });
-        }
-    });
-    const looseTools = toolGroups.filter((g): g is ToolGroupItem => g.kind === 'tool').map((g) => g.tool);
-    const procedureGroups = toolGroups.filter((g): g is ProcedureGroupItem => g.kind === 'procedure');
+    const { rowTools, parkedCallIds } = deriveToolRows(message.tools ?? [], confirmationOverrides, confirmationResolutions);
+    const { looseTools, procedureGroups } = groupToolRows(rowTools, procedureRunByToolCallId);
 
     const toToolGroupCall = (tool: NonNullable<MessageType['tools']>[number]): ToolGroupCall => ({
-        callId: tool.tool_call_id,
+        callId: parkedCallIds.has(tool.tool_call_id) ? undefined : tool.tool_call_id,
         name: tool.name,
         state: toolState(tool),
         input: tool.parameters,
@@ -192,22 +182,30 @@ export function ChatMessage({
         }
     };
 
+    // Flow-builder diff/validation/test-run cards ride in tool results (`render` envelope); show them
+    // for every tool of a live run, whether or not the collapsed tool rows are expanded.
+    const cardOptions = { confirmationOverrides, resolutions: confirmationResolutions, onUpdated: onConfirmationUpdated, onDecided: onConfirmationDecided };
+    let toolCards: ReactNode[] = message.kind === 'Tool Result' ? [] : (message.tools ?? [])
+        .map((tool, i) => { const card = renderFlowBuilderResult(tool.result, cardOptions) ?? renderDecisionResult(tool.result); return card ? <div key={`card-${tool.tool_call_id || i}`} className="flex w-full flex-col">{card}</div> : null; })
+        .filter(Boolean);
+
     // N06: a persisted `confirmation_request` Tool Result renders as an inline
     // approval card, regardless of the tool-details toggle (approvals must be seen).
     if (message.kind === 'Tool Result') {
-        const parsed = parseConfirmationRequest(message.versions[0]?.content)
-            ?? parseConfirmationRequest(message.tools?.[0]?.result);
-        if (parsed) {
-            return (
-                <div className="flex w-full flex-col">
-                    <ToolConfirmationCard
-                        confirmation={confirmationOverrides?.[parsed.id] ?? parsed}
-                        onUpdated={onConfirmationUpdated}
-                        onDecided={onConfirmationDecided}
-                    />
-                </div>
-            );
-        }
+        // Persisted history groups a run's Tool Result rows into one message with several tools: show every card.
+        const sources = (message.tools ?? []).map((t) => t.result).filter(Boolean);
+        const candidates = sources.length ? sources : [message.versions[0]?.content];
+        // The recorded outcome is folded into its approval card above; never show the raw JSON as text.
+        const visible = candidates.filter((raw) => !isConfirmationResult(raw));
+        if (candidates.length && !visible.length) return null;
+        const cards = visible
+            .map((raw) => renderToolResultCard(raw, cardOptions) ?? renderDecisionResult(raw))
+            .filter(Boolean);
+        // A reloaded run is one Tool Result message: with tool details on, keep its chips (status labels) and show
+        // the approval cards under them instead of returning the cards alone.
+        if (cards.length && showToolExecutionDetails && (message.tools?.length ?? 0) > 0) {
+            toolCards = cards.map((card, i) => <Fragment key={`persisted-card-${i}`}>{card}</Fragment>);
+        } else if (cards.length) return <div className="flex w-full flex-col gap-2">{cards.map((card, i) => <Fragment key={i}>{card}</Fragment>)}</div>;
     }
 
     // Skip rendering ALL tool-related messages when tool execution details are hidden
@@ -221,7 +219,7 @@ export function ChatMessage({
         const hasToolsOnly = message.tools && message.tools.length > 0 &&
             (!message.versions[0]?.content || message.versions[0].content.trim() === '');
         if (hasToolsOnly) {
-            return null;
+            return toolCards.length ? <div className="flex w-full flex-col gap-2">{toolCards}</div> : null;
         }
     }
 
@@ -263,7 +261,7 @@ export function ChatMessage({
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
                             <ToolHeader
-                                title={looseTools[0].name}
+                                title={toolTitle(looseTools[0].name, looseTools[0].status)}
                                 type={`tool-${looseTools[0].name}` as ToolUIPart['type']}
                                 state={toolState(looseTools[0])}
                                 durationMs={looseTools[0].durationMs}
@@ -281,7 +279,8 @@ export function ChatMessage({
                     {isAssistant && isEmpty && (message.runStatus === 'Started' || message.runStatus === 'Queued') && (
                         <RunningLine />
                     )}
-                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (message.tools?.length ?? 0) >= MIN_TOOL_CALLS_FOR_PROCEDURE && (
+                    {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
+                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (message.tools ?? []).filter((t) => !isInternalKnowledgeTool(t.name)).length >= MIN_TOOL_CALLS_FOR_PROCEDURE && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />
                         </div>
@@ -291,6 +290,7 @@ export function ChatMessage({
             {showBody && (
                     <Message from={message.from} className={cn("relative", isUser && "max-w-[68%]", !isUser && "!max-w-full")}>
                         <MessageContent
+                            data-testid={hasTools && !isUser ? 'live-answer-with-tools' : undefined}
                             className={cn(
                                 isUser
                                     ? "!rounded-chat-bubble !bg-chat-bubble !px-3 !py-[7px] text-body-text leading-[1.55]"
@@ -336,7 +336,7 @@ export function ChatMessage({
                                     </button>
                                 </p>
                             )}
-                            {message.error && isStoppedByUser(message.error) ? (
+                            {message.runStatus === 'Waiting Authentication' ? <SubscriptionAuthCard runtimeName={message.runtimeName} authReason={message.error} /> : message.error && isStoppedByUser(message.error) ? (
                                 <>
                                     {!isEmpty && (
                                         <MessageContentWithArtifacts
@@ -434,7 +434,16 @@ export function ChatMessage({
                                 </div>
                             ) : !message.generatedAudio && !(showLoading && !message.tools) && (
                                 <>
-                                    {message.attachment && (
+                                    {message.attachments?.map((att, idx) => (
+                                        <ChatAttachmentCard
+                                            key={`${att.name}-${idx}`}
+                                            name={att.name}
+                                            label={att.label}
+                                            previewUrl={att.previewUrl}
+                                            className="mb-2 max-w-sm"
+                                        />
+                                    ))}
+                                    {!message.attachments?.length && message.attachment && (
                                         <ChatAttachmentCard
                                             name={message.attachment.name}
                                             label={message.attachment.label}
@@ -462,6 +471,8 @@ export function ChatMessage({
                                                     <MessageContentWithArtifacts
                                                         content={text}
                                                         messageId={message.versions[0]?.id ?? message.key}
+                                                        citations={runKnowledge?.citations}
+                                metadata={(message as { metadata?: unknown }).metadata}
                                                     />
                                                 )}
                                                 {blocks.map((block, blockIndex) => (
@@ -484,6 +495,7 @@ export function ChatMessage({
                                 </>
                             )}
                         </MessageContent>
+                        {runDone && runId && <SourcesFooter runId={runId} />}
                         {/* Action row: absolutely positioned under the message so it never changes the
                             turn spacing (U-02). Revealed on hover and keyboard focus (not hover-only);
                             the latest answer keeps it visible at rest. */}

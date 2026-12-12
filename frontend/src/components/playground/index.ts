@@ -18,6 +18,7 @@ export {
 export {
   emptyPlaygroundConfig,
   IDLE_SLOT,
+  playgroundModeFromSearch,
   type PlaygroundConfig,
   type PlaygroundMode,
   type RunOutcome,

@@ -1,0 +1,23 @@
+{
+ "doctype": "DocType",
+ "name": "Huf DeskAI Build Run",
+ "module": "Huf",
+ "autoname": "hash",
+ "engine": "InnoDB",
+ "field_order": ["approval_id", "owner_user", "title", "blueprint_hash", "status", "heartbeat", "error", "blueprint", "stages"],
+ "fields": [
+  {"fieldname": "approval_id", "label": "Approval", "fieldtype": "Data", "reqd": 1, "read_only": 1},
+  {"fieldname": "owner_user", "label": "Owner", "fieldtype": "Data", "reqd": 1, "read_only": 1, "in_list_view": 1},
+  {"fieldname": "title", "label": "Title", "fieldtype": "Data", "read_only": 1, "in_list_view": 1},
+  {"fieldname": "blueprint_hash", "label": "Blueprint Hash", "fieldtype": "Data", "reqd": 1, "read_only": 1},
+  {"fieldname": "status", "label": "Status", "fieldtype": "Select", "options": "Queued\nRunning\nFailed\nCompleted", "default": "Queued", "read_only": 1, "in_list_view": 1},
+  {"fieldname": "heartbeat", "label": "Heartbeat", "fieldtype": "Data", "read_only": 1},
+  {"fieldname": "error", "label": "Error", "fieldtype": "Small Text", "read_only": 1},
+  {"fieldname": "blueprint", "label": "Blueprint", "fieldtype": "Long Text", "read_only": 1},
+  {"fieldname": "stages", "label": "Stages", "fieldtype": "Long Text", "read_only": 1}
+ ],
+ "permissions": [{"role": "System Manager", "read": 1}],
+ "modified": "2026-12-08 12:00:00.000000",
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

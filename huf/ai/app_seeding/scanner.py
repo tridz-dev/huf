@@ -92,3 +92,14 @@ def get_seed_files(huf_dir: Path, type_folder: str) -> list:
         frappe.log_error(title="App Seeding Scanner", message=f"Error reading seed directory {type_dir}: {e}")
         
     return files
+
+
+def get_integration_dirs(huf_dir: Path) -> list:
+    """Package directories under ``<huf_dir>/integrations/`` that contain a manifest."""
+    from huf.ai.plugins.integration_package import package_dirs
+
+    try:
+        return package_dirs(huf_dir)
+    except Exception as e:
+        frappe.log_error(title="App Seeding Scanner", message=f"Error reading integrations in {huf_dir}: {e}")
+        return []

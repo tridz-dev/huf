@@ -1,0 +1,21 @@
+{
+ "doctype": "DocType",
+ "name": "Huf DeskAI Settings",
+ "module": "Huf",
+ "issingle": 1,
+ "engine": "InnoDB",
+ "field_order": ["enabled", "default_agent", "allowed_actions", "launcher_position", "launcher_style", "voice_enabled", "policy_generation", "cutover_status", "legacy_snapshot", "legacy_snapshot_taken"],
+ "fields": [
+  {"fieldname": "enabled", "label": "Enabled", "fieldtype": "Check", "default": "0", "description": "Enable the Huf DeskAI launcher after the legacy launcher cutover is verified."},
+  {"fieldname": "default_agent", "label": "Default Agent", "fieldtype": "Link", "options": "Agent"},
+  {"fieldname": "allowed_actions", "label": "Allowed Actions", "fieldtype": "JSON", "default": "[]", "description": "Explicit list of action capabilities allowed by the DeskAI policy."},
+  {"fieldname": "launcher_position", "label": "Launcher Position", "fieldtype": "Select", "options": "Bottom Right\nBottom Left\nRight Middle\nTop Right", "default": "Bottom Right"},
+  {"fieldname": "launcher_style", "label": "Launcher Style", "fieldtype": "Select", "options": "Icon Only\nIcon + Label", "default": "Icon Only"},
+  {"fieldname": "voice_enabled", "label": "Voice Enabled", "fieldtype": "Check", "default": "0"},
+  {"fieldname": "policy_generation", "label": "Policy Generation", "fieldtype": "Int", "default": "0", "read_only": 1, "hidden": 1},
+  {"fieldname": "cutover_status", "label": "Legacy Cutover Status", "fieldtype": "Select", "options": "Not Required\nCutover Required\nSuppression Verified", "default": "Not Required", "read_only": 1},
+  {"fieldname": "legacy_snapshot", "label": "Legacy Snapshot", "fieldtype": "JSON", "read_only": 1, "hidden": 1},
+  {"fieldname": "legacy_snapshot_taken", "label": "Legacy Snapshot Taken", "fieldtype": "Check", "default": "0", "read_only": 1, "hidden": 1}
+ ],
+ "permissions": [{"role": "System Manager", "read": 1, "write": 1, "create": 1}]
+}

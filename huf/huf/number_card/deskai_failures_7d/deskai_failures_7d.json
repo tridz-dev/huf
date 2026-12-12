@@ -1,0 +1,17 @@
+{
+ "creation": "2026-12-07 06:37:07.412144",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "document_type": "Huf DeskAI Action Approval",
+ "filters_json": "[[\"Huf DeskAI Action Approval\",\"status\",\"=\",\"Failed\",false],[\"Huf DeskAI Action Approval\",\"failed_on\",\"Timespan\",\"last 7 days\",false]]",
+ "function": "Count",
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Failures, 7 days",
+ "modified": "2026-12-07 14:10:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "DeskAI Failures 7d",
+ "owner": "Administrator",
+ "type": "Document Type"
+}

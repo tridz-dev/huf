@@ -319,7 +319,7 @@ def _transient_error_types() -> tuple[type, ...]:
 # Errors worth a provider retry (Meta redelivers on non-2xx; ingest is deduped).
 # Everything else is deterministic: retrying the same payload cannot succeed.
 _TRANSIENT_ERRORS = _transient_error_types()
-_TEMPLATE_BAD_STATES = frozenset({"REJECTED", "PAUSED", "DISABLED"})
+from huf.ai.gateway_parts.gateway_webhook_templates import _TEMPLATE_BAD_STATES, _TEMPLATE_KIND_FIELDS, _template_update_text  # noqa: F401
 _GATEWAY_ERROR_MAX = 500
 
 
@@ -487,35 +487,6 @@ def _record_unknown_phone_ids(gateway_name: str, phone_ids) -> None:
 		except Exception:
 			pass
 		_set_gateway_error(gateway_name, text, touch_event=True)
-
-
-_TEMPLATE_BAD_QUALITY = frozenset({"LOW", "RED"})
-_TEMPLATE_KIND_FIELDS = {
-	"quality": "message_template_quality_update",
-	"category": "template_category_update",
-}
-
-
-def _template_update_text(update: dict, name: str) -> str | None:
-	"""Operator-facing note for an update that needs attention, else None."""
-	kind = update.get("kind") or ("quality" if "new_quality_score" in update else "category" if "new_category" in update else "status")
-	if kind == "quality":
-		score = str(update.get("new_quality_score") or "").upper()
-		if score not in _TEMPLATE_BAD_QUALITY:
-			return None
-		previous = str(update.get("previous_quality_score") or "").upper()
-		return f"Fallback template {name} quality dropped to {score}" + (f" (was {previous})" if previous else "")
-	if kind == "category":
-		new = str(update.get("new_category") or "").upper()
-		if not new:
-			return None
-		previous = str(update.get("previous_category") or "").upper()
-		return f"Fallback template {name} category changed to {new}" + (f" (was {previous})" if previous else "")
-	state = str(update.get("event") or update.get("status") or "").upper()
-	if state not in _TEMPLATE_BAD_STATES:
-		return None
-	reason = str(update.get("reason") or "").strip()
-	return f"Fallback template {name} is {state}" + (f" ({reason})" if reason and reason != "NONE" else "")
 
 
 _LONG_DIGITS = re.compile(r"\d{7,}")
@@ -702,6 +673,10 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 		if ingested >= MAX_INGEST_PER_REQUEST:
 			cap_hit_at = index
 			break
+		from huf.ai.whatsapp import inbound_detail
+
+		# the full values go to the system of record BEFORE any scrubbed copy is stored; outside the ingest savepoint
+		stored_raw, full_message, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 		_savepoint("gw_ingest")
 		try:
 			result = ingest_gateway_event(
@@ -709,7 +684,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				event.provider_event_id,
 				_event_context(event),
 				verified_sender=True,
-				raw_payload=dict(event.raw_payload),
+				raw_payload=stored_raw,
 			)
 		except Exception as exc:
 			frappe.log_error(frappe.get_traceback(), "WhatsApp gateway ingest failed")
@@ -721,6 +696,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				dead_lettered += _dead_letter(gateway.name, event, exc)  # ... but never lose the message
 			continue
 		results.append(result)
+		inbound_detail.link_event(detail_name, result.get("event_name"))
 		if result.get("duplicate"):
 			duplicates += 1
 			continue
@@ -728,7 +704,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 		touch_last_event(gateway)
 		change = (event.raw_payload or {}).get("identity_change")
 		if change:
-			from huf.ai.whatsapp import sender_identity
+			from huf.ai.whatsapp.support import sender_identity
 
 			sender_identity.emit_change(gateway.name, change)  # masked ids only (G4)
 		if result.get("status") in ("Rejected", "Recorded"):
@@ -742,14 +718,15 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 						f"WhatsApp gateway {gateway.name}: no WhatsApp Account linked; "
 						"inbound messages are not mirrored into frappe_whatsapp"
 					)
-			message = (event.raw_payload or {}).get("message")
+			message = full_message or (stored_raw or {}).get("message")  # the mirror shows the real content
 			payload_phone_id = str(((event.raw_payload or {}).get("metadata") or {}).get("phone_number_id") or "")
 			if (
 				account_name
 				and isinstance(message, dict)
 				and bridge.account_matches_phone_id(account_name, payload_phone_id)
 			):
-				bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				mirrored = bridge.record_incoming(account_name, message, getattr(event, "display_name", "") or None)
+				inbound_detail.link_event(detail_name, whatsapp_message=mirrored)
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "WhatsApp record_incoming failed")
 
@@ -917,13 +894,17 @@ def handle_gateway_webhook() -> dict | None:
 
 	event = adapter.normalize_inbound(request)
 	frappe.local.gateway_response_override = None  # never inherit a stale override
+	from huf.ai.whatsapp import inbound_detail
+
+	stored_raw, _full, detail_name = inbound_detail.persist_before_scrub(gateway.name, event)
 	result = ingest_gateway_event(
 		gateway.name,
 		event.provider_event_id,
 		_event_context(event),
 		verified_sender=True,
-		raw_payload=dict(event.raw_payload),
+		raw_payload=stored_raw,
 	)
+	inbound_detail.link_event(detail_name, result.get("event_name"))
 	response = finish_response(frappe, gateway, event, result)
 	if response is not None:
 		return response

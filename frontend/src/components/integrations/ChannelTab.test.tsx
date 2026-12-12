@@ -25,6 +25,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/frappe-sdk', () => ({ call: { post: vi.fn() } }));
+vi.mock('@/contexts/PermissionsContext', () => ({ usePermissions: () => ({ hasCapability: () => false }) }));
+vi.mock('@/services/agentSettingsApi', () => ({ getAgentSettings: vi.fn().mockResolvedValue({ decision_runtime_enabled: 0 }) }));
 vi.mock('@/services/integrationApi', () => ({
   getIntegrationSetting: vi.fn().mockResolvedValue({}),
   setupTelegramWebhook: vi.fn(),

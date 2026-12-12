@@ -54,6 +54,24 @@ class TestHufAPIKey(unittest.TestCase):
 		revoke_api_key(result["key_id"])
 		self.assertIsNone(verify_key(raw_secret))
 
+	def test_verify_key_survives_a_concurrent_last_used_write(self):
+		"""Concurrent requests with one key all touch last_used_at; the loser used to get a 500 (error 1020)."""
+		from unittest.mock import patch
+
+		result = create_api_key(label="Concurrent Key", scopes=["agents:read"], agent_restriction_mode="all")
+		with patch.object(frappe.db, "set_value", side_effect=frappe.QueryDeadlockError("1020")):
+			doc = verify_key(result["raw_secret"])
+		self.assertIsNotNone(doc)
+		self.assertEqual(doc.key_id, result["key_id"])
+		revoke_api_key(result["key_id"])
+
+	def test_verify_key_records_last_used(self):
+		result = create_api_key(label="Used Key", scopes=["agents:read"], agent_restriction_mode="all")
+		doc = verify_key(result["raw_secret"])
+		self.assertIsNotNone(doc.last_used_at)
+		self.assertIsNotNone(frappe.db.get_value("Huf API Key", result["key_id"], "last_used_at"))
+		revoke_api_key(result["key_id"])
+
 	def test_verify_key_rejects_garbage(self):
 		self.assertIsNone(verify_key("not-a-real-key"))
 		self.assertIsNone(verify_key(""))

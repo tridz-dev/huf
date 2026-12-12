@@ -231,10 +231,12 @@ class TestExecForeach(unittest.TestCase):
 		self.assertIn("its limit is 2", result["error"])
 
 
-class TestParallelRemoved(unittest.TestCase):
-	def test_parallel_is_not_a_flow_executor(self):
-		self.assertNotIn("parallel", flow_engine._NODE_EXECUTORS)
-		self.assertFalse(hasattr(flow_engine, "_exec_parallel"))
+class TestParallelFlagGated(unittest.TestCase):
+	"""T05-PR2: the executor exists, but ``parallel`` is not a static Flow type: only the flag adds it."""
+
+	def test_parallel_executor_exists_but_is_not_a_static_flow_type(self):
+		self.assertIn("parallel", flow_engine._NODE_EXECUTORS)
+		self.assertNotIn("parallel", FLOW_NODE_TYPES)
 
 
 if __name__ == "__main__":

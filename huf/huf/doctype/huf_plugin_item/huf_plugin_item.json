@@ -1,0 +1,26 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["item_doctype", "item_name", "recorded_modified", "state"],
+ "fields": [
+  {"fieldname": "item_doctype", "fieldtype": "Data", "in_list_view": 1, "label": "DocType", "reqd": 1},
+  {"fieldname": "item_name", "fieldtype": "Data", "in_list_view": 1, "label": "Name", "reqd": 1},
+  {"fieldname": "recorded_modified", "fieldtype": "Data", "label": "Recorded Modified", "read_only": 1},
+  {"fieldname": "state", "fieldtype": "Select", "in_list_view": 1, "label": "State", "options": "Active\nOrphaned", "default": "Active", "read_only": 1}
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "HUF Plugin Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

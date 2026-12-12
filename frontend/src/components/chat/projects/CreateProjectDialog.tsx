@@ -1,7 +1,7 @@
 // A7: Create-project dialog opened from the Projects landing page's
 // "+ Project" button. Collects project_name (required) plus optional
 // description/instructions, then delegates to projectApi.createProject.
-// The caller (ChatProjectsPage) owns list refresh + navigate-to-detail
+// The caller (ChatProjectsPage) owns navigation to the project detail
 // after a successful create - this component only knows how to submit.
 
 import { useState } from 'react';
@@ -31,11 +31,13 @@ export function CreateProjectDialog({ open, onOpenChange, onCreated }: CreatePro
   const [description, setDescription] = useState('');
   const [instructions, setInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState(false);
 
   const resetForm = () => {
     setProjectName('');
     setDescription('');
     setInstructions('');
+    setSubmitFailed(false);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -51,6 +53,7 @@ export function CreateProjectDialog({ open, onOpenChange, onCreated }: CreatePro
     if (!trimmedName || submitting) return;
 
     setSubmitting(true);
+    setSubmitFailed(false);
     try {
       const project = await createProject({
         project_name: trimmedName,
@@ -61,7 +64,7 @@ export function CreateProjectDialog({ open, onOpenChange, onCreated }: CreatePro
       onOpenChange(false);
       onCreated(project);
     } catch {
-      // createProject already surfaces the error via handleFrappeError.
+      setSubmitFailed(true);
     } finally {
       setSubmitting(false);
     }
@@ -118,6 +121,9 @@ export function CreateProjectDialog({ open, onOpenChange, onCreated }: CreatePro
             </div>
           </div>
 
+          {submitFailed && (
+            <p role="alert" className="mb-4 text-ui-text text-destructive">Could not create project. Try again.</p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
               Cancel

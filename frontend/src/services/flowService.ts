@@ -68,14 +68,11 @@ class FlowService {
 
   /** Fetch a single flow from backend and cache it locally */
   async getFlow(id: string): Promise<Flow | null> {
-    try {
-      const doc = await getFlowDefinition(id);
-      if (!doc) return null;
+    // A failed fetch (for example a 403) throws so the caller can show the reason.
+    const doc = await getFlowDefinition(id);
+    if (!doc) return null;
 
-      return this.cacheDefinition(id, doc);
-    } catch {
-      return null;
-    }
+    return this.cacheDefinition(id, doc);
   }
 
   /** Put an already fetched Flow Definition in the cache. */
@@ -227,10 +224,10 @@ class FlowService {
   }
 
   /** Publish (status Active) or unpublish (back to Draft) a flow, then mirror the status in the cache. */
-  async setPublished(id: string, published: boolean): Promise<Flow | null> {
+  async setPublished(id: string, published: boolean, note?: string): Promise<Flow | null> {
     if (published) {
       try {
-        await apiPublishFlow(id);
+        await apiPublishFlow(id, note);
       } catch (error) {
         reportToHost('guest.error', { code: 'publish_refused', flow_id: id });
         throw error;

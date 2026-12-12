@@ -10,8 +10,11 @@ from typing import Any, ClassVar
 import frappe
 from frappe import _
 
+from huf.ai.knowledge.filters import FilterCapabilities, InvalidFilterError
+from huf.ai.knowledge.library.external_errors import DB_EXTENSION, database_reason
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
 
 try:
 	from llama_index.vector_stores.postgres import PGVectorStore
@@ -25,6 +28,9 @@ except ImportError:
 VALID_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+_UNSAFE_PG_VALUE = re.compile(r"['\\]|(?<![:\w\\]):\w")
+
+
 class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""PostgreSQL/pgvector backend for HUF knowledge storage.
 
@@ -33,6 +39,10 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""
 
 	_backend_type = "pgvector"
+	# Everything except ``contains``/``exists``/``not``; ISO dates compare as text.
+	_filter_capabilities = FilterCapabilities(
+		operators=COMPARISON_OPERATORS, supports_or=True, typed_numeric=True, typed_date=True,
+	)
 
 	PGVECTOR_DISTANCE_TO_OPS: ClassVar[dict[str, str]] = {
 		"cosine": "vector_cosine_ops",
@@ -144,6 +154,9 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 				else:
 					skip_index = True
 
+			from huf.ai.knowledge.library.search_note import exact_scan_note, set_search_note
+
+			set_search_note(self.knowledge_source, exact_scan_note(self.dimension) if skip_index else None)
 			if skip_index:
 				frappe.logger().warning(
 					f"PGVector: {self.dimension}-dimension embeddings exceed the "
@@ -218,7 +231,8 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 		return url
 
 	def _get_sql_table_name(self) -> str:
-		return f"data_{self.table_name}"
+		# llama-index lowercases the table name; match it so regclass lookups, COUNT and DROP agree.
+		return f"data_{self.table_name}".lower()
 
 	def _get_existing_embedding_column_type(self) -> str | None:
 		"""Return the embedding column type ("vector"/"halfvec") of an existing table.
@@ -249,13 +263,9 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			with engine.begin() as conn:
 				conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 		except Exception as exc:
-			frappe.throw(
-				_(
-					"Unable to ensure PostgreSQL pgvector extension. "
-					"Create it manually with `CREATE EXTENSION IF NOT EXISTS vector;` "
-					"or grant the database user permission. Error: {0}"
-				).format(str(exc))
-			)
+			# Plain sentence only: the driver text names the host, port and user.
+			frappe.logger().warning(f"PGVector extension check failed: {type(exc).__name__}")
+			frappe.throw(database_reason(exc) or DB_EXTENSION)
 
 	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
 		return {
@@ -271,16 +281,20 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			**(chunk.get("metadata") or {}),
 		}
 
-	def _build_search_filters(self, filters: dict[str, Any] | None) -> Any:
-		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
+	def _guard_filter_value(self, key: str, value: Any) -> None:
+		"""The LlamaIndex PG adapter interpolates values into ``text()`` SQL.
 
-		llama_filters = [
-			ExactMatchFilter(key="site_name", value=frappe.local.site),
-			ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
-		]
-		if filters:
-			llama_filters.extend(ExactMatchFilter(key=key, value=value) for key, value in filters.items())
-		return MetadataFilters(filters=llama_filters)
+		Quotes, backslashes and ``:name`` (a SQLAlchemy bind marker) would break out of
+		the literal, so such string values are refused instead of being sent.
+		"""
+		if isinstance(value, str) and _UNSAFE_PG_VALUE.search(value):
+			raise InvalidFilterError(
+				f"Filter value for '{key}' contains characters pgvector filters cannot bind safely "
+				"(single quote, backslash or ':name')"
+			)
+
+	def _mandatory_scope_pairs(self) -> list[tuple[str, Any]]:
+		return [("site_name", frappe.local.site), ("knowledge_source", self.knowledge_source)]
 
 	def _count_by_filters(
 		self, extra_where: str = "", params: dict[str, Any] | None = None
@@ -309,6 +323,20 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 		except Exception as exc:
 			frappe.logger().warning(f"PGVector count failed for {self.knowledge_source}: {exc!s}")
 			return (0, 0)
+
+	def _before_add(self, documents: list[Any]) -> None:
+		"""An existing chunk_id in this source is replaced, not duplicated (no unique key on node_id)."""
+		from llama_index.core.vector_stores.types import ExactMatchFilter, MetadataFilters
+
+		self.vector_store.delete_nodes(
+			node_ids=[document.id_ for document in documents],
+			filters=MetadataFilters(
+				filters=[
+					ExactMatchFilter(key="site_name", value=frappe.local.site),
+					ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
+				]
+			),
+		)
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized:
@@ -371,11 +399,85 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 				ExactMatchFilter(key="knowledge_source", value=self.knowledge_source),
 			]
 		)
+		# Refuse a dimension change on a shared table before anything is deleted, so a refusal
+		# never leaves this source emptied with no way forward.
+		rebuild = self._dimension_rebuild_needed()
 		try:
 			self.vector_store.delete_nodes(filters=filters)
 		except Exception as exc:
 			frappe.logger().warning(f"PGVector clear error for {self.knowledge_source}: {exc!s}")
 			raise
+		if rebuild:
+			self._rebuild_table()
+
+	def _existing_table_dimension(self) -> int | None:
+		"""Dimension of the existing embedding column (atttypmod), None if no table or unknown."""
+		try:
+			engine = create_engine(self._get_sqlalchemy_url())
+			with engine.begin() as conn:
+				row = conn.execute(
+					text(
+						"SELECT a.atttypmod FROM pg_attribute a "
+						"WHERE a.attrelid = to_regclass(:tbl) AND a.attname = 'embedding' "
+						"AND NOT a.attisdropped"
+					),
+					{"tbl": f"public.{self._get_sql_table_name()}"},
+				).fetchone()
+			return int(row[0]) if row and row[0] and int(row[0]) > 0 else None
+		except Exception as exc:
+			frappe.logger().warning(f"PGVector dimension check failed for {self.table_name}: {exc!s}")
+			return None
+
+	def _dimension_rebuild_needed(self) -> bool:
+		"""True when the table's vector width differs from the configured one.
+
+		Throws when the table is shared with rows of other sites or sources: those cannot be
+		re-embedded here, so the table must not be dropped.
+		"""
+		live_dim = self._existing_table_dimension()
+		if live_dim is None or live_dim == self.dimension:
+			return False
+		engine = create_engine(self._get_sqlalchemy_url())
+		try:
+			with engine.begin() as conn:
+				others = conn.execute(
+					text(  # noqa: S608 - table name comes from validated config; values are bound
+						f'SELECT COUNT(*) FROM "{self._get_sql_table_name()}" WHERE '
+						"COALESCE(metadata_->>'site_name' = :site AND metadata_->>'knowledge_source' = :src, false) = false"
+					),
+					{"site": frappe.local.site, "src": self.knowledge_source},
+				).scalar() or 0
+		finally:
+			engine.dispose()
+		if others:
+			frappe.throw(
+				_(
+					"The table {0} stores {1}-dimension vectors and is shared with other sources, "
+					"so it cannot change to {2}. Use a different table name for this source."
+				).format(self.table_name, live_dim, self.dimension)
+			)
+		return True
+
+	def _rebuild_table(self) -> None:
+		"""Drop the (now source-empty) table under a lock and recreate the vector store at the new width."""
+		engine = create_engine(self._get_sqlalchemy_url())
+		table = self._get_sql_table_name()
+		try:
+			with engine.begin() as conn:
+				conn.execute(text(f'LOCK TABLE "{table}" IN ACCESS EXCLUSIVE MODE'))
+				if conn.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar():
+					frappe.throw(
+						_("The table {0} gained rows from another source while changing its dimension.").format(
+							self.table_name
+						)
+					)
+				conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
+		finally:
+			engine.dispose()
+		self.vector_store = self._create_vector_store()
+		from llama_index.core import StorageContext
+
+		self.storage_context = StorageContext.from_defaults(vector_store=self.vector_store)
 
 	def get_stats(self) -> dict[str, Any]:
 		chunk_count, input_count = self._count_by_filters()

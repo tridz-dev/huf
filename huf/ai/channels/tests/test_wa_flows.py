@@ -294,3 +294,22 @@ class TestWaFlowsManage(IntegrationTestCase):
 			with self.assertRaises(frappe.PermissionError):
 				wa_flows.publish_flow_api("gw", "F9", http_post=MagicMock())
 		resolve.assert_not_called()
+
+	def test_signed_token_binds_flow_event_sender_and_expires(self):
+		now = frappe.utils.now_datetime()
+		token = wa_flows.sign_flow_token("F1", "EV-1", "+15551234567", now=now)
+		self.assertTrue(token.startswith("huf:F1:EV-1."))
+		self.assertNotIn("15551234567", token)
+		self.assertEqual(wa_flows.verify_flow_token(token, sender="15551234567")["event"], "EV-1")
+		self.assertIsNone(wa_flows.verify_flow_token(token, sender="15550000000"))
+		self.assertIsNone(wa_flows.verify_flow_token(token.replace("EV-1", "EV-2")))
+		self.assertIsNone(wa_flows.verify_flow_token("huf:F1:EV-1.abc.1.2"))
+		self.assertIsNone(wa_flows.verify_flow_token("", sender="1"))
+		self.assertIsNone(wa_flows.verify_flow_token(token, now=frappe.utils.add_to_date(now, hours=25)))
+
+	def test_masked_signed_token_hides_event_and_sender(self):
+		token = wa_flows.sign_flow_token("F1", "EV-1", "15551234567")
+		masked = wa_flows._mask_token(token)
+		self.assertNotIn("EV-1", masked)
+		self.assertTrue(masked.startswith("huf:F1:***"))
+

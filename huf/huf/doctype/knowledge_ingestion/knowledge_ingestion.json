@@ -40,7 +40,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Source Kind",
-   "options": "Upload\nZip\nDirectory\nS3\nSFTP",
+   "options": "Upload\nZip\nDirectory\nS3\nSFTP\nURL\nText",
    "read_only": 1
   },
   {
@@ -129,6 +129,18 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
    "share": 1,
    "write": 1
   },

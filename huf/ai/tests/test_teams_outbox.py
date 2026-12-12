@@ -4,6 +4,7 @@ import pathlib
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "testing"))
 import _stub_env  # noqa: E402
@@ -205,7 +206,7 @@ class _Http:
 
 	def __call__(self, method, url, *, headers, json=None, data=None, timeout=10):
 		self.calls.append({"method": method, "url": url, "headers": headers, "json": json, "data": data})
-		if "login.microsoftonline.com" in url:
+		if urlparse(url).hostname == "login.microsoftonline.com":
 			return _Resp(200, {"access_token": "TKN-1", "expires_in": 3600})
 		return _Resp(self.post_status, {"id": "act-9"})
 
@@ -513,7 +514,7 @@ class TestModule(SupportCase):
 		post = [c for c in real_sender.http.calls if "/v3/conversations/" in c["url"]][0]
 		assert post["headers"]["Authorization"] == "Bearer TKN-1"
 		assert post["json"] == {"type": "message", "text": "hi"}
-		tok = [c for c in real_sender.http.calls if "login.microsoftonline.com" in c["url"]][0]
+		tok = [c for c in real_sender.http.calls if urlparse(c["url"]).hostname == "login.microsoftonline.com"][0]
 		assert "tenant-guid" in tok["url"] and tok["data"]["client_id"] == "app-1"
 		assert real_sender.gw_docs == [("Gateway", "gw")]
 

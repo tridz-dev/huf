@@ -34,3 +34,4 @@ tsconfig.node.tsbuildinfo
 /e2e-report-deployed/
 /e2e-report-flows/
 /test-evidence/
+harness-dist

@@ -510,7 +510,17 @@ def _resolve_model_provider(model_ref: str, fallback_provider: str, kind: str):
     else:
         provider_link = fallback_provider
         model_name = model_ref
-    provider_doc = frappe.get_doc("AI Provider", provider_link)
+        if not provider_link:
+            raise ValueError(
+                f"{kind} model '{model_ref}' was not found under AI Models, and no AI Provider is set for it. "
+                "Pick an existing AI Model."
+            )
+    try:
+        provider_doc = frappe.get_doc("AI Provider", provider_link)
+    except frappe.DoesNotExistError:
+        raise ValueError(
+            f"{kind} model '{model_ref}' points to the AI Provider '{provider_link}', which does not exist."
+        ) from None
     api_key = provider_doc.get_password("api_key")
     if not api_key:
         raise ValueError(
@@ -622,7 +632,7 @@ def _resolve_tts_config(
         voice = tool_voice or _get_default_voice(provider_name)
         if voice and provider_name == "openai":
             voice = voice.lower()
-        normalized = _normalize_model_name(model_name, provider_link)
+        normalized = _normalize_model_name(model_name, provider_link, brand=provider_doc.get("provider_brand"))
         return {
             "tts_model":     normalized,
             "voice":         voice,
@@ -654,15 +664,15 @@ def _resolve_tts_config(
         provider_name = tts_provider_doc.provider_name.lower()
 
         voice = (
-            getattr(agent_doc, "tts_voice", None)
+            tool_voice
+            or getattr(agent_doc, "tts_voice", None)
             or _get_default_voice(provider_name)
-            or tool_voice
         )
         if voice and provider_name == "openai":
             voice = voice.lower()
 
         normalized = _normalize_model_name(
-            tts_model_doc.model_name, tts_model_doc.provider
+            tts_model_doc.model_name, tts_model_doc.provider, brand=tts_provider_doc.get("provider_brand")
         )
         return {
             "tts_model":     normalized,
@@ -697,7 +707,7 @@ def _resolve_tts_config(
     voice = tool_voice or _get_default_voice(provider_name)
     if voice and provider_name == "openai":
         voice = voice.lower()
-    normalized = _normalize_model_name(tts_model, agent_doc.provider)
+    normalized = _normalize_model_name(tts_model, agent_doc.provider, brand=provider_doc.get("provider_brand"))
     return {
         "tts_model":     normalized,
         "voice":         voice,
@@ -732,6 +742,17 @@ def _resolve_stt_config(
     """
     agent_name = getattr(agent_doc, "name", None) or agent_doc
     return audio_service.resolve_stt_config(agent_name, model=tool_model)
+
+
+def _generated_audio_filename(conversation_index, response_format: str) -> str:
+    """Name for a generated speech file.
+
+    With a conversation the message index keeps names ordered; without one
+    (no conversation_index) a random suffix is used instead of the literal
+    string "None", which also made unrelated calls collide on one name.
+    """
+    suffix = conversation_index if conversation_index is not None else frappe.generate_hash(length=8)
+    return f"generated_audio_{suffix}.{response_format}"
 
 
 @frappe.whitelist()
@@ -830,6 +851,12 @@ async def handle_generate_audio(
                 speech_params["speed"] = speed
             if response_format != "mp3":
                 speech_params["response_format"] = response_format
+            # A custom API Base URL / extra headers on the provider (OpenAI-compatible gateways).
+            from huf.ai.providers.litellm import _apply_provider_headers, _resolve_api_base
+            _tts_base = _resolve_api_base(tts_provider_doc)
+            if _tts_base:
+                speech_params["api_base"] = _tts_base
+            _apply_provider_headers(speech_params, tts_provider_doc)
 
             # LiteLLM speech returns HttpxBinaryResponseContent
             response = await asyncio.to_thread(litellm.speech, **speech_params)
@@ -858,7 +885,7 @@ async def handle_generate_audio(
                 )
 
         # Generate filename
-        filename = f"generated_audio_{conversation_index}.{response_format}"
+        filename = _generated_audio_filename(conversation_index, response_format)
 
         # Create Agent Message first (we'll attach the file to it)
         message_doc = None
@@ -1100,9 +1127,9 @@ async def handle_generate_video(
     Generate a video using the agent's configured provider and video generation model.
 
     STATUS (honest scoping, see the hub-orchestrator unified builder plan (archived in the workspace)
-    section A.4 and Phase 10): as of litellm==1.95.0 (the version pinned/
-    installed for this app) there is NO generic ``litellm.video_generation``
-    (or equivalent) call, unlike ``litellm.image_generation``. Video
+    section A.4 and Phase 10): litellm exposes
+    ``litellm.video_generation`` (verified in 1.83.0, 1.103.2 and 1.112.0) but this
+    handler does not use it yet. Video
     generation support across providers (e.g. Google Veo via Vertex AI,
     Kling, Runway, etc.) is sparse, provider-specific, and typically
     asynchronous/polling-based (submit job -> poll for completion -> fetch
@@ -1175,12 +1202,11 @@ async def handle_generate_video(
             }
 
         # TODO(video-generation): No provider-specific video generation call
-        # is implemented yet. litellm==1.95.0 has no generic
-        # video_generation()-style function (confirmed by inspecting the
-        # installed package). A real implementation needs to pick a specific
-        # provider (e.g. Google Veo via Vertex AI) and implement its actual
-        # submit/poll/fetch job contract here, then persist the result to
-        # Agent Message.generated_video the same way handle_generate_image
+        # is implemented yet. litellm exposes video_generation() (present in
+        # 1.83.0, 1.103.2 and 1.112.0) but it is not wired in here. A real
+        # implementation needs to pick a specific provider (e.g. Google Veo via Vertex AI)
+        # and implement its actual submit/poll/fetch job contract here, then persist the
+        # result to Agent Message.generated_video the same way handle_generate_image
         # persists to generated_image. Raising NotImplementedError rather
         # than returning a fabricated success/failure keeps this honest.
         raise NotImplementedError(

@@ -205,7 +205,7 @@ def _check_outbox(ctx) -> list[dict]:
 		return [_check("outbox", FAIL, _("Outgoing messages"), f"{detail}. Dead: {names}",
 			_("Dead messages ran out of retries. Check the last error on each, fix the cause and resend."))]
 	if counts.get("Failed"):
-		return [_check("outbox", WARN, _("Outgoing messages"), detail, _("Failed messages will be retried automatically."))]
+		return [_check("outbox", WARN, _("Outgoing messages"), detail, _("Failed messages are not retried automatically. Check the last error."))]
 	return [_check("outbox", PASS, _("Outgoing messages"), detail)]
 
 

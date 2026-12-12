@@ -16,6 +16,7 @@ import time
 import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
+from huf.ai.runtime.queues import KIND_KNOWLEDGE, enqueue_job
 
 from .sources.origin import sanitize_source_config
 from .bulk_runner import (
@@ -38,7 +39,8 @@ def submit_files(knowledge_source: str, files):
 	"""Submit a batch of files for bulk ingestion into a Knowledge Source.
 
 	``files`` is a list (or JSON string) of
-	``{"file": <File docname or file_url>, "external_key": str, "checksum": optional sha256 hex}``.
+	``{"file": <File docname or file_url>, "external_key": str, "checksum": optional sha256 hex,
+	"metadata": optional object validated against the source's metadata schema}``.
 	"""
 	if isinstance(files, str):
 		files = json.loads(files)
@@ -70,12 +72,16 @@ def submit_files(knowledge_source: str, files):
 			_("An ingestion ({0}) is already queued or running for this source").format(existing)
 		)
 
+	from huf.ai.knowledge.api.metadata import get_schema
+
+	schema, enforce = get_schema(knowledge_source)
+
 	# Per-entry validation and in-request dedup (last valid occurrence wins).
 	valid_by_key = {}
 	duplicates_in_request = 0
 	rejected = []
 	for index, raw in enumerate(files):
-		entry, error = _validate_entry(raw)
+		entry, error = _validate_entry(raw, schema, enforce)
 		if error:
 			rejected.append({"index": index, "reason": error})
 			continue
@@ -101,6 +107,7 @@ def submit_files(knowledge_source: str, files):
 				"checksum": entry.get("checksum"),
 				"file": file_doc.name,
 				"file_url": file_doc.file_url,
+				"metadata": entry.get("metadata"),
 			}
 		)
 
@@ -164,9 +171,10 @@ def create_ingestion_header(
 
 def enqueue_first_slice(ingestion_name: str, accepted: list) -> None:
 	"""Enqueue slice 0 of the runner (the only way any source reaches it)."""
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_ingestion,
-		queue="long",
+		legacy_queue="long",
 		timeout=1500,
 		enqueue_after_commit=True,
 		deduplicate=True,
@@ -177,7 +185,7 @@ def enqueue_first_slice(ingestion_name: str, accepted: list) -> None:
 	)
 
 
-def _validate_entry(raw) -> tuple[dict, str | None]:
+def _validate_entry(raw, schema=None, enforce=False) -> tuple[dict, str | None]:
 	if not isinstance(raw, dict):
 		return None, _("Each entry must be an object with file and external_key")
 
@@ -193,7 +201,21 @@ def _validate_entry(raw) -> tuple[dict, str | None]:
 		if not CHECKSUM_PATTERN.match(checksum):
 			return None, _("checksum must be a 64-character sha256 hex digest")
 
-	return {"external_key": external_key, "checksum": checksum or None, "file": raw.get("file")}, None
+	metadata = None
+	if raw.get("metadata") not in (None, "", {}):
+		from huf.ai.knowledge.metadata_schema import MetadataSchemaError, validate_metadata
+
+		try:
+			metadata = validate_metadata(raw.get("metadata"), schema, enforce=enforce)
+		except MetadataSchemaError as exc:
+			return None, _("Invalid metadata: {0}").format(exc)
+
+	return {
+		"external_key": external_key,
+		"checksum": checksum or None,
+		"file": raw.get("file"),
+		"metadata": metadata,
+	}, None
 
 
 def _resolve_file(file_ref):
@@ -316,9 +338,10 @@ def retry_ingestion(ingestion: str, only_failed: int = 1):
 	)
 	frappe.db.commit()
 
-	frappe.enqueue(
+	enqueue_job(
+		KIND_KNOWLEDGE,
 		run_ingestion,
-		queue="long",
+		legacy_queue="long",
 		timeout=1500,
 		enqueue_after_commit=True,
 		deduplicate=True,
@@ -386,7 +409,18 @@ def list_ingestions(knowledge_source=None, limit: int = 20):
 	if "source_config" in origin_fields:
 		for r in rows:
 			r["source_config"] = sanitize_source_config(r.get("source_config"))
-	return {"ingestions": rows}
+	return {"ingestions": _with_submitter_names(rows)}
+
+
+def _with_submitter_names(rows):
+	"""Add ``submitted_by_name``: the submitter's full name when the user has one (id otherwise)."""
+	ids = sorted({r.get("submitted_by") for r in rows if r.get("submitted_by")})
+	names = {}
+	if ids:
+		names = dict(frappe.get_all("User", filters={"name": ["in", ids]}, fields=["name", "full_name"], as_list=True))
+	for r in rows:
+		r["submitted_by_name"] = names.get(r.get("submitted_by")) or r.get("submitted_by")
+	return rows
 
 
 def _check_source_perm(knowledge_source: str, ptype: str) -> None:

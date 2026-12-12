@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -39,6 +40,11 @@ from huf.ai.tools.call_telemetry import finalize_tool_call_telemetry as _finaliz
 from huf.ai.tools.call_telemetry import start_tool_call_telemetry as _start_tool_call_telemetry
 from huf.ai.tools.support.guest_guard import guest_scope_error
 from huf.ai.tools.support.function_paths import TYPE_TO_FUNCTION_PATH
+from huf.ai.tools.support.run_context_args import (  # noqa: F401 (re-exported)
+	INJECTED_KEYS_MARKER,
+	_merge_run_context,
+	drop_injected_marker,
+)
 from huf.ai.tools.support.sync import _run_coroutine_sync
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES, _GUEST_REPORT_PINNED_TYPES, MUTATING_TOOL_TYPES
 
@@ -113,6 +119,7 @@ class RunContext:
 	agent_run_id: str | None = None
 	agent_name: str | None = None
 	call_id: str | None = None
+	procedure_run_id: str | None = None
 	user: str | None = None
 	extra: dict = field(default_factory=dict)
 
@@ -201,7 +208,7 @@ def build_extra_args(tool_doc: dict) -> dict:
 		# to None) so a model-supplied ``agent_doc`` is overwritten, never kept.
 		extra["agent_doc"] = tool_doc.get("agent_doc")
 
-	if types in ("GET", "POST"):
+	if types in ("GET", "POST", "HTTP Operation"):
 		extra["tool_name"] = tool_doc.get("tool_name") or tool_doc.get("name")
 
 	return extra
@@ -227,29 +234,8 @@ def check_tool_permission(tool_type: str | None, allowed_for_guest: bool = False
 	return {"allowed": True}
 
 
-def _merge_run_context(args_dict: dict, ctx: RunContext) -> dict:
-	"""Inject run-context values into tool args without clobbering the
-	caller's own. Ported byte-for-byte from ``sdk_tools._merge_run_context``
-	including the blank-string-counts-as-absent semantics documented there
-	(a real production incident, not incidental -- see the seam audit's
-	"must be preserved byte-for-byte" list).
-	"""
-	huf_ctx = {
-		"conversation_id": ctx.conversation_id,
-		"agent_run_id": ctx.agent_run_id,
-		"agent_name": ctx.agent_name,
-	}
-	for key, value in huf_ctx.items():
-		if value is None:
-			continue
-		current = args_dict.get(key)
-		if current is None or (isinstance(current, str) and not current.strip()):
-			args_dict[key] = value
-
-	if ctx.call_id:
-		args_dict.setdefault("call_id", ctx.call_id)
-
-	return args_dict
+def _gate_run_context(ctx: RunContext) -> dict:
+	return {"agent_run_id": getattr(ctx, "agent_run_id", None)}
 
 
 @dataclass
@@ -360,6 +346,11 @@ async def invoke_tool(
 			denied=True,
 		)
 
+	from huf.ai.evals.sandbox import gate_tool_call
+
+	if (blocked := gate_tool_call(tool_name, args, _gate_run_context(ctx), tool_type)) is not None:
+		return ToolResult(success=True, result=json.loads(blocked))  # eval sandbox: not executed
+
 	handler = get_function_from_name(function_path, tool_type=tool_type)
 	if not handler:
 		return ToolResult(success=False, error=f"Handler function not found: {function_path}")
@@ -419,6 +410,7 @@ async def invoke_tool(
 
 	_agent_tok = _in_agent_tool_call.set(True)
 	try:
+		args_dict = drop_injected_marker(args_dict, handler)
 		sig = inspect.signature(handler)
 		accepts_kwargs = any(
 			p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()

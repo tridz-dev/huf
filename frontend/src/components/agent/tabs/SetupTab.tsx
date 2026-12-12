@@ -33,6 +33,7 @@ import { isChatModel } from '@/lib/chatModel';
 import type { AIModel, AIProvider } from '@/types/agent.types';
 import { InstructionsTextarea } from '../InstructionsTextarea';
 import { PromptTemplateSection, type AgentPromptOption } from '../PromptTemplateSection';
+import { AllowedModelsRoutingEditor, type AllowedModelRow } from '@/components/decision/policy/AllowedModelsRoutingEditor';
 import { useFormBinding, type AgentForm } from './fields';
 
 export interface WorkspaceDefaultModel {
@@ -54,6 +55,8 @@ export interface SetupTabProps {
   promptOptions: AgentPromptOption[];
   loadingPrompts?: boolean;
   showAddNewPrompt?: boolean;
+  /** Called with the new template after it is created in the inline dialog. */
+  onPromptCreated?: (option: AgentPromptOption) => void;
   optimizingPrompt?: boolean;
   onOptimizePrompt?: () => void;
   /** Open the page's "Add provider" / "Add model" dialogs. */
@@ -71,7 +74,7 @@ const MODALITY_PRESETS = [
 
 export function SetupTab({
   form, providers, models, workspaceDefaultModel, applyDefaultWhenEmpty = false,
-  promptOptions, loadingPrompts = false, showAddNewPrompt = true,
+  promptOptions, loadingPrompts = false, showAddNewPrompt = true, onPromptCreated,
   optimizingPrompt = false, onOptimizePrompt, onAddProvider, onAddModel, locked = false,
 }: SetupTabProps) {
   const { get, set, error } = useFormBinding(form);
@@ -144,7 +147,7 @@ export function SetupTab({
           </div>
         ) : (
           <Form {...form}>
-            <PromptTemplateSection form={form} promptOptions={promptOptions} loadingPrompts={loadingPrompts} showAddNew={showAddNewPrompt} locked={locked} />
+            <PromptTemplateSection form={form} promptOptions={promptOptions} loadingPrompts={loadingPrompts} showAddNew={showAddNewPrompt} locked={locked} onPromptCreated={onPromptCreated} />
           </Form>
         )}
       </FormSection>
@@ -238,6 +241,18 @@ export function SetupTab({
               )}
             </div>
           )}
+        </FormSection>
+      )}
+
+      {!isVoiceOnly && (
+        <FormSection title="Allowed models" description="Models a Model Routing policy may switch this agent to.">
+          <AllowedModelsRoutingEditor
+            models={(form.watch('allowed_models') ?? []) as AllowedModelRow[]}
+            providers={providers}
+            availableModels={models}
+            onModelsChange={(updated) => form.setValue('allowed_models', updated, { shouldDirty: true })}
+            disabled={locked}
+          />
         </FormSection>
       )}
     </div>

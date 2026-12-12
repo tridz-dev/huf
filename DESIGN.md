@@ -21,6 +21,7 @@
 | Rounded cards with colored icon-in-square + soft shadow | Hairline-bordered panels, 8px radius, no shadow at rest; only overlays and floating bars are raised |
 | Numbered feature cards (01/02/03) as decoration | Numbering only where it is *true* — row numbers, steps in a real sequence, IDs |
 | Status as loud uppercase badges | Status as a dot + plain label (§7) or a sentence-case `pill-*` |
+| Coloured left-border accent on a card or block to signal status | Status is a pill plus one reason line. A full hairline border with an icon is fine for an error block; no `border-l-*` combined with a status colour (enforced by `scripts/check_ui_drift.py`, rule `left_accent`). Allowed: the sonner toast edge, and the signal lamp on active nav / selected rows / quote guides |
 | Jargon labels ("Data", "Int", "temperature") | Plain words ("Text", "Number", "Creativity: Balanced"); jargon lives in Advanced / Developer options |
 
 **Rule of thumb:** the signal color (`--signal`, purple) means *"look here"* — the active cell, the selected item, the live/running dot, the primary focus ring, one emphasized link. It is never decoration and never a second brand color.

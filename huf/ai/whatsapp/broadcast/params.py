@@ -153,3 +153,18 @@ def merge_buttons(default: Any, mine: Any) -> Any:
 		if isinstance(b, dict):
 			by_index[int(b.get("index", i))] = b
 	return [by_index[k] for k in sorted(by_index)]
+
+
+def lto_error(config: Any) -> str | None:
+	"""Problem with a broadcast's limited-time-offer expiry config, or ``None``. A relative duration is checked as of now
+	and recomputed per recipient at send time; an absolute datetime must still be in the future."""
+	from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer
+
+	if config in (None, "", {}, []):
+		return None
+	if not isinstance(config, dict):
+		return "limited_time_offer must be an object: {\"expires_in_minutes\": N} or {\"expires_at\": \"<ISO datetime>\"}."
+	if "expiration_time_ms" in config:
+		return "limited_time_offer must use expires_in_minutes or expires_at (an absolute millisecond value would go stale)."
+	_, errors = limited_offer.resolve_expiry(config)
+	return errors[0]["message"] if errors else None

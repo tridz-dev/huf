@@ -1,13 +1,19 @@
 import { FieldHint } from '../FieldHint';
 import { Input } from '../../ui/input';
-import { LOOP_HELP } from '@/lib/flow/flowHelp';
+import { LOOP_HELP, LOOP_MODE_HELP } from '@/lib/flow/flowHelp';
 import { Label } from '../../ui/label';
 import { MoreOptions } from '../frame/MoreOptions';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 import { type ActionFormProps, BranchRows, Section, str } from './formKit';
 import { ValueField } from './fields';
+import { PARALLEL_MAX_CONCURRENCY } from '@/lib/flow-steps/parallelConfig';
+import { useParallelEnabled } from '@/hooks/flow/useParallelEnabled';
 
 export function LoopForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps) {
+  const parallelOn = useParallelEnabled();
+  const mode = cfg.mode === 'parallel' ? 'parallel' : 'sequential';
+  // Offered while the server switch is on; a loop that is already parallel keeps showing the choice.
+  const showMode = parallelOn || mode === 'parallel';
   return (
     <Section title={title} hint={LOOP_HELP}>
       <ValueField
@@ -37,6 +43,46 @@ export function LoopForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps)
         value={cfg.collect}
         onChange={(v) => patch({ collect: v === '' ? undefined : v })}
       />
+      {showMode && (
+        <div data-testid="flow-loop-mode-group">
+          <Label size="sm" id="loop-mode-label">How the items run</Label>
+          <div role="radiogroup" aria-labelledby="loop-mode-label" className="mt-1 flex gap-2">
+            {([['sequential', 'One after the other'], ['parallel', 'At the same time']] as const).map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={mode === value}
+                data-testid={`flow-loop-mode-${value}`}
+                disabled={value === 'parallel' && !parallelOn && mode !== 'parallel'}
+                onClick={() => patch(value === 'parallel' ? { mode: 'parallel' } : { mode: undefined, max_concurrency: undefined })}
+                className={`rounded-md border px-3 py-1.5 text-sm ${mode === value ? 'border-primary bg-primary/10 font-medium' : 'border-input'}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <FieldHint testId="flow-hint-loop-mode">{LOOP_MODE_HELP}</FieldHint>
+          <Err field="mode" />
+        </div>
+      )}
+      {mode === 'parallel' && (
+        <div>
+          <Label htmlFor="loop-concurrency" size="sm">Items at once</Label>
+          <Input
+            id="loop-concurrency"
+            data-testid={f('max_concurrency')}
+            type="number"
+            min={1}
+            max={PARALLEL_MAX_CONCURRENCY}
+            value={typeof cfg.max_concurrency === 'number' ? cfg.max_concurrency : ''}
+            placeholder="4"
+            onChange={(e) => patch({ max_concurrency: e.target.value === '' ? undefined : parseInt(e.target.value, 10) })}
+          />
+          <FieldHint testId="flow-hint-loop-concurrency">{`The most items worked on together, up to ${PARALLEL_MAX_CONCURRENCY}. Leave empty for 4.`}</FieldHint>
+          <Err field="max_concurrency" />
+        </div>
+      )}
       <MoreOptions defaultOpen={typeof cfg.max_iterations !== 'number' || !str(cfg.on_item_error)} testId="flow-more-options-loop">
         <div>
           <Label htmlFor="loop-max" size="sm">Most items to go through</Label>

@@ -109,6 +109,7 @@ FIELD_SPECS: dict[str, dict[str, Any]] = {
 		"missing": "That user doesn't exist.",
 	},
 	"error_reply_text": {"type": "text", "group": "replies", "max_len": 500},
+	"suppress_error_reply": {"type": "check", "group": "replies"},
 }
 
 EDITABLE_FIELDS = tuple(FIELD_SPECS)

@@ -24,6 +24,27 @@
   "provider_app",
   "author",
   "version",
+  "origin_section",
+  "source_mcp_server",
+  "source_digest",
+  "local_baseline",
+  "column_break_origin",
+  "discovery_mode",
+  "last_refreshed",
+  "publish_over_mcp",
+  "spec_section",
+  "license",
+  "compatibility",
+  "allowed_tools",
+  "column_break_spec",
+  "skill_metadata",
+  "publishing_section",
+  "published_clients",
+  "confirm_publish_converted",
+  "converted_from_mcp",
+  "converted_instructions_digest",
+  "files_incomplete",
+  "disabled_by_folder_scan",
   "instructions_section",
   "instructions",
   "tools_section",
@@ -33,7 +54,9 @@
   "prompts_section",
   "skill_prompts",
   "mcp_servers_section",
-  "skill_mcp_servers"
+  "skill_mcp_servers",
+  "files_section",
+  "skill_files"
  ],
  "fields": [
   {
@@ -85,7 +108,7 @@
    "fieldname": "source_type",
    "fieldtype": "Select",
    "label": "Source Type",
-   "options": "Local\nGit\nCommon Destination\nApp Provided",
+   "options": "Local\nGit\nCommon Destination\nApp Provided\nMCP",
    "reqd": 1
   },
   {
@@ -151,8 +174,9 @@
   {
    "description": "Guidelines injected into the agent system prompt when this skill is loaded.",
    "fieldname": "instructions",
-   "fieldtype": "Long Text",
-   "label": "Instructions"
+   "fieldtype": "Code",
+   "label": "Instructions",
+   "options": "Markdown"
   },
   {
    "fieldname": "tools_section",
@@ -197,11 +221,174 @@
    "fieldtype": "Table",
    "label": "MCP Servers",
    "options": "Skill MCP Server"
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "eval:doc.source_type=='MCP' || doc.publish_over_mcp",
+   "fieldname": "origin_section",
+   "fieldtype": "Section Break",
+   "label": "MCP Origin"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "description": "MCP server this skill was imported from. Required when Source Type is MCP.",
+   "fieldname": "source_mcp_server",
+   "fieldtype": "Link",
+   "label": "Source MCP Server",
+   "mandatory_depends_on": "eval:doc.source_type=='MCP'",
+   "options": "MCP Server",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "description": "Digest over the stored file set, for change detection only.",
+   "fieldname": "source_digest",
+   "fieldtype": "Data",
+   "label": "Source Digest",
+   "read_only": 1
+  },
+  {
+   "description": "Digest of the imported content as stored, used to detect local edits before a refresh.",
+   "fieldname": "local_baseline",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Local Baseline",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_origin",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "description": "How the skill was discovered on the MCP server.",
+   "fieldname": "discovery_mode",
+   "fieldtype": "Data",
+   "label": "Discovery Mode",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.source_type=='MCP'",
+   "fieldname": "last_refreshed",
+   "fieldtype": "Datetime",
+   "label": "Last Refreshed",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Offer this skill to MCP clients as a skill:// resource.",
+   "fieldname": "publish_over_mcp",
+   "fieldtype": "Check",
+   "label": "Publish over MCP",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "spec_section",
+   "fieldtype": "Section Break",
+   "label": "Agent Skills Metadata",
+   "collapsible": 1,
+   "description": "Optional SKILL.md frontmatter fields (agentskills.io). Rendered into the published SKILL.md."
+  },
+  {
+   "fieldname": "license",
+   "fieldtype": "Code",
+   "label": "License",
+   "description": "A license name or a reference to a bundled license file."
+  },
+  {
+   "fieldname": "compatibility",
+   "fieldtype": "Code",
+   "label": "Compatibility",
+   "description": "Environment requirements, at most 500 characters."
+  },
+  {
+   "fieldname": "allowed_tools",
+   "fieldtype": "Code",
+   "label": "Allowed Tools",
+   "description": "Stored for round-trip only. Never honoured for skills that came from an MCP server."
+  },
+  {
+   "fieldname": "column_break_spec",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "skill_metadata",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Metadata",
+   "description": "JSON object mapping strings to strings. Keys starting with io.modelcontextprotocol/ and the keys title, category, version and author are reserved."
+  },
+  {
+   "fieldname": "publishing_section",
+   "fieldtype": "Section Break",
+   "label": "MCP Publishing Access",
+   "depends_on": "eval:doc.publish_over_mcp"
+  },
+  {
+   "fieldname": "published_clients",
+   "fieldtype": "Table",
+   "options": "MCP Capability Client",
+   "label": "Allowed Clients",
+   "depends_on": "eval:doc.publish_over_mcp",
+   "description": "MCP clients that may see this skill. Empty means no client can."
+  },
+  {
+   "fieldname": "confirm_publish_converted",
+   "fieldtype": "Check",
+   "label": "Confirm Publishing Converted Skill",
+   "depends_on": "eval:doc.converted_from_mcp",
+   "no_copy": 1,
+   "description": "Skills converted from an MCP import carry remote text. A System Manager must confirm before publishing and the instructions must differ from the imported text."
+  },
+  {
+   "fieldname": "converted_from_mcp",
+   "fieldtype": "Check",
+   "label": "Converted From MCP",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "converted_instructions_digest",
+   "fieldtype": "Data",
+   "label": "Converted Instructions Digest",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "files_incomplete",
+   "fieldtype": "Check",
+   "label": "Files Incomplete",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Set when a file in the app folder could not be stored (binary, too large or path too long). Such a skill cannot be published."
+  },
+  {
+   "fieldname": "disabled_by_folder_scan",
+   "fieldtype": "Check",
+   "label": "Disabled By Folder Scan",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Set when the app folder scan disabled this skill because its folder is gone; the scan re-enables it when the folder returns."
+  },
+  {
+   "fieldname": "files_section",
+   "fieldtype": "Section Break",
+   "label": "Supporting Files"
+  },
+  {
+   "description": "Text files that accompany SKILL.md (references, templates). SKILL.md itself is stored in Instructions.",
+   "fieldname": "skill_files",
+   "fieldtype": "Table",
+   "label": "Supporting Files",
+   "options": "Skill File",
+   "print_hide": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-12 09:17:14.000000",
+ "modified": "2026-12-11 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Skill",

@@ -1,0 +1,15 @@
+huf.ai.automation.tests.test_webhook_settings
+huf.ai.channels.tests.test_channel_conversation
+huf.ai.gateway_adapters.tests.test_gateway_connect_agent
+huf.ai.gateway_adapters.tests.test_whatsapp_webhook_security
+huf.ai.knowledge.tests.test_delete_safety
+huf.ai.knowledge.tests.test_mutation_gaps_l6_postcheck
+huf.ai.tests.test_cache_marker_placement
+huf.ai.tests.test_code_execution_agent_tool
+huf.huf.doctype.agent_context_artifact.test_agent_context_artifact_record_auth
+huf.huf.doctype.agent_message.test_agent_message_record_auth
+huf.huf.doctype.agent_run.test_agent_run_record_auth
+huf.huf.doctype.agent_run_feedback.test_agent_run_feedback
+huf.huf.doctype.agent_tool_call.test_agent_tool_call_record_auth
+huf.huf.doctype.conversation_assignment.test_conversation_assignment
+huf.huf.doctype.meeting_chat_message.test_meeting_chat_message

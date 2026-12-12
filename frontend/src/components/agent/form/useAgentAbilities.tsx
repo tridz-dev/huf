@@ -2,24 +2,30 @@
  * Abilities state for the agent form: tools, MCP servers, knowledge and skills are local
  * until the page saves them with their sections. Also owns the modals those lists open.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { SelectToolsModal, SelectMCPServersModal } from '@/components/tools';
 import { ToolFormModal } from '@/components/tools/ToolFormModal';
 import type { ToolFormData } from '@/types/toolTemplate.types';
 import { AgentKnowledgeModal } from '../AgentKnowledgeModal';
+import { CreateSourceDialog } from '@/components/knowledge/create/CreateSourceDialog';
 import { getToolFunction, updateToolFunction } from '@/services/toolApi';
 import { syncMCPTools, type MCPServerDoc, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentKnowledgeRow, AgentToolFunctionRef, ToolType } from '@/types/agent.types';
+import { decisionRows } from './decisionRows';
 import type { AgentSkillRow } from '@/types/skill.types';
+import type { AgentDecisionBindingRow } from '@/components/decision/DecisionBindingControl';
 import { knowledgeRows, mcpRows, sig, skillRows, toolRows } from './agentFormModel';
+import { attachMessage } from './attachFeedback';
+import type { SaveOutcome } from './useAgentSections';
 
 export interface AbilitiesSnapshot {
   tools: AgentToolFunctionRef[];
   mcp: MCPServerRef[];
   knowledge: AgentKnowledgeRow[];
   skills: AgentSkillRow[];
+  decisions: AgentDecisionBindingRow[];
 }
 
 const toolsSig = (tools: AgentToolFunctionRef[], mcp: MCPServerRef[]) =>
@@ -31,28 +37,34 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const [mcp, setMcp] = useState<MCPServerRef[]>([]);
   const [knowledge, setKnowledge] = useState<AgentKnowledgeRow[]>([]);
   const [skills, setSkills] = useState<AgentSkillRow[]>([]);
-  const [saved, setSaved] = useState<AbilitiesSnapshot>({ tools: [], mcp: [], knowledge: [], skills: [] });
+  const [decisionBindings, setDecisionBindings] = useState<AgentDecisionBindingRow[]>([]);
+  const [saved, setSaved] = useState<AbilitiesSnapshot>({ tools: [], mcp: [], knowledge: [], skills: [], decisions: [] });
   const [mcpLoading, setMcpLoading] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [showMcp, setShowMcp] = useState(false);
   const [showKnowledge, setShowKnowledge] = useState(false);
+  const [showCreateKnowledge, setShowCreateKnowledge] = useState(false);
   const [knowledgeIndex, setKnowledgeIndex] = useState<number | null>(null);
   const [editingToolId, setEditingToolId] = useState<string | null>(null);
   const [toolForm, setToolForm] = useState<Partial<ToolFormData> | null>(null);
   const [showToolForm, setShowToolForm] = useState(false);
   const [loadingTool, setLoadingTool] = useState(false);
+  /** Set by the page once the sections hook exists: saves right now and reports what was stored. */
+  const persistRef = useRef<(() => Promise<SaveOutcome>) | null>(null);
 
   const dirty = useMemo(() => ({
     tools: toolsSig(tools, mcp) !== toolsSig(saved.tools, saved.mcp),
     knowledge: sig(knowledgeRows(knowledge)) !== sig(knowledgeRows(saved.knowledge)),
     skills: sig(skillRows(skills)) !== sig(skillRows(saved.skills)),
-  }), [tools, mcp, knowledge, skills, saved]);
+    decisions: sig(decisionRows(decisionBindings)) !== sig(decisionRows(saved.decisions)),
+  }), [tools, mcp, knowledge, skills, decisionBindings, saved]);
 
   const hydrate = (s: Partial<AbilitiesSnapshot>) => {
     if (s.tools) setTools(s.tools);
     if (s.mcp) setMcp(s.mcp);
     if (s.knowledge) setKnowledge(s.knowledge);
     if (s.skills) setSkills(s.skills);
+    if (s.decisions) setDecisionBindings(s.decisions);
     setSaved((cur) => ({ ...cur, ...s }));
   };
   const markSaved = (s: Partial<AbilitiesSnapshot>) => setSaved((cur) => ({ ...cur, ...s }));
@@ -72,6 +84,13 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
   const requireAgent = (what: string, path: string) => {
     if (!agentId) { toast.error(`Please save the agent first before creating ${what}`); return; }
     navigate(`${path}?agent=${encodeURIComponent(agentId)}`);
+  };
+
+  /** Opens the create-source wizard over the editor (no page change) once the agent exists. */
+  const createKnowledgeInline = () => {
+    if (!agentId) { toast.error('Please save the agent first before creating knowledge'); return; }
+    setShowKnowledge(false);
+    setShowCreateKnowledge(true);
   };
 
   const editTool = async (toolId: string) => {
@@ -120,6 +139,9 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         setMcp((cur) => cur.map((s) => (s.name === serverId ? { ...s, tool_count: result.tool_count ?? s.tool_count, last_sync: new Date().toISOString() } : s)));
         const n = result.tool_count ?? 0;
         toast.success(`Synced ${n} tool${n !== 1 ? 's' : ''} from MCP server`);
+        if (result.requires_approval?.length) {
+          toast.info(`${result.requires_approval.length} synced tool${result.requires_approval.length === 1 ? '' : 's'} need approval before this agent can run them. Review them on the MCP server page.`);
+        }
       } else {
         toast.error(result.error || 'Failed to sync MCP server tools');
       }
@@ -139,17 +161,51 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     setMcp((cur) => [...cur, ...rows]);
   };
 
-  const saveKnowledge = (row: AgentKnowledgeRow) =>
-    setKnowledge((cur) => (knowledgeIndex !== null ? cur.map((k, i) => (i === knowledgeIndex ? row : k)) : [...cur, row]));
+  /** Autosave a knowledge change immediately and tell the user exactly what was stored. */
+  const commitKnowledge = async (source: string, verb: string) => {
+    await new Promise((r) => window.setTimeout(r, 0)); // let the state update render so the save sees it
+    const persist = persistRef.current;
+    const out: SaveOutcome = persist ? await persist() : { saved: [], local: true };
+    const m = attachMessage(source, verb, out);
+    const opts = {
+      description: m.description,
+      ...(m.retry ? { action: { label: 'Retry', onClick: () => void commitKnowledge(source, verb) } } : {}),
+    };
+    if (m.kind === 'success') toast.success(m.title, opts);
+    else if (m.kind === 'error') toast.error(m.title, opts);
+    else toast(m.title, opts);
+  };
+
+  const saveKnowledge = (row: AgentKnowledgeRow) => {
+    const editing = knowledgeIndex !== null;
+    setKnowledge((cur) => (editing ? cur.map((k, i) => (i === knowledgeIndex ? row : k)) : [...cur, row]));
+    void commitKnowledge(row.knowledge_source, editing ? 'updated' : 'added to this agent');
+  };
+  const removeKnowledge = (i: number) => {
+    const name = knowledge[i]?.knowledge_source ?? 'Source';
+    setKnowledge((cur) => cur.filter((_, j) => j !== i));
+    void commitKnowledge(name, 'removed from this agent');
+  };
+  const toggleKnowledge = (i: number, on: boolean) => {
+    const name = knowledge[i]?.knowledge_source ?? 'Source';
+    setKnowledge((cur) => cur.map((k, j) => (j === i ? { ...k, enabled: on ? 1 : 0 } : k)));
+    void commitKnowledge(name, on ? 'turned on' : 'turned off (still linked)');
+  };
+  const changeKnowledgeMode = (i: number, mode: AgentKnowledgeRow['mode']) => {
+    const name = knowledge[i]?.knowledge_source ?? 'Source';
+    setKnowledge((cur) => cur.map((k, j) => (j === i ? { ...k, mode } : k)));
+    void commitKnowledge(name, mode === 'Mandatory' ? 'set to always include' : 'set to search when relevant');
+  };
 
   /** Props for AbilitiesTab (minus statuses and skill options, which the page owns). */
   const tabProps = {
     knowledgeSources: knowledge,
     onAddKnowledge: () => { setKnowledgeIndex(null); setShowKnowledge(true); },
     onEditKnowledge: (i: number) => { setKnowledgeIndex(i); setShowKnowledge(true); },
-    onRemoveKnowledge: (i: number) => setKnowledge((cur) => cur.filter((_, j) => j !== i)),
-    onCreateKnowledge: () => requireAgent('knowledge', '/knowledge/new'),
-    onKnowledgeModeChange: (i: number, mode: AgentKnowledgeRow['mode']) => setKnowledge((cur) => cur.map((k, j) => (j === i ? { ...k, mode } : k))),
+    onRemoveKnowledge: removeKnowledge,
+    onToggleKnowledge: toggleKnowledge,
+    onCreateKnowledge: createKnowledgeInline,
+    onKnowledgeModeChange: changeKnowledgeMode,
     selectedTools: tools,
     onAddTools: () => setShowTools(true),
     onRemoveTool: (id: string) => setTools((cur) => cur.filter((t) => t.name !== id)),
@@ -162,6 +218,8 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
     mcpLoading,
     skills,
     onSkillsChange: setSkills,
+    decisionBindings,
+    onDecisionBindingsChange: setDecisionBindings,
   };
 
   const modals: ReactNode = (
@@ -175,14 +233,15 @@ export function useAgentAbilities(opts: { agentId?: string; navigate: (to: strin
         })) as MCPServerDoc[]}
         onAddServers={addMcpServers}
         onCreateNew={() => requireAgent('MCP servers', '/mcp/new')} />
-      <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge}
+      <AgentKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} onSave={saveKnowledge} agentName={agentId} attached={knowledge.map((k) => k.knowledge_source)}
         initialData={knowledgeIndex !== null ? knowledge[knowledgeIndex] : null}
-        onCreateNew={() => requireAgent('knowledge', '/knowledge/new')} />
+        onCreateNew={createKnowledgeInline} />
+      <CreateSourceDialog open={showCreateKnowledge} onOpenChange={setShowCreateKnowledge} agent={agentId} />
       <ToolFormModal open={showToolForm} onOpenChange={(o) => { setShowToolForm(o); if (!o) { setEditingToolId(null); setToolForm(null); } }}
         mode="edit" initialData={toolForm} onSubmit={submitToolForm} loading={loadingTool}
         toolName={editingToolId || undefined} currentAgentName={agentId} />
     </>
   );
 
-  return { tools, mcp, knowledge, skills, dirty, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
+  return { tools, mcp, knowledge, skills, decisionBindings, dirty, persistRef, hydrate, markSaved, addLinkedKnowledge, addLinkedMcp, tabProps, modals };
 }

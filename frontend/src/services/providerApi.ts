@@ -65,6 +65,7 @@ export interface GetModelsParams {
   start?: number;
   search?: string;
   provider?: string;
+  modality?: string;
 }
 
 /**
@@ -175,6 +176,9 @@ export interface AIProviderDoc {
   provider_brand?: string;
   is_local_llm?: number;
   api_base_url?: string;
+  provider_mode?: 'API' | 'Local Endpoint' | 'Subscription CLI';
+  billing_mode?: 'API' | 'Subscription' | 'Local' | 'Unknown';
+  subscription_runtime?: string;
 }
 
 /**
@@ -301,6 +305,7 @@ export async function getModels(
       start = (page - 1) * limit,
       search,
       provider,
+      modality,
     } = params;
 
     // Build filters
@@ -312,6 +317,17 @@ export async function getModels(
 
     if (provider) {
       filters.push(['provider', '=', provider]);
+    }
+
+    if (modality && modality.trim()) {
+      const wanted = modality.trim();
+      if (wanted === 'Text') {
+        // Chat pickers: legacy rows with no modality are text models, so only
+        // exclude Decision-only rows instead of requiring an explicit 'Text'.
+        filters.push(['modalities', 'not in', ['Decision']]);
+      } else {
+        filters.push(['modalities', 'like', `%${wanted}%`]);
+      }
     }
 
     // Fetch data

@@ -80,6 +80,7 @@ class TestRedisBackend(unittest.TestCase):
 		self.mock_redis_module = MagicMock()
 		self.mock_redis_client = MagicMock()
 		self.mock_redis_module.Redis.return_value = self.mock_redis_client
+		self.mock_redis_client.ft.return_value.search.return_value = MagicMock(total=10**6)
 		self.mock_index = MagicMock()
 		self.mock_index_cls = MagicMock(return_value=self.mock_index)
 
@@ -213,6 +214,21 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertIsInstance(records[0]["vector"], bytes)
 		self.assertEqual(len(records[0]["vector"]), 1536 * 4)
 
+	def test_add_chunks_duplicate_id_in_batch_last_wins(self):
+		"""A repeated chunk_id inside one batch is stored once (last wins); the count is what was sent."""
+		self._initialize()
+		chunks = [
+			{"chunk_id": "dup", "input_id": "i", "input_type": "document", "chunk_index": 0, "text": "old"},
+			{"chunk_id": "dup", "input_id": "i", "input_type": "document", "chunk_index": 0, "text": "new"},
+		]
+
+		count = self.backend.add_chunks(chunks)
+
+		self.assertEqual(count, 2)
+		records = self.mock_index.load.call_args[0][0]
+		self.assertEqual([r["id"] for r in records], ["dup"])
+		self.assertEqual(records[0]["text"], "new")
+
 	def test_add_empty_chunks(self):
 		"""Adding an empty chunk list is a no-op."""
 		self._initialize()
@@ -293,7 +309,8 @@ class TestRedisBackend(unittest.TestCase):
 		deleted_count = self.backend.delete_chunks("input_to_delete")
 
 		self.assertEqual(deleted_count, 2)
-		mock_ft.search.assert_called_once()
+		# Page 0 is re-read until it yields no new ids; the mock returns the same page again.
+		self.assertEqual(mock_ft.search.call_count, 2)
 		self.assertEqual(self.mock_redis_client.delete.call_count, 2)
 		self.mock_redis_client.delete.assert_any_call("doc:1")
 		self.mock_redis_client.delete.assert_any_call("doc:2")
@@ -316,14 +333,13 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertEqual(rb._escape_tag("KI-0001/abc"), "KI\\-0001\\/abc")
 
 	def test_clear(self):
-		"""Clear drops the index (with documents) and recreates it."""
+		"""Clear removes only this site's documents; the shared index stays."""
 		self._initialize()
+		self.mock_redis_client.ft.return_value.search.return_value = MagicMock(docs=[])
 
 		self.backend.clear()
 
-		self.mock_index.delete.assert_called_once_with(drop=True)
-		# Index is recreated so it exists for subsequent operations.
-		self.assertEqual(self.mock_index_cls.call_count, 2)
+		self.mock_index.delete.assert_not_called()
 
 	def test_get_stats(self):
 		"""Stats report backend metadata and num_docs from ft().info()."""
@@ -439,6 +455,110 @@ class TestRedisBackendRegistry(unittest.TestCase):
 		from huf.ai.knowledge.backends import _BUILTIN_BACKENDS
 
 		self.assertNotIn("redis", _BUILTIN_BACKENDS)
+
+
+class TestRedisDimensionAndDrops(TestRedisBackend):
+	"""C6: dimension change recreates the index; dropped chunks raise."""
+
+	def _search_total(self, total):
+		self.backend.redis_client.ft.return_value.search.return_value = MagicMock(total=total)
+
+	def test_add_chunks_raises_when_redis_drops_documents(self):
+		self._initialize()
+		self._search_total(0)
+		chunk = {"text": "t", "input_id": "i", "input_type": "Text", "chunk_index": 0}
+		with self.assertRaises(frappe.ValidationError):
+			self.backend.add_chunks([chunk])
+
+	def test_add_chunks_ignores_concurrent_loads(self):
+		"""Other inputs changing the index size must not look like dropped chunks."""
+		self._initialize()
+		self._search_total(2)  # exactly len(chunks)
+		chunks = [
+			{"text": "a", "input_id": "i", "input_type": "Text", "chunk_index": 0},
+			{"text": "b", "input_id": "i", "input_type": "Text", "chunk_index": 1},
+		]
+		self.assertEqual(self.backend.add_chunks(chunks), 2)
+
+	def test_check_indexed_queries_by_chunk_id(self):
+		self._initialize()
+		self._search_total(1)
+		self.backend._check_indexed(["abc-123"])
+		query = self.backend.redis_client.ft.return_value.search.call_args[0][0]
+		self.assertIn("@chunk_id:{abc\\-123}", query.query_string())
+
+	def test_clear_recreates_index_when_dimension_changed(self):
+		self._initialize({"vector_dimension": 3072})
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 0,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		with patch.object(rb, "redis_delete_scoped"), patch.object(
+			self.backend, "_create_index", return_value="new"
+		) as create:
+			self.backend.clear()
+		create.assert_called_once()
+		self.assertEqual(self.backend.index, "new")
+
+	def test_clear_never_drops_other_sites_documents(self):
+		"""drop=True would delete every hash under the shared prefix, including other sites'."""
+		self._initialize({"vector_dimension": 3072})
+		old_index = self.backend.index
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 7,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		# 3 of the 7 documents are this source's own; the other 4 belong to other sites/sources.
+		# (_initialize defaults the own-document count to 10**6, which would hide the foreign ones.)
+		self.backend.redis_client.ft.return_value.search.return_value = MagicMock(total=3)
+		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index") as create:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.clear()
+		old_index.delete.assert_not_called()
+		create.assert_not_called()
+
+	def test_clear_drops_only_the_index_when_empty(self):
+		self._initialize({"vector_dimension": 3072})
+		old_index = self.backend.index
+		self.backend.redis_client.ft.return_value.info.return_value = {
+			"num_docs": 0,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		self.backend.redis_client.ft.return_value.search.return_value = MagicMock(total=0)
+		with patch.object(rb, "redis_delete_scoped"), patch.object(self.backend, "_create_index", return_value="n"):
+			self.backend.clear()
+		old_index.delete.assert_called_once_with(drop=False)
+
+	def _shared_index(self, total, own):
+		self._initialize({"vector_dimension": 3072})
+		client = self.backend.redis_client
+		client.ft.return_value.info.return_value = {
+			"num_docs": total,
+			"attributes": [["identifier", "vector", "type", "VECTOR", "dim", 768]],
+		}
+		client.ft.return_value.search.return_value = MagicMock(total=own)
+
+	def test_clear_refuses_dimension_change_before_deleting_anything(self):
+		"""Own documents (3 of 10) must survive a refused shared-index dimension change."""
+		self._shared_index(total=10, own=3)
+		with patch.object(rb, "redis_delete_scoped") as delete, patch.object(
+			self.backend, "_create_index"
+		) as create:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.clear()
+		delete.assert_not_called()
+		create.assert_not_called()
+
+	def test_clear_dimension_change_with_only_own_documents_deletes_then_recreates(self):
+		self._shared_index(total=3, own=3)
+		order = []
+		old_index = self.backend.index
+		old_index.delete.side_effect = lambda **kw: order.append("drop")
+		with patch.object(rb, "redis_delete_scoped", side_effect=lambda *a, **k: order.append("delete")), \
+			patch.object(self.backend, "_create_index", return_value="new"):
+			self.backend.clear()
+		self.assertEqual(order, ["delete", "drop"])
+		self.assertEqual(self.backend.index, "new")
 
 
 if __name__ == "__main__":

@@ -24,8 +24,10 @@ _STEP_TYPE_TITLES = {
 	"agent.run": "Run agent",
 	"tool.call": "Call tool",
 	"router.llm": "LLM Router",
+	"llm.extract": "Extract data",
 	"condition": "Condition (If/Else)",
 	"foreach": "Loop",
+	"parallel": "Run in parallel",
 	"human.approval": "Human in Loop",
 	"end": "End",
 	"transform": "Transform data",
@@ -70,13 +72,19 @@ def _clean_outcome(raw) -> dict | None:
 
 
 def step_meta_from(defn) -> dict:
-	"""``{node_id: {type, body?, outcome?, tries?, flow_id?}}`` for every step of a definition."""
+	"""``{node_id: {type, body?, branches?, parallel?, outcome?, tries?, flow_id?}}`` for every step of a definition."""
 	meta: dict = {}
 	for n in _nodes_of(defn):
 		cfg = n.get("config") if isinstance(n.get("config"), dict) else {}
 		entry: dict = {"type": n.get("type") or ""}
 		if n.get("type") == "foreach":
 			entry["body"] = [b for b in (cfg.get("body") or []) if isinstance(b, str)]
+			if cfg.get("mode") == "parallel":
+				entry["parallel"] = True  # items run at once; the run story reads it as "in parallel"
+		if n.get("type") == "parallel":
+			# one list of step ids per branch, in branch order (the run story groups their steps under the node)
+			entry["branches"] = [[m for m in b if isinstance(m, str)] for b in (cfg.get("branches") or []) if isinstance(b, list)]
+			entry["parallel"] = True
 		if n.get("type") == "output":
 			outcome = _clean_outcome(cfg.get("outcome"))
 			if outcome:

@@ -22,10 +22,14 @@ export function NewMeetingDialog({ open, onOpenChange, onStart, starting }: NewM
   const [description, setDescription] = useState('');
   const [participants, setParticipants] = useState('');
 
-  const reset = () => {
-    setTitle('');
-    setDescription('');
-    setParticipants('');
+  const handleOpenChange = (next: boolean) => {
+    if (starting) return;
+    if (!next) {
+      setTitle('');
+      setDescription('');
+      setParticipants('');
+    }
+    onOpenChange(next);
   };
 
   const handleStart = () => {
@@ -39,10 +43,7 @@ export function NewMeetingDialog({ open, onOpenChange, onStart, starting }: NewM
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) reset();
-        onOpenChange(next);
-      }}
+      onOpenChange={handleOpenChange}
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
@@ -81,7 +82,7 @@ export function NewMeetingDialog({ open, onOpenChange, onStart, starting }: NewM
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={starting}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={starting}>
               Cancel
             </Button>
             <Button type="button" variant="display" onClick={handleStart} disabled={starting}>

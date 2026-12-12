@@ -16,10 +16,14 @@ function statusVariant(status: string): 'pill-success' | 'pill-info' | 'pill-war
   return 'pill-info';
 }
 
+/** The history call adds the submitter's full name when the user has one. */
+type ActivityRow = IngestionHeader & { submitted_by_name?: string | null };
+
 /** Recent imports for a source, newest first. */
 export function KnowledgeActivityTab({ knowledgeSource, refreshKey }: { knowledgeSource: string; refreshKey?: number }) {
-  const [rows, setRows] = useState<IngestionHeader[] | null>(null);
+  const [rows, setRows] = useState<ActivityRow[] | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [details, setDetails] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,9 +34,16 @@ export function KnowledgeActivityTab({ knowledgeSource, refreshKey }: { knowledg
     return () => {
       alive = false;
     };
-  }, [knowledgeSource, refreshKey]);
+  }, [knowledgeSource, refreshKey, attempt]);
 
-  if (error) return <p className="py-8 text-center text-sm text-destructive">We could not load recent activity. Try again.</p>;
+  if (error) {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 py-8 text-center text-sm text-steel">
+        <p>We could not load recent activity.</p>
+        <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+      </div>
+    );
+  }
   if (!rows) {
     return (
       <div className="flex justify-center py-8">
@@ -52,7 +63,7 @@ export function KnowledgeActivityTab({ knowledgeSource, refreshKey }: { knowledg
             <p className="text-sm font-medium">{formatTimeAgo(row.started_at || row.modified)}</p>
             <p className="text-xs text-steel">
               {row.total_items.toLocaleString()} {row.total_items === 1 ? 'item' : 'items'}
-              {row.submitted_by ? ` · added by ${row.submitted_by}` : ''}
+              {row.submitted_by ? ` · added by ${row.submitted_by_name || row.submitted_by}` : ''}
             </p>
             <p className="truncate text-xs text-steel" data-testid="activity-source">
               Source: {ingestionSourceLabel(row.source_kind)}

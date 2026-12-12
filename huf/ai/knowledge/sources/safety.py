@@ -13,10 +13,14 @@ import os
 import posixpath
 import stat
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 
 # Extensions the knowledge extractors can actually read.
 DEFAULT_EXTENSIONS = (".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".md", ".markdown", ".html", ".htm")
+# Image types, accepted only when an OCR/vision extract stage is enabled on the source.
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".tiff")
+IMAGE_STAGES = ("extract_ocr", "extract_vision")
 DEFAULT_MAX_FILE_MB = 50
 DEFAULT_MAX_FILES = 1000
 DEFAULT_MAX_UNCOMPRESSED_MB = 1024
@@ -26,6 +30,10 @@ COPY_CHUNK = 1024 * 256
 
 class SourceSafetyError(ValueError):
 	"""A source violated a safety rule (zip-slip, bomb, escape, ...)."""
+
+
+class CorruptMember(SourceSafetyError):
+	"""One zip member is damaged; the rest of the archive is still usable."""
 
 
 @dataclass
@@ -54,6 +62,20 @@ def load_limits(conf) -> Limits:
 		max_files=_num("huf_bulk_max_files", DEFAULT_MAX_FILES),
 		max_uncompressed_bytes=_num("huf_bulk_max_uncompressed_mb", DEFAULT_MAX_UNCOMPRESSED_MB) * 1024 * 1024,
 		extensions=exts or DEFAULT_EXTENSIONS,
+	)
+
+
+def limits_for_stages(limits: Limits, stage_names) -> Limits:
+	"""Widen the extension allowlist with images only if an OCR/vision stage is enabled."""
+	if not set(stage_names or ()) & set(IMAGE_STAGES):
+		return limits
+	exts = tuple(sorted(set(limits.extensions) | set(IMAGE_EXTENSIONS)))
+	return Limits(
+		max_file_bytes=limits.max_file_bytes,
+		max_files=limits.max_files,
+		max_uncompressed_bytes=limits.max_uncompressed_bytes,
+		extensions=exts,
+		max_zip_depth=limits.max_zip_depth,
 	)
 
 
@@ -198,7 +220,11 @@ def expand_zip(zip_path: str, dest_dir: str, limits: Limits, prefix: str = "", d
 				result.blocked.append((info.filename, "path escapes destination"))
 				continue
 			os.makedirs(os.path.dirname(target), exist_ok=True)
-			written = _stream_member(zf, info, target, budget)
+			try:
+				written = _stream_member(zf, info, target, budget)
+			except CorruptMember:  # one damaged member must not fail the whole archive
+				result.files.append(Extracted(key, None, info.file_size, "Damaged"))
+				continue
 			if is_nested_zip:
 				nested = expand_zip(target, target + ".d", limits, f"{key}/", depth + 1, budget, on_progress)
 				result.files.extend(nested.files)
@@ -215,10 +241,10 @@ def _stream_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, target: str, budg
 		while True:
 			try:
 				chunk = src.read(COPY_CHUNK)
-			except zipfile.BadZipFile as e:
+			except (zipfile.BadZipFile, zlib.error) as e:
 				# zipfile rejects a member whose data disagrees with its header
 				# (e.g. a lying size): treat as an unsafe archive.
-				raise SourceSafetyError(f"Corrupt or inconsistent zip member {info.filename!r}: {e}") from e
+				raise CorruptMember(f"Corrupt or inconsistent zip member {info.filename!r}: {e}") from e
 			if not chunk:
 				break
 			written += len(chunk)

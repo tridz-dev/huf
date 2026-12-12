@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 from huf.ai import gateway_service, media_prep
 from huf.ai.whatsapp import send_file
-from huf.ai.whatsapp import voice_reply as wv
+from huf.ai.whatsapp.support import voice_reply as wv
 from huf.ai.gateway_adapters import provider_hooks
 from huf.ai.gateway_adapters import telegram_voice as tv
 from huf.ai.gateway_adapters.telegram import TelegramGatewayAdapter

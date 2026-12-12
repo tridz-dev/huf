@@ -48,3 +48,10 @@ SWARM_STATE*.md
 OPUS_REVIEW*.md
 live.env
 frontend/test-results-chat-e2e/
+
+
+# Mocked site paths written by unit tests running under a stubbed frappe
+/MagicMock/
+
+# Shipped skill bundle: plain copies, never bytecode
+skills/**/__pycache__/

@@ -108,7 +108,7 @@ def refresh_all_gateways() -> int:
 	return done
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def refresh_phone_health(gateway: str) -> dict[str, Any]:
 	"""Manual button: read-only refresh of one gateway (needs write permission on it)."""
 	frappe.has_permission("Gateway", "write", gateway, throw=True)

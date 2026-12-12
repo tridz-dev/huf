@@ -68,6 +68,7 @@ def write_rows(agent: str, steps: list[str]) -> bool:
 				"idx": idx,
 				"step_index": idx,
 				"instruction": step,
+				"output_ref": "",
 				"status": "pending",
 			}
 		)

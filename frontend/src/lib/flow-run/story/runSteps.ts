@@ -31,6 +31,8 @@ export interface StoryStep {
   /** Loop: how many times the body ran, what each round produced, and the body steps. */
   iterations?: { count: number; results: unknown[] };
   children?: StoryStep[];
+  /** Sub-flow step: the child Agent Flow Run name, for deep-linking into its trace. */
+  childRunId?: string;
   /** The data the run started with, shown inside the first step. */
   receivedData?: unknown;
 }
@@ -101,6 +103,9 @@ function parkedSentence(type: string, waiting: Record<string, unknown> | undefin
   return at ? `Waiting until ${at}` : undefined;
 }
 
+/** Router reason codes that are internal tokens, never shown as a "Why" row. */
+const MACHINE_REASONS = new Set(['matched', 'decision_selected']);
+
 /** Step-specific plain words; everything else falls back to labelled rows in the card. */
 function describe(type: string, output: unknown, title: (id: string) => string | null, outcomeLabel?: string): Partial<StoryStep> {
   if (type === 'human.approval') {
@@ -113,9 +118,9 @@ function describe(type: string, output: unknown, title: (id: string) => string |
   }
   if ((type === 'router.llm' || type === 'router.decision') && isObj(output)) {
     const shown = titleNodeIds(output, title) as Record<string, unknown>;
-    const choice = typeof shown.label === 'string' && shown.label ? shown.label : typeof shown.node_id === 'string' ? shown.node_id : '';
+    const choice = typeof shown.label === 'string' && shown.label ? shown.label : typeof shown.node_id === 'string' ? shown.node_id : typeof shown.next_node_id === 'string' ? shown.next_node_id : '';
     if (!choice) return {};
-    const facts = typeof shown.reason === 'string' && shown.reason && shown.reason !== 'matched' ? [{ label: 'Why', value: shown.reason }] : undefined;
+    const facts = typeof shown.reason === 'string' && shown.reason && !MACHINE_REASONS.has(shown.reason) ? [{ label: 'Why', value: shown.reason }] : undefined;
     const model = typeof shown.model === 'string' && shown.model ? `Decided by ${shown.model}` : undefined;
     return { sentence: `Chose "${choice}"`, facts, footnote: model, hideOutput: true };
   }
@@ -214,6 +219,7 @@ export function buildRunStory(run: FlowRunDetail, { titleOf, currentUser }: Buil
       else if (status === 'done' && isObj(output) && 'run' in output && 'flow_id' in output) step.phrase = `Started ${flowName}`;
       else if (status === 'done') step.phrase = `${flowName} finished`;
     }
+    if (type === 'flow.call' && isObj(output) && typeof output.run === 'string' && output.run) step.childRunId = output.run;
     if (stopped && byPerson) {
       step.reason = `Stopped by ${whoWords(byPerson.by, currentUser)}. ${byPerson.why}`;
       step.output = undefined;

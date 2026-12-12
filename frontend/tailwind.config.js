@@ -12,6 +12,9 @@ export default {
   ],
   theme: {
     extend: {
+      // steel-soft as TEXT uses the AA ink step in every variant (hover:, placeholder:,
+      // disabled:, group-hover:, dark:, ...). Border/bg/ring keep the raw swatch.
+      textColor: { 'steel-soft': 'var(--steel-soft-ink)' },
       colors: {
         // HUF Design System tokens
         paper:          'var(--paper)',

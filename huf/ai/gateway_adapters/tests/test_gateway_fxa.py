@@ -26,7 +26,12 @@ class Store:
 		self.clock = NOW
 
 	def _match(self, row, filters):
-		for key, cond in (filters or {}).items():
+		# frappe accepts dict filters ({field: value | [op, value]}) and list filters ([[field, op, value], ...]).
+		if isinstance(filters, (list, tuple)):
+			pairs = [(f[0], f[2] if f[1] == "=" else [f[1], f[2]]) for f in filters]  # a field may repeat
+		else:
+			pairs = list((filters or {}).items())
+		for key, cond in pairs:
 			val = row.get(key)
 			if isinstance(cond, list):
 				op, arg = cond[0], cond[1]

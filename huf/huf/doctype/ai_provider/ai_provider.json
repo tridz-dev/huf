@@ -10,9 +10,13 @@
   "url",
   "port",
   "api_base_url",
+  "extra_headers",
   "provider_name",
   "api_key",
   "provider_brand",
+  "provider_mode",
+  "billing_mode",
+  "subscription_runtime",
   "timeout_seconds"
  ],
  "fields": [
@@ -32,10 +36,11 @@
    "reqd": 0
   },
   {
+   "description": "The AI provider service. Used for model selection, key management, and cost tracking.",
    "fieldname": "provider_brand",
    "fieldtype": "Select",
    "label": "Provider Brand",
-   "options": "openai\nanthropic\ngoogle\nopenrouter\nxai\ngroq\nmistral\ndeepseek\nperplexity\ncohere\nhuggingface\nelevenlabs\namazon-bedrock\nazure\nalibaba\ntogetherai\nmeta\nollama\nlmstudio\nfireworks-ai\ncerebras\ndeepinfra\ngoogle-vertex\nnvidia\nmoonshot\nai21\nbaseten\ncloudflare-workers-ai\nclarifai\nnomic\nreplicate\nsagemaker\nstability-ai\nvllm\nwatsonx\nother",
+   "options": "openai\nanthropic\ngoogle\nopenrouter\nxai\ngroq\nmistral\ndeepseek\nperplexity\ncohere\nhuggingface\nelevenlabs\namazon-bedrock\nazure\nalibaba\ntogetherai\nmeta\nollama\nlmstudio\nfireworks-ai\ncerebras\ndeepinfra\ngoogle-vertex\nnvidia\nmoonshot\nai21\nbaseten\ncloudflare-workers-ai\nclarifai\nnomic\nreplicate\nsagemaker\nstability-ai\nvllm\nwatsonx\nopencode-zen\nvercel-ai-gateway\nother",
    "reqd": 1
   },
   {
@@ -63,18 +68,49 @@
    "label": "API Base URL"
   },
   {
+   "description": "Optional JSON object of HTTP headers sent on every request, e.g. {\"x-opencode-session\": \"huf\"} for OpenCode Go. Do not put secrets here; use API Key.",
+   "fieldname": "extra_headers",
+   "fieldtype": "Small Text",
+   "label": "Extra Headers (JSON)"
+  },
+  {
    "default": "180",
    "description": "Request timeout (seconds) for LLM calls to this provider. Falls back to 180 if unset.",
    "fieldname": "timeout_seconds",
    "fieldtype": "Int",
    "label": "Timeout (seconds)",
    "non_negative": 1
+  },
+  {
+   "default": "API",
+   "description": "How this provider is accessed: API (cloud/remote HTTP), Local Endpoint (self-hosted model server), or Subscription CLI (external CLI tool).",
+   "fieldname": "provider_mode",
+   "fieldtype": "Select",
+   "label": "Provider Mode",
+   "options": "API\nLocal Endpoint\nSubscription CLI",
+   "reqd": 1
+  },
+  {
+   "default": "API",
+   "description": "Billing method: API (per-token pricing), Subscription (fixed fee), Local (self-hosted, no cost), or Unknown.",
+   "fieldname": "billing_mode",
+   "fieldtype": "Select",
+   "label": "Billing Mode",
+   "options": "API\nSubscription\nLocal\nUnknown",
+   "reqd": 1
+  },
+  {
+   "fieldname": "subscription_runtime",
+   "fieldtype": "Link",
+   "label": "Subscription Runtime",
+   "options": "Subscription Runtime",
+   "depends_on": "eval:doc.provider_mode == 'Subscription CLI';"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-07-26 13:40:00.000000",
+ "modified": "2026-09-23 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "AI Provider",
@@ -107,17 +143,30 @@
    "select": 1
   },
   {
-    "create": 0,
-    "delete": 0,
-    "email": 1,
-    "export": 1,
-    "print": 1,
-    "read": 1,
-    "report": 1,
-    "role": "Huf User",
-    "share": 1,
-    "write": 0
-}
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
+   "share": 1,
+   "write": 0,
+   "select": 1
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf User",
+   "share": 1,
+   "write": 0
+  }
  ],
  "row_format": "Dynamic",
  "sort_field": "modified",

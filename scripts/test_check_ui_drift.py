@@ -37,6 +37,59 @@ class ScanTextTests(unittest.TestCase):
         self.assertEqual(d.scan_text(src, "a.tsx"), {"hex_colour": 2})
         self.assertEqual(d.scan_text(src, "a.ts"), {})
 
+    def test_left_accent_with_status_colour_fails(self):
+        for cls in ("border-l-2 border-destructive", "rounded-r border-l-4 border-primary bg-primary/5", "border-l-[3px] border-good/40"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {"left_accent": 1}, cls)
+
+    def test_left_accent_pass_fixtures(self):
+        for cls in ("border border-destructive/30", "border-l-2 border-line", "border-l px-2 text-steel", "border-t-2 border-primary",
+                    "border-l-0 border-red-500", "border-l-2 border-transparent", "border-l border-l-transparent"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {}, cls)
+
+    def test_bypass_logical_start_width(self):
+        for cls in ("border-s-2 border-destructive", "border-s-4 border-primary", "border-s border-warning", "border-s-[3px] border-good"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {"left_accent": 1}, cls)
+
+    def test_bypass_side_colour_form(self):
+        for cls in ("border-l-2 border-l-destructive", "border-l-4 border-l-red-500", "border-s-2 border-s-amber-500/50"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {"left_accent": 1}, cls)
+
+    def test_bypass_status_palette_colours(self):
+        for c in ("rose-500", "emerald-600", "red-500", "amber-400", "orange-500", "green-500", "yellow-300", "signal", "signal/50", "success", "info", "danger"):
+            self.assertEqual(d.scan_text(f'<div className="border-l-2 border-{c}" />', "a.tsx"), {"left_accent": 1}, c)
+
+    def test_bypass_variant_prefixes(self):
+        for cls in ("hover:border-l-2 hover:border-rose-500", "data-[active=true]:border-l-2 data-[active=true]:border-emerald-500",
+                    "md:border-s-4 dark:border-red-400"):
+            self.assertEqual(d.scan_text(f'<div className="{cls}" />', "a.tsx"), {"left_accent": 1}, cls)
+
+    def test_bypass_classes_split_across_cn_args(self):
+        srcs = (
+            "<div className={cn('border-l-2', active && 'border-rose-500')} />",
+            "<div className={clsx('pl-2', 'border-s-4', { 'border-destructive': bad })} />",
+            "<div className={cn('border-l-2 pl-2',\n  tone === 'x' ? 'border-amber-500' : 'border-line')} />",
+            "const v = cva('border-l-4', { variants: { t: { bad: 'border-red-500' } } });",
+        )
+        for src in srcs:
+            self.assertEqual(d.scan_text(src, "a.tsx"), {"left_accent": 1}, src)
+
+    def test_cn_without_start_border_or_status_passes(self):
+        self.assertEqual(d.scan_text("<div className={cn('border-l-2', on && 'border-line')} />", "a.tsx"), {})
+        self.assertEqual(d.scan_text("<div className={cn('border', on && 'border-rose-500')} />", "a.tsx"), {})
+
+    def test_signal_lamp_only_in_explicit_allowlist(self):
+        src = '<div className="border-l-2 border-signal" />'
+        self.assertEqual(d.scan_text(src, "pages/New.tsx"), {"left_accent": 1})
+        allowed = next(iter(d.SIGNAL_LAMP_ALLOWLIST))
+        self.assertEqual(d.scan_text(src, allowed), {})
+        # the allowlist never covers a status colour
+        self.assertEqual(d.scan_text('<div className="border-l-2 border-rose-500" />', allowed), {"left_accent": 1})
+        self.assertEqual(d.scan_text("<div className={cn('border-l-2', on && 'border-signal')} />", allowed), {})
+
+    def test_left_accent_ignored_in_css_and_ts(self):
+        src = '"border-l-2 border-destructive"'
+        self.assertEqual(d.scan_text(src, "a.ts"), {})
+
     def test_comments_ignored(self):
         src = "// <label> text-[10px]\n/* <input style={{}} */\n<div/>"
         self.assertEqual(d.scan_text(src, "a.tsx"), {})

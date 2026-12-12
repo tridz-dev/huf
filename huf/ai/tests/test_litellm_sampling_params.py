@@ -5,6 +5,7 @@ import asyncio
 import unittest
 from unittest.mock import MagicMock, patch
 
+import httpx
 from litellm import BadRequestError
 
 from huf.ai.providers import litellm as prov
@@ -13,7 +14,10 @@ from huf.ai.reasoning import rejects_sampling_params
 
 def _bad(message):
 	return BadRequestError(
-		message=message, model="claude-haiku-5-5", llm_provider="anthropic", response=MagicMock()
+		message=message,
+		model="claude-haiku-5-5",
+		llm_provider="anthropic",
+		response=httpx.Response(400, request=httpx.Request("POST", "http://x")),
 	)
 
 

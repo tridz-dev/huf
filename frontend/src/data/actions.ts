@@ -60,6 +60,14 @@ export const actionOptions: ActionOption[] = [
     keywords: ['loop', 'foreach', 'each', 'list', 'repeat'],
   },
   {
+    id: 'parallel',
+    name: 'Run in parallel',
+    description: 'Run several paths at the same time.',
+    icon: 'Split',
+    category: 'control',
+    keywords: ['parallel', 'concurrent', 'at once', 'same time', 'fan out', 'branches', 'simultaneous'],
+  },
+  {
     id: 'wait',
     name: 'Wait',
     description: 'Pause for a while, until a time, or until resumed.',
@@ -271,6 +279,7 @@ export const ACTION_CARD_CONTRACT: Record<string, ActionCardContract> = {
   'switch': { configType: 'router-decision', backendType: 'router.decision' },
   'split': { configType: 'split', backendType: 'split' },
   'loop': { configType: 'foreach', backendType: 'foreach' },
+  'parallel': { configType: 'parallel', backendType: 'parallel' },
   'human.approval': { configType: 'human.approval', backendType: 'human.approval' },
   'wait': { configType: 'wait', backendType: 'wait' },
   'stop': { configType: 'stop', backendType: 'stop' },

@@ -23,7 +23,7 @@ _BROADCAST_COUNT_FIELDS = (
 )
 _BROADCAST_FIELDS = (
 	"name", "title", "status", "pause_reason", "gateway", "whatsapp_account", "template", "template_name",
-	"language_code", "category", "body_params", "header_params", "button_params", "carousel_params", "consent_source",
+	"language_code", "category", "body_params", "header_params", "button_params", "carousel_params", "limited_time_offer", "consent_source",
 	"consent_attested", "consent_attested_by", "consent_attested_at", "max_recipients", "mps", "send_via",
 	"scheduled_at", "started_by", "started_at", "finished_at", "creation", "modified", *_BROADCAST_COUNT_FIELDS,
 	*fallback_config.CONFIG_FIELDS,
@@ -44,7 +44,7 @@ def _broadcast_audit(broadcast: str, action: str, **details: Any) -> None:
 def _broadcast_view(row: dict[str, Any]) -> dict[str, Any]:
 	out = {k: row.get(k) for k in _BROADCAST_FIELDS if k not in _BROADCAST_COUNT_FIELDS}
 	out["counts"] = {k: int(row.get(k) or 0) for k in _BROADCAST_COUNT_FIELDS}
-	for key in ("body_params", "header_params", "button_params", "carousel_params"):
+	for key in ("body_params", "header_params", "button_params", "carousel_params", "limited_time_offer"):
 		value = out.get(key)
 		if isinstance(value, str) and value:
 			try:
@@ -89,6 +89,26 @@ def _carousel_template_problem(tpl: Any, carousel: Any) -> str | None:
 		return None  # may still come per recipient (params.carousel); the start preview checks every row
 	if carousel and not cards and req:
 		return "This template is not a carousel; carousel_params is not accepted."
+	return None
+
+
+def _lto_template_problem(tpl: Any, config: Any) -> str | None:
+	"""An LTO expiry config needs a limited-time-offer template that has an expiry; a plain template refuses it."""
+	if config in (None, "", {}, []):
+		return None
+	from huf.ai.whatsapp.broadcast.checks import template_check
+
+	try:
+		req = template_check.template_requirements(tpl.get("name") if isinstance(tpl, dict) else str(tpl or ""))
+	except Exception:  # noqa: BLE001 - the start-time preview re-checks
+		return None
+	if not req:
+		return None
+	lto = (req.get("view") or {}).get("limited_time_offer")
+	if not lto:
+		return "This template is not a limited-time-offer template; limited_time_offer is not accepted."
+	if lto.get("has_expiration") is False:
+		return "This limited-time offer has no expiration; limited_time_offer is not accepted."
 	return None
 
 

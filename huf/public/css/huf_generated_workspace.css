@@ -1,0 +1,63 @@
+/* Readability and consistency for Huf-generated workspaces only (body.huf-generated-workspace).
+ * Nothing here applies to other Desk pages. */
+body.huf-generated-workspace {
+	--huf-gw-muted: #4b4b4b;
+	--huf-gw-radius: 10px;
+}
+:root[data-theme="dark"] body.huf-generated-workspace,
+body[data-theme="dark"].huf-generated-workspace {
+	--huf-gw-muted: #b8b8b8;
+}
+
+/* Sidebar and meta text: 13px floor, >=4.5:1 */
+body.huf-generated-workspace .body-sidebar .sidebar-item-label,
+body.huf-generated-workspace .body-sidebar .item-anchor,
+body.huf-generated-workspace .body-sidebar .sidebar-section-title {
+	font-size: 13px;
+	color: var(--huf-gw-muted);
+}
+body.huf-generated-workspace .body-sidebar .active-sidebar .sidebar-item-label,
+body.huf-generated-workspace .body-sidebar .active-sidebar .item-anchor {
+	color: var(--text-color, #171717);
+}
+body.huf-generated-workspace .widget .widget-title .ellipsis,
+body.huf-generated-workspace .widget .widget-title,
+body.huf-generated-workspace .es-breadcrumbs__item {
+	color: var(--huf-gw-muted);
+	font-size: 13px;
+}
+body.huf-generated-workspace .ce-block h4 b,
+body.huf-generated-workspace .ce-block .h4 b {
+	color: var(--huf-gw-muted);
+}
+
+/* One radius with the hero */
+body.huf-generated-workspace .widget,
+body.huf-generated-workspace .body-sidebar .standard-sidebar-item {
+	border-radius: var(--huf-gw-radius);
+}
+
+/* Phone: sidebar targets >=40px, mobile nav labels >=4.5:1 */
+@media (max-width: 768px) {
+	body.huf-generated-workspace .body-sidebar .standard-sidebar-item,
+	body.huf-generated-workspace .body-sidebar .item-anchor {
+		min-height: 40px;
+		align-items: center;
+	}
+	body.huf-generated-workspace .body-sidebar .drop-icon,
+	body.huf-generated-workspace .body-sidebar .sidebar-item-control .btn-reset {
+		min-width: 40px;
+		min-height: 40px;
+	}
+	/* frappe-ui sets these with utility classes, so the override must be important (still scoped) */
+	body.huf-generated-workspace frappe-mobile-nav-item span {
+		color: var(--huf-gw-muted) !important;
+		font-size: 13px !important;
+	}
+	body.huf-generated-workspace frappe-mobile-nav-item [data-state="active"] span {
+		color: var(--text-color, #171717) !important;
+	}
+	body.huf-generated-workspace .es-breadcrumbs__item {
+		min-height: 40px;
+	}
+}

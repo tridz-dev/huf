@@ -37,6 +37,7 @@ import { ExecutionAnalyticsDashboard } from '@/components/executions/ExecutionAn
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import AnalyticsPage from '@/pages/AnalyticsPage';
 import { ExecutionsFlowRunsTab } from '@/components/executions/FlowRunsTab';
+import { ExecutionsDecisionsTab } from '@/components/executions/DecisionsTab';
 import { ExecutionsTabsBar } from '@/components/executions/ExecutionsTabsBar';
 import { DEFAULT_RANGE, TIME_RANGE_OPTIONS, normalizeRange, rangeStart } from '@/components/executions/executionsRange';
 import { fetchAgentRunsPage } from '@/components/executions/fetchAgentRunsPage';
@@ -44,7 +45,7 @@ import { useFlowStepLabelsFor } from '@/hooks/flow/useFlowStepLabelsFor';
 
 /** Sub-tabs hosted on this page — kept in the URL so a link like
  * `/executions?tab=analytics` opens directly on the Analytics tab. */
-const EXECUTIONS_TABS = ['runs', 'flow-runs', 'analytics'] as const;
+const EXECUTIONS_TABS = ['runs', 'flow-runs', 'analytics', 'decisions'] as const;
 type ExecutionsTab = (typeof EXECUTIONS_TABS)[number];
 const DEFAULT_TAB: ExecutionsTab = 'runs';
 
@@ -258,13 +259,21 @@ function ExecutionsRunsTab() {
         header: 'Cost',
         cell: ({ row }) => {
           const cost = row.original.cost;
+          const count = row.original.decision_call_count;
           return (
+            <div className="flex flex-col items-end gap-1">
             <div className="text-right font-mono text-xs tabular-nums text-steel">
               {row.original.status === 'Failed' && !cost
                 ? '—' // failed before any billable model call
                 : typeof cost === 'number' || row.original.cost_source
                   ? formatCost(cost, row.original.cost_source, row.original.cost_calculation_status)
                   : 'Not available'}
+            </div>
+              {typeof count === 'number' && count > 0 && (
+                <div className="text-right font-mono text-xs tabular-nums text-steel">
+                  {count} decision{count !== 1 ? 's' : ''}, ${(row.original.decision_cost ?? 0).toFixed(6)}
+                </div>
+              )}
             </div>
           );
         },
@@ -292,7 +301,7 @@ function ExecutionsRunsTab() {
             <div
               className={cn(
                 'text-right font-mono text-xs tabular-nums',
-                isZero ? 'text-steel-soft/60' : 'text-steel'
+                isZero ? 'text-steel-soft' : 'text-steel'
               )}
             >
               {typeof cached === 'number' ? cached.toLocaleString() : '0'}
@@ -521,7 +530,7 @@ function ExecutionsRunsTab() {
  */
 export default function Executions() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { canSeeAnalytics, canSeeFlowRuns, allows } = useExecutionsAccess();
+  const { canSeeAnalytics, canSeeFlowRuns, canSeeDecisions, allows } = useExecutionsAccess();
 
   const tabFromUrl = searchParams.get('tab');
   const requestedTab = tabFromUrl && (EXECUTIONS_TABS as readonly string[]).includes(tabFromUrl) ? (tabFromUrl as ExecutionsTab) : DEFAULT_TAB;
@@ -548,6 +557,7 @@ export default function Executions() {
         <ExecutionsRunsTab />
       </TabsContent>
       {canSeeFlowRuns && <TabsContent value="flow-runs" className="flex-1 min-h-0"><ExecutionsFlowRunsTab /></TabsContent>}
+      {canSeeDecisions && <TabsContent value="decisions" className="flex-1 min-h-0"><ExecutionsDecisionsTab /></TabsContent>}
       {canSeeAnalytics && <TabsContent value="analytics" className="flex-1 min-h-0"><AnalyticsPage tabs={<ExecutionsTabsBar active="analytics" />} /></TabsContent>}
     </Tabs>
   );

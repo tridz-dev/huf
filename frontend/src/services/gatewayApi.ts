@@ -36,6 +36,9 @@ export interface GatewayDoc {
   default_target_type?: '' | 'Agent' | 'Flow';
   default_agent?: string;
   default_flow?: string;
+  pre_filter_policy?: string;
+  pre_filter_mode?: 'Off' | 'Shadow' | 'Enforce';
+  pre_filter_no_agent_reply?: string;
   last_event_at?: string;
   last_error?: string;
   connection_state?: 'Connected' | 'Degraded' | 'Disconnected';
@@ -53,6 +56,9 @@ export interface GatewayDoc {
   whatsapp_account?: string;
   whatsapp_business_account_id?: string;
   inbound_sender_limit?: number;
+  inbound_detail_retention_days?: number;
+  unsupported_reply_flow?: string;
+  unsupported_reply_flow_cta?: string;
   opt_out_keywords?: string;
   opt_in_keywords?: string;
   opt_out_reply_text?: string;
@@ -63,6 +69,7 @@ export interface GatewayDoc {
   voice_reply_mode?: 'Off' | 'Voice only' | 'Text and voice';
   typing_indicator?: 0 | 1;
   error_reply_text?: string;
+  suppress_error_reply?: 0 | 1;
   retry_max_attempts?: number;
   agent_allow_proactive?: 0 | 1;
   agent_allow_template_management?: 0 | 1;
@@ -82,9 +89,9 @@ export interface GatewayDoc {
 
 /** Every editable WhatsApp-only Gateway field, saved together from the Channel tab. */
 export const WHATSAPP_GATEWAY_FIELDS = [
-  'inbound_sender_limit', 'opt_out_keywords', 'opt_in_keywords', 'opt_out_reply_text',
+  'inbound_sender_limit', 'inbound_detail_retention_days', 'unsupported_reply_flow', 'unsupported_reply_flow_cta', 'opt_out_keywords', 'opt_in_keywords', 'opt_out_reply_text',
   'fallback_template', 'fallback_template_language', 'fallback_template_params',
-  'preview_url', 'voice_reply_mode', 'typing_indicator', 'error_reply_text', 'retry_max_attempts',
+  'preview_url', 'voice_reply_mode', 'typing_indicator', 'error_reply_text', 'suppress_error_reply', 'retry_max_attempts',
   'agent_allow_proactive', 'agent_allow_template_management', 'agent_auto_submit_templates',
   'agent_recipient_scope', 'agent_recipient_allowlist', 'agent_send_cap_per_run', 'agent_send_cap_per_day',
   'calling_enabled', 'call_greeting_audio', 'call_reply_audio', 'call_closing_audio', 'call_max_seconds',
@@ -139,7 +146,9 @@ export async function getGateways(): Promise<GatewayDoc[]> {
       'name', 'gateway_name', 'provider', 'is_enabled', 'execution_user', 'integration_settings',
       'direct_policy', 'room_policy', 'room_sender_policy',
       'mention_required', 'pairing_ttl_minutes', 'description',
-      'default_target_type', 'default_agent', 'default_flow', 'last_event_at', 'last_error',
+      'default_target_type', 'default_agent', 'default_flow',
+      'pre_filter_policy', 'pre_filter_mode', 'pre_filter_no_agent_reply',
+      'last_event_at', 'last_error',
       'connection_state', 'connection_reason',
     ],
     orderBy: { field: 'modified', order: 'desc' },

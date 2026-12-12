@@ -63,7 +63,7 @@ MAPPING = {
 	"huf.ai.whatsapp_send_keys.": "huf.ai.whatsapp.send_keys.",
 	"huf.ai.whatsapp_send_scope.": "huf.ai.whatsapp.send_scope.",
 	"huf.ai.whatsapp_token_check.": "huf.ai.whatsapp.setup.token_check.",
-	"huf.ai.whatsapp_voice_reply.": "huf.ai.whatsapp.voice_reply.",
+	"huf.ai.whatsapp_voice_reply.": "huf.ai.whatsapp.support.voice_reply.",
 	"huf.ai.tools.confirmation_summaries.": "huf.ai.tools.messaging.confirmation_summaries.",
 	"huf.ai.tools.outbound_actions.": "huf.ai.tools.messaging.outbound_actions.",
 	"huf.ai.tools.whatsapp_broadcast_tools.": "huf.ai.tools.messaging.whatsapp_broadcast_tools.",

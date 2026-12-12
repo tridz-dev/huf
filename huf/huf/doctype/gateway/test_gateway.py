@@ -15,6 +15,11 @@ from frappe.tests import IntegrationTestCase
 
 from huf.ai.gateway_service import preview_gateway_readiness
 
+# Gateway.whatsapp_account links to a doctype owned by the optional frappe_whatsapp
+# app. Without this the test-record loader follows the link from every doctype that
+# links to Gateway and aborts the whole run on sites where that app is not installed.
+IGNORE_TEST_RECORD_DEPENDENCIES = ["WhatsApp Account"]
+
 
 class TestGatewayReadiness(IntegrationTestCase):
 	def setUp(self):

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { friendlyModelName } from '@/lib/display/modelName';
 import { toast } from "sonner";
 import {
     ArrowLeft,
@@ -41,6 +42,7 @@ import { resolveDefaultChatAgent } from "./shell/defaultAgent";
 import { draftAutomationFromConversation } from "@/services/automationApi";
 import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
 import { DesktopPermissionModeControl } from "./desktop/DesktopPermissionModeControl";
+import { linkRoutes } from '@/lib/link-routes';
 
 interface ChatWindowHeaderProps {
     chatId?: string | null;
@@ -414,7 +416,7 @@ export function ChatWindowHeader({
                 </Link>
             )}
 
-            {model && <span className="hidden whitespace-nowrap font-mono text-meta text-steel-soft sm:inline">{model}</span>}
+            {model && <span className="hidden whitespace-nowrap text-meta text-steel-soft sm:inline" title={model}>{friendlyModelName(model)}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -445,7 +447,7 @@ export function ChatWindowHeader({
                         New chat
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                        onSelect={() => navigate(`/agents/${agent.name}`)}
+                        onSelect={() => navigate(linkRoutes.agent(agent.name))}
                         className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                     >
                         <Settings className="size-[15px]" />
@@ -891,7 +893,7 @@ function AgentSwitcher({
                                             <span className="min-w-0 flex-1 truncate text-chat-ui">
                                                 {agentItem.agent_name || agentItem.name}
                                                 {agentItem.model && (
-                                                    <span className="font-mono text-meta text-steel-soft"> {agentItem.model}</span>
+                                                    <span className="text-meta text-steel-soft" title={agentItem.model}> {friendlyModelName(agentItem.model)}</span>
                                                 )}
                                             </span>
                                             {isCurrent && <Check className="size-[15px] shrink-0 text-ink" />}

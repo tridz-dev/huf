@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams, useLocation } from "react-rout
 import { ChatShellFrame } from "@/components/chat/rail/ChatShellFrame";
 import ChatWindow from "@/components/chat/ChatWindowV2";
 import { ArtifactPreviewPane } from "@/components/chat/artifacts/ArtifactPreviewPane";
+import { PhoneCanvasLayout, type PhoneCanvasView } from "@/components/chat/artifacts/PhoneCanvasLayout";
 import { useArtifactPane } from "@/components/chat/useArtifactPane";
 import { useConversationArtifacts } from "@/components/chat/useConversationArtifacts";
 import { useChatSocket, type OpenArtifactPaneEvent } from "@/hooks/useChatSocket";
@@ -51,6 +52,12 @@ function ChatPage() {
         });
     }, []);
     const artifactPane = useArtifactPane();
+    const [phoneView, setPhoneView] = useState<PhoneCanvasView>("chat");
+    const openedName = artifactPane.currentArtifact?.name;
+    // Opening an item (click or agent) shows it; chat stays one tap away.
+    useEffect(() => {
+        if (openedName) setPhoneView("canvas");
+    }, [openedName]);
     const analyticsPane = useConversationAnalyticsPane();
     // Which of the two right-pane tenants is currently on screen. Both can be
     // "open" (loaded, data fetched) at once — see useConversationAnalyticsPane
@@ -211,6 +218,9 @@ function ChatPage() {
                 ? "artifact"
                 : "analytics";
     const rightPaneVisible = artifactAvailable || analyticsAvailable;
+    // On phones the artifact lives in PhoneCanvasLayout; the fixed sheet only
+    // carries the analytics pane (?pane=analytics).
+    const sheetPaneVisible = rightPaneVisible && !(isMobile && effectiveVisiblePane === "artifact");
     // Full viewport width when the pane is a mobile sheet.
     const paneWidth = isMobile && typeof window !== "undefined" ? window.innerWidth : artifactPane.width;
     const showRightPaneTabs = artifactAvailable && analyticsAvailable;
@@ -234,7 +244,7 @@ function ChatPage() {
     // On mobile the pane is a full-screen sheet: trap focus inside it and
     // hand focus back to whatever opened it (chip / header toggle) on close.
     const sheetRef = useRef<HTMLDivElement>(null);
-    useDialogFocus(isMobile && rightPaneVisible, sheetRef);
+    useDialogFocus(isMobile && sheetPaneVisible, sheetRef);
 
     // Esc closes the right pane, unless a menu/dialog/popover has it or focus is in a field.
     // The mobile sheet is itself role=dialog, so it is excluded from the check.
@@ -256,12 +266,33 @@ function ChatPage() {
     // Produced files surface inline via the transcript's Outputs card (see
     // OutputsCard.tsx, spec section 28.2) instead of a permanent right-hand
     // list. Hidden on mobile to avoid crowding the chat window.
+    const chatWindow = (
+            <ChatWindow
+                chatId={chatId}
+                onConversationCreated={handleConversationCreated}
+                onToggleSidebar={isMobile ? toggleSidebar : undefined}
+                railCollapsed={!sidebarOpen}
+                onExpandRail={toggleSidebar}
+                artifactPaneOpen={artifactAvailable}
+                onToggleArtifactPane={
+                    (artifactAvailable || conversationArtifacts.length > 0)
+                        ? handleToggleArtifactPane
+                        : undefined
+                }
+                artifacts={conversationArtifacts}
+                onOpenArtifact={artifactPane.open}
+                activeArtifactName={artifactPane.currentArtifact?.name}
+                analyticsPaneOpen={analyticsAvailable}
+                onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
+            />
+    );
+
     return (
         <ChatShellFrame
             sidebarOpen={sidebarOpen}
             onToggleSidebar={toggleSidebar}
             rightPane={
-                rightPaneVisible ? (
+                sheetPaneVisible ? (
                     <div
                         ref={sheetRef}
                         className={
@@ -312,24 +343,30 @@ function ChatPage() {
                         <InactiveConversationBanner conversationId={chatId} status={gate.status} />
                     )}
                     <div className="min-h-0 flex-1">
-                <ChatWindow
-                    chatId={chatId}
-                    onConversationCreated={handleConversationCreated}
-                    onToggleSidebar={isMobile ? toggleSidebar : undefined}
-                    railCollapsed={!sidebarOpen}
-                    onExpandRail={toggleSidebar}
-                    artifactPaneOpen={artifactAvailable}
-                    onToggleArtifactPane={
-                        artifactAvailable || conversationArtifacts.length > 0
-                            ? handleToggleArtifactPane
-                            : undefined
-                    }
-                    artifacts={conversationArtifacts}
-                    onOpenArtifact={artifactPane.open}
-                    activeArtifactName={artifactPane.currentArtifact?.name}
-                    analyticsPaneOpen={analyticsAvailable}
-                    onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
-                />
+                        {isMobile ? (
+                            <PhoneCanvasLayout
+                                view={phoneView}
+                                onViewChange={setPhoneView}
+                                canvasTitle={artifactPane.currentArtifact?.title}
+                                chat={chatWindow}
+                                canvas={
+                                    artifactAvailable ? (
+                                        <ArtifactPreviewPane
+                                            mode="sheet"
+                                            artifact={artifactPane.currentArtifact}
+                                            onClose={artifactPane.close}
+                                            onBack={() => setPhoneView("chat")}
+                                            width={artifactPane.width}
+                                            onWidthChange={artifactPane.setWidth}
+                                            artifacts={conversationArtifacts}
+                                            onSelectArtifact={artifactPane.open}
+                                        />
+                                    ) : null
+                                }
+                            />
+                        ) : (
+                            chatWindow
+                        )}
                     </div>
                 </div>
             )}

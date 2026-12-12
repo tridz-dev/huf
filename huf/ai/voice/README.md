@@ -55,15 +55,16 @@ sending content into an active session"). This is wired end-to-end but unimpleme
 - **ElevenLabs**: full transcript + `Agent Run`, but **only** via the post-call webhook (see
   `elevenlabs_convai_api.py`, not read in this pass). A call where the webhook never fires - not
   configured, or ElevenLabs can't reach the site - persists nothing.
-- **litellm_realtime**: agent-spoken turns only, best-effort, as plain `Agent Message` records (`kind:
+- **litellm_realtime**: completed spoken turns, best-effort, as plain `Agent Message` records (`kind:
   "Audio"`, via `ConversationManager.add_message`) on a conversation resolved/created by
   `huf.ai.voice.persistence.get_or_create_voice_conversation` (channel `"realtime_voice"`). The sidecar
-  parses raw OpenAI Realtime WebSocket frames in `_try_persist_agent_turn`, persisting only
-  `response.audio_transcript.done` events; anything else, or a JSON parse failure, is silently
-  swallowed by design so persistence never breaks the live audio relay. **User speech turns are not
-  persisted** - only agent-spoken text is captured. Persistence resolution itself is best-effort: if
-  `get_or_create_voice_conversation` raises, the call still connects with `cm`/`conversation` set to
-  `None` and nothing is recorded for that call.
+  sends a GA `session.update` on connect (24 kHz PCM16 both ways, server VAD, input transcription) and
+  wraps the browser's raw PCM16 binary frames into `input_audio_buffer.append` events. It parses the
+  provider frames in `_persist_completed_turn`, persisting `response.output_audio_transcript.done`
+  (agent) and `conversation.item.input_audio_transcription.completed` (user); anything else, or a JSON
+  parse failure, is silently swallowed by design so persistence never breaks the live audio relay.
+  Persistence resolution itself is best-effort: if `get_or_create_voice_conversation` raises, the call
+  still connects with `cm`/`conversation` set to `None` and nothing is recorded for that call.
 
 `huf/ai/voice/persistence.py` exists and holds `get_or_create_voice_conversation` and
 `record_voice_turn`; it is deliberately separate from the ElevenLabs webhook's own inline
@@ -86,6 +87,24 @@ out downstream). If a third caller ever wants to thread `conversation_id` throug
 (`start_public_session` deliberately doesn't - embed callers are anonymous, there's no
 authenticated owner to check against), it needs this same check, at that same call site, before the
 id is ever handed to `_mint_session`.
+
+## Deploying the realtime sidecar
+
+The sidecar (`python -m huf.ai.voice.sidecar.app`, needs `FRAPPE_SITE`) is a separate ASGI process.
+
+- `REALTIME_SIDECAR_HOST` (default `127.0.0.1`) and `REALTIME_SIDECAR_PORT` (default `8091`). The default
+  binds loopback only and logs `binding loopback` at startup; a non-loopback host logs a warning.
+  Never expose the port directly: route `/voice/realtime/` through the site's reverse proxy.
+- `REALTIME_SIDECAR_ALLOWED_ORIGINS` (comma separated, optional): extra hostnames a browser may open the
+  socket from, in addition to the site name and `host_name`. A missing or foreign `Origin` is refused
+  (close code 4401), so a proxy that strips `Origin` breaks voice.
+- The proxy must forward the WebSocket upgrade (`Upgrade`/`Connection` headers, long read timeout) and the
+  `Origin` and `Sec-WebSocket-Protocol` headers unchanged.
+- The one-time connection token travels in `Sec-WebSocket-Protocol: huf-voice, <token>`, which standard
+  access logs do not record. Older clients (the Desk bundle until it is updated) still send `?token=` in
+  the URL: exclude the query string of `/voice/realtime/` from access logs (nginx: a dedicated
+  `access_log off;` or a `log_format` using `$uri` instead of `$request`). The token is single use and
+  expires in minutes, but do not retain it in logs.
 
 ## Known gaps
 

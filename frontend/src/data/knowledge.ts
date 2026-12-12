@@ -135,8 +135,8 @@ export type KnowledgeInputStatusOption = (typeof knowledgeInputStatuses)[number]
  * Mode options for Agent Knowledge child table (how the knowledge source is used).
  */
 export const knowledgeModes = [
-	{ label: 'Mandatory', value: 'Mandatory' },
-	{ label: 'Optional', value: 'Optional' },
+	{ label: 'Always include', value: 'Mandatory', hint: 'Passages are added to every prompt. Use for short, always-relevant material.' },
+	{ label: 'Search when relevant', value: 'Optional', hint: 'The agent looks things up with its search tool when a question needs it.' },
 ] as const;
 
 export type KnowledgeModeOption = (typeof knowledgeModes)[number]['value'];

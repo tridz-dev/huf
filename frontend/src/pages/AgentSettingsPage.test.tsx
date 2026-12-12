@@ -16,6 +16,8 @@ vi.mock('@/services/agentSettingsApi', () => ({
 vi.mock('@/services/skillApi', () => ({
   getSkillDestinations: vi.fn(() => Promise.resolve([{ name: 'huf-skills', repo_url: 'https://github.com/tridz-dev/huf-skills', path: 'skills', ref: 'main' }])),
 }));
+const caps: { value: string[] } = { value: [] };
+vi.mock('@/contexts/PermissionsContext', () => ({ usePermissions: () => ({ hasCapability: (c: string) => caps.value.includes(c) }) }));
 vi.mock('@/layouts/PageFrame', () => ({ PageFrame: ({ title, children }: { title: string; children: React.ReactNode }) => <div><h1>{title}</h1>{children}</div> }));
 
 import { AgentSettingsPage } from './AgentSettingsPage';
@@ -23,6 +25,18 @@ import { AgentSettingsPage } from './AgentSettingsPage';
 describe('AgentSettingsPage (Code and skills)', () => {
   beforeEach(() => {
     status.value = {};
+    caps.value = [];
+  });
+
+  it('shows the Decision Runtime card only to decision admins', async () => {
+    status.value = { can_manage: true, allowed: false, server_switch: true } as CodeFlowStatus;
+    const first = render(<AgentSettingsPage />);
+    await screen.findByRole('heading', { name: 'Code and skills' });
+    expect(screen.queryByTestId('settings-decision-runtime')).toBeNull();
+    first.unmount();
+    caps.value = ['decision.admin'];
+    render(<AgentSettingsPage />);
+    expect(await screen.findByTestId('settings-decision-runtime')).toBeTruthy();
   });
 
   it('is titled for what it contains and says things in plain sentences, for an administrator', async () => {

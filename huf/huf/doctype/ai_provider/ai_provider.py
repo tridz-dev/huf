@@ -1,10 +1,21 @@
 # Copyright (c) 2025, Tridz Technologies Pvt Ltd and contributors
 # For license information, please see license.txt
 
+import json
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from huf.ai.provider_security import validate_api_base_url
+
+
+_CREDENTIAL_HEADER_MARKERS = ("auth", "key", "token", "secret", "cookie", "password", "credential")
+
+
+def _is_credential_header(name) -> bool:
+	"""True for header names that would carry a credential (kept out of this plain-text field)."""
+	lowered = str(name).lower()
+	return any(marker in lowered for marker in _CREDENTIAL_HEADER_MARKERS)
 
 
 class AIProvider(Document):
@@ -12,6 +23,7 @@ class AIProvider(Document):
 		self.validate_provider_name()
 		self.validate_api_key()
 		self.validate_api_base_url()
+		self.validate_extra_headers()
 
 	def validate_provider_name(self):
 		# The provider name becomes the LiteLLM model routing prefix
@@ -35,6 +47,16 @@ class AIProvider(Document):
 			pass
 
 	def validate_api_key(self):
+		if self.provider_mode == "Subscription CLI":
+			# Subscription CLI providers are driven entirely by the linked
+			# Subscription Runtime (a local/SSH/Docker CLI session) — they
+			# never hold a cloud API key.
+			if not self.subscription_runtime:
+				frappe.throw(_("Subscription Runtime is required when Provider Mode is Subscription CLI."))
+			if not self.api_key:
+				# Set a dummy value to satisfy legacy readers that expect one.
+				self.api_key = "not-needed"
+			return
 		if self.is_local_llm:
 			if not (self.api_base_url or self.url):
 				frappe.throw(_("API Base URL or URL is required for a local LLM provider."))
@@ -44,6 +66,19 @@ class AIProvider(Document):
 				self.api_key = "not-needed"
 		elif not self.api_key:
 			frappe.throw(_("API Key is required for cloud providers."))
+
+	def validate_extra_headers(self):
+		raw = (self.extra_headers or "").strip()
+		if not raw:
+			return
+		try:
+			data = json.loads(raw)
+		except ValueError:
+			frappe.throw(_("Extra Headers must be a JSON object, e.g. {\"x-session\": \"huf\"}."))
+		if not isinstance(data, dict) or not all(isinstance(v, (str, int, float)) for v in data.values()):
+			frappe.throw(_("Extra Headers must be a JSON object of header names to simple values."))
+		if any(_is_credential_header(k) for k in data):
+			frappe.throw(_("Put the key in the API Key field, not in Extra Headers."))
 
 	def validate_api_base_url(self):
 		validate_api_base_url(self.api_base_url)

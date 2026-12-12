@@ -2,41 +2,15 @@ import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
 import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, XCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '../components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { Checkbox } from '../components/ui/checkbox';
 import { PageFrame } from '@/layouts/PageFrame';
 import { ProviderModelTabs } from '@/components/settings/ProviderModelTabs';
 import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../components/dashboard';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
-import {
-  createModel,
-  getModels,
-  getProvider,
-  getProviders,
-  updateProvider,
-  createProvider,
-  deleteProvider,
-  testProviderConnection,
-} from '../services/providerApi';
+import { createModel, getModels, getProvider, getProviders, updateProvider, createProvider, deleteProvider, testProviderConnection } from '../services/providerApi';
 import type { ProviderConnectionTestResult } from '../services/providerApi';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -45,6 +19,8 @@ import type { AIProvider, AIModel } from '../types/agent.types';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { ProviderBrandSelect } from '@/components/providers/ProviderBrandSelect';
 import { ProviderBrandIcon } from '@/components/providers/ProviderBrandIcon';
+import { ProviderModeFields } from '@/components/providers/ProviderModeFields';
+import { PROVIDER_MODE_DEFAULTS, providerModeFromDetails, providerModePayload, validateProviderMode } from '@/components/providers/providerMode';
 import { suggestBrandFromProviderName, resolveProviderBrand } from '@/utils/providerBrands';
 import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions';
@@ -111,6 +87,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     provider_brand: '',
     is_local_llm: false,
     api_base_url: '',
+    ...PROVIDER_MODE_DEFAULTS,
   });
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionTest, setConnectionTest] = useState<ProviderConnectionTestResult | null>(null);
@@ -123,6 +100,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     provider_brand: '',
     is_local_llm: false,
     api_base_url: '',
+    ...PROVIDER_MODE_DEFAULTS,
   };
 
   const {
@@ -229,6 +207,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         provider_brand: details.provider_brand || '',
         is_local_llm: details.is_local_llm === 1,
         api_base_url: details.api_base_url || '',
+        ...providerModeFromDetails(details),
       });
     } catch (error) {
       toast.error('Failed to load provider details');
@@ -290,9 +269,9 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
       return;
     }
 
-    // Local providers need an endpoint URL instead of an API key
-    if (formData.is_local_llm && !formData.api_base_url.trim()) {
-      toast.error('API Base URL is required for local providers');
+    const modeError = validateProviderMode(formData);
+    if (modeError) {
+      toast.error(modeError);
       return;
     }
 
@@ -307,8 +286,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         await updateProvider(selectedProvider.name, {
           api_key: formData.api_key,
           provider_brand: providerBrand,
-          is_local_llm: formData.is_local_llm ? 1 : 0,
-          api_base_url: formData.api_base_url.trim(),
+          ...providerModePayload(formData),
         });
         toast.success('Provider updated successfully');
       } else {
@@ -316,8 +294,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
           provider_name: formData.provider_name.trim(),
           api_key: formData.api_key,
           provider_brand: providerBrand,
-          is_local_llm: formData.is_local_llm ? 1 : 0,
-          api_base_url: formData.api_base_url.trim(),
+          ...providerModePayload(formData),
         });
         toast.success('Provider created successfully');
       }
@@ -627,54 +604,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                 </div>
               )}
 
-              <div className="space-y-2">
-                <Label htmlFor="api_key">
-                  {formData.is_local_llm ? 'API Key (optional for local)' : 'API Key'}
-                </Label>
-                <Input
-                  id="api_key"
-                  type="password"
-                  placeholder="Enter API key"
-                  value={formData.api_key}
-                  onChange={(e) => setFormData({ ...formData, api_key: e.target.value })}
-                />
-              </div>
-
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="is_local_llm"
-                  checked={formData.is_local_llm}
-                  onCheckedChange={(checked) =>
-                    setFormData({ ...formData, is_local_llm: checked === true })
-                  }
-                />
-                <Label htmlFor="is_local_llm" weight="normal" className="cursor-pointer">
-                  Is local LLM (self-hosted endpoint)
-                </Label>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="api_base_url">
-                  API Base URL
-                  {formData.is_local_llm && <span className="text-destructive"> *</span>}
-                </Label>
-                <Input
-                  id="api_base_url"
-                  type="text"
-                  placeholder={
-                    formData.is_local_llm
-                      ? 'http://host.docker.internal:11434'
-                      : 'Leave blank to use the provider default (e.g. https://api.openai.com/v1)'
-                  }
-                  value={formData.api_base_url}
-                  onChange={(e) => setFormData({ ...formData, api_base_url: e.target.value })}
-                />
-                {!formData.is_local_llm && (
-                  <p className="text-xs text-muted-foreground">
-                    Only needed for a custom or self-hosted endpoint (Azure, Moonshot, a LiteLLM proxy, etc.).
-                  </p>
-                )}
-              </div>
+              <ProviderModeFields formData={formData} saving={saving} onChange={(patch) => setFormData({ ...formData, ...patch })} />
 
               <ProviderBrandSelect
                 value={formData.provider_brand}
@@ -683,7 +613,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                 required
               />
 
-              {isEditing && (
+              {isEditing && formData.provider_mode !== 'Subscription CLI' && (
                 <div className="space-y-3 rounded-md border p-3">
                   <div className="flex items-center justify-between gap-2">
                     <Label>Connection</Label>

@@ -32,7 +32,7 @@ def _load(name):
 	return frappe.get_doc(DOCTYPE, name)
 
 
-def _require(comment, ptype):
+def require_capability(comment, ptype):
 	if not check_permission(comment.owner, comment.document, ptype, frappe.session.user):
 		frappe.throw(_("You do not have permission for this comment"), frappe.PermissionError)
 
@@ -91,7 +91,7 @@ def add_document_comment(document: str, body: str) -> dict:
 @frappe.whitelist()
 def set_comment_resolved(name: str, resolved: bool) -> dict:
 	comment = _load(name)
-	_require(comment, "write")
+	require_capability(comment, "write")
 	flag = _to_bool(resolved)
 	comment.resolved = 1 if flag else 0
 	comment.resolved_by = frappe.session.user if flag else None
@@ -103,6 +103,6 @@ def set_comment_resolved(name: str, resolved: bool) -> dict:
 @frappe.whitelist()
 def delete_document_comment(name: str) -> dict:
 	comment = _load(name)
-	_require(comment, "delete")
+	require_capability(comment, "delete")
 	frappe.delete_doc(DOCTYPE, name, ignore_permissions=True)
 	return {"name": name}

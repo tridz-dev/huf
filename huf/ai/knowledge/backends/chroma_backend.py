@@ -7,8 +7,11 @@ from typing import Any
 
 import frappe
 
+from huf.ai.knowledge.filters import FilterCapabilities
+
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
-from .llamaindex_base import LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .llamaindex_base import COMPARISON_OPERATORS, LLAMAINDEX_AVAILABLE, LlamaIndexBackend
+from .scoped_destroy import chroma_destroy_scoped
 
 try:
 	import chromadb
@@ -27,6 +30,10 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 	"""
 
 	_backend_type = "chroma"
+	# Chroma `where`: comparison ops with numeric ranges, $and/$or, no NOT, shallow nesting.
+	_filter_capabilities = FilterCapabilities(
+		operators=COMPARISON_OPERATORS, max_depth=2, supports_or=True, typed_numeric=True,
+	)
 
 	@classmethod
 	def get_advanced_config_schema(cls) -> list[dict[str, Any]]:
@@ -126,7 +133,10 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 
 	@property
 	def _excluded_metadata_keys(self) -> set[str]:
-		return {"chunk_id", "source_title", "knowledge_source"}
+		return {"chunk_id", "source_title", "knowledge_source", "site_name"}
+
+	def _build_chunk_metadata(self, chunk: dict[str, Any], chunk_id: str) -> dict[str, Any]:
+		return {**super()._build_chunk_metadata(chunk, chunk_id), "site_name": frappe.local.site}
 
 	def delete_chunks(self, input_id: str) -> int:
 		if not self._initialized or not self.collection:
@@ -142,6 +152,20 @@ class ChromaBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"Chroma delete_chunks error for {input_id}: {exc!s}")
 			# Propagate: swallowing would let add_chunks append duplicates on re-index.
 			raise
+
+	def destroy(self) -> None:
+		"""Drop the collection (server mode) and remove the persist directory (file mode)."""
+		from huf.ai.knowledge.sources.storage_cleanup import remove_path
+
+		if self.client is not None and self.collection is not None:
+			try:
+				chroma_destroy_scoped(self.collection, self.client, frappe.local.site, self.knowledge_source)
+			except Exception as exc:  # noqa: BLE001
+				frappe.logger().warning(f"Chroma scoped destroy error for {self.knowledge_source}: {exc!s}")
+		remove_path(self.config.get("persist_directory"))
+		self.collection = None
+		self._initialized = False
+
 
 	def get_chunks(self, input_id: str, start: int = 0, limit: int = 20):
 		from .chunk_listing import page_chunks, to_result

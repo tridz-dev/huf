@@ -25,6 +25,8 @@ from frappe.utils import now_datetime
 
 from ..bulk_api import enqueue_first_slice
 from ..bulk_runner import serialize_manifest
+from ..ingestion import upload_identity
+from .file_checks import unusable_reason
 from .safety import (
 	SourceSafetyError,
 	classify,
@@ -82,15 +84,21 @@ class ScanContext:
 		)
 		self.touch()
 
-	def add_content(self, key: str, filename: str, content: bytes) -> None:
+	def add_content(self, key: str, filename: str, content: bytes, *, client_filename: str | None = None) -> None:
 		if self.full:
 			self.truncated = True
 			return
-		if not content:
-			# A zero-byte file cannot become a File doc (Frappe rejects it with
-			# "File does not exist"); record it as skipped instead of failing the scan.
-			return self.add_skip(key, "No Text")
-		file_doc = make_private_file(self.knowledge_source, filename, content)
+		# Empty or fake-extension files, and files Frappe refuses to store (e.g. a
+		# damaged PDF), are skipped one by one instead of failing the whole scan.
+		reason = unusable_reason(filename, content)
+		if reason:
+			return self.add_skip(key, reason)
+		if not self._scan_ok(key, content):
+			return
+		try:
+			file_doc = make_private_file(self.knowledge_source, filename, content)
+		except Exception:  # noqa: BLE001
+			return self.add_skip(key, "Damaged")
 		self.created_files.append(file_doc.name)
 		self.entries.append(
 			{
@@ -98,16 +106,32 @@ class ScanContext:
 				"file_url": file_doc.file_url,
 				"external_key": make_external_key(key),
 				"checksum": hashlib.sha256(content).hexdigest(),
+				**({"client_filename": client_filename} if client_filename is not None else {}),
 			}
 		)
 		self.heartbeat()
+
+	def _scan_ok(self, key: str, content: bytes) -> bool:
+		"""ClamAV gate for fetched files and archive members (before any File is
+		created). Infected -> Quarantined skip; scanner error + closed -> Unsafe skip."""
+		from huf.ai.knowledge.security import malware
+
+		verdict, _result = malware.check_content(content)
+		if verdict == "allow":
+			return True
+		self.add_skip(key, "Quarantined" if verdict == "quarantine" else "Unsafe")
+		return False
 
 	def add_local(self, key: str, filename: str, path: str, size: int) -> None:
 		reason = classify(filename, size, self.limits)
 		if reason:
 			return self.add_skip(key, reason)
-		with open(path, "rb") as handle:
-			self.add_content(key, filename, handle.read())
+		try:
+			with open(path, "rb") as handle:
+				content = handle.read()
+		except OSError:
+			return self.add_skip(key, "Damaged")
+		self.add_content(key, filename, content)
 
 	def touch(self, force: bool = False) -> None:
 		"""Bump the header's ``modified`` (throttled to once per interval unless forced)."""
@@ -181,11 +205,12 @@ def _add_expanded(ctx: ScanContext, result) -> None:
 # --- Scanners (each fills ctx.entries) -------------------------------------
 
 def scan_upload(ctx: ScanContext, config: dict) -> None:
-	for ref in config.get("files") or []:
-		file_doc = frappe.get_doc("File", ref)
+	for entry in config.get("files") or []:
+		file_doc = frappe.get_doc("File", upload_identity.upload_file_ref(entry))
 		if not frappe.has_permission("File", "read", doc=file_doc):
 			continue
-		scan_file_doc(ctx, file_doc)
+		client_filename = entry.get("client_filename") if isinstance(entry, dict) else None
+		scan_file_doc(ctx, file_doc, client_filename=client_filename)
 
 
 def scan_zip(ctx: ScanContext, config: dict) -> None:
@@ -195,9 +220,15 @@ def scan_zip(ctx: ScanContext, config: dict) -> None:
 	scan_file_doc(ctx, file_doc, force_zip=True)
 
 
-def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
+def scan_file_doc(
+	ctx: ScanContext, file_doc, force_zip: bool = False, *, client_filename: str | None = None
+) -> None:
 	name = file_doc.file_name or file_doc.name
-	upload_key = f"upload://{file_doc.name}"
+	logical_name = client_filename
+	if logical_name is None:
+		logical_name = upload_identity.original_file_name(file_doc.file_name, getattr(file_doc, "content_hash", None))
+	logical_name = (logical_name or "").strip() or file_doc.name
+	upload_key = make_external_key(upload_identity.NAME_KEY_PREFIX + logical_name)
 	if name.lower().endswith(".zip") or force_zip:
 		tmp = tempfile.mkdtemp(prefix="huf_zip_")
 		try:
@@ -218,17 +249,23 @@ def scan_file_doc(ctx: ScanContext, file_doc, force_zip: bool = False) -> None:
 			return
 		content = file_doc.get_content()
 		content = content.encode() if isinstance(content, str) else content
+		reason = unusable_reason(name, content)
+		if reason:
+			return ctx.add_skip(upload_key, reason)
 		ctx.entries.append(
 			{
 				"file": file_doc.name,
 				"file_url": file_doc.file_url,
 				"external_key": make_external_key(upload_key),
 				"checksum": hashlib.sha256(content).hexdigest(),
+				**({"client_filename": client_filename} if client_filename is not None else {}),
 			}
 		)
 		return
 	content = file_doc.get_content()
-	ctx.add_content(upload_key, name, content.encode() if isinstance(content, str) else content)
+	ctx.add_content(
+		upload_key, name, content.encode() if isinstance(content, str) else content, client_filename=logical_name
+	)
 
 
 def scan_directory(ctx: ScanContext, config: dict) -> None:
@@ -256,7 +293,13 @@ def scan_s3(ctx: ScanContext, config: dict) -> None:
 			elif ctx.full:
 				ctx.truncated = True
 			else:
-				ctx.add_content(ext_key, key, download_object(client, bucket, key, ctx.limits.max_file_bytes))
+				try:
+					data = download_object(client, bucket, key, ctx.limits.max_file_bytes)
+				except ValueError:
+					# The listing under-reported the size: skip this object, keep the import going.
+					ctx.add_skip(ext_key, "Too Large")
+					continue
+				ctx.add_content(ext_key, key, data)
 		token = page.get("next_token")
 		if not token or ctx.truncated:
 			break
@@ -278,7 +321,13 @@ def scan_sftp(ctx: ScanContext, config: dict) -> None:
 				ctx.truncated = True
 				break
 			else:
-				ctx.add_content(ext_key, rel, read_remote(sftp, remote, ctx.limits.max_file_bytes))
+				try:
+					data = read_remote(sftp, remote, ctx.limits.max_file_bytes)
+				except ValueError:
+					# The listing under-reported the size: skip this file, keep the import going.
+					ctx.add_skip(ext_key, "Too Large")
+					continue
+				ctx.add_content(ext_key, rel, data)
 	finally:
 		transport.close()
 
@@ -294,11 +343,33 @@ SCANNERS = {
 
 # --- Background job --------------------------------------------------------
 
+def scan_failure_reason(exc: Exception) -> str:
+	"""Plain sentence for a failed scan. Raw storage text names endpoints and paths, so it is never shown."""
+	from frappe.exceptions import ValidationError
+
+	from huf.ai.knowledge.library.external_errors import STORAGE_OTHER, storage_reason
+
+	if isinstance(exc, ValidationError):  # written for people (e.g. "That host is not allowed")
+		frappe.clear_messages()
+		return frappe.utils.strip_html(str(exc))[:300] or STORAGE_OTHER
+	return storage_reason(exc) or STORAGE_OTHER
+
+
 def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	"""Background job: scan the source, then hand the manifest to the runner."""
 	frappe.flags.huf_bulk_ingestion = True
 	source = frappe.db.get_value("Knowledge Ingestion", ingestion_name, "knowledge_source")
-	ctx = ScanContext(ingestion_name, source, load_limits(frappe.conf))
+	limits = load_limits(frappe.conf)
+	if source:
+		from .safety import limits_for_stages
+
+		stage_names = frappe.get_all(
+			"Knowledge Pipeline Stage",
+			filters={"parent": source, "parenttype": "Knowledge Source", "enabled": 1},
+			pluck="stage",
+		)
+		limits = limits_for_stages(limits, stage_names)
+	ctx = ScanContext(ingestion_name, source, limits)
 	try:
 		SCANNERS[source_kind](ctx, config)
 	except ScanCancelled:
@@ -308,8 +379,10 @@ def run_scan(ingestion_name: str, source_kind: str, config: dict) -> dict:
 	except Exception as exc:  # noqa: BLE001 -- any scan failure fails the header, not the worker
 		frappe.db.rollback()
 		ctx.cleanup_created_files()
-		_fail_scan(ingestion_name, str(exc))
-		return {"status": "failed", "error": str(exc)[:500]}
+		frappe.log_error(frappe.get_traceback(), f"Knowledge scan {ingestion_name} failed")
+		reason = scan_failure_reason(exc)
+		_fail_scan(ingestion_name, reason)
+		return {"status": "failed", "error": reason}
 	return finish_scan(ingestion_name, ctx.entries, ctx.truncated, created_files=ctx.created_files)
 
 

@@ -27,8 +27,10 @@ class DecisionErrorCode(str, Enum):
 class DecisionError(Exception):
 	"""A safe, stable decision error; provider details are kept out of its message."""
 
-	def __init__(self, code: DecisionErrorCode, message: str | None = None):
+	def __init__(self, code: DecisionErrorCode, message: str | None = None, details: str | None = None):
 		self.code = code
+		#: Sanitised provider error summary (status + truncated message); never keys or headers.
+		self.details = details
 		super().__init__(message or code.value)
 
 

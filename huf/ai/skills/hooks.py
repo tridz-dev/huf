@@ -21,9 +21,17 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from huf.ai.skills.app_folders.guard import SOURCE_PREFIX
+from huf.ai.skills.app_folders.scan import (
+    release_to_hook,
+    restore_folder_source,
+    sync_app_skill_folders,
+)
 from huf.ai.skills.importer import (
     SKILL_DOCTYPE,
+    SkillImportError,
     _create_or_update_skill,
+    _find_existing_skill,
 )
 
 CACHE_DOCTYPE = "Agent Settings"
@@ -69,6 +77,26 @@ def _update_cached_scans(apps_scanned: list[str]) -> None:
 
         for app in apps_scanned:
             cache[app] = current_time
+
+        settings.last_skill_scans = json.dumps(cache)
+        settings.save(ignore_permissions=True)
+    except Exception:
+        pass
+
+
+def _drop_cached_scans(apps: list[str]) -> None:
+    """Forget the scan time of ``apps`` so the next cached sync scans them again."""
+    try:
+        if not frappe.db.exists("DocType", CACHE_DOCTYPE):
+            return
+
+        settings = frappe.get_single(CACHE_DOCTYPE)
+        if not hasattr(settings, "last_skill_scans"):
+            return
+
+        cache = _get_cached_scans()
+        if not any(cache.pop(app, None) for app in list(apps)):
+            return
 
         settings.last_skill_scans = json.dumps(cache)
         settings.save(ignore_permissions=True)
@@ -142,6 +170,19 @@ def _call_skill_function(function_path: str, app_name: str) -> dict[str, Any] | 
     return None
 
 
+def _declared_hook_names() -> set[str]:
+    """Skill names every installed app declares through ``huf_skills`` (no hook function is called)."""
+    names: set[str] = set()
+    for app in frappe.get_installed_apps():
+        for entry in frappe.get_hooks("huf_skills", app_name=app) or []:
+            for skill_def in _normalize_hook_skills(entry):
+                if isinstance(skill_def, dict):
+                    name = skill_def.get("skill_name") or skill_def.get("name")
+                    if isinstance(name, str) and name:
+                        names.add(name)
+    return names
+
+
 def get_skills_by_app(apps_to_scan=None, use_cache=True) -> dict[str, list[dict[str, Any]]]:
     """Scan apps for ``huf_skills`` hooks and return manifests grouped by app."""
     skills_by_app: dict[str, list[dict[str, Any]]] = {}
@@ -192,6 +233,7 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
     errors: list[str] = []
     synced_count = 0
     valid_skill_names: set[str] = set()
+    skipped_apps: set[str] = set()
 
     try:
         skills_by_app = get_skills_by_app(apps_to_scan, use_cache=cache_enabled)
@@ -241,13 +283,37 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
                     "provider_app": app,
                 }
 
-                synced_skill, warnings = _create_or_update_skill(manifest, source_meta)
+                # A skill the hook declares takes over a record the same app's folder scan made
+                # earlier. If the hook then fails, the record goes back to being folder-managed
+                # (it must not be left unowned for the orphan cleanup below to delete).
+                existing = _find_existing_skill(manifest.get("name") or skill_name)
+                released = release_to_hook(existing, app) if existing else None
+                try:
+                    synced_skill, warnings = _create_or_update_skill(manifest, source_meta)
+                except Exception:
+                    restore_folder_source(existing, released)
+                    raise
                 valid_skill_names.add(synced_skill)
                 synced_count += 1
 
                 if warnings:
                     for warning in warnings:
                         frappe.log_error(title="Skill Sync Warning", message=warning)
+            except SkillImportError as e:
+                # The name is taken by a skill of another origin (e.g. imported from an MCP
+                # server). Skip it so migrate keeps going, and leave a warning behind. Forget the
+                # app's scan time too: once the conflict is gone, the next sync installs the skill.
+                skill_name = skill_def.get("skill_name", "unknown") if isinstance(skill_def, dict) else "unknown"
+                skipped_apps.add(app)
+                errors.append(f"App '{app}': Skill '{skill_name}' skipped: {e}")
+                frappe.log_error(
+                    title="Skill Sync Warning",
+                    message=(
+                        f"App skill '{skill_name}' (app '{app}') was not installed: an MCP-imported skill "
+                        f"uses that name. Rename or delete it, then run Sync app skills. ({e})"
+                    ),
+                )
+                continue
             except Exception as e:
                 error_msg = str(e)
                 skill_name = skill_def.get("skill_name", "unknown") if isinstance(skill_def, dict) else "unknown"
@@ -258,6 +324,14 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
                 )
                 continue
 
+    if skipped_apps:
+        _drop_cached_scans(sorted(skipped_apps))
+
+    # Skills shipped as files in an app's skills/ folder (the hook path above wins on a name clash).
+    folders = sync_app_skill_folders(apps_to_scan, hook_names=_declared_hook_names(), use_cache=cache_enabled)
+    for item in folders["skipped"]:
+        errors.append(f"App '{item['app']}': folder skill '{item['skill']}' skipped: {item['reason']}")
+
     # Cleanup orphaned app-provided skills.
     # During a full scan, remove any app-provided skill no longer declared.
     # During an app-specific scan (e.g. after_uninstall), remove app-provided
@@ -267,7 +341,7 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
             existing_skills = frappe.get_all(
                 SKILL_DOCTYPE,
                 filters={"source_type": "App Provided"},
-                fields=["name", "skill_name", "provider_app"],
+                fields=["name", "skill_name", "provider_app", "source_path"],
             )
             skills_to_remove = [
                 skill for skill in existing_skills if skill.skill_name not in valid_skill_names
@@ -277,13 +351,17 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
             existing_skills = frappe.get_all(
                 SKILL_DOCTYPE,
                 filters={"source_type": "App Provided", "provider_app": ["in", list(apps_set)]},
-                fields=["name", "skill_name", "provider_app"],
+                fields=["name", "skill_name", "provider_app", "source_path"],
             )
             skills_to_remove = [
                 skill
                 for skill in existing_skills
                 if skill.skill_name not in valid_skill_names or skill.provider_app in apps_set
             ]
+        # Records read from a skills/ folder are disabled when their folder goes, never deleted here.
+        skills_to_remove = [
+            skill for skill in skills_to_remove if not (skill.source_path or "").startswith(SOURCE_PREFIX)
+        ]
 
         for skill in skills_to_remove:
             try:
@@ -310,6 +388,7 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
     return {
         "synced_apps": list(skills_by_app.keys()),
         "total_skills": synced_count,
+        "folders": {key: value for key, value in folders.items() if key != "skipped"},
         "errors": errors[:50] if errors else [],
         "error_count": len(errors),
     }

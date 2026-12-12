@@ -6,15 +6,16 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.huf.doctype.agent.agent_validation import validate_agent_limits
 from huf.ai.agent.hooks import clear_doc_event_agents_cache
 from frappe.utils import now_datetime
 from huf.ai.agent.integration import run_agent_sync 
 import random
 
 from huf.ai.prompt_cache_capabilities import model_supports_prompt_caching
-
 from huf.ai.orchestration.planning import run_planning
 from huf.ai.orchestration.orchestrator import create_orchestration
+from huf.huf.doctype.agent.decision_validation import reject_decision_only_models, validate_decision_bindings
 
 def get_permission_query_conditions(user):
     if not user:
@@ -183,6 +184,10 @@ class Agent(Document):
             self._validate_prompt_caching()
 
         self._validate_advanced_models()
+        self._validate_voice_config()
+        self._validate_max_upload_size()
+        validate_decision_bindings(self)
+        validate_agent_limits(self)
         self._validate_skills()
         self._validate_starter_prompts()
         self._validate_allowed_users_and_roles()
@@ -417,6 +422,8 @@ class Agent(Document):
             items = {m.strip() for m in modalities.split(",") if m and m.strip()}
             return required in items
 
+        reject_decision_only_models(self)
+
         # Image generation model
         if getattr(self, "image_generation_model", None):
             if not _has_modality(self.image_generation_model, "Image"):
@@ -448,6 +455,35 @@ class Agent(Document):
                     _("OCR is enabled but the agent's model does not support modality: OCR"),
                     title=_("Invalid Model Capability"),
                 )
+
+    def _validate_voice_config(self):
+        """Ensure voice_config is valid JSON when voice is enabled."""
+        if not getattr(self, "voice_enabled", 0):
+            return
+        raw_config = getattr(self, "voice_config", None)
+        if not raw_config:
+            return
+        try:
+            parsed = json.loads(raw_config)
+        except (TypeError, ValueError):
+            parsed = None
+            valid = False
+        else:
+            valid = isinstance(parsed, dict)
+        if not valid:
+            frappe.throw(
+                _("Voice Configuration must be a valid JSON object."),
+                title=_("Invalid Voice Configuration"),
+            )
+
+    def _validate_max_upload_size(self):
+        """Reject a negative Max Upload Size (MB); it would make every upload look oversized."""
+        value = getattr(self, "max_upload_size_mb", None)
+        if value is not None and value < 0:
+            frappe.throw(
+                _("Max Upload Size (MB) cannot be negative."),
+                title=_("Invalid Upload Size"),
+            )
 
     def _validate_prompt_caching(self):
         if not self.model:
@@ -609,10 +645,11 @@ class Agent(Document):
             )
 
     
-    def has_permission(self, permission_type=None, verbose=False):
+    def has_permission(self, permission_type=None, verbose=False, *, debug=False, user=None, **kwargs):
+        # Frappe calls doc.has_permission(ptype, debug=..., user=...); accept them instead of raising TypeError.
         from huf.ai.agent.access import check_agent_access
         from huf.permissions import has_capability
-        user = frappe.session.user
+        user = user or frappe.session.user
 
         # System Manager always has full access
         if "System Manager" in frappe.get_roles(user):

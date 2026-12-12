@@ -4,6 +4,7 @@ import type { ToolUIPart } from 'ai';
 import { mapToolStatusToState } from './utils';
 import type { MessageType } from './types';
 import { getFileTypeInfo } from '@/utils/fileTypeUtils';
+import { upsertWaitingAuthentication } from './realtime/waitingAuth';
 
 // Reasoning text is streamed client-side only and is NOT persisted on the server.
 // When ChatMessageList remounts (e.g. after new-conversation navigation), prev=[],
@@ -206,6 +207,7 @@ const CANONICAL_RUN_STATUSES: Record<string, AgentRunStatusEvent['status']> = {
   started: 'Started',
   success: 'Success',
   failed: 'Failed',
+  'waiting authentication': 'Waiting Authentication',
 };
 
 function normalizeAgentRunStatusEvent(raw: Record<string, unknown>): AgentRunStatusEvent {
@@ -225,6 +227,7 @@ function normalizeAgentRunStatusEvent(raw: Record<string, unknown>): AgentRunSta
     error: raw.error as string | undefined,
     agent_message_id: raw.agent_message_id as string | undefined,
     sequence: typeof raw.sequence === 'number' ? raw.sequence : undefined,
+    runtime_name: raw.runtime_name as string | undefined,
   } as AgentRunStatusEvent;
 }
 
@@ -247,6 +250,8 @@ export function upsertAgentRunStatusFromSocket(
     agentRunId: event.agent_run_id,
     versions: [{ id: event.agent_run_id, content }],
   });
+
+  if (event.status === 'Waiting Authentication') return upsertWaitingAuthentication(prev, runIndex, event);
 
   if (event.status === 'Queued' || event.status === 'Started') {
     if (runIndex >= 0) {
@@ -398,6 +403,7 @@ export function applyPolledRunStatus(
     response: poll.response ?? undefined,
     error: poll.error ?? undefined,
     agent_message_id: poll.agent_message_id ?? undefined,
+    runtime_name: poll.runtime_name ?? undefined,
   });
 
   if (poll.status === 'Success' && poll.agent_message_id) {
@@ -461,15 +467,17 @@ export function groupTurnRows(messages: MessageType[]): number[][] {
   return groups;
 }
 
-const PENDING_RUN_STATUSES = new Set<MessageType['runStatus']>(['Queued', 'Started']);
+const PENDING_RUN_STATUSES = new Set<MessageType['runStatus']>(['Queued', 'Started', 'Waiting Authentication']);
 
 function isPendingRunMessage(msg: MessageType): boolean {
-  return msg.runStatus === 'Queued' || msg.runStatus === 'Started';
+  return PENDING_RUN_STATUSES.has(msg.runStatus);
 }
 
-function normalizeRunStatus(status: string): 'Queued' | 'Started' | null {
+type PendingRunStatus = 'Queued' | 'Started' | 'Waiting Authentication';
+
+function normalizeRunStatus(status: string): PendingRunStatus | null {
   const normalized = CANONICAL_RUN_STATUSES[status.trim().toLowerCase()];
-  if (normalized === 'Queued' || normalized === 'Started') {
+  if (normalized === 'Queued' || normalized === 'Started' || normalized === 'Waiting Authentication') {
     return normalized;
   }
   return null;
@@ -548,9 +556,7 @@ export function mergePendingRunsIntoMessages(
 
   const runsToHydrate = runs
     .map((run) => ({ run, status: normalizeRunStatus(run.status) }))
-    .filter((entry): entry is { run: PendingConversationRun; status: 'Queued' | 'Started' } =>
-      entry.status !== null
-    )
+    .filter((entry): entry is { run: PendingConversationRun; status: PendingRunStatus } => entry.status !== null)
     .filter(({ run }) => !completedAssistantRunIds.has(run.name))
     .filter(({ run }) => !run.prompt?.startsWith('[SILENT_TRIGGER]'))
     .sort((a, b) => {
@@ -773,8 +779,22 @@ export function mergeConversationItemsIntoMessages(
     return prev;
   }
 
+  // The live-streamed bubble is keyed by the run id and carries the tools; the persisted assistant message
+  // for that run has its own id. When both hold the same text the persisted one must take over the bubble's
+  // tools, otherwise the tool-bearing temp bubble is kept next to it and the reply shows twice.
+  const adoptedRunBubbles = new Set<string>();
+  const runBubbleFor = (item: ChatMessage): MessageType | undefined => {
+    if (!item.isAgent || !item.agentRun || item.kind === 'Tool Result') return undefined;
+    const bubble = prev.find((msg) => msg.key === item.agentRun && msg.from === 'assistant');
+    if (!bubble || adoptedRunBubbles.has(bubble.key)) return undefined;
+    if (messageContent(bubble).trim() !== (item.content ?? '').trim()) return undefined;
+    return bubble;
+  };
+
   const mapped: MessageType[] = dropSupersededToolCalls(conversationItems).map((item) => {
-    const tempMessage = prev.find((msg) => msg.key === item.id);
+    const runBubble = prev.some((msg) => msg.key === item.id) ? undefined : runBubbleFor(item);
+    if (runBubble) adoptedRunBubbles.add(runBubble.key);
+    const tempMessage = prev.find((msg) => msg.key === item.id) ?? runBubble;
     const tempTools = tempMessage?.tools || [];
 
     const baseMessage: MessageType = {
@@ -783,12 +803,20 @@ export function mergeConversationItemsIntoMessages(
       agentRunId: item.agentRun,
       kind: item.kind,
       createdAt: item.createdAt,
+      toolCallId: item.toolCallId,
       generatedImage: item.generatedImage,
       generatedAudio: item.generatedAudio,
       generatedVideo: item.generatedVideo,
       voiceMessage: item.voiceMessage,
       sttModel: item.sttModel,
       status: item.status,
+      attachments: item.attachments?.length
+        ? item.attachments.map((a) => ({
+            name: a.name,
+            label: a.isImage ? 'Image' : 'File',
+            previewUrl: a.isImage ? a.url : undefined,
+          }))
+        : tempMessage?.attachments,
       injected_memories: item.injectedMemories,
       attachment: tempMessage?.attachment ?? resolveMessageAttachment(item, prev),
       // Reasoning/thinking text is streamed client-side only (not persisted
@@ -813,13 +841,13 @@ export function mergeConversationItemsIntoMessages(
       const parsedArgs = safeParseJsonRecord(item.toolArgs);
 
       const tempTool = tempTools.find((tool) => tool.name === item.toolName);
-      const tool_call_id = tempTool?.tool_call_id || `temp-${item.id}-${item.toolName}`;
+      const tool_call_id = item.toolCallId || tempTool?.tool_call_id || `temp-${item.id}-${item.toolName}`;
 
       const apiTool = {
         tool_call_id,
         name: item.toolName,
         description: item.toolName,
-        status: mapToolStatusToState(item.toolStatus) as ToolUIPart['state'],
+        status: mapToolStatusToState(item.toolStatus) as NonNullable<MessageType['tools']>[number]['status'],
         parameters: parsedArgs,
         result: item.toolStatus === 'Completed' ? extractToolPayload(item.content) : undefined,
         error: item.toolStatus === 'Failed' ? extractToolPayload(item.content) : undefined,
@@ -848,6 +876,7 @@ export function mergeConversationItemsIntoMessages(
 
   const shouldPreserveTempMessage = (msg: MessageType): boolean => {
     if (apiMessageIds.has(msg.key)) return false;
+    if (adoptedRunBubbles.has(msg.key)) return false;
     if (isPendingRunMessage(msg)) return true;
     if (msg.tools && msg.tools.length > 0) return true;
 
@@ -872,7 +901,7 @@ export function mergeConversationItemsIntoMessages(
   // During transition, preserve all messages not in API response
   // Otherwise, preserve pending runs, linked user bubbles, and tool UI state
   const remainingTempMessages = (preserveDuringTransition
-    ? prev.filter((msg) => !apiMessageIds.has(msg.key))
+    ? prev.filter((msg) => !apiMessageIds.has(msg.key) && !adoptedRunBubbles.has(msg.key))
     : prev.filter(shouldPreserveTempMessage)
   ).flatMap((msg) => {
     const reconciled = reconcileLiveRunWithHistory(msg, conversationItems);

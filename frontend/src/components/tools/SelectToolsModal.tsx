@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 import { ToolCard } from './ToolCard';
 import { ToolTemplateCard } from './ToolTemplateCard';
 import { ToolCreationForm } from './ToolCreationForm';
+import { OpenApiImportButton } from './openapi/OpenApiImportButton';
 import { AppPicker } from '../capabilities/AppPicker';
 import { CapabilitySearch } from '../capabilities/CapabilitySearch';
 import { ActionDetail } from '../capabilities/ActionDetail';
@@ -596,6 +597,7 @@ export function SelectToolsModal({
               <DialogDescription>
                 Choose tools to add to this agent. Select multiple tools at once.
               </DialogDescription>
+              <OpenApiImportButton onImported={() => { getToolFunctions().then(setAllTools).catch(() => undefined); }} />
               <Badge variant="outline" className="shrink-0">
                 {selectedCount} selected
               </Badge>

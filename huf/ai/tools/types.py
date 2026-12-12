@@ -28,3 +28,18 @@ _GUEST_REPORT_PINNED_TYPES = {
 }
 
 MUTATING_TOOL_TYPES = PermissionAwareToolRegistry.MUTATING_TOOL_TYPES
+
+
+# OpenAPI-import risk kinds (see huf/ai/openapi_import/classify.py) mapped onto Agent Tool Function safety fields.
+# Unknown kinds fall back to the write policy, which is the conservative default.
+OPENAPI_DESTRUCTIVE_DEFAULT_ROLES = "System Manager"
+
+
+def openapi_safety_fields(kind: str, *, loosened_roles: str | None = None) -> dict:
+	"""Map a classifier kind to tool-safety fields. ``loosened_roles`` is an import-time admin override for destructive ops."""
+	if kind == "read":
+		return {"is_read_only": 1, "requires_confirmation": 0}
+	if kind == "destructive":
+		roles = loosened_roles or OPENAPI_DESTRUCTIVE_DEFAULT_ROLES
+		return {"is_read_only": 0, "requires_confirmation": 1, "required_roles": roles}
+	return {"is_read_only": 0, "requires_confirmation": 1}

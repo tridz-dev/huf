@@ -13,6 +13,7 @@ export function defaultActionConfig(actionId: string, defaultCodeProfile?: strin
     router: { type: 'router', prompt: '' },
     switch: { type: 'router-decision' },
     split: { type: 'split', holdout: 0 },
+    parallel: { type: 'parallel', join: 'all', on_branch_error: 'fail' },
     loop: { type: 'foreach', items: { $from: '' }, max_iterations: 100, on_item_error: 'fail', collect: { $from: '' } },
     'human.approval': { type: 'human.approval', message: '' },
     wait: { type: 'wait', mode: 'duration', duration: { unit: 'hours' } },

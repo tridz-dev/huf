@@ -16,6 +16,7 @@ import unittest
 import frappe
 
 from huf.ai.desktop import executor as dx
+from huf.huf.doctype.ai_model.ai_model import get_first_non_decision_model
 from huf.testing import desktop_test_helpers as h
 from huf.ai.tools import desktop_workspace as dw
 from huf.ai.tools._registry import (
@@ -175,7 +176,7 @@ class ExposureBase(LocalBase):
 		super().setUpClass()
 		frappe.set_user("Administrator")
 		cls.provider = frappe.db.get_value("AI Provider", {}, "name") or cls._mk_provider()
-		cls.model = frappe.db.get_value("AI Model", {"provider": cls.provider}, "name") or cls._mk_model(cls.provider)
+		cls.model = get_first_non_decision_model(cls.provider) or cls._mk_model(cls.provider)
 		cls.rows = cls._ensure_rows()
 
 	@staticmethod

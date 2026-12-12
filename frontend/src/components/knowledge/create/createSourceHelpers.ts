@@ -33,6 +33,9 @@ export const CREATE_SOURCE_DEFAULTS: KnowledgeSourceFormValues = {
 
 /** Known embedding model output sizes (matched by substring, longest first). */
 const KNOWN_DIMENSIONS: Array<[string, number]> = [
+  ['gemini-embedding-001', 3072],
+  ['text-embedding-005', 768],
+  ['embed-english-light-v3', 384],
   ['text-embedding-3-large', 3072],
   ['text-embedding-3-small', 1536],
   ['text-embedding-ada-002', 1536],
@@ -46,6 +49,26 @@ const KNOWN_DIMENSIONS: Array<[string, number]> = [
 export function dimensionForModel(model: string): number | undefined {
   const m = model.toLowerCase();
   return KNOWN_DIMENSIONS.find(([key]) => m.includes(key))?.[1];
+}
+
+export const NO_PROVIDER_MESSAGE = 'Choose an AI provider for this embedding model.';
+
+/** A model without a provider is sent to the wrong service, so Smart search needs both. */
+export function embeddingProviderProblem(type: string | undefined, model: string, provider: string | undefined): string | null {
+  // A local Ollama model needs no provider: the server falls back to the site's ollama_api_base.
+  if (/^ollama(_chat)?\//i.test(model.trim())) return null;
+  return isSmartSearch(type) && model.trim() && !provider?.trim() ? NO_PROVIDER_MESSAGE : null;
+}
+
+/** Models whose APIs accept a reduced output size (mirrors the backend list). */
+export function supportsEmbeddingSize(model: string): boolean {
+  return /text-embedding-3|gemini-embedding/i.test(model);
+}
+
+export function embeddingSizeProblem(model: string, size: number | undefined | null): string | null {
+  if (!size) return null;
+  if (!supportsEmbeddingSize(model)) return `${model || 'This model'} does not support a custom embedding size. Leave it empty.`;
+  return null;
 }
 
 export function looksLikeEmbeddingModel(name: string): boolean {
@@ -68,6 +91,7 @@ export function buildCreatePayload(v: KnowledgeSourceFormValues): Partial<Knowle
     disabled: 0,
     embedding_model: v.embedding_model || '',
     vector_dimension: v.vector_dimension ?? 1536,
+    embedding_dimensions: v.embedding_dimensions ?? 0,
     embedding_provider: v.embedding_provider || '',
     chroma_mode: v.chroma_mode,
     chroma_host: v.chroma_host || '',
@@ -85,4 +109,15 @@ export function buildCreatePayload(v: KnowledgeSourceFormValues): Partial<Knowle
     pgvector_sslmode: v.pgvector_sslmode,
     advanced_config: JSON.stringify(v.advanced_config || {}),
   } as Partial<KnowledgeSourceDoc>;
+}
+
+/** The three choices of "How should we search?". */
+export type SearchMode = 'keyword' | 'smart' | 'external';
+
+/** Backends that need a connection to a database you run (or a hosted one). */
+export const EXTERNAL_BACKENDS = ['chroma', 'pgvector', 'redis', 'weaviate', 'pinecone'] as const;
+
+export function searchModeOf(type: string | undefined): SearchMode {
+  if (!type || type === 'sqlite_fts') return 'keyword';
+  return (EXTERNAL_BACKENDS as readonly string[]).includes(type) ? 'external' : 'smart';
 }

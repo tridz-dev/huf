@@ -124,6 +124,11 @@
    "read": 1,
    "report": 1,
    "role": "Huf Manager"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin"
   }
  ],
  "sort_field": "creation",
