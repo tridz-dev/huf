@@ -17,6 +17,8 @@
     "test:e2e:deployed": "playwright test -c playwright.deployed.config.ts",
     "test:e2e:nightly": "playwright test -c playwright.nightly.config.ts",
     "test:e2e:flows": "playwright test -c playwright.flows.config.ts",
+    "test:e2e:chat": "playwright test -c e2e/chat-e2e/playwright.config.ts smoke",
+    "test:e2e:chat:shots": "playwright test -c e2e/chat-e2e/playwright.config.ts baseline-screenshots",
     "test:e2e:report": "playwright show-report e2e-report",
     "copy-html-entry": "node scripts/copy-html-entry.mjs"
   },
