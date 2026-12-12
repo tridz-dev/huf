@@ -21,6 +21,7 @@ import { cacheAgentNameForChat } from './useChatAgentIdentity';
 import { useVoiceCall } from '@/hooks/useVoiceCall';
 import { VoiceCallOverlay } from './VoiceCallOverlay';
 import { useRunStop } from './composer/useRunStop';
+import { createSendLock, releaseCreatingConversation } from './composer/sendGuard';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
@@ -110,6 +111,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // the internal 3s connectivity guard in streamChatApi.ts — that guard
     // has its own job and is untouched by this.
     const abortControllerRef = useRef<AbortController | null>(null);
+    // Synchronous single-flight guard: `isSubmitting` only updates after a render,
+    // so rapid Enter/click would otherwise send the same message twice.
+    const sendLockRef = useRef(createSendLock());
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const isAudioRecordingFlowRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -383,6 +387,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
     const sendTextMessage = useCallback(async (text: string) => {
         if (!text || !agentName) return;
+        if (!sendLockRef.current.tryAcquire()) return;
 
         setIsSubmitting(true);
         onStatusChange('submitted');
@@ -472,10 +477,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 newlyCreatedConversationIdRef.current = conversationId;
                 cacheAgentNameForChat(conversationId, agentName);
                 onConversationCreated(conversationId, agentName);
-                setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
-            } else {
-                isCreatingConversationRef.current = false;
             }
+            releaseCreatingConversation(isCreatingConversationRef, !!(conversationId && onConversationCreated));
             setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
         } catch (error) {
             if (error instanceof DesktopRunError) {
@@ -508,6 +511,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             setIsSubmitting(false);
             setIsStreamingResponse(false);
             abortControllerRef.current = null;
+            sendLockRef.current.release();
         }
     }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId]);
 
@@ -576,6 +580,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         }
 
         if (hasStagedFile && pendingFile?.fileId) {
+            if (!sendLockRef.current.tryAcquire()) return;
             const stagedFile = pendingFile.file;
             const messageText = message.trim();
             const displayContent = messageText || `📎 ${pendingFile.name}`;
@@ -715,10 +720,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     newlyCreatedConversationIdRef.current = conversationId;
                     cacheAgentNameForChat(conversationId, agentName);
                     onConversationCreated(conversationId, agentName);
-                    setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
-                } else {
-                    isCreatingConversationRef.current = false;
                 }
+                releaseCreatingConversation(isCreatingConversationRef, !!(conversationId && onConversationCreated));
                 setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
             } catch (error) {
                 if (runTimedOutRef.current) {
@@ -752,6 +755,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 setIsSubmitting(false);
                 setIsStreamingResponse(false);
                 abortControllerRef.current = null;
+                sendLockRef.current.release();
             }
             return;
         }
@@ -891,11 +895,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 syncAssistantMessageId(currentAssistantKey, agentMessageId);
             }
             onStatusChange('ready');
+            const createdByVoiceNote = !!(res?.conversation_id && onConversationCreated);
             if (res?.conversation_id && onConversationCreated) {
                 newlyCreatedConversationIdRef.current = res.conversation_id;
                 cacheAgentNameForChat(res.conversation_id, agentName);
                 onConversationCreated(res.conversation_id, agentName);
             }
+            // B-08: this path set the ref before the run and never cleared it.
+            releaseCreatingConversation(isCreatingConversationRef, createdByVoiceNote);
             return transcript;
         } catch (agentErr) {
             isCreatingConversationRef.current = false;
