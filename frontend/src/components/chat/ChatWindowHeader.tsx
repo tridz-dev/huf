@@ -298,6 +298,7 @@ export function ChatWindowHeader({
     if (!agent) {
         return (
             <header className={headerClassName}>
+                <h1 className="sr-only">New chat</h1>
                 {railCollapsed ? (
                     <CollapsedRailCluster onExpandRail={onExpandRail} navigate={navigate} />
                 ) : (
@@ -336,6 +337,7 @@ export function ChatWindowHeader({
     if (artifactPaneOpen || analyticsPaneOpen) {
         return (
             <header className={headerClassName}>
+                <h1 className="sr-only">{conversationTitle || agent.agent_name}</h1>
                 <span
                     className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
                     onDoubleClick={requestRename}
@@ -362,6 +364,7 @@ export function ChatWindowHeader({
 
     return (
         <header className={headerClassName}>
+            <h1 className="sr-only">{conversationTitle || agent.agent_name}</h1>
             {railCollapsed ? (
                 <CollapsedRailCluster onExpandRail={onExpandRail} navigate={navigate} />
             ) : (
@@ -716,17 +719,24 @@ function AgentSwitcher({
     const navigate = useNavigate();
     const [agents, setAgents] = useState<ChatAgentItem[]>([]);
     const [loading, setLoading] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [reloadNonce, setReloadNonce] = useState(0);
     const [search, setSearch] = useState("");
+    const [activeIndex, setActiveIndex] = useState(0);
 
     useEffect(() => {
         if (!open) return;
 
         let cancelled = false;
         setLoading(true);
+        setLoadFailed(false);
 
         getChatAgents()
             .then((data) => {
                 if (!cancelled) setAgents(data);
+            })
+            .catch(() => {
+                if (!cancelled) setLoadFailed(true);
             })
             .finally(() => {
                 if (!cancelled) setLoading(false);
@@ -735,7 +745,7 @@ function AgentSwitcher({
         return () => {
             cancelled = true;
         };
-    }, [open]);
+    }, [open, reloadNonce]);
 
     // Reset the search box each time the picker opens rather than leaving a
     // stale query behind from the last time it was used.
@@ -761,6 +771,38 @@ function AgentSwitcher({
     }, [agents, search]);
 
     const groups = useMemo(() => groupAgentsByProvider(filteredAgents), [filteredAgents]);
+    // Visual (grouped) order, so arrow keys walk the list the way it reads.
+    const flatAgents = useMemo(() => groups.flatMap((group) => group.agents), [groups]);
+
+    useEffect(() => {
+        setActiveIndex(0);
+    }, [search, open]);
+
+    useEffect(() => {
+        if (!open) return;
+        document.getElementById(`agent-option-${activeIndex}`)?.scrollIntoView?.({ block: "nearest" });
+    }, [activeIndex, open]);
+
+    const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (flatAgents.length === 0) return;
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setActiveIndex((index) => Math.min(index + 1, flatAgents.length - 1));
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setActiveIndex((index) => Math.max(index - 1, 0));
+        } else if (event.key === "Home") {
+            event.preventDefault();
+            setActiveIndex(0);
+        } else if (event.key === "End") {
+            event.preventDefault();
+            setActiveIndex(flatAgents.length - 1);
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            const picked = flatAgents[activeIndex];
+            if (picked) handleSelect(picked.name);
+        }
+    };
 
     return (
         <Popover open={open} onOpenChange={onOpenChange}>
@@ -777,17 +819,35 @@ function AgentSwitcher({
                         <input
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
+                            onKeyDown={handleSearchKeyDown}
                             placeholder="Search agents"
+                            aria-label="Search agents"
+                            role="combobox"
+                            aria-expanded="true"
+                            aria-controls="agent-switcher-list"
+                            aria-activedescendant={flatAgents.length > 0 ? `agent-option-${activeIndex}` : undefined}
+                            autoFocus
                             className="w-full min-w-0 bg-transparent text-chat-ui text-ink outline-none placeholder:text-steel-soft"
                         />
                     </div>
                 </div>
                 {loading ? (
                     <div className="px-3 py-3 text-center text-chat-ui text-steel">Loading agents...</div>
+                ) : loadFailed ? (
+                    <div role="alert" className="flex flex-col items-center gap-2 px-3 py-3 text-center text-chat-ui text-steel">
+                        <span>Could not load agents.</span>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setReloadNonce((n) => n + 1)}>
+                            Retry
+                        </Button>
+                    </div>
                 ) : groups.length === 0 ? (
-                    <div className="px-3 py-3 text-center text-chat-ui text-steel">No chat agents available.</div>
+                    <div className="px-3 py-3 text-center text-chat-ui text-steel">
+                        {search.trim() && agents.length > 0
+                            ? `No agents match "${search.trim()}".`
+                            : "No chat agents available."}
+                    </div>
                 ) : (
-                    <div className="max-h-80 overflow-y-auto pt-1 pb-1.5">
+                    <div id="agent-switcher-list" role="listbox" aria-label="Agents" className="max-h-80 overflow-y-auto pt-1 pb-1.5">
                         {groups.map((group, groupIndex) => (
                             <div key={group.provider}>
                                 <div
@@ -800,15 +860,22 @@ function AgentSwitcher({
                                     {group.provider}
                                 </div>
                                 {group.agents.map((agentItem) => {
+                                    const optionIndex = flatAgents.indexOf(agentItem);
+                                    const isActive = optionIndex === activeIndex;
                                     const isCurrent = agentItem.name === currentAgentName;
                                     const hasModel = !!agentItem.model;
                                     return (
                                         <button
                                             key={agentItem.name}
+                                            id={`agent-option-${optionIndex}`}
+                                            role="option"
+                                            aria-selected={isCurrent}
+                                            tabIndex={-1}
                                             type="button"
                                             onClick={() => handleSelect(agentItem.name)}
+                                            onMouseMove={() => setActiveIndex(optionIndex)}
                                             className={
-                                                (isCurrent ? "bg-paper-deep " : "hover:bg-paper-deep ") +
+                                                (isCurrent || isActive ? "bg-paper-deep " : "hover:bg-paper-deep ") +
                                                 (hasModel ? "" : "opacity-55 ") +
                                                 "flex h-[34px] items-center gap-[9px] px-3 text-left"
                                             }
