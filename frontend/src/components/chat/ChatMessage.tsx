@@ -82,6 +82,10 @@ interface ChatMessageProps {
     confirmationOverrides?: Record<string, ToolConfirmation>;
     onConfirmationUpdated?: (confirmation: ToolConfirmation) => void;
     onConfirmationDecided?: (confirmation: ToolConfirmation) => void;
+    /** The run has been pending for over 10 minutes: show a neutral hint (never a failure). */
+    stillRunning?: boolean;
+    /** Re-queries the run on the server. */
+    onCheckStatus?: () => void;
 }
 
 export function ChatMessage({
@@ -99,6 +103,8 @@ export function ChatMessage({
     confirmationOverrides,
     onConfirmationUpdated,
     onConfirmationDecided,
+    stillRunning = false,
+    onCheckStatus,
 }: ChatMessageProps) {
     const isUser = message.from === 'user';
     const isAssistant = message.from === 'assistant';
@@ -324,6 +330,18 @@ export function ChatMessage({
                                     hasTools={showToolExecutionDetails && !!message.tools && message.tools.length > 0}
                                     toolName={showToolExecutionDetails ? message.tools?.[0]?.name : undefined}
                                 />
+                            )}
+                            {showLoading && stillRunning && onCheckStatus && (
+                                <p className="mt-1 text-[12.5px] text-steel" data-testid="still-running-hint">
+                                    Still running &mdash;{' '}
+                                    <button
+                                        type="button"
+                                        onClick={onCheckStatus}
+                                        className="font-medium text-ink underline underline-offset-2"
+                                    >
+                                        Check status
+                                    </button>
+                                </p>
                             )}
                             {message.error ? (
                                 <ChatErrorCard

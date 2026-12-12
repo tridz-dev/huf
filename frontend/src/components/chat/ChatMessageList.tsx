@@ -259,7 +259,7 @@ export function ChatMessageList({
 
     // Polling fallback: a missed socket event would otherwise leave pending
     // bubbles stuck on Queued/Started forever.
-    useRunStatusPolling(messages, setMessages, chatId);
+    const { stalledRuns, checkStatus } = useRunStatusPolling(messages, setMessages, chatId);
 
     // Show error toast when there's an error loading messages
     useEffect(() => {
@@ -484,6 +484,8 @@ export function ChatMessageList({
                                         precedingUserMessage={precedingUserMessage}
                                         onRegenerate={handleRegenerate}
                                         onSendText={(text) => chatInputRef.current?.send(text)}
+                                        stillRunning={stalledRuns.has(message.key)}
+                                        onCheckStatus={() => void checkStatus(message.key)}
                                         confirmationOverrides={confirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
