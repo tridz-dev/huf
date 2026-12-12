@@ -13,6 +13,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from huf.ai.cost_calculator.models import CostResult
 from huf.ai.providers import litellm as litellm_module
 from huf.ai.providers.litellm import _sanitize_provider_error_message, run_stream
 
@@ -22,6 +23,7 @@ SECRET = "sk-secret-123 invalid"
 def _patches(api_key="test-key"):
     return [
         patch("huf.ai.providers.litellm.calculate_cost", return_value=(0.001, "test")),
+        patch("huf.ai.cost_calculator.calculate_cost_detailed", side_effect=lambda *a, **k: CostResult(cost=0.001, source="test")),
         patch("huf.ai.providers.litellm.extract_round_usage", return_value={
             "input_tokens": 1, "output_tokens": 1, "cache_read_tokens": 0, "cache_write_tokens": 0,
         }),
