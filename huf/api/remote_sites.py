@@ -27,6 +27,9 @@ FRIENDLY_MESSAGES = {
 	"builder_blocked": "This key can change your site's structure or permissions (for example it belongs to an administrator or can edit DocTypes, roles or scripts). Agents cannot use it. Create a limited user on your site and use that key instead.",
 	"not_tested": "This key has not been checked yet. Run the check first.",
 	"revoked": "This key was revoked. Add a new key.",
+	"tls_error": "The site's security certificate cannot be trusted (it may be expired, for another name, or self-signed). Ask the site owner to renew or fix the certificate, then try again.",
+	"timeout": "Your site took too long to answer. It may be busy or asleep. Try again in a minute.",
+	"label_exists": "This site already has a key with that name. Choose another name, or choose Replace key to swap the old key for this one.",
 }
 UNKNOWN_MESSAGE = "Something unexpected happened. Check your site address and key, then try again."
 
@@ -150,10 +153,11 @@ def _preflight(site, key, secret):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_credential(site: str, label: str, key: str, secret: str) -> dict:
+def save_credential(site: str, label: str, key: str, secret: str, replace: int | bool = 0) -> dict:
 	"""Check a key, then store it (step 3). The key is stored only if it is bindable: a builder, escalation-capable,
 	rejected or MCP-less key is NOT stored (``stored: 0`` plus the friendly error). The secret is never returned.
-	Re-saving a label replaces the key only when the new key passes; a failed re-save leaves the old key untouched.
+	An existing live key with the same label is never overwritten unless ``replace`` is 1 (the wizard's explicit
+	"Replace key"); the new key must still pass, and a failed re-save leaves the old key untouched.
 	"""
 	_require_manager()
 	key, secret, label = (key or "").strip(), (secret or "").strip(), (label or "").strip()
@@ -161,6 +165,18 @@ def save_credential(site: str, label: str, key: str, secret: str) -> dict:
 		frappe.throw(_("Enter a label, the API key and the API secret."))
 	if not frappe.db.exists("Remote Site", site):
 		frappe.throw(_("Site not found."), frappe.DoesNotExistError)
+	name = frappe.db.get_value("Remote Credential", {"site": site, "label": label})
+	if name and not _truthy(replace) and not frappe.db.get_value("Remote Credential", name, "revoked"):
+		return {
+			"stored": 0,
+			"site": site,
+			"label": label,
+			"tier": "",
+			"bindable": False,
+			"error_code": "label_exists",
+			"friendly_message": friendly_message("label_exists"),
+			"reasons": [],
+		}
 	result, failure = _preflight(site, key, secret)
 	if failure:
 		code = failure["error_code"]
@@ -174,7 +190,6 @@ def save_credential(site: str, label: str, key: str, secret: str) -> dict:
 			"friendly_message": friendly_message(code),
 			"reasons": failure.get("reasons", []),
 		}
-	name = frappe.db.get_value("Remote Credential", {"site": site, "label": label})
 	if name:
 		doc = frappe.get_doc("Remote Credential", name)
 		doc.update({"api_key": key, "api_secret": secret, "revoked": 0})
@@ -285,6 +300,122 @@ def get_code_reports_notice() -> dict:
 	return {"text": CODE_REPORTS_ACK_TEXT}
 
 
+def _credential_fields():
+	return ["name", "site", "label", "tier", "escalation_capable", "revoked", "remote_user", "remote_roles", "probed_at"]
+
+
+def _bindings_for(credentials=None, agent=None):
+	"""Binding rows as plain dicts (no secrets), optionally for some credentials or one agent."""
+	filters = {"parenttype": "Agent"}
+	if credentials is not None:
+		filters["credential"] = ["in", list(credentials) or [""]]
+	if agent:
+		filters["parent"] = agent
+	rows = frappe.get_all(
+		"Agent Remote Binding",
+		filters=filters,
+		fields=["parent", "credential", "site", "enabled", "tool_mode", "require_write_approval"],
+		limit_page_length=0,
+	)
+	names = {r["parent"] for r in rows}
+	agent_names = {}
+	if names:
+		agent_names = {
+			a["name"]: a["agent_name"]
+			for a in frappe.get_all("Agent", filters={"name": ["in", list(names)]}, fields=["name", "agent_name"], limit_page_length=0)
+		}
+	return [
+		{
+			"agent": r["parent"],
+			"agent_name": agent_names.get(r["parent"]) or r["parent"],
+			"credential": r["credential"],
+			"enabled": 1 if r.get("enabled") else 0,
+			"tool_mode": r.get("tool_mode") or "read_only",
+			"require_write_approval": 1 if r.get("require_write_approval") else 0,
+		}
+		for r in rows
+	]
+
+
+def _remove_bindings(agent, credential):
+	"""Drop this agent's binding rows for one credential; returns how many were removed."""
+	if not frappe.has_permission("Agent", "write", agent):
+		frappe.throw(_("You are not allowed to change this agent."), frappe.PermissionError)
+	doc = frappe.get_doc("Agent", agent)
+	rows = doc.get("remote_bindings") or []
+	keep = [r for r in rows if r.credential != credential]
+	if len(keep) != len(rows):
+		doc.set("remote_bindings", keep)
+		doc.save()
+	return len(rows) - len(keep)
+
+
+@frappe.whitelist(methods=["POST"])
+def recheck(credential: str) -> dict:
+	"""Probe a saved key again (Manage screen "Check again"): the fresh status plus what the key can do."""
+	_require_manager()
+	if not frappe.db.exists("Remote Credential", credential):
+		frappe.throw(_("Credential not found."), frappe.DoesNotExistError)
+	doc = frappe.get_doc("Remote Credential", credential)
+	result = probe_result(binding.run_probe_for(doc))
+	row = frappe.db.get_value("Remote Credential", credential, _credential_fields(), as_dict=True)
+	status = _credential_status({**row, "name": credential})
+	if result.get("error_code"):
+		status["error_code"] = result["error_code"]
+		status["friendly_message"] = result["friendly_message"]
+	return {**status, "probe": result}
+
+
+@frappe.whitelist(methods=["POST"])
+def revoke_credential(credential: str) -> dict:
+	"""Revoke a key: it stops working for agents at once and its agent bindings are removed."""
+	_require_manager()
+	if not frappe.db.exists("Remote Credential", credential):
+		frappe.throw(_("Credential not found."), frappe.DoesNotExistError)
+	unbound = [b["agent"] for b in _bindings_for([credential])]
+	for agent in unbound:
+		_remove_bindings(agent, credential)
+	doc = frappe.get_doc("Remote Credential", credential)
+	doc.revoked = 1
+	doc.save()
+	return {"credential": credential, "revoked": 1, "unbound_agents": unbound}
+
+
+@frappe.whitelist(methods=["POST"])
+def unbind_agent(agent: str, credential: str) -> dict:
+	"""Remove one agent's use of one key (needs write access to the agent)."""
+	if not frappe.db.exists("Agent", agent):
+		frappe.throw(_("Agent not found."), frappe.DoesNotExistError)
+	return {"agent": agent, "credential": credential, "removed": _remove_bindings(agent, credential)}
+
+
+@frappe.whitelist()
+def get_agent_remote_sites(agent: str) -> list[dict]:
+	"""What the agent screen shows: each remote site this agent uses, as which user, with what limits."""
+	if not frappe.has_permission("Agent", "read", agent):
+		frappe.throw(_("You are not allowed to see this agent."), frappe.PermissionError)
+	out = []
+	for b in _bindings_for(agent=agent):
+		cred = frappe.db.get_value("Remote Credential", b["credential"], _credential_fields(), as_dict=True)
+		if not cred:
+			continue
+		status = _credential_status({**cred, "name": b["credential"]})
+		site_name = frappe.db.get_value("Remote Site", cred.site, "site_name") or cred.site
+		out.append(
+			{
+				**b,
+				"site": cred.site,
+				"site_name": site_name,
+				"remote_user": status["remote_user"],
+				"tier": status["tier"],
+				"tier_label": status["tier_label"],
+				"revoked": status["revoked"],
+				"can_manage": 1 if frappe.has_permission("Agent", "write", agent) else 0,
+			}
+		)
+	return out
+
+
 def _truthy(value):
 	return str(value).lower() not in ("0", "false", "", "none")
 
@@ -308,6 +439,12 @@ def list_remote_sites() -> list[dict]:
 	by_site = {}
 	for row in creds:
 		by_site.setdefault(row["site"], []).append(_credential_status(row))
+	by_cred = {}
+	for b in _bindings_for([c["name"] for rows in by_site.values() for c in rows]):
+		by_cred.setdefault(b["credential"], []).append(b)
+	for rows in by_site.values():
+		for c in rows:
+			c["agents"] = by_cred.get(c["name"], [])
 	return [{**s, "credentials": by_site.get(s["name"], [])} for s in sites]
 
 

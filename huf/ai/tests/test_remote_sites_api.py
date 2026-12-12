@@ -284,3 +284,85 @@ def test_ensure_tools_synced_failure_does_not_break_binding(monkeypatch):
 	monkeypatch.setattr(api, "frappe", types.SimpleNamespace(db=db, log_error=lambda **k: logged.append(k), get_traceback=lambda: "tb"))
 	api._ensure_tools_synced("c1")
 	assert logged
+
+
+def test_save_credential_refuses_to_replace_a_live_label_without_replace(fx):
+	fx.sites["s"] = {"site_url": "https://a.example.com"}
+	fx.creds["c"] = {"site": "s", "label": "sales", "tier": "data", "revoked": 0}
+	fx.probe = ({"tier": "data", "escalation_capable": False, "reasons": []}, None)
+	saved = []
+	FakeDoc.save = lambda self: saved.append(self) or self
+	out = api.save_credential("s", "sales", "NEW", "NEW")
+	assert out["stored"] == 0 and out["error_code"] == "label_exists" and out["friendly_message"]
+	assert not saved and not fx.applied
+
+
+def test_save_credential_replaces_with_explicit_replace_or_revoked(fx):
+	fx.sites["s"] = {"site_url": "https://a.example.com"}
+	fx.creds["c"] = {"site": "s", "label": "sales", "tier": "data", "revoked": 0}
+	fx.probe = ({"tier": "data", "escalation_capable": False, "reasons": []}, None)
+	assert api.save_credential("s", "sales", "NEW", "NEW", replace=1)["stored"] == 1
+	fx.creds["c"]["revoked"] = 1
+	assert api.save_credential("s", "sales", "NEW2", "NEW2")["stored"] == 1
+
+
+def test_a_different_label_adds_a_second_key(fx):
+	fx.sites["s"] = {"site_url": "https://a.example.com"}
+	fx.creds["c"] = {"site": "s", "label": "sales", "tier": "data", "revoked": 0}
+	fx.probe = ({"tier": "data", "escalation_capable": False, "reasons": []}, None)
+	assert api.save_credential("s", "support", "K2", "S2")["stored"] == 1
+
+
+def test_new_endpoints_need_the_right_permission(fx):
+	fx.allowed = False
+	for fn, args in [(api.recheck, ("c",)), (api.revoke_credential, ("c",))]:
+		with pytest.raises(Denied):
+			fn(*args)
+
+
+def test_tls_and_timeout_have_plain_messages():
+	assert "certificate" in api.friendly_message("tls_error")
+	assert "too long" in api.friendly_message("timeout")
+
+
+def test_revoke_credential_unbinds_agents_then_revokes(fx, monkeypatch):
+	fx.creds["c"] = {"site": "s", "tier": "data", "revoked": 0}
+	monkeypatch.setattr(api, "_bindings_for", lambda credentials=None, agent=None: [{"agent": "a1", "credential": "c"}])
+	removed = []
+	monkeypatch.setattr(api, "_remove_bindings", lambda agent, cred: removed.append((agent, cred)) or 1)
+	saved = []
+	FakeDoc.save = lambda self: saved.append({"revoked": self.__dict__.get("revoked")}) or self
+	out = api.revoke_credential("c")
+	assert removed == [("a1", "c")] and out["unbound_agents"] == ["a1"]
+	assert saved and saved[0]["revoked"] == 1
+
+
+def test_unbind_agent_removes_only_that_credential(fx):
+	class Row(types.SimpleNamespace):
+		pass
+
+	class Agent(FakeDoc):
+		def set(self, k, v):
+			self[k] = v
+
+		def get(self, k, d=None):
+			return dict.get(self, k, d)
+
+	fx.agent = Agent(remote_bindings=[Row(credential="c"), Row(credential="other")])
+	fx.sites["a"] = {}
+	api.frappe.db.exists = lambda dt, name=None: True
+	out = api.unbind_agent("a", "c")
+	assert out["removed"] == 1 and [r.credential for r in fx.agent["remote_bindings"]] == ["other"]
+
+
+def test_unbind_needs_write_on_the_agent(fx):
+	api.frappe.db.exists = lambda dt, name=None: True
+	api.frappe.has_permission = lambda dt, ptype, name: False
+	with pytest.raises(Thrown):
+		api.unbind_agent("a", "c")
+
+
+def test_agent_card_needs_read_on_the_agent(fx):
+	api.frappe.has_permission = lambda dt, ptype, name: False
+	with pytest.raises(Thrown):
+		api.get_agent_remote_sites("a")
