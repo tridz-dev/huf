@@ -142,6 +142,26 @@ class AgentStreamRenderer(BaseRenderer):
 				},
 			)
 
+		# B-15: same rule as the REST endpoints. A model equal to the agent's
+		# (or the one inherited by the conversation) is not an override.
+		if frappe.session.user == "Guest":
+			provider = None
+			model = None
+		else:
+			from huf.ai.agent.integration import is_model_override_allowed
+
+			_cid = None if _get_param("create_new") else (_get_param("conversation_id") or _get_param("conversation"))
+			_inherited = bool(
+				model
+				and _cid
+				and frappe.db.get_value("Agent Conversation", _cid, ["model", "owner"], as_dict=True)
+				== {"model": model, "owner": frappe.session.user}
+			)
+			if not _inherited and not is_model_override_allowed(
+				agent_doc, provider, model, user=frappe.session.user
+			):
+				return self._sse_error_response("Model override not allowed for this agent")
+
 		if not model:
 			model = agent_doc.model
 		# If a model override was supplied but no explicit provider, resolve

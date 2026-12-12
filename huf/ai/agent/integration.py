@@ -1605,6 +1605,11 @@ def run_agent_sync(
             frappe.ValidationError,
         )
 
+    # B-10b: a direct HTTP call by a user honours allow_chat; in-process callers do not.
+    from huf.ai.agent.access import assert_http_run_allows_chat
+
+    assert_http_run_allows_chat(agent_doc)
+
     identity = resolve_run_identity_and_authorize(
         agent_doc,
         TRIGGER_DIRECT_API,

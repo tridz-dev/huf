@@ -436,6 +436,8 @@ def create_conversation(
     agent_doc = frappe.get_doc("Agent", agent)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
+    assert_agent_allows_chat(agent_doc)
+
     try:
         host = _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret)
         cm = ConversationManager(agent_name=agent, channel=channel)

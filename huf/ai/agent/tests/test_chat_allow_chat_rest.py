@@ -45,6 +45,7 @@ class TestRestEndpointsEnforceAllowChat(unittest.TestCase):
 			patch.object(chat, "assert_agent_access"),
 			patch.object(chat, "run_agent_sync", run),
 			patch.object(chat, "ConversationManager"),
+			patch.object(chat.frappe, "log_error"),
 		]
 
 	def _enter(self, patches):
@@ -65,7 +66,7 @@ class TestRestEndpointsEnforceAllowChat(unittest.TestCase):
 		agent = _agent(0)
 		run, ps = self._patches(agent)
 		self._enter(ps)
-		chat.frappe.get_doc.side_effect = lambda dt, *a, **k: conv if dt == "Agent Conversation" else agent
+		chat.frappe.get_doc.side_effect = lambda dt=None, *a, **k: conv if dt == "Agent Conversation" else agent
 		with self.assertRaises(frappe.ValidationError):
 			chat.send_message_to_conversation(conversation="C1", message="hi")
 		run.assert_not_called()
@@ -75,7 +76,7 @@ class TestRestEndpointsEnforceAllowChat(unittest.TestCase):
 		agent = _agent(1)
 		run, ps = self._patches(agent)
 		self._enter(ps)
-		chat.frappe.get_doc.side_effect = lambda dt, *a, **k: conv if dt == "Agent Conversation" else agent
+		chat.frappe.get_doc.side_effect = lambda dt=None, *a, **k: conv if dt == "Agent Conversation" else agent
 		with patch.object(chat.frappe, "db", MagicMock(**{"get_value.return_value": "x"})), \
 			patch.object(chat, "_stored_conversation_model", return_value=None):
 			chat.send_message_to_conversation(conversation="C1", message="hi")
