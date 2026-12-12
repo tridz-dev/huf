@@ -28,11 +28,12 @@
  * network call only fires once the message settles for a beat — without
  * needing to touch the id scheme in artifactParser.ts.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { getArtifactHtml, previewDocumentHtml } from '@/services/artifactApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { cn } from '@/lib/utils';
+import { applyDocumentTheme, useAppIsDark } from './documentPreviewTheme';
 
 const PREVIEW_DEBOUNCE_MS = 500;
 
@@ -56,6 +57,12 @@ export function DocumentPreview({
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const dark = useAppIsDark();
+
+  useEffect(() => {
+    applyDocumentTheme(frameRef.current, dark);
+  }, [dark, html]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +140,8 @@ export function DocumentPreview({
   return (
     <div className={cn('flex justify-center px-4 py-4', className)}>
       <iframe
+        ref={frameRef}
+        onLoad={() => applyDocumentTheme(frameRef.current, dark)}
         srcDoc={html}
         sandbox="allow-same-origin"
         title="Document preview"
