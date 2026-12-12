@@ -17,3 +17,16 @@ Limits: the registry is bootstrapped from the agent-settings QA reports and cove
 - `ignore` covers only repo-root `*.md` and `docs/**`; shipped markdown elsewhere counts.
 - Registry stamps carry a `level` (`live`, `real-db`, `unit`). Test-level stamps (agent_form_api, integration_modules, frontend_suite) are not live e2e; webhooks is `partial` (UI row failed in LIVE6, `test_webhook_settings` fails at baseline).
 - Attested entries (WhatsApp, Telegram) are reported in their own bucket and have no evidence.
+
+## Running the deterministic regression tests
+
+`python3 scripts/qa/run_fast.py` runs the tests named in each feature's `tests:` list (`{path, tier}`; unowned rows can carry a `tests:` list too). `needs_site: true` marks a T1 test that only needs a bound site. Every run prints the seed (`HUF_TEST_SEED`, default 1337) and a skip summary with reasons, and exits non-zero on any failure or collection error.
+
+| Tier | What it covers | Cost | Command |
+| --- | --- | --- | --- |
+| T0 | pure unit: fakes, recorded payloads, golden files, vitest. No database, no network (non-loopback sockets are refused), no LLM keys in the environment | about 30 s | `python3 scripts/qa/run_fast.py` |
+| T1 | bench database tests through `bench run-tests` (no LLM, no network). The repo must be linked into the bench; a known tabSeries 1020 deadlock gets one reported rerun | minutes, needs a bench | `python3 scripts/qa/run_fast.py --t1 --bench DIR --site SITE` |
+| T2 | docker emulators (pgvector, Qdrant, S3 and SFTP emulators): the modules skip unless their `HUF_TEST_*` variables are set, e.g. by an `rts` lane script that starts the containers and exports the URLs | minutes plus container start, needs docker | `python3 scripts/qa/run_fast.py --t2` |
+| T3 | live, LLM or third-party. Never run here, only documented | not in regression | see `docs/testing/LIVE_ONLY_T3.md` |
+
+Options: `--feature ID` (a feature and its children), `--changed BASE` (T1/T2 only for features whose `depends_on` globs match files changed since BASE; T0 always runs everything), `--list`, `--json FILE`. T0 needs a Python with frappe and pytest (set `HUF_QA_PYTHON`, otherwise a local bench env is used) and `frontend/node_modules` for the vitest files. T0 runs inside a throwaway site layout with `frappe.init` bound and `frappe.db` replaced by a stub that fails on any unpatched call, so a T0 test that reaches the database fails instead of passing quietly.

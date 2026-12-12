@@ -19,6 +19,7 @@ ALLOWLIST: dict[str, str] = {
 	# framework rolls back after the class; nothing is committed.
 	"ai/channels/tests/test_embedded_signup.py::TestConfig": "DB test, rolled back",
 	"ai/evals/tests/test_dataset_io_bench.py::_set_flag": "DB test helper, rolled back",
+	"ai/graph/tests/test_flow_branches_bench.py::_set_flag": "DB test helper (bench run-tests), rolled back",
 }
 
 MUTATING_METHODS = {"update", "pop", "setdefault", "clear", "popitem"}

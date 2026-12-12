@@ -18,8 +18,13 @@ QA = os.path.join(REPO, "scripts", "qa")
 FEATURES = qa_dirty.load_registry(os.path.join(QA, "freshness", "feature_registry.yaml"))["features"]
 TRACKED = set(subprocess.run(["git", "-C", REPO, "ls-files"], capture_output=True, text=True,
                              check=True).stdout.splitlines())
+# static lints quote DB/config calls as sample code; they never execute them
+STATIC_LINTS = {"huf/ai/tests/test_no_unrestored_conf_mutation.py"}
 TIERS = ("T0", "T1", "T2", "T3")
-DB_MARKERS = re.compile(r"IntegrationTestCase|FrappeTestCase|frappe\.get_doc\(|frappe\.db\.|frappe\.new_doc\(")
+DB_MARKERS_SRC = r"IntegrationTestCase|FrappeTestCase|frappe\.get_doc\(|frappe\.db\.|frappe\.new_doc\("
+DB_MARKERS = re.compile(DB_MARKERS_SRC)
+# T1 also covers tests that patch frappe.db / switch user and so need a bound site, even without a doctype fixture
+T1_MARKERS = re.compile(DB_MARKERS_SRC + r"|frappe\.db\b|frappe\.set_user|run_agent_sync|frappe\.local\.session")
 
 
 def read(rel):
@@ -52,12 +57,12 @@ class FeatureTests(unittest.TestCase):
 
     def test_t0_python_tests_do_not_touch_the_database(self):
         bad = [f"{f['id']}: {t['path']}" for f in FEATURES for t in f.get("tests") or []
-               if t["tier"] == "T0" and t["path"].endswith(".py") and DB_MARKERS.search(read(t["path"]))]
+               if t["tier"] == "T0" and t["path"].endswith(".py") and t["path"] not in STATIC_LINTS and DB_MARKERS.search(read(t["path"]))]
         self.assertEqual(bad, [], "tier T0 means no DB; relabel as T1")
 
     def test_t1_python_tests_actually_use_the_framework(self):
         bad = [f"{f['id']}: {t['path']}" for f in FEATURES for t in f.get("tests") or []
-               if t["tier"] == "T1" and t["path"].endswith(".py") and not DB_MARKERS.search(read(t["path"]))]
+               if t["tier"] == "T1" and t["path"].endswith(".py") and not t.get("needs_site") and not T1_MARKERS.search(read(t["path"]))]
         self.assertEqual(bad, [], "tier T1 needs a bench DB; relabel as T0")
 
     def test_tests_are_not_live_llm_modules(self):
