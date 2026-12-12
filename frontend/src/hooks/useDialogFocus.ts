@@ -17,6 +17,32 @@ export function trapTarget(count: number, current: number, shift: boolean): numb
   return null;
 }
 
+// Recent focus targets, newest last. A child of the region can take focus in its own effect before
+// this hook runs, so the element that had focus when the region opened is looked up here.
+const recentFocus: HTMLElement[] = [];
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'focusin',
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || target === document.body) return;
+      if (recentFocus[recentFocus.length - 1] === target) return;
+      recentFocus.push(target);
+      if (recentFocus.length > 8) recentFocus.shift();
+    },
+    true,
+  );
+}
+
+/** The last focused element that is outside `container` and still in the document. */
+export function focusBefore(container: HTMLElement, history: readonly HTMLElement[] = recentFocus): HTMLElement | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const el = history[i];
+    if (el.isConnected && !container.contains(el)) return el;
+  }
+  return null;
+}
+
 /**
  * Focus management for a modal-like region (mobile sheet, rail drawer): on
  * activation moves focus inside, traps Tab, and returns focus to the element
@@ -28,7 +54,8 @@ export function useDialogFocus(active: boolean, containerRef: RefObject<HTMLElem
     if (!active) return;
     const container = containerRef.current;
     if (!container) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const focused = document.activeElement as HTMLElement | null;
+    const previous = focused && focused !== document.body && !container.contains(focused) ? focused : focusBefore(container);
 
     const list = () =>
       Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement);

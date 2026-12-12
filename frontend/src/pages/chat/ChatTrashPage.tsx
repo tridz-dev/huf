@@ -96,6 +96,7 @@ export function ChatTrashPage() {
             <p className="text-chat-ui text-destructive">Could not load conversations</p>
           ) : items.length === 0 ? (
             <EmptyState
+              headingLevel={2}
               variant="passive"
               icon={view === 'Trashed' ? Trash2 : Archive}
               title={view === 'Trashed' ? 'Trash is empty' : 'Nothing archived'}

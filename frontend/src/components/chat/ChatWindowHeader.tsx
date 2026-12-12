@@ -548,6 +548,7 @@ function CollapsedRailCluster({ onExpandRail, navigate }: CollapsedRailClusterPr
             <button
                 type="button"
                 onClick={onExpandRail}
+                data-rail-opener=""
                 className="flex-none text-steel hover:text-ink"
             >
                 <PanelLeft className="size-[17px]" />

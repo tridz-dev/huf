@@ -15,6 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { OverflowMenu } from '@/components/patterns/OverflowMenu';
 import { CopyButton } from './CopyButton';
+import { isPersistedMessageId } from './feedbackRetry';
 
 interface MessageActionsProps {
   content: string;
@@ -62,9 +63,11 @@ export function MessageActions({
   // never posts twice).
   const [sent, setSent] = useState<'Thumbs Up' | 'Thumbs Down' | null>(null);
   const inFlightRef = useRef(false);
+  // Feedback links to the stored answer, so it waits until that message has a real id.
+  const canSendFeedback = isPersistedMessageId(agentMessageId);
 
   const sendFeedback = async (type: 'Thumbs Up' | 'Thumbs Down', comments?: string) => {
-    if (sent === type || inFlightRef.current) return;
+    if (sent === type || inFlightRef.current || !canSendFeedback) return;
     inFlightRef.current = true;
     try {
       const ok = await onFeedback(type, comments === undefined ? { agentMessageId } : { agentMessageId, comments });
@@ -109,13 +112,13 @@ export function MessageActions({
             {
               label: sent === 'Thumbs Up' ? 'Helpful (sent)' : 'Helpful',
               icon: ThumbsUp,
-              disabled: sent === 'Thumbs Up',
+              disabled: sent === 'Thumbs Up' || !canSendFeedback,
               onSelect: () => void sendFeedback('Thumbs Up'),
             },
             {
               label: sent === 'Thumbs Down' ? 'Not helpful (sent)' : 'Not helpful',
               icon: ThumbsDown,
-              disabled: sent === 'Thumbs Down',
+              disabled: sent === 'Thumbs Down' || !canSendFeedback,
               onSelect: () => setCommentDialogOpen(true),
             },
             ...(agentRunId
