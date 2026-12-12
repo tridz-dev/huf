@@ -421,7 +421,7 @@ def unbind_agent(agent: str, credential: str) -> dict:
 	"""Remove one agent's use of one key (needs write access to the agent)."""
 	if not frappe.db.exists("Agent", agent):
 		frappe.throw(_("Agent not found."), frappe.DoesNotExistError)
-	return {"agent": agent, "credential": credential, "removed": _remove_bindings(agent, credential)}
+	return {"agent": agent, "credential": credential, "removed": _remove_bindings(agent, credential, skip_validation=True)}
 
 
 @frappe.whitelist()

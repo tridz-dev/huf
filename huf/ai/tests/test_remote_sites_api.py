@@ -400,10 +400,19 @@ def test_unbind_agent_removes_only_that_credential(fx):
 			return dict.get(self, k, d)
 
 	fx.agent = Agent(remote_bindings=[Row(credential="c"), Row(credential="other")])
+	fx.agent.flags = types.SimpleNamespace()
 	fx.sites["a"] = {}
 	api.frappe.db.exists = lambda dt, name=None: True
 	out = api.unbind_agent("a", "c")
 	assert out["removed"] == 1 and [r.credential for r in fx.agent["remote_bindings"]] == ["other"]
+
+
+def test_unbind_skips_agent_validation_so_another_invalid_binding_cannot_block_it(fx, monkeypatch):
+	calls = []
+	monkeypatch.setattr(api, "_remove_bindings", lambda agent, cred, skip_validation=False: calls.append(skip_validation) or 1)
+	api.frappe.db.exists = lambda dt, name=None: True
+	assert api.unbind_agent("a", "c")["removed"] == 1
+	assert calls == [True]
 
 
 def test_unbind_needs_write_on_the_agent(fx):
