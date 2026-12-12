@@ -70,9 +70,11 @@ def ensure_derived_server(credential):
 	if cred.mcp_server and frappe.db.exists("MCP Server", cred.mcp_server):
 		server = frappe.get_doc("MCP Server", cred.mcp_server)
 		server.update(values)
+		server.flags.from_binding = True
 		server.save(ignore_permissions=True)
 	else:
 		server = frappe.get_doc({"doctype": "MCP Server", **values})
+		server.flags.from_binding = True
 		server.insert(ignore_permissions=True)
 		frappe.db.set_value("Remote Credential", cred.name, "mcp_server", server.name, update_modified=False)
 	return server.name
@@ -446,3 +448,40 @@ def assert_no_non_bindable_key(server_doc):
 				_("This server uses the key of a Remote Credential that cannot be used by agents."),
 				title=_("Credential cannot be used by agents"),
 			)
+
+
+# -- a managed row is only ever written by the binding code ---------------------------------------------
+
+MANAGED_LOCKED_FIELDS = (
+	"managed_by_credential", "server_url", "transport_type", "auth_type", "auth_header_name", "auth_header_value",
+)
+
+
+def assert_managed_row_untouched(server_doc):
+	"""Hand edits to a managed row's address or auth are refused, and its address must still be its site's root
+	(``normalise_site_url``), so a stored key can never be sent to another host (RFS)."""
+	if not server_doc.get("managed_by_credential") or server_doc.flags.from_binding:
+		return
+	before = None if server_doc.is_new() else server_doc.get_doc_before_save()
+	changed = before is None or any(
+		server_doc.has_value_changed(f) for f in MANAGED_LOCKED_FIELDS
+	) or bool(server_doc.get("custom_headers")) != bool(before.get("custom_headers"))
+	if changed:
+		frappe.throw(
+			_("This server is managed by a Remote Credential. Change the credential or site instead."),
+			title=_("Managed server"),
+		)
+	_assert_url_matches_site(server_doc)
+
+
+def _assert_url_matches_site(server_doc):
+	from urllib.parse import urlparse
+
+	site = frappe.db.get_value(
+		"Remote Site", frappe.db.get_value("Remote Credential", server_doc.managed_by_credential, "site"), "site_url"
+	)
+	parsed = urlparse(server_doc.server_url or "")
+	origin = f"{parsed.scheme}://{parsed.netloc}"
+	root, error = policy.normalise_site_url(origin)
+	if error or not site or root != site:
+		frappe.throw(_("The address of a managed server must be its remote site."), title=_("Managed server"))

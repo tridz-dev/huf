@@ -14,6 +14,7 @@ class MCPServer(Document):
         from huf.ai.remote_site import binding
 
         binding.assert_no_non_bindable_key(self)
+        binding.assert_managed_row_untouched(self)
     
     def before_save(self):
         """Format auth header based on auth type"""
