@@ -197,6 +197,14 @@ class AgentStreamRenderer(BaseRenderer):
 		desktop_executor_id = _get_param("desktop_executor_id")
 		desktop_lease_secret = _get_param("desktop_lease_secret")
 		files = body.get("files")
+		# Optional, new conversations only: tools_enabled=0/false starts the chat with
+		# tools off. Absent = unchanged (on). Read raw because _get_param drops 0.
+		_te = frappe.form_dict.get("tools_enabled")
+		if _te is None:
+			_te = body.get("tools_enabled")
+		tools_enabled = not (
+			create_new and _te is not None and str(_te).strip().lower() in ("0", "false", "no", "off", "")
+		)
 
 		create_new = bool(create_new)
 		skip_user_message = bool(skip_user_message)
@@ -253,6 +261,7 @@ class AgentStreamRenderer(BaseRenderer):
 					client_idempotency_key=_get_param("client_idempotency_key"),
 					desktop_executor_id=desktop_executor_id,
 					desktop_lease_secret=desktop_lease_secret,
+					tools_enabled=tools_enabled,
 				)
 				
 				# Convert async generator to sync. While a chunk is pending (e.g. a Huf Desktop

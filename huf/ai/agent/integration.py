@@ -3662,6 +3662,7 @@ async def _run_agent_stream_impl(
     client_idempotency_key: str = None,
     desktop_executor_id: str = None,
     desktop_lease_secret: str = None,
+    tools_enabled=True,
     _huf_stream_state: dict = None,
 ):
     """
@@ -3776,6 +3777,12 @@ async def _run_agent_stream_impl(
                 title=f"Streaming chat with {agent_name}",
                 project=project
             )
+            # Tools-off new chat: the flag must be on the row before the run is built
+            # (AgentManager reads it), so the very first run has zero tools. Only a
+            # conversation created here (owned by the caller) is touched; follow-ups
+            # change it through set_conversation_tools_enabled (owner-checked).
+            if not _is_truthy(tools_enabled):
+                frappe.db.set_value("Agent Conversation", conversation.name, "tools_enabled", 0)
         else:
             conversation = conv_manager.get_or_create_conversation(
                 title=f"Streaming chat with {agent_name}",
