@@ -203,6 +203,7 @@ class RedisBackend(RedisFilterMixin, KnowledgeBackend):
 		from huf.ai.knowledge.backends import dedupe_chunks
 		from huf.ai.knowledge.embedding import get_embeddings, resolve_embedding_config
 
+		received = len(chunks)  # callers compare the return with what they sent
 		chunks = dedupe_chunks(chunks)
 		texts = [chunk["text"] for chunk in chunks]
 		embed_config = resolve_embedding_config(self.knowledge_source)
@@ -223,7 +224,7 @@ class RedisBackend(RedisFilterMixin, KnowledgeBackend):
 			self.index.load(records)
 			self._check_indexed([r["chunk_id"] for r in records])
 
-		return len(chunks)
+		return received
 
 	def _count_indexed(self, chunk_ids: list[str]) -> int | None:
 		"""How many of these chunk ids the index can find; None if Redis cannot be asked."""

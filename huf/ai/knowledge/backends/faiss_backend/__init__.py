@@ -216,6 +216,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 		from huf.ai.knowledge.backends import dedupe_chunks
 		from huf.ai.knowledge.embedding import get_embeddings, resolve_embedding_config
 
+		received = len(chunks)  # callers compare the return with what they sent
 		chunks = dedupe_chunks(chunks)
 		texts = [chunk["text"] for chunk in chunks]
 		embed_config = resolve_embedding_config(self.knowledge_source)
@@ -269,7 +270,7 @@ class FaissBackend(LlamaIndexBackend, KnowledgeBackend):
 			self._chunk_store[str(positional_id)] = record
 
 		self._persist()
-		return len(chunks)
+		return received
 
 	def filter_capabilities(self) -> FilterCapabilities:
 		"""FAISS cannot evaluate any metadata filter."""

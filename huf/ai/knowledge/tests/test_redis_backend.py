@@ -214,6 +214,21 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertIsInstance(records[0]["vector"], bytes)
 		self.assertEqual(len(records[0]["vector"]), 1536 * 4)
 
+	def test_add_chunks_duplicate_id_in_batch_last_wins(self):
+		"""A repeated chunk_id inside one batch is stored once (last wins); the count is what was sent."""
+		self._initialize()
+		chunks = [
+			{"chunk_id": "dup", "input_id": "i", "input_type": "document", "chunk_index": 0, "text": "old"},
+			{"chunk_id": "dup", "input_id": "i", "input_type": "document", "chunk_index": 0, "text": "new"},
+		]
+
+		count = self.backend.add_chunks(chunks)
+
+		self.assertEqual(count, 2)
+		records = self.mock_index.load.call_args[0][0]
+		self.assertEqual([r["id"] for r in records], ["dup"])
+		self.assertEqual(records[0]["text"], "new")
+
 	def test_add_empty_chunks(self):
 		"""Adding an empty chunk list is a no-op."""
 		self._initialize()

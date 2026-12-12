@@ -135,7 +135,7 @@ class TestPipelineModelOrder(unittest.TestCase):
 	def _default(self, mode, rows_by_modality, keyed):
 		def get_all(doctype, filters=None, **kw):
 			mod = filters["modalities"][1].strip("%")
-			return rows_by_modality.get(mod, [])
+			return [frappe._dict(name=n, modalities=mod) for n in rows_by_modality.get(mod, [])]
 		with patch.object(op.frappe, "get_all", get_all), patch.object(op, "_has_key", lambda n: n in keyed):
 			return op.default_pipeline_model(mode)
 
@@ -143,6 +143,14 @@ class TestPipelineModelOrder(unittest.TestCase):
 		rows = {"OCR": ["ocr1"], "Vision": ["vis1"]}
 		self.assertEqual(self._default("ocr", rows, {"ocr1", "vis1"}), "ocr1")
 		self.assertEqual(self._default("ocr", {"Vision": ["vis1"]}, {"vis1"}), "vis1")
+
+	def test_like_hit_with_other_token_is_skipped(self):
+		def get_all(doctype, filters=None, **kw):
+			return [frappe._dict(name="d", modalities="Docr"), frappe._dict(name="g", modalities="Text, ocr")]
+		with patch.object(op.frappe, "get_all", get_all), patch.object(op, "_has_key", lambda n: True):
+			self.assertEqual(op.find_ocr_model("OCR"), "g")
+		with patch.object(op.frappe, "get_all", lambda *a, **k: [frappe._dict(name="d", modalities="Docr")]):
+			self.assertIsNone(op.find_ocr_model("OCR"))
 
 	def test_vision_mode_only_vision(self):
 		self.assertEqual(self._default("vision", {"OCR": ["ocr1"], "Vision": ["v"]}, {"ocr1", "v"}), "v")

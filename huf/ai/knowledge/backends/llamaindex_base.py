@@ -141,6 +141,7 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 		from huf.ai.knowledge.backends import dedupe_chunks
 		from huf.ai.knowledge.embedding import get_embeddings, resolve_embedding_config
 
+		received = len(chunks)  # callers compare the return with what they sent
 		chunks = dedupe_chunks(chunks)
 		texts = [chunk["text"] for chunk in chunks]
 		embed_config = resolve_embedding_config(self.knowledge_source)
@@ -168,7 +169,7 @@ class LlamaIndexBackend(KnowledgeBackend, ABC):
 			self._before_add(documents)
 			self.vector_store.add(documents)
 
-		return len(chunks)
+		return received
 
 	def _before_add(self, documents: list[Any]) -> None:
 		"""Hook run after embedding succeeded and right before the store insert. Default: nothing."""
