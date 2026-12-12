@@ -1653,6 +1653,10 @@ def run_agent_sync(
     if budget.spend_cap_usd:
         budget.check_spend(estimate_run_cost(agent_doc, model=resolved_model, provider=resolved_provider))
 
+    _refusal = _admission_refusal(agent_name, parent_run_id, run_kind, conversation_id, client_idempotency_key)
+    if _refusal:
+        frappe.throw(_refusal, frappe.TooManyRequestsError)
+
     solution = _effective_solution(solution)
     stamp_kwargs = {"solution": solution} if solution else {}
 
@@ -1944,6 +1948,21 @@ def run_agent_sync(
         except Exception as exc:
             # Defensive finally cleanup: must not suppress the original exception.
             frappe.logger("huf").warning(f"Drain enqueue failed: {exc!s}")
+
+
+def _admission_refusal(agent_name, parent_run_id, run_kind, conversation_id=None, client_idempotency_key=None):
+    """Refusal message from the opt-in run cap (site config, see ``huf.ai.agent.admission``), else None."""
+    from huf.ai.agent.admission import EVAL_RUN_KIND, admission_message, limits
+    from huf.ai.evals.sandbox import run_kind_for_new_run
+
+    if not any(limits().values()):
+        return None  # off by default: no queries
+    if client_idempotency_key and conversation_id and frappe.db.exists(
+        "Agent Run", {"conversation": conversation_id, "idempotency_key": client_idempotency_key}
+    ):
+        return None  # a replay creates no new run
+    exempt = bool(parent_run_id) or run_kind_for_new_run(run_kind) == EVAL_RUN_KIND
+    return admission_message(agent_name, is_child=exempt)
 
 
 def _normalize_files(files):
@@ -3962,6 +3981,10 @@ async def _run_agent_stream_impl(
             check_stream_spend(budget, agent_doc, frappe.session.user == "Guest", model, provider)
         except RunBudgetExceeded as e:
             yield {"type": "error", "error": _client_safe_error(e)}
+            return
+        _refusal = _admission_refusal(agent_name, None, None, conversation_id, client_idempotency_key)
+        if _refusal:
+            yield {"type": "error", "error": _refusal}
             return
         set_current_budget(budget)
         if _huf_stream_state is not None:
