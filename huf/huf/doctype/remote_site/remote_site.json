@@ -108,6 +108,14 @@
    "report": 1,
    "role": "Huf Manager",
    "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Huf Admin",
+   "write": 1
   }
  ],
  "sort_field": "modified",

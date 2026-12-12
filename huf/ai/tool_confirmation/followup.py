@@ -82,7 +82,8 @@ def denied_tool_for_run(run) -> str | None:
 	if not run:
 		return None
 	try:
-		return frappe.db.get_value("Agent Tool Confirmation", {"agent_run": run, "state": "denied"}, "tool") or None
+		tool = frappe.db.get_value("Agent Tool Confirmation", {"agent_run": run, "state": "denied"}, "tool")
+		return tool if isinstance(tool, str) and tool else None
 	except Exception:
 		return None
 

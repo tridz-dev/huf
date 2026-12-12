@@ -115,3 +115,12 @@ def test_run_with_a_denied_call_does_not_finish_as_success():
 		integration._guarded_finish_started_run("RUN-1", "Success", response="ok")
 	args = frappe.db.sql.call_args[0]
 	assert args[1][0] == "Failed" and "approval_denied" in args[1]
+
+
+def test_denied_tool_ignores_a_non_string_lookup_result():
+	with patch.object(fu, "frappe", MagicMock()):
+		assert fu.denied_tool_for_run("RUN-1") is None
+	frappe = MagicMock()
+	frappe.db.get_value.return_value = "remote_site:create_document"
+	with patch.object(fu, "frappe", frappe):
+		assert fu.denied_tool_for_run("RUN-1") == "remote_site:create_document"

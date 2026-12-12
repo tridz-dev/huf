@@ -1412,6 +1412,12 @@
    "read": 1,
    "write": 1,
    "role": "Huf Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Huf Admin"
   }
  ],
  "row_format": "Dynamic",
