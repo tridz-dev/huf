@@ -27,6 +27,14 @@ import { lastUserText } from './composer/inputGuards';
 import { useCancelledRuns } from './composer/cancelledRuns';
 import { useFailedRuns } from './failedRuns';
 import {
+    countUserOccurrences,
+    hideRegeneratedTurns,
+    loadRegeneratedTurns,
+    markRegenerated,
+    saveRegeneratedTurns,
+    type RegeneratedTurns,
+} from './regeneratedTurns';
+import {
     dispatchConversationTitleUpdated,
     useConversationTitlePostSuccessFallback,
 } from './useConversationTitleFallback';
@@ -350,10 +358,21 @@ export function ChatMessageList({
         }
     }, [chatId]);
 
-    const shownMessages = useFailedRuns(
+    const allShownMessages = useFailedRuns(
         chatId,
         conversationItemsForChat,
         useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore)
+    );
+
+    // Regenerate / Retry re-sends the last user text, which the backend stores as another
+    // user message. Those duplicates stay out of the transcript (live and after reload).
+    const [regenerated, setRegenerated] = useState<RegeneratedTurns>(() => loadRegeneratedTurns(chatId));
+    useEffect(() => {
+        setRegenerated(loadRegeneratedTurns(chatId));
+    }, [chatId]);
+    const shownMessages = useMemo(
+        () => hideRegeneratedTurns(allShownMessages, regenerated),
+        [allShownMessages, regenerated]
     );
 
     const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
@@ -388,15 +407,21 @@ export function ChatMessageList({
         [agentName, chatId]
     );
 
-    // Regenerate/retry: re-runs a prior user turn through the same send path
-    // as ChatInput (StarterPromptGrid uses the same imperative handle). This
-    // always appends a new user + assistant turn rather than mutating or
-    // removing the original messages — there's no endpoint to edit/replace
-    // history in place, and silently discarding a message the user might
-    // still want to see would be unsafe.
+    // Regenerate/retry: the backend has no "re-run the last turn" endpoint, so the prior user
+    // text goes through the same send path as ChatInput and is stored as one more user
+    // message. That duplicate bubble is recorded and hidden (see regeneratedTurns.ts); the
+    // new answer follows the previous one.
+    const allShownRef = useRef(allShownMessages);
+    allShownRef.current = allShownMessages;
     const handleRegenerate = useCallback((userContent: string) => {
+        const occurrence = countUserOccurrences(allShownRef.current, userContent);
+        setRegenerated((prev) => {
+            const next = markRegenerated(prev, userContent, occurrence);
+            saveRegeneratedTurns(chatId, next);
+            return next;
+        });
         chatInputRef.current?.send(userContent);
-    }, []);
+    }, [chatId]);
 
     // The latest finished answer keeps its action row visible (others reveal on hover/focus).
     const lastAnswerIndex = (() => {
