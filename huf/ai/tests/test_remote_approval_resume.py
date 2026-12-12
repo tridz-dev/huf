@@ -311,3 +311,14 @@ def test_try_panel_grant_covers_exactly_the_parked_remote_call(monkeypatch):
 		assert approval.consume_draft_grant(None, bound["server"], bound["tool"], args, ctx) is False  # once
 	finally:
 		da.clear_grants()
+
+
+def test_secret_digest_is_keyed_not_plain_sha256():
+	import hashlib
+
+	with patch("huf.ai.tool_confirmation.hashing._hmac_key", return_value=b"k1"):
+		a = policy.secret_digest("s3cret")
+	with patch("huf.ai.tool_confirmation.hashing._hmac_key", return_value=b"k2"):
+		b = policy.secret_digest("s3cret")
+	plain = hashlib.sha256(b"\x00s3cret").hexdigest()
+	assert a != b and a != plain and b != plain

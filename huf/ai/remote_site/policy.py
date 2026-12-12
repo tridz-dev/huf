@@ -199,10 +199,14 @@ def is_remote_approval(tool):
 
 
 def secret_digest(*parts):
-	"""sha256 of secret parts, so a key rotation changes the fingerprint without the secret ever being stored."""
+	"""Keyed digest (site key) of secret parts: a key rotation changes the fingerprint, and the stored value cannot
+	be used to test guesses of the secret offline."""
 	import hashlib
+	import hmac
 
-	h = hashlib.sha256()
+	from huf.ai.tool_confirmation.hashing import _hmac_key
+
+	h = hmac.new(_hmac_key(), b"huf-secret-digest", hashlib.sha256)
 	for p in parts:
 		h.update(b"\x00" + str(p or "").encode())
 	return h.hexdigest()
