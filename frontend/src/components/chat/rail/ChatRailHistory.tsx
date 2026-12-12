@@ -28,7 +28,7 @@ export function duplicateTitles(chats: Array<Pick<ChatListItem, 'title'>>): Set<
   const seen = new Set<string>();
   const dup = new Set<string>();
   for (const { title } of chats) {
-    if (isUntitledConversationTitle(title)) continue;
+    if (isPlaceholderTitle(title)) continue;
     if (seen.has(title)) dup.add(title);
     seen.add(title);
   }
@@ -44,6 +44,8 @@ export interface ChatRailHistoryProps {
    * project-scoped variant. Omit for the global/unscoped rail.
    */
   project?: string;
+  /** When set, scopes Recents to conversations belonging to this agent. */
+  agent?: string;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -202,6 +204,7 @@ export function ChatRailHistory({
   selectedChatId,
   pinnedChats = [],
   project,
+  agent,
   onRename,
   onFork,
   titleRefs,
@@ -220,7 +223,7 @@ export function ChatRailHistory({
     scrollRef,
     addItem,
     refresh,
-  } = useChatList({ refreshOnRouteChange: false, project });
+  } = useChatList({ refreshOnRouteChange: false, project, agent });
 
   // A12: a conversation moved in/out of a Project (via ConversationMenu)
   // may enter or leave this list's scope - re-fetch from the first page
@@ -298,7 +301,7 @@ export function ChatRailHistory({
         if (agent && doc.agent !== agent) return;
         addItem({
           id: selectedChatId,
-          title: doc.title || UNTITLED_CONVERSATION_TITLE,
+          title: doc.title || 'Untitled Chat',
           agent: doc.agent || '',
           timestamp: doc.last_activity || doc.modified || undefined,
           project: doc.project || undefined,
@@ -325,8 +328,12 @@ export function ChatRailHistory({
 
   // A conversation shown under Pinned must not also appear under Recents.
   const { pinned: visiblePinned, recents: recentChats } = useMemo(
-    () => partitionRailChats(chats, pinnedChats),
-    [chats, pinnedChats]
+    () =>
+      partitionRailChats(
+        agent ? chats.filter((chat) => chat.agent === agent) : chats,
+        agent ? pinnedChats.filter((chat) => chat.agent === agent) : pinnedChats
+      ),
+    [agent, chats, pinnedChats]
   );
   const hasPinned = visiblePinned.length > 0;
 

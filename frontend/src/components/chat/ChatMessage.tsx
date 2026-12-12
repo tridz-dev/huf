@@ -12,6 +12,7 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Loader } from '@/components/ai-elements/loader';
 import type { ToolUIPart } from 'ai';
+import type { ExtendedToolState } from '../ai-elements/types';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
 import { SourcesFooter } from '@/components/knowledge/run/SourcesFooter';
@@ -125,7 +126,7 @@ export function ChatMessage({
 
     // Approvals are decided on the ToolConfirmationCard (huf.ai.tool_confirmation.decide);
     // a tool row only reports that it is awaiting one.
-    const toolState = (tool: NonNullable<MessageType['tools']>[number]): ToolUIPart['state'] | 'approval-requested' => {
+    const toolState = (tool: NonNullable<MessageType['tools']>[number]): ExtendedToolState => {
         const approval = approvalStateOf(tool.result, confirmationOverrides ?? {});
         if (approval === 'pending') return 'approval-requested';
         if (approval === 'denied') return 'output-denied';
@@ -472,6 +473,7 @@ export function ChatMessage({
                                                         content={text}
                                                         messageId={message.versions[0]?.id ?? message.key}
                                                         citations={runKnowledge?.citations}
+                                                        hideMarkers={citationsPending}
                                 metadata={(message as { metadata?: unknown }).metadata}
                                                     />
                                                 )}
