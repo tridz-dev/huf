@@ -93,8 +93,7 @@ describe('usePlaygroundSlot.run', () => {
     expect(result.current.state.evaluation).toBeNull();
   });
 
-  // BUG R2#F10: a second run() while one is in flight is not guarded (header Run + column Run).
-  it.fails('ignores a re-entrant run while one is in flight', async () => {
+  it('ignores a re-entrant run while one is in flight', async () => {
     vi.mocked(executeRun).mockImplementation(
       () => new Promise((resolve) => setTimeout(() => resolve({ success: true, response: 'x' }), 5)),
     );
