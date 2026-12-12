@@ -161,3 +161,39 @@ def test_approval_status_not_directly_writable_by_authors():
 	creators = {p["role"] for p in meta["permissions"] if p.get("create")}
 	protected = bool(field.get("read_only")) or int(field.get("permlevel") or 0) > 0
 	assert protected or "Huf User" not in creators
+
+
+# -- doctype-level guard (AgentProcedure._guard_approval_fields): the insert/save path itself ----------------
+
+def _guard(monkeypatch, user_roles, *, new, changed=(), status="Not Requested", ignore=False, flags=None):
+	from huf.huf.doctype.agent_procedure import agent_procedure as mod
+
+	install_session(monkeypatch, "u@x", user_roles)
+	monkeypatch.setattr(mod, "_", lambda m, *a, **k: m)
+	monkeypatch.setattr(
+		frappe, "flags", types.SimpleNamespace(in_install=False, in_migrate=False, **(flags or {})), raising=False
+	)
+	doc = types.SimpleNamespace(
+		approval_status=status, approval_note=None, approved_by=None, approved_at=None,
+		flags=types.SimpleNamespace(ignore_permissions=ignore),
+		is_new=lambda: new, has_value_changed=lambda f: f in changed,
+	)
+	doc.get = lambda f: getattr(doc, f, None)
+	mod.AgentProcedure._guard_approval_fields(doc)
+
+
+def test_guard_blocks_user_inserting_an_already_approved_procedure(monkeypatch):
+	with pytest.raises(frappe.PermissionError):
+		_guard(monkeypatch, ["Huf User"], new=True, status="Approved")
+
+
+def test_guard_blocks_user_changing_approval_status_on_save(monkeypatch):
+	with pytest.raises(frappe.PermissionError):
+		_guard(monkeypatch, ["Huf User"], new=False, changed=("approval_status",), status="Approved")
+
+
+def test_guard_allows_plain_insert_manager_and_api_paths(monkeypatch):
+	_guard(monkeypatch, ["Huf User"], new=True)  # untouched approval state
+	_guard(monkeypatch, ["Huf User"], new=False)  # nothing changed
+	_guard(monkeypatch, ["System Manager"], new=False, changed=("approval_status",), status="Approved")
+	_guard(monkeypatch, ["Huf User"], new=False, changed=("approval_status",), status="Approved", ignore=True)
