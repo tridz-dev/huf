@@ -31,7 +31,7 @@ import { createSendLock, createStopGuard, releaseCreatingConversation } from './
 import { FailedRecordingBanner } from './composer/FailedRecordingBanner';
 import { clearDraft, draftKey, loadDraft, saveDraft } from './composer/draftStore';
 import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/inputGuards';
-import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
+import { MAX_ATTACHMENTS, LIMIT_REASON_PREFIX, limitToastText, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
 import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
@@ -1100,7 +1100,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             maxMb: maxUploadSizeMb ?? 25,
             modelLabel: agentModel,
         });
-        for (const r of plan.rejected) toast.error(r.reason, { description: plan.rejected.length > 1 ? r.name : undefined });
+        const limitToast = limitToastText(plan.rejected);
+        if (limitToast) toast.error(limitToast.title, { description: limitToast.description });
+        const otherRejected = plan.rejected.filter((r) => !r.reason.startsWith(LIMIT_REASON_PREFIX));
+        for (const r of otherRejected) toast.error(r.reason, { description: otherRejected.length > 1 ? r.name : undefined });
         if (!plan.accepted.length) return;
         const items: PendingFile[] = plan.accepted.map((file) => ({
             id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,

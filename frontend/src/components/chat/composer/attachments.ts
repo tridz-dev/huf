@@ -79,6 +79,18 @@ export interface AddPlan {
 }
 
 /** Split incoming files into those to upload and those refused, with a reason each. */
+export const LIMIT_REASON_PREFIX = 'You can attach up to';
+
+/** One toast line for the files dropped by the cap, or null when none were. */
+export function limitToastText(rejected: { reason: string }[], max = MAX_ATTACHMENTS): { title: string; description: string } | null {
+  const n = rejected.filter((r) => r.reason.startsWith(LIMIT_REASON_PREFIX)).length;
+  if (!n) return null;
+  return {
+    title: `${LIMIT_REASON_PREFIX} ${max} files.`,
+    description: `Kept the first ${max}; ${n} more ${n === 1 ? 'file was' : 'files were'} not added.`,
+  };
+}
+
 export function planAdd(
   existing: { name: string; size?: number; file?: File }[],
   incoming: File[],
@@ -95,7 +107,7 @@ export function planAdd(
       file.size > opts.maxMb * 1024 * 1024
         ? `File exceeds the maximum size of ${opts.maxMb} MB.`
         : rejectionFor(file, opts.caps, opts.modelLabel) ??
-          (audioConflict ? 'Audio files are sent on their own.' : count >= max ? `You can attach up to ${max} files.` : null);
+          (audioConflict ? 'Audio files are sent on their own.' : count >= max ? `${LIMIT_REASON_PREFIX} ${max} files.` : null);
     if (reason) rejected.push({ name: file.name, reason });
     else {
       accepted.push(file);
