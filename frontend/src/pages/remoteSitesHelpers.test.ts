@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { defaultKeyLabel, errorTitle } from './RemoteSiteWizardPage';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { HANDLED_ERROR_CODES, defaultKeyLabel, errorTitle } from './RemoteSiteWizardPage';
 import { canRemoveSite, siteBadgeRedundant } from './RemoteSitesManagePage';
 
 describe('errorTitle', () => {
@@ -37,5 +39,24 @@ describe('canRemoveSite', () => {
     expect(canRemoveSite(site([]))).toBe(true);
     expect(canRemoveSite(site([{ revoked: 1 }, { revoked: 1 }]))).toBe(true);
     expect(canRemoveSite(site([{ revoked: 1 }, { revoked: 0 }]))).toBe(false);
+  });
+});
+
+describe('backend error codes', () => {
+  const src = readFileSync(resolve(__dirname, '../../../huf/api/remote_sites.py'), 'utf8');
+  const block = src.slice(src.indexOf('FRIENDLY_MESSAGES = {'), src.indexOf('UNKNOWN_MESSAGE'));
+  const backend = [...block.matchAll(/^\t"([a-z_]+)":/gm)].map((m) => m[1]).concat('unknown_adapter');
+
+  it('finds the backend codes', () => {
+    expect(backend.length).toBeGreaterThan(12);
+  });
+  it('maps every backend code to a place and a title', () => {
+    for (const code of backend) {
+      expect(HANDLED_ERROR_CODES, code).toContain(code);
+      expect(errorTitle(code).length).toBeGreaterThan(0);
+    }
+  });
+  it('treats builder_blocked as a key problem with the limited-user link', () => {
+    expect(errorTitle('builder_blocked')).toBe('This key cannot be used');
   });
 });
