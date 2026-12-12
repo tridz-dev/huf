@@ -159,7 +159,7 @@ class TestMakeFlowDecisionRouter(unittest.TestCase):
 		):
 			result = self.router(self.flow_run, self.node, self.config, {}, self.candidates)
 		self.assertEqual(result.status, DecisionStatus.FAILED)
-		self.assertIn("no default_model", result.error_code)
+		self.assertEqual(result.error_code, "decision_router_policy_error")
 
 	# -- state from state_bindings ------------------------------------------------------------
 

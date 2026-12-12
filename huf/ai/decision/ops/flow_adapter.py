@@ -105,8 +105,11 @@ def make_flow_decision_router(flow_run, version) -> FlowDecisionRouter:
 				),
 				policy_version=policy_version,
 			)
-		except (ValueError, frappe.ValidationError) as exc:
-			return DecisionResponse(status=DecisionStatus.FAILED, error_code=str(exc))
+		except (ValueError, frappe.ValidationError):
+			return DecisionResponse(status=DecisionStatus.FAILED, error_code="decision_router_policy_error")
+		except Exception:  # noqa: BLE001 - every failure routes to uncertain_next, with a fixed code
+			_log_failure()
+			return DecisionResponse(status=DecisionStatus.FAILED, error_code="decision_router_error")
 
 		if result.status == service.DISABLED:
 			return DecisionResponse(status=DecisionStatus.FAILED, error_code="decision_runtime_disabled")
@@ -119,6 +122,13 @@ def make_flow_decision_router(flow_run, version) -> FlowDecisionRouter:
 		return DecisionResponse(status=DecisionStatus.FAILED, error_code="decision_router_no_response")
 
 	return decision_router
+
+
+def _log_failure() -> None:
+	try:
+		frappe.log_error(title="Decision flow router failed")
+	except Exception:  # noqa: BLE001 - logging must never change the routing outcome
+		pass
 
 
 def _build_candidates(config: dict, candidates: list) -> tuple[Option, ...]:

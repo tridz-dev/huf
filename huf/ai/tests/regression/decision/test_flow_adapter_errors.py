@@ -78,19 +78,16 @@ def test_expected_service_errors_become_failed_response(router, exc):
 		assert call(router[0]).status == DecisionStatus.FAILED
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F7: raw exception text is copied into response.error_code / flow reason")
 def test_error_code_is_a_fixed_code_not_exception_text(router):
 	with patch.object(service, "run_policy", side_effect=ValueError("secret table detail")):
 		assert "secret" not in (call(router[0]).error_code or "")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F7: non-ValueError exceptions escape the adapter instead of routing uncertain")
 def test_unexpected_exception_routes_to_failed_response(router):
 	with patch.object(service, "run_policy", side_effect=RuntimeError("db gone")):
 		assert call(router[0]).status == DecisionStatus.FAILED
 
 
-@pytest.mark.xfail(strict=True, reason="BUG R2#F7: RuntimeError in adapter escapes exec_policy_route; must go to uncertain_next")
 def test_policy_route_converts_unexpected_exception_to_uncertain(router):
 	with patch.object(router_policy, "runtime_enabled", return_value=True), patch.object(service, "run_policy", side_effect=RuntimeError("boom")):
 		out = router_policy.exec_policy_route(SimpleNamespace(name="FR-1"), {"id": "n"}, {"policy": "p"}, {}, [{"node_id": "a", "label": "A"}, {"node_id": "b", "label": "B"}], "review", None, {})
