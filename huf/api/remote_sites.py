@@ -429,11 +429,34 @@ def remove_remote_site(site: str) -> dict:
 	creds = frappe.get_all("Remote Credential", filters={"site": site}, fields=["name", "revoked"], limit_page_length=0)
 	if any(not c.get("revoked") for c in creds):
 		frappe.throw(_("This site still has a key that is not revoked. Revoke every key first, then remove the site."))
-	for c in creds:
-		# Deleting a credential retires its derived MCP Server row (Remote Credential.on_trash).
-		frappe.delete_doc("Remote Credential", c["name"], ignore_permissions=True)
-	frappe.delete_doc("Remote Site", site, ignore_permissions=True)
+	try:
+		for c in creds:
+			# Deleting a credential retires its derived MCP Server row (Remote Credential.on_trash).
+			frappe.delete_doc("Remote Credential", c["name"], ignore_permissions=True)
+		frappe.delete_doc("Remote Site", site, ignore_permissions=True)
+	except frappe.LinkExistsError:
+		agents = sorted({b["agent"] for b in _bindings_for([c["name"] for c in creds])})
+		still = ", ".join(agents) if agents else "one or more agents"
+		frappe.throw(
+			_("This site cannot be removed yet because these agents still use it: {0}. Remove it from each agent, then try again.").format(still)
+		)
+	_audit_site_removal(site, "removed")
 	return {"site": site, "removed_credentials": len(creds)}
+
+
+def _audit_site_removal(site: str, outcome: str) -> None:
+	"""A Huf-side trail of who removed (or tried to remove) a site and when; names only, never a key."""
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "Comment",
+				"comment_type": "Info",
+				"comment_email": frappe.session.user,
+				"content": f"Remote site {site}: removal {outcome} by {frappe.session.user} at {frappe.utils.now()}",
+			}
+		).insert(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(title="Remote site removal audit failed")
 
 
 @frappe.whitelist(methods=["POST"])
