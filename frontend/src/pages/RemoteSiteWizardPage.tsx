@@ -59,11 +59,22 @@ const ERROR_NEXT: Record<string, ErrorNext> = {
   bad_key: { step: null, linkText: '', failedCheck: 2 },
   whoami_failed: { step: null, linkText: '', failedCheck: 2 },
   roles_failed: { step: 1, linkText: 'Back to step 2: prepare your site', failedCheck: 3 },
+  builder: { step: 1, linkText: 'Create a limited user', failedCheck: 3 },
+  builder_blocked: { step: 1, linkText: 'Create a limited user', failedCheck: 3 },
+  unknown_adapter: { step: null, linkText: '', failedCheck: 3 },
+  not_tested: { step: null, linkText: '', failedCheck: 3 },
+  revoked: { step: null, linkText: '', failedCheck: 2 },
+  label_exists: { step: null, linkText: '', failedCheck: 2 },
 };
 const DEFAULT_NEXT: ErrorNext = { step: null, linkText: '', failedCheck: 3 };
 const errorNext = (code: string): ErrorNext => ERROR_NEXT[code] ?? DEFAULT_NEXT;
 
-const KEY_PROBLEM_CODES = ['bad_key', 'no_mcp_access', 'builder', 'whoami_failed'];
+/** Every code the backend can send (huf/api/remote_sites.py FRIENDLY_MESSAGES plus unknown_adapter) must have a place here. */
+export const HANDLED_ERROR_CODES = Object.keys(ERROR_NEXT);
+
+const KEY_PROBLEM_CODES = ['bad_key', 'no_mcp_access', 'builder', 'builder_blocked', 'whoami_failed', 'revoked'];
+/** Codes where re-typing the key and secret is the fix. */
+const KEY_FIELD_CODES = ['bad_key', 'whoami_failed'];
 const ADDRESS_PROBLEM_CODES = ['dns_error', 'unreachable', 'ssrf_blocked', 'tls_error', 'timeout', 'not_frappe'];
 
 /** Banner title by error code: address problems must not blame the key. */
@@ -86,7 +97,7 @@ function NextStepError({ title, text, code, goTo }: { title: string; text: strin
           <button type="button" className="underline" onClick={() => goTo(next.step as number)}>{next.linkText}</button>
         </>
       ) : (
-        <> Check the key and secret below, then try again.</>
+        <> {KEY_FIELD_CODES.includes(code) ? 'Check the key and secret, then try again.' : code === 'timeout' ? 'Try again in a minute.' : 'The check did not pass. Try again.'}</>
       )}
     </ErrorBox>
   );
