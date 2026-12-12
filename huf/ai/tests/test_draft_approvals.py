@@ -34,6 +34,12 @@ ARGS = {"recipients": ["+911", "+912"], "template": "promo", "message": "Hi", "c
 class TestDraftApprovals(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
+		# Other test modules fake frappe.get_doc globally and a fake (SimpleNamespace) can end up
+		# cached as System Settings, which breaks now_datetime() while parking. Pin the timezone
+		# lookup with a scoped patch so this file does not depend on, or leak into, that cache.
+		tz = patch.object(frappe, "get_system_settings", side_effect=lambda key: "UTC" if key == "time_zone" else None)
+		tz.start()
+		self.addCleanup(tz.stop)
 		da.clear_grants()
 		self.cache = _FakeCache()
 		p = patch("huf.ai.draft_approvals._cache", return_value=self.cache)
