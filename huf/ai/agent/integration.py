@@ -1,4 +1,5 @@
 import asyncio
+from huf.ai.conversation.title import _set_conversation_title_with_retry  # noqa: F401
 import json
 import random
 import threading
@@ -1250,7 +1251,7 @@ def generate_conversation_title(conversation_name, agent_name):
             latest = frappe.db.get_value("Agent Conversation", conversation_name, "title", for_update=True)
             if latest != current_title:
                 return  # renamed while the title was being generated
-            frappe.db.set_value("Agent Conversation", conversation_name, "title", title)
+            _set_conversation_title_with_retry(conversation_name, title)
             frappe.db.commit()  # nosemgrep: justified background-job commit
             _emit_conversation_title_updated(conversation_name, title)
     except Exception as e:
