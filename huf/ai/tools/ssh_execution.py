@@ -32,6 +32,7 @@ from huf.permissions import has_capability
 
 _TOOL_NAME = "run_ssh_command"
 _APPROVAL_TTL_HOURS = 24
+MAX_EXECUTION_TIMEOUT_S = 3600  # hard ceiling for the model-supplied timeout_seconds
 _PENDING_EXECUTION_PREFIX = "huf_pending_ssh_execution"
 
 
@@ -90,7 +91,7 @@ def _profile_for_ssh(agent) -> Any | None:
 
 def _build_policy_snapshot(agent, connection_doc, timeout_seconds: int | None) -> dict:
 	profile = _profile_for_ssh(agent)
-	execution_timeout = int(timeout_seconds or DEFAULT_EXECUTION_TIMEOUT_S)
+	execution_timeout = max(1, min(int(timeout_seconds or DEFAULT_EXECUTION_TIMEOUT_S), MAX_EXECUTION_TIMEOUT_S))
 	return {
 		"approval_mode": getattr(profile, "approval_mode", None) or "Ask Every Time",
 		"isolation_tier": getattr(profile, "isolation_tier", None) or "Restricted",
@@ -327,6 +328,7 @@ def run_ssh_command(
 				"requested_capability": "ssh.run",
 				"code_ref": command_ref,
 				"status": "Pending",
+				"requested_by": acting_user,
 				"expires_on": add_to_date(now_datetime(), hours=_APPROVAL_TTL_HOURS),
 			}
 		)

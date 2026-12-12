@@ -141,13 +141,11 @@ class TestApproval:
 			ssh.run_ssh_command("conn-1", "id", agent_doc(profile="prof"))
 		assert env.created[0].status == "Failed" and env.enqueued == []
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#4: SSH approval row never sets requested_by, so the self-approval guard is skipped")
 	def test_approval_row_records_requester(self, env):
 		ssh.run_ssh_command("conn-1", "id", agent_doc())
 		approval = env.created[1]
 		assert getattr(approval, "requested_by", None) == "agent.user@example.com"
 
-	@pytest.mark.xfail(strict=True, reason="BUG R1#5: timeout_seconds from the model is uncapped (RQ job timeout follows it)")
 	def test_timeout_is_clamped(self, env):
 		ssh.run_ssh_command("conn-1", "id", agent_doc(), timeout_seconds=10**7)
 		snap = env.created[0].execution_profile_snapshot
