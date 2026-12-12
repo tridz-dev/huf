@@ -23,7 +23,9 @@ import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
 import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins } from "streamdown";
 import "katex/dist/katex.min.css";
-import { markdownSanitizeSchema, normalizeMath } from "./markdownMath";
+import { normalizeMath } from "./markdownMath";
+import { messageSanitizeSchema, rehypeImagePolicy } from "./markdownImages";
+import { MarkdownLink } from "./MarkdownLink";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -325,16 +327,21 @@ const MESSAGE_REMARK_PLUGINS = Object.values({
   math: [(defaultRemarkPlugins.math as [unknown, unknown])[0], { singleDollarTextMath: true }],
 } as typeof defaultRemarkPlugins);
 
-const MESSAGE_REHYPE_PLUGINS = Object.values({
+// Image policy runs after sanitising and before rehype-harden.
+const MESSAGE_REHYPE_PLUGINS = Object.entries({
   ...defaultRehypePlugins,
-  sanitize: [(defaultRehypePlugins.sanitize as [unknown, unknown])[0], markdownSanitizeSchema],
-} as typeof defaultRehypePlugins);
+  sanitize: [(defaultRehypePlugins.sanitize as [unknown, unknown])[0], messageSanitizeSchema],
+  imagePolicy: [rehypeImagePolicy, {}],
+} as typeof defaultRehypePlugins)
+  .sort(([a], [b]) => Number(a === "harden") - Number(b === "harden"))
+  .map(([, plugin]) => plugin);
 
 export const MessageResponse = memo(
-  ({ className, controls, children, ...props }: MessageResponseProps) => (
+  ({ className, controls, children, components, ...props }: MessageResponseProps) => (
     <Streamdown
       remarkPlugins={MESSAGE_REMARK_PLUGINS}
       rehypePlugins={MESSAGE_REHYPE_PLUGINS}
+      components={{ a: MarkdownLink, ...components }}
       className={cn(
         "size-full min-w-0 max-w-full overflow-x-auto break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
