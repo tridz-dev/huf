@@ -3,11 +3,12 @@
 import unittest
 
 from huf.ai.run_budget import RunBudgetExceeded
-from huf.ai.tests.test_run_agent_sync_spend_cap import TestRunAgentSyncSpendCap, _ReachedConversation
+from huf.ai.tests import test_run_agent_sync_spend_cap as base
+from huf.ai.tests.test_run_agent_sync_spend_cap import _ReachedConversation
 
 
 class TestSyncSpendCapBoundary(unittest.TestCase):
-	_run = TestRunAgentSyncSpendCap._run
+	_run = base.TestRunAgentSyncSpendCap._run
 
 	def test_estimate_exactly_equal_to_cap_is_allowed(self):
 		with self.assertRaises(_ReachedConversation):
