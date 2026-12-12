@@ -7,6 +7,9 @@ not probed. The result decides the tier through ``policy.derive_tier``.
 """
 
 import json
+import ssl
+
+import httpx
 
 from huf.ai.remote_site import policy
 
@@ -17,6 +20,24 @@ class ProbeError(Exception):
 	def __init__(self, code, message):
 		super().__init__(message)
 		self.code = code
+
+
+_TLS_MESSAGE = "The remote site's security certificate could not be verified."
+_TIMEOUT_MESSAGE = "The remote site took too long to answer."
+_UNREACHABLE_MESSAGE = "Could not reach the remote site. Check the address and that it is running."
+
+
+def _classify_transport_error(exc):
+	"""``(code, message)`` for a transport failure; walks the cause chain. Messages are fixed text, never ``str(exc)``."""
+	seen = set()
+	while exc is not None and id(exc) not in seen:
+		seen.add(id(exc))
+		if isinstance(exc, ssl.SSLError):
+			return "tls_error", _TLS_MESSAGE
+		if isinstance(exc, httpx.TimeoutException | TimeoutError):
+			return "timeout", _TIMEOUT_MESSAGE
+		exc = exc.__cause__ or exc.__context__
+	return "unreachable", _UNREACHABLE_MESSAGE
 
 
 def probe_credential(client, extra_doctypes=()):
@@ -34,7 +55,7 @@ def probe_credential(client, extra_doctypes=()):
 		raise
 	except Exception as exc:
 		# Plain language only: the raw transport text names internal hosts and ports (RFS-068).
-		raise ProbeError("unreachable", "Could not reach the remote site. Check the address and that it is running.") from exc
+		raise ProbeError(*_classify_transport_error(exc)) from exc
 	if not user or user == "Guest":
 		raise ProbeError("whoami_failed", "The remote site did not accept this key (acting as Guest).")
 
@@ -155,6 +176,10 @@ def _error_text(result):
 def _classify_mcp_failure(text):
 	"""``(code, message)`` for a failed MCP call: an HTML 404 or missing endpoint means MCP is disabled."""
 	lowered = text.lower()
+	if "certificate" in lowered or "ssl" in lowered or "tls" in lowered:
+		return "tls_error", _TLS_MESSAGE
+	if "timed out" in lowered or "timeout" in lowered:
+		return "timeout", _TIMEOUT_MESSAGE
 	if "404" in lowered or "not found" in lowered or "<html" in lowered or "<!doctype" in lowered or "json" in lowered:
 		return "mcp_disabled", "MCP is not enabled on the remote site. Turn it on in the remote site's settings."
 	if "401" in lowered or "403" in lowered or "unauthorized" in lowered or "forbidden" in lowered:

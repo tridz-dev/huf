@@ -1,5 +1,8 @@
 """Tier derivation, bind rule, approval flag and error mapping for remote sites. Pure python, no network."""
 
+import ssl
+
+import httpx
 import pytest
 
 from huf.ai.remote_site import policy
@@ -319,3 +322,40 @@ def test_probe_lists_readable_and_writable_names_only_and_capped():
 	assert len(out["readable_doctypes"]) == 50
 	assert out["readable_doctypes"] == sorted(out["readable_doctypes"])
 	assert all(isinstance(n, str) for n in out["readable_doctypes"])
+
+
+def _boom_client(exc):
+	class Boom(FakeClient):
+		def whoami(self):
+			raise exc
+
+	return Boom()
+
+
+def _chained(outer, inner):
+	outer.__cause__ = inner
+	return outer
+
+
+@pytest.mark.parametrize(
+	"exc,code",
+	[
+		(_chained(httpx.ConnectError("https://u:pw@h.internal:8443 failed"), ssl.SSLCertVerificationError("bad cert pw")), "tls_error"),
+		(ssl.SSLError("handshake failure"), "tls_error"),
+		(httpx.ConnectTimeout("https://u:pw@h.internal timed out"), "timeout"),
+		(httpx.ReadTimeout("slow"), "timeout"),
+		(httpx.ConnectError("refused"), "unreachable"),
+	],
+)
+def test_transport_errors_get_distinct_codes_without_leaks(exc, code):
+	with pytest.raises(ProbeError) as e:
+		probe_credential(_boom_client(exc))
+	assert e.value.code == code
+	assert "pw" not in str(e.value) and "internal" not in str(e.value)
+
+
+def test_mcp_failure_text_maps_tls_and_timeout():
+	from huf.ai.remote_site.probe import _classify_mcp_failure
+
+	assert _classify_mcp_failure("[SSL: CERTIFICATE_VERIFY_FAILED]")[0] == "tls_error"
+	assert _classify_mcp_failure("Read timed out")[0] == "timeout"
