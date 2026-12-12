@@ -17,13 +17,15 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 
 > **Note:** HUF is under active development.
 
-## What's new in beta.11
+## What's new in beta.12
 
-- **Flow:** Wait and control steps, per-member state, and steps registered by other apps. `Flow Run` is now `Agent Flow Run` (breaking, hard cut).
-- **WhatsApp:** Flows API, phone number tier and quality, richer status callbacks, BSUID-safe senders, PII masking and media hardening.
-- **Chat and knowledge:** stop responses, voice in history, CSV knowledge uploads and many fixes.
+- **LLM cost you can trust:** per-run cost with a visible source and breakdown, price sources (genai-prices, models.dev, LiteLLM, custom), global, provider and model overrides, negotiated discounts, daily price checks and unpriced runs.
+- **Knowledge and RAG:** redesigned knowledge library and test page, citations, metadata filters, reranking, and Couchbase and other external vector backends.
+- **Decision Runtime, DeskAI and apps:** policies and evaluation, DeskAI merged into Huf, app builder, and Skills over MCP.
+- **Playground, evaluations and flows:** evaluation datasets and gates, parallel flow execution with a debugger, and flow building from Hub chat.
+- **Runtime and MCP:** distributed runtime foundation, trace spans and OTLP export, public API v1, and a capability gateway for MCP.
 
-Upgrade with `bench migrate`. Full notes: [v1.0.0-beta.11](./docs/releases/v1.0.0-beta.11.md).
+Upgrade with `bench migrate`. Full notes: [v1.0.0-beta.12](./docs/releases/v1.0.0-beta.12.md).
 
 ---
 
@@ -380,7 +382,8 @@ Upstream incident thread: https://github.com/BerriAI/litellm/issues/24518
 
 - [**Full Documentation**](https://docs.huf.ai/) — Guides, tutorials, and API reference
 - [**Feature guides**](./docs/features/README.md) — Knowledge, Agents, Tables, Flows, WhatsApp, with screenshots
-- [**Release notes: v1.0.0-beta.11**](./docs/releases/v1.0.0-beta.11.md)
+- [**Release notes: v1.0.0-beta.12**](./docs/releases/v1.0.0-beta.12.md)
+- [Release notes: v1.0.0-beta.11](./docs/releases/v1.0.0-beta.11.md)
 - [Release notes: v1.0.0-beta.10](./docs/releases/v1.0.0-beta.10.md)
 - [Release notes: v1.0.0-beta.9](./docs/releases/v1.0.0-beta.9.md)
 - [Release notes: v1.0.0-beta.8](./docs/releases/v1.0.0-beta.8.md)
