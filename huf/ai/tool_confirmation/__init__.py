@@ -142,6 +142,9 @@ def _grant_field(doc) -> dict:
 	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
 	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
 		return {}
+	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
+	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
+		return {}
 	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
 		return {}
 	try:
@@ -384,6 +387,16 @@ def _append_followup(doc, state: str, result):
 		)
 	frappe.get_doc(row).insert(ignore_permissions=True)
 	_append_visible_reply(doc, state, payload)
+
+
+def denied_tool_for_run(run) -> str | None:
+	"""The tool of a call of ``run`` that the user denied, if any (the run must then not end as a plain Success)."""
+	if not run:
+		return None
+	try:
+		return frappe.db.get_value(DOCTYPE, {"agent_run": run, "state": "denied"}, "tool") or None
+	except Exception:
+		return None
 
 
 def _visible_text(doc, state, payload) -> str:

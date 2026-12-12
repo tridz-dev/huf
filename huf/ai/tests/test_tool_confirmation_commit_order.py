@@ -90,3 +90,18 @@ def test_grant_is_issued_only_for_draft_rows():
 		assert tc._grant_field(real) == {}
 		assert tc._grant_field(draft)["grant_nonce"] == "n"
 		nonce.assert_called_once()
+
+
+def test_run_with_a_denied_call_does_not_finish_as_success():
+	from huf.ai.agent import integration
+
+	frappe = MagicMock()
+	frappe.db._cursor.rowcount = 1
+	with patch.object(integration, "frappe", frappe), patch.object(
+		tc, "denied_tool_for_run", return_value="remote_site:create_document"
+	), patch.object(integration, "now_datetime", return_value="t"), patch("huf.ai.run_control.settle_parked_tool_calls"), patch(
+		"huf.ai.run_control.mark_cancelled_tool_calls"
+	):
+		integration._guarded_finish_started_run("RUN-1", "Success", response="ok")
+	args = frappe.db.sql.call_args[0]
+	assert args[1][0] == "Failed" and "approval_denied" in args[1]
