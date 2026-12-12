@@ -1298,6 +1298,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     artifactPaneOpen && "px-[12px] py-[10px]"
                 )}>
                     {!voiceOnly && <textarea
+                        data-chat-composer
                         ref={textareaRef}
                         value={message}
                         onChange={(e) => {
