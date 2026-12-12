@@ -3,6 +3,9 @@ import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { formatUsd, getCostSourceInfo } from '@/lib/cost/costLabels';
+import { costSourceNote } from '@/lib/cost/costSourceNote';
+import { CostSourceNote } from '@/components/cost/CostSourceNote';
+import { DiscountSteps, type DiscountSnapshot } from '@/components/executions/DiscountSteps';
 import { linkRoutes } from '@/lib/link-routes';
 import { cn } from '@/lib/utils';
 import { parseServerDate } from '@/lib/serverTime';
@@ -25,6 +28,12 @@ export interface PricingSnapshot {
   } | null;
   pricing_version?: string | null;
   priced_at?: string | null;
+  price_list?: string | null;
+  price_list_synced_at?: string | null;
+  /** How the price was chosen, e.g. "Automatic -> genai-prices (fresh)". Absent on older runs. */
+  resolution_path?: string | null;
+  list_cost?: number | null;
+  discount?: DiscountSnapshot | null;
   rounds?: Array<{ source?: string; cost?: number | null }>;
 }
 
@@ -105,6 +114,7 @@ export function CostBreakdown({
   const computedTotal = parts.reduce((sum, [t, r]) => sum + (r != null ? (t * r) / 1_000_000 : 0), 0);
   const priceList = formatPriceList(snapshot?.pricing_version);
   const pricedAt = formatPricedAt(snapshot?.priced_at);
+  const syncedAt = formatPricedAt(snapshot?.price_list_synced_at);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-md border border-line">
@@ -146,6 +156,30 @@ export function CostBreakdown({
               {priceList ? ` · ${priceList}` : ''}
               {pricedAt ? ` · priced ${pricedAt}` : ''}
             </p>
+            {snapshot.resolution_path && (
+              <p className="text-steel">
+                Price chosen: {snapshot.resolution_path}
+                {syncedAt ? ` · price list synced ${syncedAt}` : ''}
+              </p>
+            )}
+            {snapshot.discount?.applied && (
+              <DiscountSteps
+                discount={snapshot.discount}
+                listCost={snapshot.list_cost}
+                standardCost={ratesComplete ? computedTotal : null}
+              />
+            )}
+            <CostSourceNote
+              note={costSourceNote({
+                source: snapshot.source,
+                priceList: snapshot.price_list,
+                priceListSyncedAt: snapshot.price_list_synced_at,
+                pricingVersion: snapshot.pricing_version,
+                pricedAt: snapshot.priced_at,
+                discount: snapshot.discount,
+                hasSnapshot: true,
+              })}
+            />
             {(snapshot.source === 'unknown' || snapshot.status === 'unavailable') && (
               <p className="text-steel">
                 {snapshot.source === 'unknown'
@@ -172,7 +206,8 @@ export function CostBreakdown({
           </>
         ) : (
           <p className="text-steel">
-            Rate details weren&apos;t recorded for this run (created before pricing snapshots).
+            Rate details weren&apos;t recorded for this run (created before pricing snapshots).{' '}
+            {costSourceNote({ hasSnapshot: false }).text}
           </p>
         )}
         {model && (

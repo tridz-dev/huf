@@ -3,6 +3,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { DefinitionRow } from '@/components/executions/RunDetailParts';
 import { CostBreakdown, parsePricingSnapshot } from '@/components/executions/CostBreakdown';
 import { formatCost, getCostSourceInfo } from '@/lib/cost/costLabels';
+import { costSourceNote } from '@/lib/cost/costSourceNote';
+import { CostSourceNote } from '@/components/cost/CostSourceNote';
 
 export interface RunCostFields {
   cost?: number | null;
@@ -10,6 +12,22 @@ export interface RunCostFields {
   cost_calculation_status?: string | null;
   pricing_snapshot?: unknown;
   model?: string | null;
+  provider?: string | null;
+}
+
+/** The source note for one run, from its snapshot when it has one. */
+export function runSourceNote(run: RunCostFields) {
+  const snapshot = parsePricingSnapshot(run.pricing_snapshot);
+  return costSourceNote({
+    source: run.cost_source,
+    priceList: snapshot?.price_list,
+    priceListSyncedAt: snapshot?.price_list_synced_at,
+    pricingVersion: snapshot?.pricing_version,
+    pricedAt: snapshot?.priced_at,
+    provider: run.provider,
+    discount: snapshot?.discount,
+    hasSnapshot: !!snapshot,
+  });
 }
 
 /** The "Cost" and "Cost source" rows of the Tokens & Cost definition list. */
@@ -20,9 +38,14 @@ export function RunCostRows({ run }: { run: RunCostFields }) {
       <DefinitionRow
         label="Cost"
         value={
-          typeof run.cost === 'number' || run.cost_source
-            ? formatCost(run.cost, run.cost_source, run.cost_calculation_status)
-            : 'Not available'
+          typeof run.cost === 'number' || run.cost_source ? (
+            <span className="inline-flex items-center gap-1.5">
+              {formatCost(run.cost, run.cost_source, run.cost_calculation_status)}
+              <CostSourceNote note={runSourceNote(run)} variant="tooltip" />
+            </span>
+          ) : (
+            'Not available'
+          )
         }
       />
       <DefinitionRow

@@ -2,6 +2,8 @@ import { Play } from 'lucide-react';
 import { formatCost as formatCostLabel } from '@/lib/cost/costLabels';
 import { Button } from '@/components/ui/button';
 import { StatusDot } from '@/components/dashboard';
+import { CostSourceNote } from '@/components/cost/CostSourceNote';
+import { costSourceNote } from '@/lib/cost/costSourceNote';
 import { cn } from '@/lib/utils';
 import type { DiffSegment } from './wordDiff';
 import type { SlotState } from './types';
@@ -51,6 +53,7 @@ function StatusReadout({ state }: { state: SlotState }) {
       <span className={result.success ? 'text-steel' : 'text-signal-ink'}>
         {segments.join(' · ')}
       </span>
+      {result.cost != null && <CostSourceNote note={costSourceNote({ source: result.costSource })} variant="tooltip" />}
       {evaluating && <span className="text-steel-soft">· evaluating…</span>}
       {!evaluating && evaluation && (
         <span

@@ -21,6 +21,7 @@
  * aggregation this pane exists to prevent. See conversationAnalytics.types.ts.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { withAggregateNote } from '@/lib/cost/costSourceNote';
 import { AlertTriangle, X } from 'lucide-react';
 import { getConversationAnalytics } from '@/services/conversationAnalyticsApi';
 import type {
@@ -186,7 +187,7 @@ function AnalyticsSections({ data }: { data: ConversationAnalyticsResponse }) {
           />
           <MetricGauge label="Billed input" value={formatTokens(totals.billed_input_tokens)} unit="tokens" />
           <MetricGauge label="Output" value={formatTokens(totals.output_tokens)} unit="tokens" />
-          <MetricGauge label="Cost" value={formatCost(totals.cost)} />
+          <MetricGauge label="Cost" value={formatCost(totals.cost)} info={withAggregateNote('Summed across the conversation')} />
         </GaugeRow>
         <GaugeRow className="mt-2 lg:grid-cols-2">
           <MetricGauge label="Cache read" value={formatTokens(totals.cache_read_tokens)} unit="tokens" />
