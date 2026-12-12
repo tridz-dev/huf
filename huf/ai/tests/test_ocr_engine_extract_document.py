@@ -44,6 +44,7 @@ class Base(unittest.TestCase):
 			patch.object(oe, "_process_with_ocr_endpoint", self.endpoint),
 			patch.object(oe, "_extract_local", self.local),
 			patch.object(oe, "_log_error"),
+			patch.object(oe, "write_file_cache"),  # real one stamps frappe.utils.now(), which needs a site timezone (DB)
 			patch("frappe.utils.get_files_path", return_value=self.root),
 			patch("huf.ai.providers.litellm._normalize_model_name", side_effect=lambda m, p: m),
 		]
@@ -63,7 +64,9 @@ class Base(unittest.TestCase):
 		doc = types.SimpleNamespace(
 			name="FILE-1", file_name=name, file_type=None, is_private=0,
 			has_permission=lambda perm_type: perm, get_full_path=lambda: path,
+			db_set=lambda *a, **k: None,
 		)
+		doc.get = lambda key, default=None: getattr(doc, key, default)  # Document.get, used by the OCR file cache
 		p = patch.object(oe, "_resolve_file_doc", return_value=doc)
 		p.start()
 		self.addCleanup(p.stop)
@@ -246,14 +249,14 @@ class TestFallbackChain(Base):
 class TestMessageCreation(Base):
 	def test_create_message_false_emits_nothing(self):
 		self.make_file("a.png")
-		with patch.object(oe.frappe, "get_doc") as gd, patch.object(oe.frappe.db, "sql", create=True) as sql:
+		with patch.object(oe.frappe, "get_doc") as gd, patch.object(oe.frappe, "db", MagicMock()) as db:
 			self.run_extract(create_message=False, conversation_id="C1")
 		gd.assert_not_called()
-		sql.assert_not_called()
+		db.sql.assert_not_called()
 
 	def test_no_conversation_emits_nothing(self):
 		self.make_file("a.png")
-		with patch.object(oe.frappe, "get_doc") as gd:
+		with patch.object(oe.frappe, "get_doc") as gd, patch.object(oe.frappe, "db", MagicMock()):
 			self.run_extract(create_message=True, conversation_id=None)
 		gd.assert_not_called()
 

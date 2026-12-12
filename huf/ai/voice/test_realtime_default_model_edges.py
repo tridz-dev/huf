@@ -43,8 +43,16 @@ def _start(fake, config):
 		return raw(eng, *args) if raw else eng.start_session(*args)
 
 
+def _session_payload(fake):
+	# set_value is called twice now: the session payload, then the one-time websocket token
+	for call in fake.cache.return_value.set_value.call_args_list:
+		if isinstance(call[0][1], dict) and "model" in call[0][1]:
+			return call[0][1]
+	raise AssertionError("session payload was not cached")
+
+
 def _model(fake):
-	return fake.cache.return_value.set_value.call_args[0][1]["model"]
+	return _session_payload(fake)["model"]
 
 
 def test_explicit_model_wins_and_default_lookup_is_skipped():
@@ -99,10 +107,11 @@ def test_no_default_and_no_config_is_missing_model():
 def test_session_payload_ties_to_agent_provider_and_ttl():
 	fake = _fake([SimpleNamespace(name="gpt-realtime")])
 	result = _start(fake, {})
-	payload = fake.cache.return_value.set_value.call_args[0][1]
+	payload = _session_payload(fake)
 	assert payload["agent"] == "A" and payload["api_key_provider"] == "OpenAI"
-	assert fake.cache.return_value.set_value.call_args.kwargs["expires_in_sec"] == mod.SESSION_CACHE_EXPIRY_SEC
-	assert result["sidecar_ws_path"] == "/voice/realtime/sid"
+	first = fake.cache.return_value.set_value.call_args_list[0]
+	assert first.kwargs["expires_in_sec"] == mod.SESSION_CACHE_EXPIRY_SEC
+	assert result["sidecar_ws_path"].startswith("/voice/realtime/") and "?token=" in result["sidecar_ws_path"]
 
 
 def test_default_helper_returns_none_when_empty():

@@ -46,7 +46,7 @@ class TestModalityMatrix(Gate):
 			self.assertAllowed("Text,Vision", name)
 
 	def test_unsupported_image_formats_blocked_even_with_vision(self):
-		for name in ("a.svg", "a.heic", "a.bmp", "a.tiff", "a.tif", "a.zip", "a.docx", "noext"):
+		for name in ("a.svg", "a.heic", "a.bmp", "a.tiff", "a.tif", "a.zip", "noext"):
 			self.assertBlocked("Vision", name)
 
 	def test_zip_unknown_modalities_blocked(self):
@@ -57,10 +57,15 @@ class TestModalityMatrix(Gate):
 		self.assertBlocked("Text", "a.pdf")
 
 	def test_docx_needs_ocr_enabled_and_modality(self):
-		self.assertBlocked("Vision", "n.docx", enable_ocr=1)  # enable_ocr without OCR modality
-		self.assertBlocked("Text,OCR", "n.docx", enable_ocr=0)  # OCR modality without enable_ocr
-		self.assertAllowed("Text,OCR", "n.docx", enable_ocr=1)
-		self.assertAllowed("OCR", "n.xlsx", enable_ocr=1)
+		# docx/xlsx are extracted locally now, so the OCR gate is exercised with a non-extractable type
+		self.assertBlocked("Vision", "n.bin", enable_ocr=1)  # enable_ocr without OCR modality
+		self.assertBlocked("Text,OCR", "n.bin", enable_ocr=0)  # OCR modality without enable_ocr
+		self.assertAllowed("Text,OCR", "n.bin", enable_ocr=1)
+		self.assertAllowed("OCR", "n.bin", enable_ocr=1)
+
+	def test_local_extractable_allowed_without_ocr_or_vision(self):
+		for name in ("n.docx", "n.xlsx", "n.pptx", "n.txt", "n.csv"):
+			self.assertAllowed("Text", name, enable_ocr=0)
 
 	def test_ocr_allows_any_extension(self):
 		self.assertAllowed("OCR", "a.zip", enable_ocr=1)
@@ -69,11 +74,11 @@ class TestModalityMatrix(Gate):
 		self.assertAllowed(" Text , Vision ,", "a.png")
 
 	def test_ocr_substring_is_not_a_modality(self):
-		self.assertBlocked("Docr", "n.docx", enable_ocr=1)
+		self.assertBlocked("Docr", "n.bin", enable_ocr=1)
 
 	def test_none_modalities_treated_as_unknown(self):
 		self.assertAllowed(None, "a.png")
-		self.assertBlocked(None, "n.docx")
+		self.assertBlocked(None, "n.bin")
 
 
 class TestVisionAllowed(unittest.TestCase):

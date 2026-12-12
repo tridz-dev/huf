@@ -98,7 +98,7 @@ describe('useVoiceCall (litellm_realtime, fake WebSocket and AudioContext)', () 
     const hook = renderHook(() => useVoiceCall('A', 'conv1'));
     await goLive(hook);
     expect(post).toHaveBeenCalledWith('huf.ai.voice.api.start_session', { agent: 'A', conversation_id: 'conv1' });
-    expect(lastWs().url).toBe(`ws://${window.location.host}/voice/realtime/sid1`);
+    expect(lastWs().url).toBe(`ws://${window.location.host}/voice/realtime/sid1?frames=json`);
     expect(hook.result.current.status).toBe('live');
     expect(getUserMedia).toHaveBeenCalled();
   });

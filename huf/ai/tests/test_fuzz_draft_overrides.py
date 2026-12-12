@@ -19,7 +19,12 @@ SEED = 1234
 def _mod(exists=True):
 	f = _fake_frappe()
 	f.db.exists.return_value = exists
-	return _load(f), f
+	m = _load(f)
+	# the validators now live in huf.ai.agent.draft.overrides; expose them on the module under test
+	for k, v in m._cap_ignored.__globals__.items():
+		if not k.startswith("__") and not hasattr(m, k):
+			setattr(m, k, v)
+	return m, f
 
 
 def _junk(rng):

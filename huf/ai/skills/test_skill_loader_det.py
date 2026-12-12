@@ -55,7 +55,7 @@ class FakeSite:
 		agent = Doc(agent_skill=self.rows)
 		self._ps = [
 			mock.patch.object(loader, "_skill_doctypes_exist", return_value=True),
-			mock.patch("huf.ai.agent.draft_context.agent_doc_for", return_value=agent),
+			mock.patch("huf.ai.agent.draft.context.agent_doc_for", return_value=agent),
 			mock.patch.object(loader.frappe, "get_doc", side_effect=self.get_doc),
 			mock.patch.object(loader.frappe, "db", mock.MagicMock(**{"exists.return_value": True}), create=True),
 			mock.patch.object(loader, "latest_row", side_effect=lambda dt, n: n),
@@ -92,7 +92,7 @@ class TestEntrySelection(unittest.TestCase):
 	def test_agent_resolution_failure_returns_empty(self):
 		with (
 			mock.patch.object(loader, "_skill_doctypes_exist", return_value=True),
-			mock.patch("huf.ai.agent.draft_context.agent_doc_for", side_effect=RuntimeError("boom")),
+			mock.patch("huf.ai.agent.draft.context.agent_doc_for", side_effect=RuntimeError("boom")),
 		):
 			self.assertEqual(loader.get_agent_skill_entries("ag"), [])
 
