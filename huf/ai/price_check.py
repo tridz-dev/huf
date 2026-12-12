@@ -159,21 +159,24 @@ def digest_lines(rows: list[dict]) -> list[str]:
 
 
 def get_settings() -> dict:
-	"""Price-check settings with defaults for unset fields."""
+	"""Price-check settings with defaults for unset fields.
+
+	If the settings cannot be read at all (no database), the check is reported disabled.
+	"""
 
 	def read(field, default):
-		try:
-			value = frappe.db.get_single_value("Agent Settings", field)
-		except Exception:
-			return default
+		value = frappe.db.get_single_value("Agent Settings", field)
 		return default if value is None else value
 
-	return {
-		"enabled": int(read("price_check_enabled", 1) or 0) == 1,
-		"tolerance_pct": float(read("price_check_tolerance_pct", DEFAULTS["tolerance_pct"]) or 0),
-		"tolerance_abs": float(read("price_check_tolerance_abs", DEFAULTS["tolerance_abs"]) or 0),
-		"lookback_days": int(read("price_check_lookback_days", DEFAULTS["lookback_days"]) or 0),
-	}
+	try:
+		return {
+			"enabled": int(read("price_check_enabled", 1) or 0) == 1,
+			"tolerance_pct": float(read("price_check_tolerance_pct", DEFAULTS["tolerance_pct"]) or 0),
+			"tolerance_abs": float(read("price_check_tolerance_abs", DEFAULTS["tolerance_abs"]) or 0),
+			"lookback_days": int(read("price_check_lookback_days", DEFAULTS["lookback_days"]) or 0),
+		}
+	except Exception:
+		return {"enabled": False, **{k: v for k, v in DEFAULTS.items()}}
 
 
 def collect_rates(model_name: str) -> tuple[str, dict, dict] | None:
