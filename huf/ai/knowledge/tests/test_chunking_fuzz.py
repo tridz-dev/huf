@@ -90,6 +90,16 @@ class TestSimpleFallback(unittest.TestCase):
 			self.assertTrue(all(len(c.text) <= size for c in chunks))
 			self.assertEqual(chunks, _simple_chunk(text, size, overlap))
 
+	def test_degenerate_overlap_keeps_all_text(self):
+		text = "Line one. " * 50
+		for size, overlap in ((10, 10), (10, 50), (0, 0), (64, 63)):
+			chunks = _simple_chunk(text, size, overlap)
+			self.assertEqual(chunks[-1].char_end, len(text), (size, overlap))
+			covered = set()
+			for c in chunks:
+				covered.update(range(c.char_start, c.char_end))
+			self.assertTrue(all(i in covered or text[i].isspace() for i in range(len(text))), (size, overlap))
+
 	def test_degenerate_overlap_terminates(self):
 		code = textwrap.dedent(
 			"""

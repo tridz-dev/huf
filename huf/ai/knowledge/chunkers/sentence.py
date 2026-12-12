@@ -95,7 +95,7 @@ def _simple_chunk(
 			# An overlap this large (or a sentence break close to start) would not advance.
 			next_start = end
 		start = next_start
-		if start >= len(text) - chunk_overlap:
+		if end >= len(text):
 			break
 	
 	return chunks
