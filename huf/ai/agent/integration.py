@@ -265,8 +265,7 @@ class AgentManager:
         self.tools=[]
         self.tool_sources = {}
 
-        # Per-conversation "tools off": plain chat, nothing callable is built (tools, MCP,
-        # skills, knowledge, ask_user, desktop tools), so the provider request carries none.
+        # Per-conversation "tools off": plain chat, nothing callable is built.
         if not conversation_tools_enabled(self.conversation_id):
             return
 
@@ -3999,8 +3998,7 @@ async def _run_agent_stream_impl(
                 title=f"Streaming chat with {agent_name}",
                 project=project
             )
-            # Tools-off new chat: the flag is on the row before the run is built (AgentManager
-            # reads it). Follow-ups change it through set_conversation_tools_enabled.
+            # Tools-off new chat: flag set before the run is built (follow-ups: set_conversation_tools_enabled).
             if not _is_truthy(tools_enabled):
                 frappe.db.set_value("Agent Conversation", conversation.name, "tools_enabled", 0)
         else:

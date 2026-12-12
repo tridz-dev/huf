@@ -4,7 +4,7 @@ const { setStatus, toastFn } = vi.hoisted(() => ({
   setStatus: vi.fn(),
   toastFn: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock('@/services/conversationLifecycleApi', () => ({ setConversationStatus: (...a: unknown[]) => setStatus(...a) }));
+vi.mock('@/services/chat/conversationLifecycleApi', () => ({ setConversationStatus: (...a: unknown[]) => setStatus(...a) }));
 vi.mock('sonner', () => ({ toast: toastFn }));
 
 import { changeConversationStatus } from './changeStatus';

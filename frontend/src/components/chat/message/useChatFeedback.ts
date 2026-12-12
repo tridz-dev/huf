@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { createAgentRunFeedback } from '@/services/chatApi';
-import { submitWithStoreRetry } from '../feedbackRetry';
+import { submitWithStoreRetry } from '../lifecycle/feedbackRetry';
 
 export function useChatFeedback(agentName: string | null | undefined, chatId: string | null) {
     const handleFeedback = useCallback(

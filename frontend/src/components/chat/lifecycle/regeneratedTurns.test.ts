@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MessageType } from './types';
+import type { MessageType } from '../types';
 import { countUserOccurrences, hideRegeneratedTurns, markRegenerated } from './regeneratedTurns';
 
 const msg = (key: string, from: 'user' | 'assistant', content: string): MessageType => ({

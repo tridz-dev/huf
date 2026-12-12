@@ -16,7 +16,7 @@ import { hasWebPreviews } from '@/utils/webPreviewParser';
 import { hasJSXPreviews } from '@/utils/jsxPreviewParser';
 import { parseMessagePreviewContent, unwrapJsonWrappedAnswer } from '@/utils/messageContentParser';
 import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
-import { hideUnterminatedArtifact, stripStyleBlocks } from '@/utils/messageTextSafety';
+import { hideUnterminatedArtifact, stripStyleBlocks } from '@/utils/text/messageTextSafety';
 import { parseUIComponents, hasUIComponents } from './ui-components/uiComponentParser';
 import type { ParsedUIComponent } from '@/types/artifact.types';
 import { CitationPill } from '@/components/knowledge/run/CitationPill';

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { ChatRail } from './ChatRail';
-import { useDialogFocus } from '@/hooks/useDialogFocus';
+import { useDialogFocus } from '@/hooks/dialog/useDialogFocus';
 import { useKeyboardShortcut } from '@/lib/shortcuts/useKeyboardShortcut';
 
 export interface ChatShellFrameProps {

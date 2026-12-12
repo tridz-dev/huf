@@ -11,10 +11,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { runConversationAction } from '@/components/chat/conversationActions';
+import { runConversationAction } from '@/components/chat/lifecycle/conversationActions';
 import {
   hardDeleteConversation, listConversationsByStatus, setConversationStatus,
-} from '@/services/conversationLifecycleApi';
+} from '@/services/chat/conversationLifecycleApi';
 import type { ChatListItem } from '@/services/chatApi';
 import { cn } from '@/lib/utils';
 

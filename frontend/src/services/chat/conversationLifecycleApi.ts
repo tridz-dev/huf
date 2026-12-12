@@ -1,6 +1,6 @@
 import { call } from '@/lib/frappe-sdk';
 import { handleFrappeError } from '@/lib/frappe-error';
-import { getConversations, HISTORY_CHANNELS, type ChatListItem } from './chatApi';
+import { getConversations, HISTORY_CHANNELS, type ChatListItem } from '../chatApi';
 
 export type ConversationStatus = 'Active' | 'Archived' | 'Trashed';
 

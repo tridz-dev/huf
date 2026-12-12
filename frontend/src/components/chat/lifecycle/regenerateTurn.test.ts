@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dropRepliesAfterLastUser, dropSupersededMarkers, isLastUserTurn } from './regenerateTurn';
-import type { MessageType } from './types';
+import type { MessageType } from '../types';
 
 const m = (key: string, from: 'user' | 'assistant', content = '', extra: Partial<MessageType> = {}): MessageType =>
   ({ key, from, versions: [{ id: key, content }], ...extra }) as MessageType;

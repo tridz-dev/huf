@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
-import { runConversationAction, TARGET_STATUS, type LifecycleAction } from '../conversationActions';
-import { setConversationStatus, type ConversationStatus } from '@/services/conversationLifecycleApi';
+import { runConversationAction, TARGET_STATUS, type LifecycleAction } from '../lifecycle/conversationActions';
+import { setConversationStatus, type ConversationStatus } from '@/services/chat/conversationLifecycleApi';
 import { CONVERSATION_STATUS_EVENT } from './statusEvent';
 
 function announce(conversationId: string, status: string) {

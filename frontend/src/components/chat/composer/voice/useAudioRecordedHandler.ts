@@ -2,7 +2,7 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import { toast } from 'sonner';
 import { transcribeAudio, type TranscribeAudioResponse } from '@/services/chatApi';
 import { cacheAgentNameForChat } from '../../useChatAgentIdentity';
-import { releaseCreatingConversation } from '../sendGuard';
+import { releaseCreatingConversation } from '../guards/sendGuard';
 import type { LoadingType } from '../../ChatInput';
 import type { MessageType } from '../../types';
 

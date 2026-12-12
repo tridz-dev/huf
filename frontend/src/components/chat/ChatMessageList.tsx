@@ -27,10 +27,10 @@ import { useChatScrollToBottom } from './useChatScrollToBottom';
 import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
-import { lastUserText } from './composer/inputGuards';
-import { dropSupersededMarkers, isLastUserTurn } from './regenerateTurn';
+import { lastUserText } from './composer/guards/inputGuards';
+import { dropSupersededMarkers, isLastUserTurn } from './lifecycle/regenerateTurn';
 import { useCancelledRuns } from './composer/cancelledRuns';
-import { useFailedRuns } from './failedRuns';
+import { useFailedRuns } from './lifecycle/failedRuns';
 import {
     countUserOccurrences,
     hideRegeneratedTurns,
@@ -38,7 +38,7 @@ import {
     markRegenerated,
     saveRegeneratedTurns,
     type RegeneratedTurns,
-} from './regeneratedTurns';
+} from './lifecycle/regeneratedTurns';
 import {
     useConversationTitlePostSuccessFallback,
 } from './useConversationTitleFallback';

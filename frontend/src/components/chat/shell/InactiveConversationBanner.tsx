@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Archive, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { runConversationAction } from '@/components/chat/conversationActions';
-import { setConversationStatus } from '@/services/conversationLifecycleApi';
+import { runConversationAction } from '@/components/chat/lifecycle/conversationActions';
+import { setConversationStatus } from '@/services/chat/conversationLifecycleApi';
 import { CONVERSATION_STATUS_EVENT } from './useConversationGate';
 
 interface Props {

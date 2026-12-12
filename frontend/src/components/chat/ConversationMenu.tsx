@@ -3,12 +3,12 @@ import { PencilIcon, GitBranchIcon, PinIcon, PinOffIcon, FolderInputIcon, Folder
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
 import { pinConversation, unpinConversation, setConversationProject } from "@/services/projectApi";
-import { setConversationStatus, hardDeleteConversation } from "@/services/conversationLifecycleApi";
+import { setConversationStatus, hardDeleteConversation } from "@/services/chat/conversationLifecycleApi";
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
     AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "../ui/alert-dialog";
-import { lifecycleActionsFor, runConversationAction, TARGET_STATUS, type LifecycleAction } from "./conversationActions";
+import { lifecycleActionsFor, runConversationAction, TARGET_STATUS, type LifecycleAction } from "./lifecycle/conversationActions";
 import { MoveToProjectDialog } from "./projects/MoveToProjectDialog";
 
 type ConversationMenuProps ={

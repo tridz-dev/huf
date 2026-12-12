@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MessageType } from './types';
+import type { MessageType } from '../types';
 vi.mock('@/lib/frappe-sdk', () => ({ db: { getDocList: vi.fn() } }));
 
 import { FAILED_RUN_FALLBACK_ERROR, withFailedRuns, type FailedRun } from './failedRuns';

@@ -10,6 +10,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { getInitials } from "@/utils/getInitials";
 import { getChatAgents, type ChatAgentItem } from "@/services/agentApi";
 import { DEFAULT_AGENT_COLOR } from "@/data/color";
+import { Input } from "@/components/ui/input";
+
+// Per-agent colour is data, not a design token.
+const agentGlyphStyle = (color?: string | null) => ({ backgroundColor: color || DEFAULT_AGENT_COLOR });
 
 
 interface AgentSwitcherProps {
@@ -179,7 +183,7 @@ export function AgentSwitcher({
                         at 28px tall. Spec 28.4 draws a rounded rectangle. */}
                     <div className="flex h-7 items-center gap-[7px] rounded-[8px] bg-paper-deep px-[9px]">
                         <Search className="size-[14px] shrink-0 text-steel-soft" />
-                        <input
+                        <Input
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
                             onKeyDown={handleSearchKeyDown}
@@ -190,7 +194,7 @@ export function AgentSwitcher({
                             aria-controls="agent-switcher-list"
                             aria-activedescendant={flatAgents.length > 0 ? `agent-option-${activeIndex}` : undefined}
                             autoFocus
-                            className="w-full min-w-0 bg-transparent text-chat-ui text-ink outline-none placeholder:text-steel-soft"
+                            className="h-auto w-full min-w-0 rounded-none border-0 bg-transparent p-0 text-chat-ui text-ink shadow-none placeholder:text-steel-soft focus-visible:border-0 focus-visible:ring-0"
                         />
                     </div>
                 </div>
@@ -245,7 +249,7 @@ export function AgentSwitcher({
                                         >
                                             <span
                                                 className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] text-chat-glyph text-white"
-                                                style={{ backgroundColor: agentItem.agent_color || DEFAULT_AGENT_COLOR }}
+                                                style={agentGlyphStyle(agentItem.agent_color)}
                                             >
                                                 {getInitials(agentItem.agent_name || agentItem.name)}
                                             </span>

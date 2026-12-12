@@ -1,4 +1,4 @@
-import type { MessageType } from './types';
+import type { MessageType } from '../types';
 
 /**
  * Regenerate / Retry of the LAST turn is a server operation (`regenerate`): the stored user

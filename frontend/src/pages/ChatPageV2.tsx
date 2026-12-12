@@ -26,7 +26,7 @@ import {
 } from "@/components/chat/shell/shellPrefs";
 import { ProviderKeyNotice } from "@/components/chat/shell/ProviderKeyNotice";
 import { useProviderKeyState } from "@/components/chat/shell/useProviderKeyState";
-import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useDialogFocus } from "@/hooks/dialog/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
 export { ChatPage };

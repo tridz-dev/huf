@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
-import type { MessageType } from './types';
-import { CANCELLED_BY_USER } from './composer/runControl';
+import type { MessageType } from '../types';
+import { CANCELLED_BY_USER } from '../composer/runControl';
 
 /** An Agent Run that ended in Failure. The failure lives only on the run record. */
 export interface FailedRun {

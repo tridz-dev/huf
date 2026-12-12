@@ -33,7 +33,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { getArtifactHtml, previewDocumentHtml } from '@/services/artifactApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import { cn } from '@/lib/utils';
-import { applyDocumentTheme, themeDocumentHtml, useAppIsDark } from './documentPreviewTheme';
+import { applyDocumentTheme, themeDocumentHtml, useAppIsDark } from './lifecycle/documentPreviewTheme';
 
 const PREVIEW_DEBOUNCE_MS = 500;
 

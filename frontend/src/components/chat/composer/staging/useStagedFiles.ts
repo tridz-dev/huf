@@ -2,7 +2,7 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import { toast } from "sonner";
 import { uploadFileAttachment } from "@/services/chatApi";
 import { getFrappeErrorMessage } from "@/lib/frappe-error";
-import { LIMIT_REASON_PREFIX, limitToastText, planAdd } from '../attachments';
+import { LIMIT_REASON_PREFIX, limitToastText, planAdd } from '../guards/attachments';
 import { useUploadCapabilities } from '../useUploadCapabilities';
 
 export interface PendingFile {

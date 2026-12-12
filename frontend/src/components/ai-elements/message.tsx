@@ -23,10 +23,10 @@ import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
 import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins } from "streamdown";
 import "katex/dist/katex.min.css";
-import { normalizeMath } from "./markdownMath";
-import { messageSanitizeSchema, rehypeImagePolicy } from "./markdownImages";
-import { MarkdownLink } from "./MarkdownLink";
-import { MermaidError } from "./MermaidError";
+import { normalizeMath } from "./markdown/markdownMath";
+import { messageSanitizeSchema, rehypeImagePolicy } from "./markdown/markdownImages";
+import { MarkdownLink } from "./markdown/MarkdownLink";
+import { MermaidError } from "./markdown/MermaidError";
 
 const MESSAGE_MERMAID_OPTIONS = { errorComponent: MermaidError };
 

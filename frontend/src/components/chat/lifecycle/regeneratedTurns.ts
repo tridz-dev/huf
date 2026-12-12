@@ -1,4 +1,4 @@
-import type { MessageType } from './types';
+import type { MessageType } from '../types';
 
 /**
  * Regenerate / Retry re-sends the previous user text through the composer,

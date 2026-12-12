@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { db } from '@/lib/frappe-sdk';
 import { doctype } from '@/data/doctypes';
 import { getAgent } from '@/services/agentApi';
-import { capabilitiesFrom, type UploadCapabilities } from './attachments';
+import { capabilitiesFrom, type UploadCapabilities } from './guards/attachments';
 
 const cache = new Map<string, UploadCapabilities>();
 

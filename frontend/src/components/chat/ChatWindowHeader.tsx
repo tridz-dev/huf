@@ -25,7 +25,7 @@ import {
     DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { lifecycleActionsFor } from "./conversationActions";
+import { lifecycleActionsFor } from "./lifecycle/conversationActions";
 import { changeConversationStatus } from "./shell/changeStatus";
 import { CONVERSATION_STATUS_EVENT } from "./shell/useConversationGate";
 import { getConversation, hostFromConversation, type DesktopHostRef } from "@/services/chatApi";

@@ -35,7 +35,7 @@ import {
 import type { ParsedArtifact, ArtifactType } from '@/types/artifact.types';
 import { cn } from '@/lib/utils';
 import { Mermaid } from '@/components/ui/mermaid';
-import { AutoHeightFrame, BoundedBlock } from './BoundedBlock';
+import { AutoHeightFrame, BoundedBlock } from './lifecycle/BoundedBlock';
 import { JSXPreview, JSXPreviewContent, JSXPreviewExport } from '@/components/ui/jsx-preview';
 import { Video } from '@/components/ai-elements/video';
 import { DocumentPreview } from '@/components/chat/DocumentPreview';

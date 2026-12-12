@@ -15,7 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { OverflowMenu } from '@/components/patterns/OverflowMenu';
 import { CopyButton } from './CopyButton';
-import { isPersistedMessageId } from './feedbackRetry';
+import { isPersistedMessageId } from './lifecycle/feedbackRetry';
 
 interface MessageActionsProps {
   content: string;

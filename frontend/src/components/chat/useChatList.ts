@@ -6,7 +6,7 @@ import {
   type ChatListItem,
   type ConversationListParams,
 } from '@/services/chatApi';
-import { buildChatListFilters } from './chatListFilters';
+import { buildChatListFilters } from './lifecycle/chatListFilters';
 import { formatTimeAgo } from '@/utils/time';
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 
