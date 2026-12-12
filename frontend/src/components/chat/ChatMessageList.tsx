@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } fr
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { getConversationMessages, createAgentRunFeedback, getConversation, hostFromConversation, type ChatMessage } from "@/services/chatApi";
+import { ArrowDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
@@ -386,7 +388,7 @@ export function ChatMessageList({
         [shownMessages, confirmationOutcomes, confirmations]
     );
 
-    const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
+    const { scrollContainerRef, scrollToBottomAfterPaint, showJumpToBottom, jumpToBottom } = useChatScrollToBottom({
         chatId,
         initialLoading,
         messages: shownMessages,
@@ -450,6 +452,7 @@ export function ChatMessageList({
 
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+            <div className="relative flex min-h-0 flex-1 flex-col">
             <div className="flex-1 overflow-y-auto min-h-0" ref={scrollContainerRef}>
                 <div className={cn(
                     "flex justify-center",
@@ -547,6 +550,21 @@ export function ChatMessageList({
                     )}
                 </div>
                 </div>
+            </div>
+            {showJumpToBottom && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-paper shadow-sm"
+                    onClick={jumpToBottom}
+                    aria-label="Jump to latest message"
+                    title="Jump to latest message"
+                    data-testid="jump-to-bottom"
+                >
+                    <ArrowDown className="size-4" />
+                </Button>
+            )}
             </div>
             <div className="max-w-4xl mx-auto w-full shrink-0">
             <ChatInput
