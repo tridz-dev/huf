@@ -1,0 +1,12 @@
+{
+  "name": "error_500",
+  "description": "Provider server error.",
+  "rounds": [
+    {
+      "error": {
+        "class": "InternalServerError",
+        "message": "Mock 500: upstream server error"
+      }
+    }
+  ]
+}

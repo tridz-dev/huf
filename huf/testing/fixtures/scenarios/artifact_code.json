@@ -1,0 +1,9 @@
+{
+  "name": "artifact_code",
+  "description": "Reply containing one code artifact.",
+  "rounds": [
+    {
+      "text": "I put the function in an artifact.\n\n<artifact type=\"code\" language=\"python\" title=\"fibonacci.py\">\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n\nprint([fib(i) for i in range(10)])\n</artifact>\n\nLet me know if you want a recursive version."
+    }
+  ]
+}

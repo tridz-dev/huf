@@ -393,12 +393,16 @@ scheduler_events["daily"].append("huf.ai.memory.purge.purge_expired_memory")
 
 # Request Events
 # ----------------
-before_request = ["huf.ai.telegram_web_access_enforce.enforce"]
+before_request = [
+	"huf.ai.telegram_web_access_enforce.enforce",
+	# Test-only: inert unless site_config huf_e2e_mock_llm is set (huf/testing/mock_llm.py).
+	"huf.testing.mock_llm.install_if_enabled",
+]
 # after_request = ["huf.utils.after_request"]
 
 # Job Events
 # ----------
-# before_job = ["huf.utils.before_job"]
+before_job = ["huf.testing.mock_llm.install_if_enabled"]
 # after_job = ["huf.utils.after_job"]
 
 # User Data Protection
