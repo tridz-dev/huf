@@ -44,11 +44,17 @@ class TestUnpricedBreakdown(unittest.TestCase):
 		self.assertEqual(counts, {"openai": 3, "Unknown": 3})
 
 	def test_attach_sets_count_per_row_defaulting_to_zero(self):
-		rows = [{"dimension": "openai"}, {"dimension": "anthropic"}]
+		rows = [{"dimension": "openai", "run_count": 6}, {"dimension": "anthropic", "run_count": 3}]
 		with mock.patch.object(api, "_count_unpriced_runs_by_dimension", return_value={"openai": 4}):
 			api._attach_unpriced_runs(rows, "s", "e", "provider")
 		self.assertEqual(rows[0]["unpriced_runs"], 4)
 		self.assertEqual(rows[1]["unpriced_runs"], 0)
+
+	def test_count_capped_at_row_run_count(self):
+		rows = [{"dimension": "openai", "run_count": 2}]
+		with mock.patch.object(api, "_count_unpriced_runs_by_dimension", return_value={"openai": 5}):
+			api._attach_unpriced_runs(rows, "s", "e", "provider")
+		self.assertEqual(rows[0]["unpriced_runs"], 2)
 
 	def test_failure_leaves_rows_without_key_and_logs(self):
 		rows = [{"dimension": "openai"}]
