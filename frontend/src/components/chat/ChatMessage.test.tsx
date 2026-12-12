@@ -355,3 +355,32 @@ describe('ChatMessage — tools and final answer render together (B-05)', () => 
 		expect(screen.queryByText(/Requesting Tool/)).toBeNull();
 	});
 });
+
+describe('ChatMessage — failed run row (U-23 / B-18)', () => {
+	it('shows the error card with a Retry that re-runs the preceding user turn', async () => {
+		const user = userEvent.setup();
+		const onRegenerate = vi.fn();
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={baseMessage({
+						key: 'failed-AR-9',
+						from: 'assistant',
+						runStatus: 'Failed',
+						error: 'provider exploded',
+						versions: [{ id: 'failed-AR-9', content: '' }],
+					})}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					precedingUserMessage="write the report"
+					onRegenerate={onRegenerate}
+				/>
+			</MemoryRouter>
+		);
+
+		expect(screen.getByText('provider exploded')).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: /retry/i }));
+		expect(onRegenerate).toHaveBeenCalledWith('write the report');
+	});
+});
