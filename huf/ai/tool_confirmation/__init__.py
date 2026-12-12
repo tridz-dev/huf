@@ -231,7 +231,10 @@ def park(
 		doc.name = f"draft-{doc.args_hash[:12]}"
 		return _serialize(doc)
 	doc.insert(ignore_permissions=True)
-	_publish("approval-requested", doc, agent_run_id)
+	# The card must never reach the browser before the row can be read: commit the row, then publish
+	# only after that commit (N-2: a fast Approve/Deny used to 404 on a row still in the run's transaction).
+	frappe.db.commit()
+	_publish("approval-requested", doc, agent_run_id, after_commit=True)
 	return _serialize(doc)
 
 
