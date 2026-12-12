@@ -253,6 +253,14 @@ export function ChatWindowHeader({
 
     const showOpenSidebarBtn = !!onToggleSidebar;
 
+    // Double-clicking the title renames the conversation (same event as the overflow menu).
+    const requestRename = () => {
+        if (!chatId || !conversationTitle) return;
+        window.dispatchEvent(
+            new CustomEvent('huf:conversation-rename-request', { detail: { conversationId: chatId } })
+        );
+    };
+
     const model = conversationModel || agent?.model;
     // For an existing conversation, use its own project. For a not-yet-
     // created chat, fall back to `?project=` so a Project's "+ New chat"
@@ -311,7 +319,10 @@ export function ChatWindowHeader({
     if (artifactPaneOpen || analyticsPaneOpen) {
         return (
             <header className={headerClassName}>
-                <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
+                <span
+                    className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink"
+                    onDoubleClick={requestRename}
+                >
                     {conversationTitle || agent.agent_name}
                 </span>
                 {conversationTitle && <span className="hidden shrink-0 text-micro text-steel-soft sm:inline">{agent.agent_name}</span>}
@@ -360,7 +371,10 @@ export function ChatWindowHeader({
                     type="button"
                     className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
                 >
-                    <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
+                    <span
+                        className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink"
+                        onDoubleClick={requestRename}
+                    >
                         {conversationTitle || agent.agent_name}
                     </span>
                     {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}

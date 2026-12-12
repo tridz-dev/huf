@@ -7,6 +7,7 @@ import { useArtifactPane } from "@/components/chat/useArtifactPane";
 import { useConversationArtifacts } from "@/components/chat/useConversationArtifacts";
 import { useChatSocket, type OpenArtifactPaneEvent } from "@/hooks/useChatSocket";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useKeyboardShortcut } from "@/lib/shortcuts/useKeyboardShortcut";
 import { ConversationAnalyticsPane } from "@/components/chat/analytics/ConversationAnalyticsPane";
 import { useConversationAnalyticsPane } from "@/components/chat/analytics/useConversationAnalyticsPane";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
@@ -156,6 +157,18 @@ function ChatPage() {
                 : "analytics";
     const rightPaneVisible = !isMobile && (artifactAvailable || analyticsAvailable);
     const showRightPaneTabs = artifactAvailable && analyticsAvailable;
+
+    // Esc closes the right pane, unless a menu/dialog/popover has it or focus is in a field.
+    useKeyboardShortcut(
+        { key: "Escape" },
+        (event) => {
+            if (event.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
+            if (artifactPane.isOpen) artifactPane.close();
+            if (analyticsPane.isOpen) analyticsPane.close();
+        },
+        { enabled: rightPaneVisible, alwaysAllowKeys: [] }
+    );
 
     // The artifact/analytics pane renders as a third column, a sibling of
     // the rail and the chat window - passed to ChatShellFrame as `rightPane`

@@ -91,6 +91,21 @@ function ConversationRow({
             e.stopPropagation();
           }
         }}
+        onKeyDown={(e) => {
+          // Keyboard route to the row menu (ContextMenu key / Shift+F10).
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault();
+            const rect = e.currentTarget.getBoundingClientRect();
+            e.currentTarget.dispatchEvent(
+              new MouseEvent('contextmenu', {
+                bubbles: true,
+                cancelable: true,
+                clientX: rect.left + 24,
+                clientY: rect.bottom - 4,
+              })
+            );
+          }
+        }}
         className={cn(
           'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-[13px] transition-colors',
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'

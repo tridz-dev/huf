@@ -55,3 +55,49 @@ test('U-13: 400px header keeps model on one line and pane toggle', async ({ page
   const box = await page.locator('header').boundingBox();
   expect(box!.height).toBeLessThan(60);
 });
+
+// ---- T-307 follow-ups ----
+
+test('T-307: Ctrl+B toggles the rail', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  const rail = page.locator('aside').first();
+  await expect(rail).toBeVisible();
+  await page.locator('body').click({ position: { x: 600, y: 300 } });
+  await page.keyboard.press('Control+b');
+  await expect(rail).toBeHidden();
+  await page.keyboard.press('Control+b');
+  await expect(rail).toBeVisible();
+});
+
+test('T-307: Shift+F10 on a rail row opens its menu, Esc closes it', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  const row = page.locator('#chat-rail-scroll a[href^="/chat/"]').first();
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: 'Archive' })).toHaveCount(0);
+});
+
+test('T-307: archive then restore via menu and Trash view; delete asks first', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  const href = `/chat/${conversation}`;
+  const row = page.locator(`aside a[href$="${href}"]`).first();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+  await expect(page.getByText('Conversation moved to trash')).toBeVisible();
+  await page.goto('/chat/trash');
+  const trashRow = page.getByTestId('trash-row').filter({ hasText: /./ }).first();
+  await expect(trashRow).toBeVisible();
+  await trashRow.getByRole('button', { name: 'Delete forever' }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await trashRow.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByText('Conversation restored')).toBeVisible();
+});
+
+test('T-307: double-clicking the header title starts rename', async ({ page }) => {
+  await page.goto(`/chat/${conversation}`);
+  await page.locator('header span.truncate').first().dblclick();
+  await expect(page.locator('#chat-rail-scroll input, aside input').first()).toBeVisible();
+});
