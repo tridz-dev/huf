@@ -320,7 +320,7 @@ export function ChatWindowHeader({
             <AgentSwitcher currentAgentName={agent.name} projectId={projectForSwitch} open={switcherOpen} onOpenChange={setSwitcherOpen}>
                 <button
                     type="button"
-                    className="-mx-1 flex min-w-[6rem] shrink items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
+                    className="-mx-1 flex min-w-[5rem] shrink items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
                 >
                     <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
                         {conversationTitle || agent.agent_name}
@@ -330,7 +330,7 @@ export function ChatWindowHeader({
                 </button>
             </AgentSwitcher>
 
-            {model && <span className="min-w-0 max-w-[6.5rem] shrink-[2] truncate whitespace-nowrap font-mono text-[11px] text-steel-soft sm:max-w-[16rem]" title={model}>{model}</span>}
+            {model && <span className="min-w-[5.5rem] max-w-[8rem] shrink truncate whitespace-nowrap font-mono text-[11px] text-steel-soft sm:max-w-[16rem]" title={model}>{model}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
