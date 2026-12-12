@@ -25,7 +25,7 @@ export function ToolsToggle({ toolsEnabled, onToggle, disabled, compact }: Tools
       data-tools-enabled={toolsEnabled ? 'true' : 'false'}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 text-steel transition-colors hover:text-ink disabled:pointer-events-none disabled:opacity-50',
-        !toolsEnabled && 'rounded-full border border-input bg-paper px-2 py-0.5 text-[11px] text-ink',
+        !toolsEnabled && 'rounded-full border border-input bg-paper px-2 py-0.5 text-meta text-ink',
       )}
     >
       <Wrench className={compact ? 'size-[15px]' : 'size-[16px]'} aria-hidden />

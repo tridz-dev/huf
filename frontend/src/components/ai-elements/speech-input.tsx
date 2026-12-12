@@ -399,7 +399,7 @@ export const SpeechInput = ({
         {!(isProcessing || isListening) && <MicIcon className="size-[17px]" />}
       </Button>
       {mode === "speech-recognition" && !isListening && (
-        <span className="absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap text-[9px] text-steel-soft">
+        <span className="absolute -bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap text-eyebrow text-steel-soft">
           local
         </span>
       )}

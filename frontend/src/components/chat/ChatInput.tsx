@@ -1253,7 +1253,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             )}
                         />
                     </span>
-                    <span className="flex-1 text-[13px] text-ui-text truncate">{statusLabel}</span>
+                    <span className="flex-1 text-ui-text truncate">{statusLabel}</span>
                     {voiceCall.status === 'live' && (
                         <button
                             type="button"
@@ -1339,7 +1339,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         onPaste={handlePaste}
                         placeholder="Write a message…"
                         className={cn(
-                            "flex w-full min-h-[60px] max-h-[200px] resize-none rounded bg-transparent text-[13px] text-ui-text placeholder:text-steel-soft border-none shadow-none outline-none focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50",
+                            "flex w-full min-h-[60px] max-h-[200px] resize-none rounded bg-transparent text-ui-text placeholder:text-steel-soft border-none shadow-none outline-none focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50",
                             artifactPaneOpen ? "p-0" : "px-[13px] pb-1 pt-[11px]"
                         )}
                         style={{
@@ -1468,7 +1468,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 </div>
             </form>
             {!artifactPaneOpen && (
-                <div className="mt-[7px] text-center text-[11px] text-steel-soft">
+                <div className="mt-[7px] text-center text-meta text-steel-soft">
                     AI output can be inaccurate. Double check important info.
                 </div>
             )}

@@ -238,4 +238,10 @@ test.describe('T-304 composer fixes', () => {
     await expect(form.locator('[title]').filter({ hasText: /gpt|claude|gemini|mock/i })).toHaveCount(0);
     await expect(page.locator('header .font-mono, [data-chat-header] .font-mono').first()).toBeVisible();
   });
+
+  test('U-09: composer text sizes come from tokens (13px input, 11px footnote)', async ({ page }) => {
+    await gotoApp(page, newChat(STREAM_AGENT));
+    await expect(composer(page)).toHaveCSS('font-size', '13px');
+    await expect(page.getByText('AI output can be inaccurate.')).toHaveCSS('font-size', '11px');
+  });
 });
