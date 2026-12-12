@@ -115,4 +115,64 @@ test.describe('T-304 composer fixes', () => {
   test('U-07: send/attach/tools controls stay with the artifact pane open', async ({ page }) => {
     test.fixme(true, 'needs a seeded conversation that produces an artifact; assert [data-testid=composer-controls] is visible and inside the form bounds');
   });
+
+  // T-308 (V3 follow-ups). Not run on the shared bench by the lane.
+  test('V3-01: Enter during IME composition does not send', async ({ page }) => {
+    const reqs = trackPosts(page);
+    await gotoApp(page, newChat(QUEUE_AGENT));
+    const box = composer(page);
+    await box.fill('にほん');
+    await box.evaluate((el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })));
+    await page.waitForTimeout(500);
+    expect(reqs.some((r) => r.url.includes('new_conversation'))).toBe(false);
+    await expect(box).toHaveValue('にほん');
+  });
+
+  test('V3-02: double-clicking Send does not stop the run it just started', async ({ page }) => {
+    await gotoApp(page, newChat(STREAM_AGENT));
+    await composer(page).fill('T308 double click');
+    await page.getByRole('button', { name: 'Send message' }).dblclick();
+    await page.waitForURL(/\/chat\/(?!new)[^/?]+/, { timeout: 20_000 });
+    await expect(page.getByText('T308 double click')).toBeVisible();
+  });
+
+  test('V3-05: several files by picker, drop and paste stage as separate cards', async ({ page }) => {
+    await gotoApp(page, newChat(STREAM_AGENT));
+    const png = { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgo=', 'base64') };
+    await page.locator('input[type=file]').setInputFiles([png, { ...png, name: 'b.png' }]);
+    await expect(page.getByTestId('pending-files').getByText(/\.png/)).toHaveCount(2);
+
+    // Drop and paste go through the same path; synthesise the events with a DataTransfer.
+    await page.getByTestId('composer-dropzone').evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([1])], 'dropped.png', { type: 'image/png' }));
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(page.getByText('dropped.png')).toBeVisible();
+    await composer(page).evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([2])], 'image.png', { type: 'image/png' }));
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(page.getByText(/pasted-image-/)).toBeVisible();
+    // Remove works on any card.
+    await page.getByRole('button', { name: 'Remove attachment' }).first().click();
+    await expect(page.getByTestId('pending-files').getByRole('button', { name: 'Remove attachment' })).toHaveCount(3);
+  });
+
+  test('V3-07: a text-only agent shows a disabled mic that says how to turn voice on', async ({ page }) => {
+    await gotoApp(page, newChat('E2E Assistant')); // seeded with voice_enabled=0
+    const mic = page.getByLabel('Voice input is off for this agent');
+    await expect(mic).toBeDisabled();
+    await expect(page.locator('span[title*="Voice calls"]')).toBeVisible();
+  });
+
+  test('V3-10: a blocked microphone shows a toast with how to allow it', async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
+    });
+    await gotoApp(page, newChat(QUEUE_AGENT)); // voice_enabled=1
+    await page.getByTitle(/Record audio and transcribe/).click();
+    await expect(page.getByText(/Microphone access is blocked/)).toBeVisible();
+  });
 });
