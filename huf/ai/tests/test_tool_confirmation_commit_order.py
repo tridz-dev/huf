@@ -4,6 +4,7 @@ import types
 from unittest.mock import MagicMock, patch
 
 from huf.ai import tool_confirmation as tc
+from huf.ai.tool_confirmation import followup as fu
 
 
 class _Doc(types.SimpleNamespace):
@@ -46,7 +47,7 @@ def _followup(state, result=None):
 	rows = []
 	frappe = MagicMock()
 	frappe.get_doc.side_effect = lambda r: rows.append(r) or MagicMock()
-	with patch.object(tc, "frappe", frappe), patch.object(tc, "_next_index", return_value=3):
+	with patch.object(fu, "frappe", frappe), patch.object(fu, "_next_index", return_value=3):
 		tc._append_followup(_decided(), state, result)
 	return rows
 
