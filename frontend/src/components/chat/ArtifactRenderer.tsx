@@ -37,6 +37,7 @@ import type { ParsedMessageContent } from '@/utils/messageContentParser';
 import { writePreviewCache } from '@/utils/previewCache';
 import { cn } from '@/lib/utils';
 import { Mermaid } from '@/components/ui/mermaid';
+import { AutoHeightFrame, BoundedBlock } from './BoundedBlock';
 import { JSXPreview, JSXPreviewContent, JSXPreviewExport } from '@/components/ui/jsx-preview';
 import { Video } from '@/components/ai-elements/video';
 import { DocumentPreview } from '@/components/chat/DocumentPreview';
@@ -256,11 +257,13 @@ export function ArtifactRenderer({
 	}, [messageId, previewContent, artifact]);
 
 	const renderSource = () => (
-		<CodeBlock
-			code={artifact.content}
-			language={normalizeLanguage(artifact.language)}
-			showLineNumbers
-		/>
+		<BoundedBlock label={`${artifact.title || artifact.type} source`} unbounded={isFullscreen}>
+			<CodeBlock
+				code={artifact.content}
+				language={normalizeLanguage(artifact.language)}
+				showLineNumbers
+			/>
+		</BoundedBlock>
 	);
 
 	const renderPreview = () => {
@@ -268,22 +271,19 @@ export function ArtifactRenderer({
 			case 'code':
 			case 'react-component':
 				return (
-					<CodeBlock
-						code={artifact.content}
-						language={normalizeLanguage(artifact.language)}
-						showLineNumbers
-					/>
+					<BoundedBlock label={`${artifact.title || artifact.type} code`} unbounded={isFullscreen}>
+						<CodeBlock
+							code={artifact.content}
+							language={normalizeLanguage(artifact.language)}
+							showLineNumbers
+						/>
+					</BoundedBlock>
 				);
 
 			case 'html':
 				return (
 					<div className="flex flex-col gap-2">
-						<iframe
-							srcDoc={artifact.content}
-							sandbox=""
-							className="w-full h-96 border rounded bg-panel"
-							title={artifact.title || 'HTML Preview'}
-						/>
+						<AutoHeightFrame srcDoc={artifact.content} title={artifact.title || 'HTML Preview'} />
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
 								View source
@@ -296,12 +296,7 @@ export function ArtifactRenderer({
 			case 'svg':
 				return (
 					<div className="flex flex-col gap-2">
-						<iframe
-							srcDoc={`<style>html,body{margin:0;background:transparent}</style>${artifact.content}`}
-							sandbox=""
-							className="h-64 w-full rounded border border-line bg-panel p-4"
-							title={artifact.title || 'SVG Preview'}
-						/>
+						<AutoHeightFrame srcDoc={`<style>html,body{margin:0;background:transparent}</style>${artifact.content}`} title={artifact.title || 'SVG Preview'} />
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
 								View source

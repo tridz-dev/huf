@@ -12,6 +12,7 @@ import { hasWebPreviews } from '@/utils/webPreviewParser';
 import { hasJSXPreviews } from '@/utils/jsxPreviewParser';
 import { parseMessagePreviewContent, unwrapJsonWrappedAnswer } from '@/utils/messageContentParser';
 import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
+import { hideUnterminatedArtifact, stripStyleBlocks } from '@/utils/messageTextSafety';
 
 interface MessageContentWithArtifactsProps {
 	content: string;
@@ -20,7 +21,16 @@ interface MessageContentWithArtifactsProps {
 }
 
 export function MessageContentWithArtifacts({ content, messageId }: MessageContentWithArtifactsProps) {
-	const decodedContent = unwrapJsonWrappedAnswer(decodeHtmlEntities(content));
+	// An artifact still streaming (or malformed) has no closing tag: never print its body as prose.
+	const { text: safeContent, incomplete: hasIncompleteArtifact } = hideUnterminatedArtifact(
+		unwrapJsonWrappedAnswer(decodeHtmlEntities(content))
+	);
+	const decodedContent = safeContent;
+	const incompleteNote = hasIncompleteArtifact ? (
+		<p className="text-micro text-steel" role="status" data-testid="artifact-incomplete">
+			Artifact incomplete
+		</p>
+	) : null;
 
 	const contentHasArtifacts = hasArtifacts(decodedContent);
 	const contentHasWebPreviews = hasWebPreviews(decodedContent);
@@ -28,9 +38,12 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 
 	if (!contentHasArtifacts && !contentHasWebPreviews && !contentHasJSXPreviews) {
 		return (
-			<div className="min-w-0 max-w-full overflow-x-auto">
-				<MessageResponse>{decodedContent}</MessageResponse>
-			</div>
+			<>
+				<div className="min-w-0 max-w-full overflow-x-auto">
+					<MessageResponse>{stripStyleBlocks(decodedContent)}</MessageResponse>
+				</div>
+				{incompleteNote}
+			</>
 		);
 	}
 
@@ -41,7 +54,7 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 		<>
 			{textContent && textContent.trim() && (
 				<div className="min-w-0 max-w-full overflow-x-auto">
-					<MessageResponse>{textContent}</MessageResponse>
+					<MessageResponse>{stripStyleBlocks(textContent)}</MessageResponse>
 				</div>
 			)}
 
@@ -66,6 +79,7 @@ export function MessageContentWithArtifacts({ content, messageId }: MessageConte
 					previewContent={parsed}
 				/>
 			))}
+			{incompleteNote}
 		</>
 	);
 }
