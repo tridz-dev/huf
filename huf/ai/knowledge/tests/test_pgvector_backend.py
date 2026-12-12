@@ -86,7 +86,7 @@ class TestPGVectorReAdd(unittest.TestCase):
 	def test_before_add_deletes_existing_ids_in_scope(self):
 		backend = self._backend()
 		docs = [SimpleNamespace(id_="c1"), SimpleNamespace(id_="c2")]
-		with patch.object(frappe.local, "site", "test_site", create=True):
+		with patch.object(pb, "frappe", SimpleNamespace(local=SimpleNamespace(site="test_site"))):
 			backend._before_add(docs)
 		kwargs = backend.vector_store.delete_nodes.call_args.kwargs
 		self.assertEqual(kwargs["node_ids"], ["c1", "c2"])
@@ -108,7 +108,7 @@ class TestPGVectorReAdd(unittest.TestCase):
 		calls = []
 		backend.vector_store.delete_nodes.side_effect = lambda **k: calls.append("delete")
 		backend.vector_store.add.side_effect = lambda docs: calls.append("add")
-		with patch.object(frappe.local, "site", "test_site", create=True), patch(
+		with patch.object(pb, "frappe", SimpleNamespace(local=SimpleNamespace(site="test_site"))), patch(
 			"huf.ai.knowledge.embedding.resolve_embedding_config", return_value={"model": "m"}
 		), patch("huf.ai.knowledge.embedding.get_embeddings", return_value=[[0.1, 0.2]]):
 			backend.add_chunks([{"chunk_id": "c1", "text": "a", "input_id": "i", "input_type": "t"}])
