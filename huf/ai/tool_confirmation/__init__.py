@@ -400,7 +400,6 @@ def _lock_for_decide(id):
 		raise AlreadyDecided(f"{id} was decided concurrently")
 
 
-@frappe.whitelist(methods=["POST"])
 def _row_visible(id, attempts=4, pause=0.4) -> bool:
 	"""The card is published while the run that parked it may not have committed yet, so a decision that
 	arrives within a moment of the card can miss the row. Wait briefly (fresh snapshot each time) before 404."""
@@ -413,6 +412,7 @@ def _row_visible(id, attempts=4, pause=0.4) -> bool:
 	return False
 
 
+@frappe.whitelist(methods=["POST"])
 def decide(id, approve):
 	if isinstance(approve, str):
 		approve = approve.strip().lower() in ("1", "true", "yes")
