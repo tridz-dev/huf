@@ -137,12 +137,12 @@ def get_price_source_context(provider: str) -> dict:
 
 	setting = frappe.db.get_value("AI Provider", provider, "price_source") or ps.PROVIDER_INHERIT
 	global_default = ps.get_global_setting()
-	rows = frappe.get_list(
-		"AI Model",
-		filters={"provider": provider},
-		fields=["price_source", "use_custom_pricing", "count(name) as n"],
-		group_by="price_source, use_custom_pricing",
-		limit_page_length=0,
+	# Counts only, so no per-model read check is needed beyond the provider read above.
+	rows = frappe.db.sql(
+		"SELECT price_source, use_custom_pricing, COUNT(name) AS n FROM `tabAI Model`"
+		" WHERE provider = %s GROUP BY price_source, use_custom_pricing",
+		(provider,),
+		as_dict=True,
 	)
 	counts = {"inherit": 0, "override": 0, "custom": 0}
 	by_source: dict[str, int] = {}

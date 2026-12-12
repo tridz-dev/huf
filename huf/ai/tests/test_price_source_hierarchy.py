@@ -355,16 +355,16 @@ class TestPermissionsAndApis(Patched):
 		from huf.huf.doctype.ai_provider import ai_provider
 
 		fake = self.use(FakeFrappe(providers={"OpenAI": {"price_source": "genai-prices"}}, global_source="LiteLLM"))
-		fake.get_list = MagicMock(return_value=self._models())
+		fake.db.sql = MagicMock(return_value=self._models())
 		with patch.object(ai_provider, "frappe", fake):
 			out = ai_provider.get_price_source_context("OpenAI")
 		self.assertEqual(fake.permission_calls, [("AI Provider", "read", "OpenAI", True)])
 		self.assertEqual((out["inherit"], out["override"], out["custom"]), (3, 2, 1))
 		self.assertEqual(out["by_source"], {"genai-prices": 3, "LiteLLM": 2, "Custom": 1})
 		self.assertTrue(out["is_override"])
-		self.assertNotIn("name", fake.get_list.call_args.kwargs["fields"])
-		self.assertNotIn("model_name", fake.get_list.call_args.kwargs["fields"])
-		self.assertEqual(fake.get_list.call_args.args[0], "AI Model")
+		query = fake.db.sql.call_args.args[0]
+		self.assertNotIn("model_name", query)
+		self.assertIn("COUNT(name)", query)  # SQL function as a plain query, not a get_list field string
 
 	def test_global_settings_lists_overriding_providers_and_counts(self):
 		from huf.huf.doctype.agent_settings import agent_settings
