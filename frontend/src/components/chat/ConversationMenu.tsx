@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PencilIcon, GitBranchIcon, PinIcon, PinOffIcon, FolderInputIcon, FolderMinusIcon, ArchiveIcon, Trash2Icon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
@@ -125,11 +125,14 @@ export default function ConversationMenu({children, conversationId, isPinned, cu
         }
     }
 
+    const openerRef = useRef<HTMLElement | null>(null);
     const lifecycle = conversationId ? lifecycleActionsFor(status) : [];
 
     return (
         <>
-        <ContextMenu>
+        <ContextMenu onOpenChange={(open) => {
+            if (open) openerRef.current = document.activeElement as HTMLElement | null;
+        }}>
             <ContextMenuTrigger>
                 {children}
             </ContextMenuTrigger>
@@ -137,6 +140,12 @@ export default function ConversationMenu({children, conversationId, isPinned, cu
                 // Prevent focus from returning to trigger after menu closes
                 // This prevents navigation and allows our programmatic focus to work
                 e.preventDefault();
+                // Esc / dismiss without an action: hand focus back to the row that opened the menu.
+                // Actions that move focus themselves (rename) are left alone.
+                const opener = openerRef.current;
+                requestAnimationFrame(() => {
+                    if ((!document.activeElement || document.activeElement === document.body) && opener?.isConnected) opener.focus();
+                });
             }}>
             <ContextMenuGroup>
                 <ContextMenuItem onSelect={handleFork}>

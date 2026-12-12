@@ -325,10 +325,14 @@ SidebarRail.displayName = "SidebarRail"
 
 export const SidebarInset = React.forwardRef<
   HTMLDivElement,
-  React.ComponentProps<"main">
->(({ className, ...props }, ref) => {
+  React.ComponentProps<"main"> & {
+    /** Render a plain div: the page supplies its own <main> inside (e.g. chat, where the rail aside must sit outside main). */
+    asDiv?: boolean
+  }
+>(({ className, asDiv, ...props }, ref) => {
+  const Comp = (asDiv ? "div" : "main") as "main"
   return (
-    <main
+    <Comp
       ref={ref}
       className={cn(
         "relative flex w-full flex-1 flex-col bg-paper",

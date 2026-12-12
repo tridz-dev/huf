@@ -309,6 +309,7 @@ export function ChatWindowHeader({
                             size="icon"
                             className="h-8 w-8 text-steel hover:text-ink"
                             onClick={onToggleSidebar}
+                            data-rail-opener=""
                         >
                             <PanelLeftOpen className="w-4 h-4" />
                             <span className="sr-only">Open conversations</span>
@@ -375,6 +376,7 @@ export function ChatWindowHeader({
                         size="icon"
                         className="h-8 w-8 text-steel hover:text-ink"
                         onClick={onToggleSidebar}
+                        data-rail-opener=""
                     >
                         <PanelLeftOpen className="w-4 h-4" />
                         <span className="sr-only">Open conversations</span>

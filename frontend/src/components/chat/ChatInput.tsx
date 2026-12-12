@@ -2,10 +2,13 @@ import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardR
 import { toast } from "sonner";
 import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import {
   sendMessage,
   streamingAvailable,
   refreshStreamingAvailability,
+  withCreatedConversationId,
+  createdConversationIdOf,
 } from "@/services/streamChatApi";
 import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
 import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
@@ -28,7 +31,7 @@ import { createSendLock, createStopGuard, releaseCreatingConversation } from './
 import { FailedRecordingBanner } from './composer/FailedRecordingBanner';
 import { clearDraft, draftKey, loadDraft, saveDraft } from './composer/draftStore';
 import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/inputGuards';
-import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
+import { MAX_ATTACHMENTS, LIMIT_REASON_PREFIX, limitToastText, acceptFor, filesFromTransfer, hasFiles, planAdd } from './composer/attachments';
 import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
@@ -353,7 +356,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         (msg?.error as string) ||
                         (runAck?.error as string) ||
                         'The agent run failed.';
-                    throw new Error(errorText);
+                    throw withCreatedConversationId(
+                        new Error(errorText),
+                        chatId ? undefined : ((msg?.conversation_id as string) || (runAck?.conversation_id as string) || undefined),
+                    );
                 }
                 const conversationId =
                     (msg?.conversation_id as string) ??
@@ -561,6 +567,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // assistant bubble or an endless loading state).
                 markAssistantError(assistantKey, errorText);
             }
+            // The server created the conversation before the run failed: adopt it so the
+            // URL leaves /chat/new and the follow-up reuses it (no orphan).
+            const createdId = chatId ? undefined : createdConversationIdOf(error);
+            if (createdId && onConversationCreated) {
+                newlyCreatedConversationIdRef.current = createdId;
+                cacheAgentNameForChat(createdId, agentName);
+                onConversationCreated(createdId, agentName);
+                releaseCreatingConversation(isCreatingConversationRef, true);
+            }
             toast.error('Failed to send message', {
                 description: errorText,
             });
@@ -656,12 +671,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         if (hasStagedFile) {
             const pendingFile = readyFiles[0];
-            const extraCount = readyFiles.length - 1;
             if (!sendLockRef.current.tryAcquire()) return;
             stopGuardRef.current.markSent();
             const stagedFile = pendingFile.file;
             const messageText = message.trim();
-            const displayContent = messageText || `📎 ${pendingFile.name}${extraCount ? ` +${extraCount}` : ''}`;
+            const displayContent = messageText || `📎 ${pendingFile.name}`;
             const typeInfo = getFileTypeInfo(stagedFile);
             const previewUrl = typeInfo.isImage ? URL.createObjectURL(stagedFile) : undefined;
 
@@ -678,9 +692,17 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 versions: [{ id: userMessageKey, content: displayContent }],
                 attachment: {
                     name: pendingFile.name,
-                    label: extraCount ? `${typeInfo.label} · +${extraCount} more` : typeInfo.label,
+                    label: typeInfo.label,
                     previewUrl,
                 },
+                moreAttachments: readyFiles.slice(1).map((f) => {
+                    const info = getFileTypeInfo(f.file);
+                    return {
+                        name: f.name,
+                        label: info.label,
+                        previewUrl: info.isImage ? URL.createObjectURL(f.file) : undefined,
+                    };
+                }),
             };
             setMessages((prev) => [...prev, userMessage]);
             setMessage('');
@@ -719,6 +741,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             let assistantKey = assistantMessageId;
 
             let runPhase = false;
+            let preparedConversationId: string | undefined;
             try {
                 const prepareRes = await prepareMessageWithFile({
                     file_id: sentFileId,
@@ -728,6 +751,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     message: messageText,
                 });
 
+                if (!chatId) preparedConversationId = prepareRes?.conversation_id || undefined;
                 if (!prepareRes?.success || !prepareRes.agent_prompt) {
                     throw new Error(
                         typeof prepareRes?.error === 'string'
@@ -837,6 +861,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     // The file was accepted; the run itself failed — show an
                     // error card instead of swallowing the user message.
                     markAssistantError(assistantKey, errorText);
+                    const createdId = chatId ? undefined : (createdConversationIdOf(error) ?? preparedConversationId);
+                    if (createdId && onConversationCreated) {
+                        newlyCreatedConversationIdRef.current = createdId;
+                        cacheAgentNameForChat(createdId, agentName);
+                        onConversationCreated(createdId, agentName);
+                        releaseCreatingConversation(isCreatingConversationRef, true);
+                    }
                 } else {
                     setPendingFiles((prev) => [
                         ...readyFiles.map((f) => ({ ...f, status: 'error' as const, error: errorText })),
@@ -1076,7 +1107,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             maxMb: maxUploadSizeMb ?? 25,
             modelLabel: agentModel,
         });
-        for (const r of plan.rejected) toast.error(r.reason, { description: plan.rejected.length > 1 ? r.name : undefined });
+        const limitToast = limitToastText(plan.rejected);
+        if (limitToast) toast.error(limitToast.title, { description: limitToast.description });
+        const otherRejected = plan.rejected.filter((r) => !r.reason.startsWith(LIMIT_REASON_PREFIX));
+        for (const r of otherRejected) toast.error(r.reason, { description: otherRejected.length > 1 ? r.name : undefined });
         if (!plan.accepted.length) return;
         const items: PendingFile[] = plan.accepted.map((file) => ({
             id: `f-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -1426,18 +1460,34 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             )}
                             {!showVoice && !message.trim() && !hasPending && (
                                 // Voice is the agent's switch (Voice calls): keep the control visible but off, and say how to turn it on.
-                                <span title={VOICE_OFF_HINT} className="inline-flex shrink-0">
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled
-                                        aria-label="Voice input is off for this agent"
-                                        className="bg-transparent text-steel hover:bg-transparent"
-                                    >
-                                        <Mic className="size-[17px]" />
-                                    </Button>
-                                </span>
+                                // The disabled button cannot take focus, so the focusable wrapper carries the Tooltip (keyboard + touch).
+                                <TooltipProvider delayDuration={150}>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span
+                                            tabIndex={0}
+                                            role="button"
+                                            aria-disabled="true"
+                                            aria-label="Voice input is off for this agent"
+                                            data-testid="voice-off-hint-trigger"
+                                            className="inline-flex shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        >
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled
+                                                tabIndex={-1}
+                                                aria-hidden="true"
+                                                className="bg-transparent text-steel hover:bg-transparent"
+                                            >
+                                                <Mic className="size-[17px]" />
+                                            </Button>
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{VOICE_OFF_HINT}</TooltipContent>
+                                </Tooltip>
+                                </TooltipProvider>
                             )}
                             {showVoice && (voiceOnly || !message.trim()) && !hasPending && voiceCall.status === 'idle' && (
                                 <Button

@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 
 import { getConversation } from '@/services/chatApi';
-import { getAgent } from '@/services/agentApi';
+import { getAgent, getChatAgents } from '@/services/agentApi';
+import { pickDefaultChatAgent, readLastAgent, writeLastAgent } from './shell/defaultAgent';
 import type { AgentStarterPromptRow } from '@/types/agent.types';
 import { publishComposerMode, useComposerMode } from './composer/composerMode';
 
@@ -71,7 +72,10 @@ export function useChatAgentIdentity(chatId: string | null, searchParams: URLSea
         const conversation = await getConversation(conversationId);
         if (!conversation?.agent) return;
 
-        if (!cancelled) setAgentName(conversation.agent);
+        if (!cancelled) {
+          writeLastAgent(conversation.agent);
+          setAgentName(conversation.agent);
+        }
 
         try {
           const agentData = await getAgent(conversation.agent);
@@ -109,8 +113,20 @@ export function useChatAgentIdentity(chatId: string | null, searchParams: URLSea
     }
 
     async function loadFromQueryParam() {
-      const agentFromQuery = searchParams.get('agent') ?? DEFAULT_COLD_START_AGENT;
-      if (!cancelled) setAgentName(agentFromQuery);
+      let agentFromQuery = searchParams.get('agent');
+      if (!agentFromQuery) {
+        // Bare chat: last used agent, else the first permitted allow_chat agent (the old
+        // fixed cold-start agent may not be permitted for this user).
+        try {
+          agentFromQuery = pickDefaultChatAgent(await getChatAgents(), readLastAgent(), DEFAULT_COLD_START_AGENT);
+        } catch {
+          agentFromQuery = null;
+        }
+        agentFromQuery = agentFromQuery ?? DEFAULT_COLD_START_AGENT;
+      }
+      if (cancelled) return;
+      writeLastAgent(agentFromQuery);
+      setAgentName(agentFromQuery);
 
       try {
         const agentData = await getAgent(agentFromQuery);

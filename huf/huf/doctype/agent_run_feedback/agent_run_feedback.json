@@ -82,6 +82,12 @@
    "if_owner": 1,
    "read": 1,
    "role": "Huf User"
+  },
+  {
+   "create": 1,
+   "if_owner": 1,
+   "read": 1,
+   "role": "Huf Manager"
   }
  ],
  "row_format": "Dynamic",

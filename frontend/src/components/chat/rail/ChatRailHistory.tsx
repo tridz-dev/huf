@@ -13,6 +13,9 @@ import { DesktopHostBadge } from '../desktop/DesktopHostBadge';
 import { isPlaceholderTitle } from '../shell/placeholderTitle';
 import { usePlaceholderSnippet } from '../shell/usePlaceholderSnippet';
 
+// Rail rows are matched by attribute, not href: the router basename (/huf) makes hrefs app-prefixed.
+export const RAIL_ROW_SELECTOR = 'a[data-rail-row]';
+
 export interface ChatRailHistoryProps {
   selectedChatId: string | null;
   pinnedChats?: ChatListItem[];
@@ -76,6 +79,7 @@ function ConversationRow({
     >
       <Link
         to={`/chat/${chat.id}`}
+        data-rail-row=""
         onClick={(e) => {
           // Only prevent navigation if the click is directly on a menu item
           // Check if the event originated from within the context menu portal
@@ -266,8 +270,8 @@ export function ChatRailHistory({
         // One tab stop per row; Up/Down walk between rows.
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         const target = event.target as HTMLElement;
-        if (!target.matches('a[href^="/chat/"]')) return;
-        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('a[href^="/chat/"]'));
+        if (!target.matches(RAIL_ROW_SELECTOR)) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>(RAIL_ROW_SELECTOR));
         const next = rows[rows.indexOf(target as HTMLAnchorElement) + (event.key === 'ArrowDown' ? 1 : -1)];
         if (next) {
           event.preventDefault();

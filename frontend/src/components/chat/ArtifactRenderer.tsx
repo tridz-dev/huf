@@ -5,7 +5,7 @@
  * visualization based on its type (code, html, svg, mermaid, etc.)
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
 	Artifact,
 	ArtifactHeader,
@@ -240,6 +240,21 @@ export function ArtifactRenderer({
 	const toggleFullscreen = useCallback(() => {
 		setIsFullscreen((prev) => !prev);
 	}, []);
+
+	// Esc leaves fullscreen first (before the page closes the right pane). Capture
+	// phase + preventDefault so the page-level Esc handler sees it as taken;
+	// open menus/dialogs keep priority.
+	useEffect(() => {
+		if (!isFullscreen) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
+			event.preventDefault();
+			setIsFullscreen(false);
+		};
+		window.addEventListener('keydown', onKeyDown, true);
+		return () => window.removeEventListener('keydown', onKeyDown, true);
+	}, [isFullscreen]);
 
 	const handleOpenPreview = useCallback(() => {
 		if (!messageId) return;

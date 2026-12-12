@@ -4,6 +4,7 @@ import {
   capabilitiesFrom,
   filesFromTransfer,
   hasFiles,
+  limitToastText,
   planAdd,
   rejectionFor,
   FULL_ACCEPT,
@@ -78,5 +79,21 @@ describe('paste and drop (V3-05)', () => {
     expect(hasFiles(text)).toBe(false);
     expect(filesFromTransfer(text)).toEqual([]);
     expect(hasFiles(dt([file('a.png')]))).toBe(true);
+  });
+});
+
+describe('limitToastText (T-319)', () => {
+  it('names the limit and the number of files not added', () => {
+    const caps = capabilitiesFrom('Vision', null);
+    const incoming = Array.from({ length: 7 }, (_, i) => file(`i${i}.png`, 'image/png'));
+    const plan = planAdd([], incoming, { caps, maxMb: 25 });
+    expect(plan.accepted).toHaveLength(5);
+    expect(limitToastText(plan.rejected)).toEqual({
+      title: 'You can attach up to 5 files.',
+      description: 'Kept the first 5; 2 more files were not added.',
+    });
+  });
+  it('is null when nothing hit the cap', () => {
+    expect(limitToastText([{ reason: 'File exceeds the maximum size of 1 MB.' }])).toBeNull();
   });
 });

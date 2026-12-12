@@ -27,6 +27,12 @@ export type MessageType = {
     label: string;
     previewUrl?: string;
   };
+  /** Further files sent in the same turn (one bubble, all attachments). */
+  moreAttachments?: {
+    name: string;
+    label: string;
+    previewUrl?: string;
+  }[];
   tools?: {
     tool_call_id: string;
     name: string;
