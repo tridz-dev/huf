@@ -11,7 +11,7 @@ to the conversation. The row doubles as the audit record (who / what / when / ha
 from __future__ import annotations
 
 import json
-import time
+import time  # noqa: F401 (tests patch tool_confirmation.time.sleep)
 
 import frappe
 
@@ -47,6 +47,8 @@ from huf.ai.tool_confirmation.followup import (  # noqa: F401
 	_visible_text,
 	denied_tool_for_run,
 )
+from huf.ai.tool_confirmation.grant import _grant_field  # noqa: F401 (re-exported)
+from huf.ai.tool_confirmation.locking import _lock_after_timeout, _lock_for_decide, _row_visible  # noqa: F401
 from huf.ai.tool_confirmation.summary import (  # noqa: F401
 	_first,
 	_heuristic_summary,
@@ -70,26 +72,6 @@ def _redact(obj):
 		return redact(obj)
 	except Exception:
 		return {"redacted": True}
-
-
-def _grant_field(doc) -> dict:
-	"""``grant_key`` lets the Try panel approve this parked call once in a draft test (see draft_approvals)."""
-	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
-	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
-		return {}
-	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
-		return {}
-	try:
-		from huf.ai import draft_approvals
-
-		key = draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))
-		return {
-			"grant_key": key,
-			"grant_tool": doc.tool,
-			"grant_nonce": draft_approvals.issue_nonce(key, doc.get("agent") if hasattr(doc, "get") else None),
-		}
-	except Exception:
-		return {}
 
 
 def _serialize(doc) -> dict:
@@ -270,60 +252,6 @@ def get_pending(conversation=None):
 		filters["conversation"] = conversation
 	names = frappe.get_all(DOCTYPE, filters=filters, pluck="name", order_by="creation asc")
 	return {"confirmations": [_serialize(frappe.get_doc(DOCTYPE, n)) for n in names]}
-
-
-def _lock_for_decide(id):
-	"""Lock the confirmation row for a decision, surviving a snapshot conflict.
-
-	Contract: a concurrent cancel/decide that committed after this request's snapshot makes MariaDB raise
-	1020 "record has changed since last read" (QueryDeadlockError). Nothing of ours was written yet, so we
-	rollback() - which discards the WHOLE request transaction, not just this read - and re-read once in a fresh
-	transaction. If the row conflicts a second time in a row we do not retry again: the row is being decided
-	concurrently, so the caller gets AlreadyDecided (a clean 409-style result) rather than a raw database error.
-	"""
-	try:
-		return frappe.get_doc(DOCTYPE, id, for_update=True)
-	except frappe.QueryDeadlockError:
-		frappe.db.rollback()
-	except frappe.QueryTimeoutError:
-		# Lock wait timeout: the run that parked the card still holds the row. Wait, then re-read (up to 3 tries).
-		return _lock_after_timeout(id)
-	try:
-		return frappe.get_doc(DOCTYPE, id, for_update=True)
-	except frappe.QueryDeadlockError:
-		frappe.db.rollback()
-		raise AlreadyDecided(f"{id} was decided concurrently")
-	except frappe.QueryTimeoutError:
-		return _lock_after_timeout(id)
-
-
-def _lock_after_timeout(id, attempts=2, pause=1.0):
-	for attempt in range(attempts):
-		frappe.db.rollback()
-		time.sleep(pause)
-		try:
-			return frappe.get_doc(DOCTYPE, id, for_update=True)
-		except frappe.QueryTimeoutError:
-			if attempt == attempts - 1:
-				frappe.db.rollback()
-				raise
-		except frappe.QueryDeadlockError:
-			frappe.db.rollback()
-			raise AlreadyDecided(f"{id} was decided concurrently")
-
-
-def _row_visible(id, attempts=3, pause=0.4) -> bool:
-	"""The card is published while the run that parked it may not have committed yet, so a decision that
-	arrives within a moment of the card can miss the row. Wait briefly (fresh snapshot each time) before 404."""
-	if not isinstance(id, str) or not id or len(id) > 140 or any(c.isspace() for c in id):
-		return False  # not a possible row name: nothing to wait for (at most ~0.8s otherwise)
-	for attempt in range(attempts):
-		if frappe.db.exists(DOCTYPE, id):
-			return True
-		if attempt < attempts - 1:
-			frappe.db.rollback()  # nothing written yet: only ends the read snapshot
-			time.sleep(pause)
-	return False
 
 
 @frappe.whitelist(methods=["POST"])

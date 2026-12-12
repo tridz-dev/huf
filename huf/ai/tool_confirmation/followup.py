@@ -149,3 +149,15 @@ def _mark_run_denied(doc):
 		)
 	except Exception:
 		frappe.log_error(title="tool_confirmation: marking run denied failed")
+
+
+def denied_outcome(run_name, status, fields):
+	"""A run that had a call denied while it was still running must not end as a plain Success."""
+	if status == "Success" and (denied_tool := denied_tool_for_run(run_name)):
+		fields = {
+			**fields,
+			"error_code": "approval_denied",
+			"error_message": f"Approval denied: '{denied_tool}' was not executed.",
+		}
+		return "Failed", fields
+	return status, fields

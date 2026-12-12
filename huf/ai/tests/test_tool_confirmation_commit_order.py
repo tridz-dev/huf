@@ -103,11 +103,12 @@ def test_grant_is_issued_only_for_draft_rows():
 
 def test_run_with_a_denied_call_does_not_finish_as_success():
 	from huf.ai.agent import integration
+	from huf.ai.tool_confirmation import followup
 
 	frappe = MagicMock()
 	frappe.db._cursor.rowcount = 1
 	with patch.object(integration, "frappe", frappe), patch.object(
-		tc, "denied_tool_for_run", return_value="remote_site:create_document"
+		followup, "denied_tool_for_run", return_value="remote_site:create_document"
 	), patch.object(integration, "now_datetime", return_value="t"), patch("huf.ai.run_control.settle_parked_tool_calls"), patch(
 		"huf.ai.run_control.mark_cancelled_tool_calls"
 	):
