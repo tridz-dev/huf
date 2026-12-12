@@ -218,7 +218,7 @@ class Env:
         self.commits = 0
         self.allow_write = True
         self.site_url = "https://huf.example.com"
-        self.conf = {}  # site_config; host_name is the public host
+        self.conf = {"host_name": "https://huf.example.com"}  # site_config; host_name is the public host
         self.session = SimpleNamespace(user="alice@example.com")
         self.local = SimpleNamespace(site="huf.example.com")
         self.clock = datetime(2026, 1, 1, 12, 0, 0)

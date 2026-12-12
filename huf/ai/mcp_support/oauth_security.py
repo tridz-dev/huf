@@ -86,24 +86,42 @@ def canonical_resource(url: str) -> str:
 	return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path.rstrip('/')}{query}"
 
 
-def _port_of(host: str | None) -> int | None:
-	if not host:
-		return None
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _public_port(parsed, default_scheme: str = "https") -> int | None:
+	"""The explicit, non-default port of a parsed URL (an explicit :443 on https is no port at all)."""
 	try:
-		return urllib.parse.urlparse(host if "//" in host else f"//{host}").port
+		port = parsed.port
 	except ValueError:
 		return None
+	scheme = parsed.scheme or default_scheme
+	return None if port is None or port == _DEFAULT_PORTS.get(scheme) else port
+
+
+def _parse_host(host: str | None):
+	if not host:
+		return None
+	return urllib.parse.urlparse(host if "//" in host else f"//{host}")
 
 
 def redirect_uri(custom: str | None, site_url: str, configured_host: str | None = None) -> str:
 	"""The callback URL; https (or loopback http) and ending in /mcp-oauth-callback, else ValueError.
 
 	Port rule: an explicit port is kept only when it is the one in the site's configured public host_name
-	(`configured_host`); any other port on the site URL is an internal frappe port (like :8703) and is stripped.
+	(`configured_host`) and the hostname matches; any other port on the site URL is an internal frappe port
+	(like :8703) and is stripped. Default ports (:443 on https, :80 on http) are always stripped, so the
+	callback matches the registered URI byte for byte.
 	"""
 	if not custom:
 		parsed_site = urllib.parse.urlparse(site_url)
-		if parsed_site.port and parsed_site.port != _port_of(configured_host):
+		configured = _parse_host(configured_host)
+		keep = (
+			configured is not None and _public_port(parsed_site) is not None
+			and _public_port(parsed_site) == _public_port(configured)
+			and (parsed_site.hostname or "").lower() == (configured.hostname or "").lower()
+		)
+		if parsed_site.port and not keep:
 			site_url = f"{parsed_site.scheme}://{parsed_site.hostname}"
 	if not custom:
 		# Behind a TLS-terminating proxy frappe sees http; the public callback is https.

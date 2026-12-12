@@ -185,3 +185,58 @@ def test_pre_registered_client_survives_issuer_change(env):
                             oauth_client_registration_method="pre_registered")
     res.discover_mcp_server(server.name)
     assert server.oauth_client_id == "mine" and not env.net.requests_for("POST", REGISTER)
+
+
+def test_issuer_change_clears_old_tokens_and_status(env):
+    env.world()
+    server = env.add_server(oauth_client_id="old-client", oauth_authorization_server="https://old-as.example.net",
+                            oauth_client_registration_method="dynamic_registration", oauth_access_token="OLD-AT",
+                            oauth_refresh_token="OLD-RT", oauth_status="Connected")
+    res.discover_mcp_server(server.name)
+    assert not server.oauth_access_token and not server.oauth_refresh_token
+    assert server.oauth_status == "Not Connected"
+
+
+def test_same_issuer_keeps_tokens(env):
+    w = env.world()
+    server = env.add_server(oauth_client_id="c", oauth_authorization_server=w.asm["issuer"],
+                            oauth_client_registration_method="dynamic_registration", oauth_access_token="AT",
+                            oauth_refresh_token="RT", oauth_status="Connected")
+    res.discover_mcp_server(server.name)
+    assert server.oauth_access_token == "AT" and server.oauth_refresh_token == "RT"
+    assert server.oauth_status == "Connected"
+
+
+def _cimd_env(env, monkeypatch, **conf):
+    from types import SimpleNamespace
+
+    from huf.ai.mcp_support import client_metadata
+
+    env.frappe.local = SimpleNamespace(response={})
+    monkeypatch.setattr(client_metadata, "frappe", env.frappe)
+    env.conf.clear()
+    env.conf.update(conf)
+    return client_metadata
+
+
+def test_cimd_endpoint_ignores_a_spoofed_host_header(env, monkeypatch):
+    cm = _cimd_env(env, monkeypatch, host_name="https://huf.example.com")
+    env.site_url = "https://evil.example.org"  # what get_url() would build from a spoofed Host header
+    cm.client_metadata_document()
+    doc = env.frappe.local.response
+    assert doc["client_id"].startswith("https://huf.example.com/") and "evil" not in str(doc)
+
+
+def test_cimd_endpoint_is_not_served_without_host_name(env, monkeypatch):
+    cm = _cimd_env(env, monkeypatch)
+    env.site_url = "https://evil.example.org"
+    with pytest.raises(Exception):
+        cm.client_metadata_document()
+    assert env.frappe.local.response == {}
+
+
+def test_cimd_not_used_when_host_name_unset(env):
+    w = env.world()
+    w.asm["client_id_metadata_document_supported"] = True
+    env.conf.pop("host_name", None)
+    assert not resolve()["client_id"].startswith("https://")

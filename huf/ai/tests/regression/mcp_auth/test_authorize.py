@@ -191,3 +191,19 @@ def test_resolve_and_start_reports_discovery_failure(env):
     server = env.add_server()
     out = mcp_oauth.resolve_and_start_oauth_flow(server.name)
     assert "error" in out and not env.cache.store
+
+
+@pytest.mark.parametrize("site, host, expected", [
+    ("https://x.example.com:443", "https://x.example.com:443", "https://x.example.com"),
+    ("https://x.example.com:443", "x.example.com", "https://x.example.com"),
+    ("https://x.example.com:8443", "https://x.example.com:8443", "https://x.example.com:8443"),
+    ("https://x.example.com:8443", "x.example.com:8443", "https://x.example.com:8443"),
+    ("https://other.example.com:8443", "https://x.example.com:8443", "https://other.example.com"),
+    ("https://x.example.com:8703", "https://x.example.com", "https://x.example.com"),
+    ("https://x.example.com:8443", None, "https://x.example.com"),
+    ("http://localhost:8000", None, "http://localhost"),
+])
+def test_redirect_uri_port_rule(site, host, expected):
+    from huf.ai.mcp_support import oauth_security
+
+    assert oauth_security.redirect_uri(None, site, host) == f"{expected}/mcp-oauth-callback"
