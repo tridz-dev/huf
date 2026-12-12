@@ -126,7 +126,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
               </div>
             </header>
           )}
-          <main className="flex-1 overflow-hidden flex flex-col min-h-0">
+          <div className="flex-1 overflow-hidden flex flex-col min-h-0">
             {hideHeader ? (
               children || <Outlet />
             ) : (
@@ -134,7 +134,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
                 {children || <Outlet />}
               </PageChromeContext.Provider>
             )}
-          </main>
+          </div>
         </SidebarInset>
       </SidebarProvider>
     </ShortcutsHelpProvider>
