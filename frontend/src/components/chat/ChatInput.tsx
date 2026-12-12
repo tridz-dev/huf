@@ -21,6 +21,8 @@ import { cacheAgentNameForChat } from './useChatAgentIdentity';
 import { useVoiceCall } from '@/hooks/useVoiceCall';
 import { VoiceCallOverlay } from './VoiceCallOverlay';
 import { useRunStop } from './composer/useRunStop';
+import { useConversationTools } from './composer/useConversationTools';
+import { ToolsToggle } from './composer/ToolsToggle';
 import { createSendLock, releaseCreatingConversation } from './composer/sendGuard';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
@@ -114,6 +116,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // Synchronous single-flight guard: `isSubmitting` only updates after a render,
     // so rapid Enter/click would otherwise send the same message twice.
     const sendLockRef = useRef(createSendLock());
+    // Per-conversation tools switch (default on). Applies to the next run; a new chat passes it on create.
+    const { toolsEnabled, toolsEnabledRef, toggleTools, persistOffForCreated } = useConversationTools(
+        chatId,
+        newlyCreatedConversationIdRef,
+    );
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const isAudioRecordingFlowRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -249,7 +256,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             // explicit direct-execution mode, used only for agents with the
             // advanced `run_immediately` policy when the stream endpoint is
             // reachable.
-            const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId;
+            const createWithToolsOff = !params.conversationId && !toolsEnabledRef.current;
+            // The SSE create path cannot carry the tools flag; a new tools-off chat goes over REST.
+            const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId && !createWithToolsOff;
             armRunTimeout(params.assistantMessageId);
             const trackActivity = (content: string) => {
                 lastRunActivityRef.current = Date.now();
@@ -271,6 +280,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         // once `conversationId` exists the project is already set
                         // on the document (moving it happens via ConversationMenu).
                         project: params.conversationId ? undefined : project,
+                        toolsEnabled: params.conversationId ? undefined : toolsEnabledRef.current,
                     },
                     {
                         useStreaming,
@@ -339,7 +349,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 clearRunTimeout();
             }
         },
-        [agentName, project, runImmediately, hostedDeviceId, armRunTimeout, clearRunTimeout]
+        [agentName, project, runImmediately, hostedDeviceId, armRunTimeout, clearRunTimeout, toolsEnabledRef]
     );
 
     const syncAssistantMessageId = useCallback(
@@ -393,7 +403,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         onStatusChange('submitted');
         const controller = new AbortController();
         abortControllerRef.current = controller;
-        const willStream = streamingAvailable && runImmediately && !hostedDeviceId;
+        const willStream = streamingAvailable && runImmediately && !hostedDeviceId && (!!chatId || toolsEnabledRef.current);
         setIsStreamingResponse(willStream);
         setDesktopFailure(null);
         setDesktopBannerNote(null);
@@ -513,7 +523,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             abortControllerRef.current = null;
             sendLockRef.current.release();
         }
-    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId]);
+    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId, toolsEnabledRef]);
 
     useImperativeHandle(ref, () => ({
         send: sendTextMessage,
@@ -591,7 +601,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             onStatusChange('submitted');
             const controller = new AbortController();
             abortControllerRef.current = controller;
-            setIsStreamingResponse(streamingAvailable && runImmediately);
+            setIsStreamingResponse(streamingAvailable && runImmediately && (!!chatId || toolsEnabledRef.current));
 
             const userMessageKey = `user-${Date.now()}`;
             const userMessage: MessageType = {
@@ -675,6 +685,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
                 setPendingFile(null);
                 if (!chatId) isCreatingConversationRef.current = true;
+                // prepare created the conversation without the flag: switch tools off before the run.
+                if (!chatId && prepareRes.conversation_id) await persistOffForCreated(prepareRes.conversation_id);
 
                 runPhase = true;
                 const { conversationId, agentMessageId, agentRunId, queued } = await runAgentAndUpdateAssistant({
@@ -761,7 +773,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         }
 
         await sendTextMessage(message.trim());
-    }, [message, agentName, pendingFile, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately]);
+    }, [message, agentName, pendingFile, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, persistOffForCreated, toolsEnabledRef]);
 
     const handleAudioRecorded = useCallback(async (blob: Blob): Promise<string> => {
         const filename = `recording-${Date.now()}.webm`;
@@ -857,6 +869,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         };
         let currentAssistantKey = assistantMessageId;
         try {
+            if (!chatId && res?.conversation_id) await persistOffForCreated(res.conversation_id);
             // The transcribe endpoint already persisted the user message;
             // skip persisting it again in the run (queue-first workers
             // otherwise add a second user message).
@@ -916,7 +929,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             });
             throw agentErr;
         }
-    }, [agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError]);
+    }, [agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, persistOffForCreated]);
 
     const handleTranscriptionChange = useCallback((text: string) => {
         if (isAudioRecordingFlowRef.current) {
@@ -1216,6 +1229,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     </button>
                                 </>
                             )}
+                            <ToolsToggle
+                                toolsEnabled={toolsEnabled}
+                                onToggle={() => void toggleTools()}
+                                disabled={isSubmitting}
+                            />
                             <span className="flex-1" />
                             {agentModel && (
                                 <span className="text-[12px] text-steel">{agentModel}</span>
