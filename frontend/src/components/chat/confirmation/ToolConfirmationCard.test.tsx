@@ -14,7 +14,7 @@ import {
 	parseExpiresAt,
 	type ToolConfirmation,
 } from '@/services/toolConfirmation/toolConfirmationApi';
-import { call } from '@/lib/frappe-sdk';
+import { call, db } from '@/lib/frappe-sdk';
 
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/frappe-sdk', () => ({
@@ -101,6 +101,49 @@ describe('ToolConfirmationCard', () => {
 		await user.click(screen.getByRole('button', { name: 'Approve' }));
 		await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This approval request expired. Ask the agent to try again.'));
 		expect(onUpdated.mock.calls[0][0].state).toBe('expired');
+	});
+});
+
+describe('a final server error', () => {
+	it.each([
+		['confirmation_args_changed'],
+		['confirmation_role_denied'],
+		['confirmation_not_found'],
+		['confirmation_already_decided'],
+	])('%s refetches and shows the real state', async (code) => {
+		const user = userEvent.setup();
+		const onUpdated = vi.fn();
+		vi.mocked(call.post).mockRejectedValue({ exc_type: 'ValidationError', message: `${code}: nope` });
+		vi.mocked(db.getDoc).mockResolvedValue({ state: 'denied' } as never);
+		render(<ToolConfirmationCard confirmation={pending} now={() => T0} onUpdated={onUpdated} />);
+		await user.click(screen.getByRole('button', { name: 'Deny' }));
+		await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ state: 'denied' })));
+	});
+
+	it.each([
+		['confirmation_already_decided', 'Someone already answered this.'],
+		['confirmation_not_found', 'This request is gone. Ask the agent again.'],
+	])('%s locks the card when the refetch fails', async (code, msg) => {
+		const user = userEvent.setup();
+		const onUpdated = vi.fn();
+		vi.mocked(call.post).mockRejectedValue({ exc_type: 'ValidationError', message: `${code}: nope` });
+		vi.mocked(db.getDoc).mockRejectedValue(new Error('offline'));
+		render(<ToolConfirmationCard confirmation={pending} now={() => T0} onUpdated={onUpdated} />);
+		await user.click(screen.getByRole('button', { name: 'Deny' }));
+		await waitFor(() => expect(screen.getByTestId('confirmation-locked').textContent).toBe(msg));
+		expect(onUpdated).not.toHaveBeenCalled();
+		expect((screen.getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+});
+
+describe('a failed decide request', () => {
+	it('a network failure shows an error and keeps the card pending', async () => {
+		const user = userEvent.setup();
+		vi.mocked(call.post).mockRejectedValue(new Error('Failed to fetch'));
+		render(<ToolConfirmationCard confirmation={pending} now={() => T0} />);
+		await user.click(screen.getByRole('button', { name: 'Approve' }));
+		await waitFor(() => expect(screen.getByTestId('confirmation-decide-error').textContent).toContain('Could not record'));
+		expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false);
 	});
 });
 

@@ -1,4 +1,4 @@
-import { call } from '@/lib/frappe-sdk';
+import { call, db } from '@/lib/frappe-sdk';
 import { handleFrappeError } from '@/lib/frappe-error';
 
 /** Frozen N06 contract: huf/ai/tool_confirmation.py (see N06_CONTRACT.md). */
@@ -16,6 +16,8 @@ export interface ToolConfirmationSummary {
   template: string | null;
   channel: string | null;
   sample: string | null;
+  /** Plain details for calls that are not messages (remote site writes). */
+  details?: string | null;
 }
 
 export interface ToolConfirmation {
@@ -152,6 +154,7 @@ export function normalize(o: Record<string, any>): ToolConfirmation { // eslint-
       template: s.template ?? null,
       channel: s.channel ?? null,
       sample: s.sample ?? null,
+      details: s.details ?? null,
     },
     expires_at: o.expires_at ?? null,
     conversation: o.conversation ?? null,
@@ -180,4 +183,11 @@ export async function decideConfirmation(id: string, approve: boolean): Promise<
   } catch (error) {
     handleFrappeError(error, 'Error recording approval decision');
   }
+}
+
+/** Re-read one confirmation row (any state) so the card can show what the server really recorded. */
+export async function fetchConfirmation(id: string, base: ToolConfirmation): Promise<ToolConfirmation> {
+  const doc = (await db.getDoc('Agent Tool Confirmation', id)) as Record<string, unknown>;
+  if (!doc || typeof doc.state !== 'string') throw new Error('confirmation_not_found');
+  return { ...base, state: doc.state as ToolConfirmationState, error: (doc.error as string) || null, reason: (doc.reason as string) || null };
 }

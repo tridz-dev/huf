@@ -297,7 +297,10 @@ class AgentManager:
 
             merged_server_names = []
             seen_servers = set()
-            for name in agent_mcp_servers + skill_mcp_servers:
+            from huf.ai.remote_site.binding import filter_server_names
+
+            # Managed remote-site servers only load through a valid binding, also when a skill names one.
+            for name in filter_server_names(self.agent_doc, agent_mcp_servers + skill_mcp_servers):
                 if name and name not in seen_servers:
                     seen_servers.add(name)
                     merged_server_names.append(name)
@@ -3259,6 +3262,14 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
     finalized the run, so a late Success cannot overwrite e.g. 'Failed (Stale run)'.
     """
     fields = {k: v for k, v in fields.items() if k not in ("status", "modified")}
+    if status == "Success":
+        # A call of this run was denied while it was still running: it must not end as a plain Success.
+        from huf.ai.tool_confirmation import denied_tool_for_run
+
+        if denied_tool := denied_tool_for_run(run_name):
+            status = "Failed"
+            fields["error_code"] = "approval_denied"
+            fields["error_message"] = f"Approval denied: '{denied_tool}' was not executed."
     ts = now_datetime()
     cols = ", ".join(f"`{k}`=%s" for k in fields)
     sql = f"update `tabAgent Run` set status=%s, {cols + ', ' if cols else ''}modified=%s where name=%s and status='Started'"

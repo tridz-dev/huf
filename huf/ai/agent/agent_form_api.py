@@ -167,7 +167,7 @@ def _check_draft_rate_limit():
         frappe.throw(_("Too many draft tests. Please wait a minute."), frappe.ValidationError)
 
 
-def _validate_draft_overrides(overrides: dict):
+def _validate_draft_overrides(overrides: dict, agent_doc=None):
     """Permission-check overridden tools and validate provider/model like set_workspace_default_model."""
     for name in overrides.get("agent_tool") or []:
         if not frappe.has_permission("Agent Tool Function", "read", name):
@@ -176,6 +176,12 @@ def _validate_draft_overrides(overrides: dict):
         for row in overrides.get(fieldname) or []:
             name = row[link]
             if not frappe.db.exists(doctype, name) or not frappe.has_permission(doctype, "read", name):
+                if doctype == "MCP Server" and agent_doc is not None:
+                    from huf.ai.remote_site import binding as remote_binding
+
+                    bad_key_text = remote_binding.bad_key_message_for(agent_doc, name)
+                    if bad_key_text:
+                        frappe.throw(bad_key_text, frappe.ValidationError)
                 frappe.throw(_("{0} '{1}' was not found.").format(doctype, name), frappe.ValidationError)
     model, provider = overrides.get("model"), overrides.get("provider")
     if model:
@@ -356,7 +362,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
             "run_agent_draft_test ignored unknown overrides %s (+%s more) for agent %s",
             ignored_overrides, ignored_overrides_more, agent_name,
         )
-    _validate_draft_overrides(overrides)
+    _validate_draft_overrides(overrides, agent_doc)
     from huf.ai import draft_approvals
 
     grants = draft_approvals.clean_grants(approved_calls)
@@ -398,7 +404,7 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None, app
         })
         run_doc.insert()
         if grants:
-            draft_approvals.set_grants(run_doc.name, grants)
+            draft_approvals.set_grants(run_doc.name, grants, agent_name)
         result = _execute_agent_run(
             agent_name=agent_name,
             run_id=run_doc.name,

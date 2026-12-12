@@ -5,7 +5,7 @@
  */
 
 import { db, call } from '@/lib/frappe-sdk';
-import { handleFrappeError } from '@/lib/frappe-error';
+import { handleFrappeError, isPermissionDenied } from '@/lib/frappe-error';
 import { fetchPaginatedCount } from './utilsApi';
 import { doctype } from '@/data/doctypes';
 
@@ -179,6 +179,19 @@ export async function getMCPServers(
         };
     } catch (error) {
         handleFrappeError(error, 'Error fetching MCP servers');
+    }
+}
+
+/**
+ * Read an MCP server for display, or null when the user may not read it (a revoked or non-bindable managed row is a
+ * 403 by design). That refusal is expected, so it is neither logged nor surfaced; other failures still throw.
+ */
+export async function getReadableMCPServer(name: string): Promise<MCPServerDoc | null> {
+    try {
+        return (await db.getDoc(doctype['MCP Server'], name)) as MCPServerDoc;
+    } catch (error) {
+        if (isPermissionDenied(error)) return null;
+        handleFrappeError(error);
     }
 }
 

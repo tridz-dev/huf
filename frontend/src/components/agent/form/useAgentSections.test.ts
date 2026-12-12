@@ -16,7 +16,7 @@ vi.mock('@/services/agentApi', async (orig) => ({
   updateAgentDesktopAccess: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/services/toolApi', () => ({ getToolFunctionsByName: vi.fn().mockResolvedValue([]) }));
-vi.mock('@/services/mcpApi', () => ({ getMCPServer: vi.fn() }));
+vi.mock('@/services/mcpApi', () => ({ getReadableMCPServer: vi.fn() }));
 vi.mock('@/components/chat/useChatAgentIdentity', () => ({ writeToolDetailsSetting: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 

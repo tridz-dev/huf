@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import frappe
 from frappe.utils import cint
 
@@ -33,6 +35,14 @@ def build_summary(tool: str, args: dict, user: str | None = None, meta: dict | N
 	arg-key heuristic. An outbound tool whose recipient_count stays unresolved raises SummaryUnresolved."""
 	if mcp_capability.is_mcp_tool(tool):  # published capability: card built from the bound arguments
 		return mcp_capability.build_card(args)
+	if mcp_capability.is_remote_site_row(SimpleNamespace(tool=tool)):  # managed remote site write
+		from huf.ai.remote_site import approval
+
+		return approval.card(args)
+	if mcp_capability.is_plain_mcp_row(SimpleNamespace(tool=tool)):  # gated tool on an ordinary MCP server
+		from huf.ai.mcp_support import tool_approval
+
+		return tool_approval.card(args)
 	meta = _tool_meta(tool) if meta is None else meta
 	path = (meta or {}).get("confirmation_summary_path")
 	summary = None

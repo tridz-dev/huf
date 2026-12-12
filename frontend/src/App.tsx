@@ -81,6 +81,8 @@ const AgentProcedureDetailPageWrapper = lazy(
 const BatchJobsPage = lazy(() => import('./pages/BatchJobsPage'));
 const McpDetailsPageWrapper = lazy(() => import('./pages/McpDetailsPageWrapper'));
 const McpListingPage = lazy(() => import('./pages/McpListingPage'));
+const RemoteSiteWizardPage = lazy(() => import('./pages/RemoteSiteWizardPage'));
+const RemoteSitesManagePage = lazy(() => import('./pages/RemoteSitesManagePage'));
 const MeetingsPage = lazy(() => import('./pages/MeetingsPage'));
 const MeetingRecorderPage = lazy(() => import('./pages/MeetingRecorderPage'));
 const MeetingDetailPageWrapper = lazy(() => import('./pages/MeetingDetailPageWrapper'));
@@ -766,6 +768,30 @@ function AppShell() {
                 <UnifiedLayout headerActions={<McpHeaderActions />}>
                   <Suspense fallback={<PageLoader />}>
                     <McpListingPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/mcp/connect-site"
+            element={
+              <ProtectedRoute createResource="mcp">
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <RemoteSiteWizardPage />
+                  </Suspense>
+                </UnifiedLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/mcp/remote-sites"
+            element={
+              <ProtectedRoute createResource="mcp">
+                <UnifiedLayout>
+                  <Suspense fallback={<PageLoader />}>
+                    <RemoteSitesManagePage />
                   </Suspense>
                 </UnifiedLayout>
               </ProtectedRoute>

@@ -11,6 +11,7 @@ to the conversation. The row doubles as the audit record (who / what / when / ha
 from __future__ import annotations
 
 import json
+import time
 
 import frappe
 
@@ -36,7 +37,16 @@ from huf.ai.tool_confirmation.errors import (  # noqa: F401 (re-exported)
 	SummaryUnresolved,
 	_err,
 )
-from huf.ai.tool_confirmation.followup import _OUTCOME_NOTE, _append_followup, _next_index  # noqa: F401
+from huf.ai.tool_confirmation.followup import (  # noqa: F401
+	_OUTCOME_NOTE,
+	_append_followup,
+	_append_visible_reply,
+	_mark_run_denied,
+	_next_index,
+	_plain,
+	_visible_text,
+	denied_tool_for_run,
+)
 from huf.ai.tool_confirmation.summary import (  # noqa: F401
 	_first,
 	_heuristic_summary,
@@ -48,6 +58,7 @@ DOCTYPE = "Agent Tool Confirmation"
 EXPIRY_MINUTES = 15
 APPROVED_STALE_MINUTES = 45  # must exceed the run_approved job timeout (1800s = 30 min)
 _EXECUTING = "__executing__"
+ERROR_CAP = 500  # one cap for every stored or surfaced error text, incl. remote_site.approval (RFS-091)
 CANCELLED_REASON = "cancelled"  # Agent Tool Confirmation.reason of a request expired by cancelling its run
 
 
@@ -63,12 +74,20 @@ def _redact(obj):
 
 def _grant_field(doc) -> dict:
 	"""``grant_key`` lets the Try panel approve this parked call once in a draft test (see draft_approvals)."""
+	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
+	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
+		return {}
 	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
 		return {}
 	try:
 		from huf.ai import draft_approvals
 
-		return {"grant_key": draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))}
+		key = draft_approvals.grant_key(doc.tool, json.loads(doc.raw_args))
+		return {
+			"grant_key": key,
+			"grant_tool": doc.tool,
+			"grant_nonce": draft_approvals.issue_nonce(key, doc.get("agent") if hasattr(doc, "get") else None),
+		}
 	except Exception:
 		return {}
 
@@ -126,6 +145,9 @@ def park(
 
 	args = flow_publish.bind_request(tool_name, canonical_args(args))  # may raise PublishRequestRejected
 	summary = build_summary(tool_name, args, user)  # may raise SummaryUnresolved: nothing is stored
+	# A Try-panel draft test keeps no inbox row: the card carries a one-shot grant, and a stored pending row
+	# beside it would let the same call run twice (grant, then Approve in the inbox).
+	is_draft = bool(agent_run_id) and frappe.db.get_value("Agent Run", agent_run_id, "run_kind") == "draft_test"
 	doc = frappe.get_doc(
 		{
 			"doctype": DOCTYPE,
@@ -142,8 +164,16 @@ def park(
 			"redacted_args": json.dumps(_redact(args), default=str),
 			"raw_args": json.dumps(args, default=str),
 		}
-	).insert(ignore_permissions=True)
-	_publish("approval-requested", doc, agent_run_id)
+	)
+	if is_draft:
+		doc.name = f"draft-{doc.args_hash[:12]}"
+		return _serialize(doc)
+	doc.insert(ignore_permissions=True)
+	# The card must never reach the browser before the row can be read: commit the row, then publish
+	# only after that commit (N-2: a fast Approve/Deny used to 404 on a row still in the run's transaction).
+	frappe.db.commit()
+	# Published right after the commit, not queued for the next one: nothing else commits in between.
+	_publish("approval-requested", doc, agent_run_id, after_commit=False)
 	return _serialize(doc)
 
 
@@ -212,6 +242,14 @@ def assert_agent_scope(doc, user: str) -> None:
 
 
 def _execute(doc, args: dict):
+	if mcp_capability.is_remote_site_row(doc):  # re-checked and run through the managed policy path
+		from huf.ai.remote_site import approval
+
+		return approval.execute(doc, args)
+	if mcp_capability.is_plain_mcp_row(doc):  # re-checked and run through execute_mcp_tool(approved=True)
+		from huf.ai.mcp_support import tool_approval
+
+		return tool_approval.execute(doc, args)
 	from huf.ai.tools.invocation import RunContext, invoke_tool_sync
 
 	ctx = RunContext(
@@ -254,13 +292,27 @@ def _lock_for_decide(id):
 		raise AlreadyDecided(f"{id} was decided concurrently")
 
 
+def _row_visible(id, attempts=3, pause=0.4) -> bool:
+	"""The card is published while the run that parked it may not have committed yet, so a decision that
+	arrives within a moment of the card can miss the row. Wait briefly (fresh snapshot each time) before 404."""
+	if not isinstance(id, str) or not id or len(id) > 140 or any(c.isspace() for c in id):
+		return False  # not a possible row name: nothing to wait for (at most ~0.8s otherwise)
+	for attempt in range(attempts):
+		if frappe.db.exists(DOCTYPE, id):
+			return True
+		if attempt < attempts - 1:
+			frappe.db.rollback()  # nothing written yet: only ends the read snapshot
+			time.sleep(pause)
+	return False
+
+
 @frappe.whitelist(methods=["POST"])
 def decide(id, approve):
 	if isinstance(approve, str):
 		approve = approve.strip().lower() in ("1", "true", "yes")
 	approve = bool(approve)
 	user = frappe.session.user
-	if not frappe.db.exists(DOCTYPE, id):
+	if not _row_visible(id):
 		raise NotFound(str(id))
 	doc = _lock_for_decide(id)
 	if doc.user != user:
@@ -281,6 +333,7 @@ def decide(id, approve):
 		doc.state = "denied"
 		_close(doc, clear_args=True)
 		_append_followup(doc, "denied", None)
+		_mark_run_denied(doc)
 		_publish("approval-resolved", doc)
 		return {"confirmation": _serialize(doc), "result": None}
 
@@ -341,9 +394,9 @@ def run_approved(id, user):
 			doc.state = "executed" if ok else "failed"
 			doc.result = json.dumps(_redact(result), default=str)
 			if not ok:
-				doc.error = str(getattr(res, "error", "") or "")[:500]
+				doc.error = str(getattr(res, "error", "") or "")[:ERROR_CAP]
 		except Exception as e:
-			doc.state, doc.error = "failed", str(e)[:500]
+			doc.state, doc.error = "failed", str(e)[:ERROR_CAP]
 			doc.result = ""
 			frappe.log_error(title="tool_confirmation: execution failed")
 		# Commit the outcome BEFORE any follow-up/publish so a later failure can never lose the executed fact.

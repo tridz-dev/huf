@@ -321,17 +321,17 @@ export function ChatWindowHeader({
             <AgentSwitcher currentAgentName={agent.name} projectId={projectForSwitch} open={switcherOpen} onOpenChange={setSwitcherOpen}>
                 <button
                     type="button"
-                    className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
+                    className="-mx-1 flex min-w-[6rem] shrink items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
                 >
                     <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
                         {conversationTitle || agent.agent_name}
                     </span>
-                    {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
+                    {conversationTitle && <span className="hidden shrink-0 text-micro text-steel-soft sm:inline">{agent.agent_name}</span>}
                     <ChevronDown className="size-[14px] shrink-0 text-steel-soft" />
                 </button>
             </AgentSwitcher>
 
-            {model && <span className="text-[11px] text-steel-soft" title={model}>{friendlyModelName(model)}</span>}
+            {model && <span className="min-w-0 max-w-[6.5rem] shrink-[2] truncate whitespace-nowrap font-mono text-[11px] text-steel-soft sm:max-w-[16rem]" title={model}>{friendlyModelName(model)}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
