@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { PageFrame } from '@/layouts/PageFrame';
+import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import {
+  listRemoteSites,
+  recheckCredential,
+  revokeCredential,
+  unbindAgent,
+  type RemoteCredential,
+  type RemoteSiteRow,
+} from '@/services/remoteSitesApi';
+
+const TIER_LABEL: Record<string, string> = { 'read-only': 'Read only', data: 'Data', designer: 'Designer', builder: 'Builder (blocked)' };
+
+/** A site is fine when it has at least one usable key and no stored error. */
+function siteOk(site: RemoteSiteRow): boolean {
+  return site.status !== 'Error' && site.credentials.some((c) => !c.revoked && !c.error_code);
+}
+
+function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: RemoteCredential; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await fn();
+      onChanged();
+    } catch (e) {
+      setMessage(getFrappeErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const recheck = () =>
+    run(async () => {
+      const r = await recheckCredential(cred.name);
+      setMessage(r.error_code ? r.friendly_message : 'Checked just now. This key works.');
+    });
+
+  return (
+    <li className="space-y-2 rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>{cred.remote_user || cred.label}</strong>
+        <span className="text-steel">({cred.label})</span>
+        {cred.revoked ? (
+          <Badge variant="pill-neutral">Revoked</Badge>
+        ) : cred.error_code ? (
+          <Badge variant="pill-danger">Needs attention</Badge>
+        ) : (
+          <Badge variant="pill-success">{TIER_LABEL[cred.tier] ?? 'Connected'}</Badge>
+        )}
+      </div>
+      <p className="text-steel">Last checked: {cred.probed_at || 'never'}</p>
+      {cred.error_code && !cred.revoked && <p className="text-destructive">{cred.friendly_message}</p>}
+      {message && <p role="status">{message}</p>}
+      <div>
+        <strong>Agents using this key:</strong>
+        {cred.agents?.length ? (
+          <ul className="mt-1 space-y-1">
+            {cred.agents.map((a) => (
+              <li key={a.agent} className="flex flex-wrap items-center gap-2">
+                <Link className="underline" to={`/agents/${encodeURIComponent(a.agent)}`}>{a.agent_name}</Link>
+                <span className="text-steel">{a.tool_mode === 'read_write' ? 'read and write' : 'read only'}</span>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => unbindAgent(a.agent, cred.name))}>
+                  Unbind
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span> none</span>
+        )}
+      </div>
+      {!cred.revoked && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void recheck()}>
+            {busy ? 'Checking...' : 'Check again'}
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link to={`/mcp/connect-site?site=${encodeURIComponent(site.name)}&replace=${encodeURIComponent(cred.label)}`}>Replace key</Link>
+          </Button>
+          {confirmRevoke ? (
+            <span className="flex items-center gap-2">
+              <span>Revoke this key? Agents lose access now.</span>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(() => revokeCredential(cred.name))}>Yes, revoke</Button>
+              <Button size="sm" variant="outline" onClick={() => setConfirmRevoke(false)}>Cancel</Button>
+            </span>
+          ) : (
+            <Button size="sm" variant="destructive-ghost" disabled={busy} onClick={() => setConfirmRevoke(true)}>Revoke</Button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export default function RemoteSitesManagePage() {
+  const [sites, setSites] = useState<RemoteSiteRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setSites(await listRemoteSites());
+      setError(null);
+    } catch (e) {
+      setError(getFrappeErrorMessage(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <PageFrame title="Remote Frappe sites">
+      <div className="mx-auto w-full max-w-2xl space-y-6 p-4">
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {sites === null && !error && <p className="text-sm text-steel">Loading...</p>}
+        {sites?.length === 0 && (
+          <p className="text-sm">
+            No sites yet. <Link className="underline" to="/mcp/connect-site">Connect a Frappe site</Link>
+          </p>
+        )}
+        {sites?.map((site) => (
+          <section key={site.name} className="space-y-3" aria-label={site.site_name}>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-medium">{site.site_name}</h2>
+              <Badge variant={siteOk(site) ? 'pill-success' : 'pill-danger'}>{siteOk(site) ? 'Connected' : 'Needs attention'}</Badge>
+              <span className="break-all text-sm text-steel">{site.site_url}</span>
+            </div>
+            <ul className="space-y-3">
+              {site.credentials.map((c) => (
+                <CredentialRow key={c.name} site={site} cred={c} onChanged={() => void load()} />
+              ))}
+            </ul>
+            <Button asChild size="sm" variant="outline">
+              <Link to={`/mcp/connect-site?site=${encodeURIComponent(site.name)}`}>Add another key</Link>
+            </Button>
+          </section>
+        ))}
+        {sites && sites.length > 0 && (
+          <Button asChild variant="outline">
+            <Link to="/mcp/connect-site">Connect another site</Link>
+          </Button>
+        )}
+      </div>
+    </PageFrame>
+  );
+}

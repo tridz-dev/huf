@@ -18,6 +18,9 @@ export function McpHeaderActions() {
 
   return (
     <div className="flex items-center gap-2">
+      <Button variant="outline" onClick={() => navigate('/mcp/remote-sites')} size="sm">
+        Remote sites
+      </Button>
       <Button variant="outline" onClick={() => navigate('/mcp/connect-site')} size="sm">
         Connect a Frappe site
       </Button>
