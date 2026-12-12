@@ -8,6 +8,7 @@ import { useProcedureRunLookup } from './useProcedureRunLookup';
 import { useProcedureRunSummaries } from './useProcedureRunSummaries';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Shimmer } from '@/components/ai-elements/shimmer';
+import { Loader } from '@/components/ai-elements/loader';
 import type { ToolUIPart } from 'ai';
 import { HubAskUser, splitAskUserBlocks } from '../hub/HubAskUser';
 import { MessageActions } from './MessageActions';
@@ -48,6 +49,16 @@ function resolveAudioSrc(src: string): string {
 function resolveVideoSrc(src: string): string {
 	if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:') || src.startsWith('blob:')) return src;
 	return `${frappeUrl}${src.startsWith('/') ? '' : '/'}${src}`;
+}
+
+/** Shown while a run is still working and has no answer text yet (U-11). */
+export function RunningLine({ label = 'Working...' }: { label?: string }) {
+    return (
+        <div className="flex items-center gap-2 py-1 text-[12px] text-steel" role="status" aria-live="polite">
+            <Loader size={13} />
+            <Shimmer duration={1.4}>{label}</Shimmer>
+        </div>
+    );
 }
 
 interface ChatMessageProps {
@@ -264,6 +275,9 @@ export function ChatMessage({
                             </ToolContent>
                         </Tool>
                     ) : null}
+                    {isAssistant && isEmpty && (message.runStatus === 'Started' || message.runStatus === 'Queued') && (
+                        <RunningLine />
+                    )}
                     {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (
                         <div className="mt-1.5 flex items-center">
                             <ProposeProcedureAction agentRunName={runId} />

@@ -386,3 +386,43 @@ describe('ChatMessage — failed run row (U-23 / B-18)', () => {
 		expect(onRegenerate).toHaveBeenCalledWith('write the report');
 	});
 });
+
+describe('ChatMessage — running state for tools and runs (U-11)', () => {
+	it('shows the running dot on an in-flight tool and a working line while the run has no answer', () => {
+		renderMessage(
+			baseMessage({
+				key: 'AR-RUN',
+				from: 'assistant',
+				runStatus: 'Started',
+				versions: [{ id: 'v-run', content: '' }],
+				tools: [
+					{
+						tool_call_id: 'call-run',
+						name: 'slow_tool',
+						description: 'slow_tool',
+						status: 'input-available',
+						parameters: {},
+						result: undefined,
+						error: undefined,
+					},
+				],
+			}),
+			'streaming'
+		);
+
+		expect(screen.getByText('Running')).toBeInTheDocument();
+		expect(screen.getByRole('status')).toHaveTextContent('Working...');
+	});
+
+	it('does not show the working line once the run is done', () => {
+		renderMessage(
+			baseMessage({
+				key: 'AR-DONE',
+				from: 'assistant',
+				versions: [{ id: 'v-done', content: 'Finished.' }],
+			})
+		);
+
+		expect(screen.queryByRole('status')).toBeNull();
+	});
+});

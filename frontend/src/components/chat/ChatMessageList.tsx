@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
 import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
-import { ChatMessage as ChatMessageComponent } from './ChatMessage';
+import { ChatMessage as ChatMessageComponent, RunningLine } from './ChatMessage';
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
 import { useFrontendToolCall } from './realtime/useFrontendToolCall';
 import { useToolConfirmations } from './confirmation/useToolConfirmations';
@@ -484,6 +484,8 @@ export function ChatMessageList({
                                   </div>
                               );
                             })}
+                            {(status === 'submitted' || status === 'streaming') &&
+                                shownMessages[shownMessages.length - 1]?.from === 'user' && <RunningLine />}
                             <PendingConfirmationCards confirmations={confirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (
                                 <OutputsCard
