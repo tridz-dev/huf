@@ -45,16 +45,27 @@ export function ChatRailNav({ className, scope = { kind: 'global' } }: ChatRailN
           <Folder className="h-[15px] w-[15px] shrink-0 text-steel" />
           <span className="truncate">{scope.projectName}</span>
         </NavLink>
-        <NavLink
-          to={`/chat/new?project=${encodeURIComponent(scope.projectId)}`}
-          end
-          className={({ isActive }) =>
-            cn(NAV_ROW_CLASS, 'font-medium', isActive ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover')
-          }
-        >
-          <Plus className="h-[15px] w-[15px] shrink-0 text-steel" />
-          New chat
-        </NavLink>
+        {scope.archived ? (
+          <span
+            aria-disabled="true"
+            title="This project is archived"
+            className={cn(NAV_ROW_CLASS, 'cursor-not-allowed font-medium opacity-50')}
+          >
+            <Plus className="h-[15px] w-[15px] shrink-0 text-steel" />
+            New chat
+          </span>
+        ) : (
+          <NavLink
+            to={`/chat/new?project=${encodeURIComponent(scope.projectId)}`}
+            end
+            className={({ isActive }) =>
+              cn(NAV_ROW_CLASS, 'font-medium', isActive ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover')
+            }
+          >
+            <Plus className="h-[15px] w-[15px] shrink-0 text-steel" />
+            New chat
+          </NavLink>
+        )}
       </nav>
     );
   }
