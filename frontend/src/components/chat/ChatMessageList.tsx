@@ -32,6 +32,7 @@ import {
 } from './useConversationTitleFallback';
 import {
     filterMessagesForConversation,
+    groupTurnRows,
     hasStaleConversationItems,
     mergeConversationItemsIntoMessages,
     upsertAgentMessageFromSocket,
@@ -447,7 +448,9 @@ export function ChatMessageList({
                                     Loading previous messages...
                                 </div>
                             )}
-                            {shownMessages.map((message, index) => {
+                            {groupTurnRows(shownMessages).map((group) => {
+                              const rows = group.map((index) => {
+                                const message = shownMessages[index];
                                 let precedingUserMessage: string | undefined;
                                 if (message.from === 'assistant') {
                                     for (let i = index - 1; i >= 0; i--) {
@@ -473,6 +476,13 @@ export function ChatMessageList({
                                         confirmationOverrides={confirmations} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
+                              });
+                              // Tool activity renders inside its answer, not as a detached row.
+                              return rows.length === 1 ? rows[0] : (
+                                  <div key={`group-${shownMessages[group[0]].key}`} className="flex flex-col gap-2">
+                                      {rows}
+                                  </div>
+                              );
                             })}
                             <PendingConfirmationCards confirmations={confirmations} messages={messages} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (

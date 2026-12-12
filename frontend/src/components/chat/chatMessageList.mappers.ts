@@ -406,6 +406,54 @@ export function applyPolledRunStatus(
   return withStatus;
 }
 
+const TOOL_RESULT_MARKER = '**Tool Result:**';
+
+/**
+ * A persisted `Tool Result` message stores a narrative ("Requesting Tool: X /
+ * Arguments: ... / **Tool Result:** <payload>"). Only the payload is the tool's
+ * result; the call name and arguments are shown from their own fields, so the
+ * narrative scaffolding (and its literal `**`) must not reach the tool row.
+ */
+export function extractToolPayload(content: string | undefined | null): string | undefined {
+  if (content === undefined || content === null) return undefined;
+  const at = content.indexOf(TOOL_RESULT_MARKER);
+  if (at >= 0) return content.slice(at + TOOL_RESULT_MARKER.length).trim();
+  return content;
+}
+
+/** True for a row that only carries tool calls (persisted `Tool Result` record). */
+export function isToolOnlyRow(message: MessageType): boolean {
+  return message.from === 'assistant' && message.kind === 'Tool Result' && !!message.tools?.length;
+}
+
+/**
+ * Group rows that belong to one answer: tool-only rows stay with the assistant
+ * row that follows them, so the tool activity renders inside its answer instead
+ * of as a detached transcript row (U-03). Returns index groups in order.
+ */
+export function groupTurnRows(messages: MessageType[]): number[][] {
+  const groups: number[][] = [];
+  let open: number[] | null = null;
+  messages.forEach((message, index) => {
+    if (isToolOnlyRow(message)) {
+      if (!open) {
+        open = [];
+        groups.push(open);
+      }
+      open.push(index);
+      return;
+    }
+    if (open && message.from === 'assistant') {
+      open.push(index);
+      open = null;
+      return;
+    }
+    open = null;
+    groups.push([index]);
+  });
+  return groups;
+}
+
 const PENDING_RUN_STATUSES = new Set<MessageType['runStatus']>(['Queued', 'Started']);
 
 function isPendingRunMessage(msg: MessageType): boolean {
@@ -661,8 +709,8 @@ export function mergeConversationItemsIntoMessages(
         description: item.toolName,
         status: mapToolStatusToState(item.toolStatus) as ToolUIPart['state'],
         parameters: parsedArgs,
-        result: item.toolStatus === 'Completed' ? item.content : undefined,
-        error: item.toolStatus === 'Failed' ? item.content : undefined,
+        result: item.toolStatus === 'Completed' ? extractToolPayload(item.content) : undefined,
+        error: item.toolStatus === 'Failed' ? extractToolPayload(item.content) : undefined,
       };
 
       const toolMap = new Map<string, typeof apiTool>();

@@ -5,7 +5,7 @@
 // test against ChatMessageList's rendering path. Follows the jsdom +
 // Testing Library pattern established in components/ui/badge.test.tsx.
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -140,7 +140,9 @@ describe('ChatMessage — tool-call rendering', () => {
 		// closed) — expand it via the same trigger a user would click.
 		await user.click(screen.getByText('search_knowledge_base'));
 
-		expect(screen.getByText(/query: "refund policy"/)).toBeInTheDocument();
+		// Arguments render through the shared JsonViewer under a label, not as a one-line dump.
+		expect(screen.getByText('Arguments')).toBeInTheDocument();
+		await waitFor(() => expect(screen.getByText(/refund policy/)).toBeInTheDocument());
 	});
 });
 

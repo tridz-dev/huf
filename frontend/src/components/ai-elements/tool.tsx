@@ -10,11 +10,11 @@ import type { ToolUIPart } from "ai";
 import { ChevronRightIcon, Layers2Icon, ShieldAlertIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { isValidElement, useEffect, useState } from "react";
-import { CodeBlock } from "./code-block";
 import { Video } from "./video";
+import { JsonViewer } from "@/components/ui/json-viewer";
+import { StatusDot } from "@/components/ui/status-dot";
 import { extractVideoFromToolResult } from "@/components/chat/videoDetection";
 import type { ExtendedToolState } from "./types";
-import { copyText } from '@/lib/clipboard';
 
 export type ToolProps = ComponentProps<typeof Collapsible>;
 
@@ -43,6 +43,11 @@ const STATUS_DOT_CLASSES: Record<ExtendedToolState, string> = {
   "output-error": "bg-destructive",
   "output-denied": "bg-destructive",
 };
+
+/** A call that has not produced its result yet: shown with the shared running dot. */
+function isInFlight(state: ExtendedToolState): boolean {
+  return state === "input-streaming" || state === "input-available";
+}
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -131,16 +136,20 @@ export const ToolHeader = ({
       >
         {isApprovalNeeded ? (
           <ShieldAlertIcon className="size-[11px] shrink-0 text-warning" />
-        ) : (
+        ) : isInFlight(state) ? null : (
           <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[state])} />
         )}
         <span className="truncate font-mono text-[11.5px] text-foreground">
           {title ?? type.split("-").slice(1).join("-")}
         </span>
         <span className="shrink-0 text-muted-foreground/50">&middot;</span>
-        <span className={cn("shrink-0 text-[11px]", toneClass)}>
-          {STATUS_LABELS[state]}
-        </span>
+        {isInFlight(state) ? (
+          <StatusDot status="running" className="shrink-0" />
+        ) : (
+          <span className={cn("shrink-0 text-[11px]", toneClass)}>
+            {STATUS_LABELS[state]}
+          </span>
+        )}
         {durationMs !== undefined && (
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
             {formatDuration(durationMs)}
@@ -237,36 +246,54 @@ function summarizeValue(value: unknown, maxLen = 40): string {
   return String(value);
 }
 
-async function copyJson(json: string): Promise<void> {
-  // Clipboard unavailable or denied: silently no-op, this is a non-critical affordance.
-  await copyText(json);
+function parseJsonPayload(value: unknown): object | null {
+  if (value && typeof value === "object") return value as object;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
 }
 
-function PayloadActions({
-  json,
-  showRaw,
-  onToggleRaw,
+/** A labelled payload block: structured data goes through the shared JsonViewer, plain text stays text. */
+function ToolPayload({
+  label,
+  value,
+  tone = "default",
+  className,
 }: {
-  json: string;
-  showRaw: boolean;
-  onToggleRaw: () => void;
+  label: string;
+  value: unknown;
+  tone?: "default" | "error";
+  className?: string;
 }) {
+  const structured = tone === "error" ? null : parseJsonPayload(value);
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
-    <div className="flex items-center gap-3">
-      <button
-        type="button"
-        onClick={() => void copyJson(json)}
-        className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-      >
-        Copy JSON
-      </button>
-      <button
-        type="button"
-        onClick={onToggleRaw}
-        className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-      >
-        {showRaw ? "Hide raw" : "Raw"}
-      </button>
+    <div className={cn("space-y-1 py-1", className)} data-tool-payload={label.toLowerCase()}>
+      <div className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      {structured ? (
+        <JsonViewer
+          value={structured}
+          className="max-h-64 overflow-auto rounded-md [&_pre]:p-3 [&_pre]:text-[12px]"
+        />
+      ) : (
+        <pre
+          className={cn(
+            "m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md px-3 py-2 font-mono text-[12px]",
+            tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted/50 text-foreground"
+          )}
+        >
+          {text}
+        </pre>
+      )}
     </div>
   );
 }
@@ -275,23 +302,11 @@ export type ToolInputProps = ComponentProps<"div"> & {
   input: ToolUIPart["input"];
 };
 
-export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
-  const [showRaw, setShowRaw] = useState(false);
-  const json = JSON.stringify(input, null, 2);
-  const summary = summarizeToolPayload(input);
-
-  return (
-    <div className={cn("space-y-1.5 py-1", className)} {...props}>
-      <div className="truncate font-mono text-xs text-muted-foreground">{summary}</div>
-      <PayloadActions json={json} showRaw={showRaw} onToggleRaw={() => setShowRaw((v) => !v)} />
-      {showRaw && (
-        <div className="rounded-md bg-muted/50">
-          <CodeBlock code={json} language="json" />
-        </div>
-      )}
-    </div>
-  );
-};
+export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
+  <div className={className} {...props}>
+    <ToolPayload label="Arguments" value={input ?? {}} />
+  </div>
+);
 
 export type ToolOutputProps = ComponentProps<"div"> & {
   output: ToolUIPart["output"];
@@ -304,8 +319,6 @@ export const ToolOutput = ({
   errorText,
   ...props
 }: ToolOutputProps) => {
-  const [showRaw, setShowRaw] = useState(false);
-
   if (!(output || errorText)) {
     return null;
   }
@@ -336,37 +349,12 @@ export const ToolOutput = ({
     );
   }
 
-  const json = errorText ?? (typeof output === "string" ? output : JSON.stringify(output, null, 2));
-  const summary = errorText
-    ? errorText.length > 120
-      ? `${errorText.slice(0, 120)}…`
-      : errorText
-    : typeof output === "string"
-      ? output.length > 80
-        ? `${output.slice(0, 80)}…`
-        : output
-      : summarizeToolPayload(output);
-
   return (
-    <div className={cn("space-y-1.5 py-1", className)} {...props}>
-      <div
-        className={cn(
-          "truncate font-mono text-xs",
-          errorText ? "text-destructive" : "text-muted-foreground"
-        )}
-      >
-        {summary}
-      </div>
-      <PayloadActions json={json} showRaw={showRaw} onToggleRaw={() => setShowRaw((v) => !v)} />
-      {showRaw && (
-        <div
-          className={cn(
-            "overflow-x-auto rounded-md text-xs [&_table]:w-full",
-            errorText ? "bg-destructive/10 text-destructive" : "bg-muted/50 text-foreground"
-          )}
-        >
-          <CodeBlock code={json} language={errorText ? "text" : "json"} />
-        </div>
+    <div className={className} {...props}>
+      {errorText ? (
+        <ToolPayload label="Error" value={errorText} tone="error" />
+      ) : (
+        <ToolPayload label="Result" value={output} />
       )}
     </div>
   );
@@ -449,8 +437,9 @@ export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, c
       <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-[7px] py-0 -ml-[7px] text-left leading-[22px] transition-colors hover:bg-muted/60">
         <Layers2Icon className="size-[13px] shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-[12.5px] font-medium text-foreground">
-          Ran {calls.length} tools
+          {calls.some((call) => isInFlight(call.state)) ? "Running" : "Ran"} {calls.length} tools
         </span>
+        {calls.some((call) => isInFlight(call.state)) && <StatusDot status="running" className="shrink-0" />}
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
           {nameSummary}
         </span>
@@ -484,55 +473,83 @@ function ToolGroupCallRows({
 }) {
   return (
     <>
-      {calls.map((call, index) => {
-        const isApprovalNeeded = call.state === "approval-requested";
-        const summary = isApprovalNeeded
-          ? "needs approval"
-          : call.errorText
-            ? call.errorText.length > 80
-              ? `${call.errorText.slice(0, 80)}…`
-              : call.errorText
-            : call.output !== undefined
-              ? summarizeToolPayload(call.output)
-              : summarizeToolPayload(call.input);
-
-        return (
-          <div key={index} className="flex min-w-0 items-center gap-2 py-[2px] leading-[18px]">
-            <span className="w-4 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
-              {index + 1}
-            </span>
-            {isApprovalNeeded ? (
-              <ShieldAlertIcon className="size-[11px] shrink-0 text-warning" />
-            ) : (
-              <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
-            )}
-            <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
-              {call.name}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate font-mono text-[11px]",
-                isApprovalNeeded ? "text-warning" : call.errorText ? "text-destructive" : "text-muted-foreground"
-              )}
-            >
-              {summary}
-            </span>
-            {isApprovalNeeded ? (
-              <ApprovalActions
-                onApprove={call.callId ? () => onApprove?.(call.callId!) : undefined}
-                onDeny={call.callId ? () => onDeny?.(call.callId!) : undefined}
-              />
-            ) : (
-              call.durationMs !== undefined && (
-                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                  {formatDuration(call.durationMs)}
-                </span>
-              )
-            )}
-          </div>
-        );
-      })}
+      {calls.map((call, index) => (
+        <ToolGroupCallRow key={call.callId ?? index} call={call} index={index} onApprove={onApprove} onDeny={onDeny} />
+      ))}
     </>
+  );
+}
+
+/** One call in an expanded group: a summary line that opens to its Arguments and Result. */
+function ToolGroupCallRow({
+  call,
+  index,
+  onApprove,
+  onDeny,
+}: {
+  call: ToolGroupCall;
+  index: number;
+  onApprove?: (callId: string) => void;
+  onDeny?: (callId: string) => void;
+}) {
+  const isApprovalNeeded = call.state === "approval-requested";
+  const inFlight = isInFlight(call.state);
+  const summary = isApprovalNeeded
+    ? "needs approval"
+    : inFlight
+      ? "running"
+      : call.errorText
+        ? call.errorText.length > 80
+          ? `${call.errorText.slice(0, 80)}…`
+          : call.errorText
+        : call.output !== undefined
+          ? summarizeToolPayload(call.output)
+          : summarizeToolPayload(call.input);
+
+  return (
+    <Collapsible className="not-prose w-full">
+      <div className="flex min-w-0 items-center gap-2 leading-[18px]">
+        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 rounded-[5px] py-[2px] text-left transition-colors hover:bg-muted/60">
+          <span className="w-4 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
+            {index + 1}
+          </span>
+          {isApprovalNeeded ? (
+            <ShieldAlertIcon className="size-[11px] shrink-0 text-warning" />
+          ) : inFlight ? (
+            <span className="size-[5px] shrink-0 animate-blink rounded-full bg-signal" />
+          ) : (
+            <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
+          )}
+          <span className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-foreground">
+            {call.name}
+          </span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate font-mono text-[11px]",
+              isApprovalNeeded ? "text-warning" : call.errorText ? "text-destructive" : "text-muted-foreground"
+            )}
+          >
+            {summary}
+          </span>
+          {!isApprovalNeeded && call.durationMs !== undefined && (
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              {formatDuration(call.durationMs)}
+            </span>
+          )}
+          <ChevronRightIcon className="size-[12px] shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+        </CollapsibleTrigger>
+        {isApprovalNeeded && (
+          <ApprovalActions
+            onApprove={call.callId ? () => onApprove?.(call.callId!) : undefined}
+            onDeny={call.callId ? () => onDeny?.(call.callId!) : undefined}
+          />
+        )}
+      </div>
+      <CollapsibleContent className="ml-6 border-line/50 border-l pl-3 outline-none">
+        <ToolInput input={call.input as ToolUIPart["input"]} />
+        <ToolOutput output={call.output as ToolUIPart["output"]} errorText={call.errorText} />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
