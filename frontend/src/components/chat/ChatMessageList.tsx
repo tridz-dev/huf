@@ -5,6 +5,8 @@ import { getConversationMessages, createAgentRunFeedback, getConversation, hostF
 import { ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ErrorState } from '@/components/ui/resource-state';
+import { Skeleton } from '@/components/ui/skeleton';
 
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
@@ -50,6 +52,26 @@ import {
     upsertAgentRunStatusFromSocket,
     upsertToolUpdateFromSocket,
 } from './chatMessageList.mappers';
+
+/** Placeholder rows while history loads; announced to assistive tech as a status. */
+function MessagesSkeleton() {
+    return (
+        <div role="status" aria-live="polite" aria-label="Loading messages" className="flex flex-col gap-6 py-6" data-testid="messages-skeleton">
+            <span className="sr-only">Loading messages</span>
+            <Skeleton className="ml-auto h-9 w-2/5" />
+            <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="h-4 w-3/5" />
+                <Skeleton className="h-4 w-2/5" />
+            </div>
+            <Skeleton className="ml-auto h-9 w-1/3" />
+            <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+            </div>
+        </div>
+    );
+}
 
 interface ChatMessageListProps {
     chatId?: string | null;
@@ -181,6 +203,7 @@ export function ChatMessageList({
         sentinelRef,
         error: messagesError,
         appendItems: appendConversationItems,
+        reset,
     } = useInfiniteScroll<
         { limit?: number; start?: number },
         ChatMessage
@@ -271,16 +294,6 @@ export function ChatMessageList({
     // Polling fallback: a missed socket event would otherwise leave pending
     // bubbles stuck on Queued/Started forever.
     const { stalledRuns, checkStatus } = useRunStatusPolling(messages, setMessages, chatId);
-
-    // Show error toast when there's an error loading messages
-    useEffect(() => {
-        if (messagesError && chatId) {
-            toast.error('Failed to load messages', {
-                description: messagesError.message || 'An error occurred while fetching messages. Please try again.',
-                duration: 5000,
-            });
-        }
-    }, [messagesError, chatId]);
 
     const previousChatIdRef = useRef<string | null>(chatId);
 
@@ -467,16 +480,13 @@ export function ChatMessageList({
                     isColdStart && "flex flex-col"
                 )}>
                     {shouldShowLoading ? (
-                        <div className="flex items-center justify-center py-20">
-                            <p className="text-sm text-muted-foreground">Loading messages...</p>
-                        </div>
-                    ) : messagesError && !initialLoading ? (
-                        <div className="flex items-center justify-center py-20">
-                            <div className="text-center">
-                                <p className="text-sm text-destructive mb-2">Failed to load messages</p>
-                                <p className="text-xs text-muted-foreground">{messagesError.message || 'An error occurred while fetching messages.'}</p>
-                            </div>
-                        </div>
+                        <MessagesSkeleton />
+                    ) : messagesError && !initialLoading && shownMessages.length === 0 ? (
+                        <ErrorState
+                            title="Couldn't load this conversation"
+                            error="Check your connection and try again."
+                            onRetry={() => void reset()}
+                        />
                     ) : isColdStart ? (
                         <div className="w-full max-w-chat-measure flex flex-col gap-[14px]">
                             <ColdStartHero
@@ -496,7 +506,7 @@ export function ChatMessageList({
                                 <div ref={sentinelRef} className="h-2 w-full opacity-0" aria-hidden="true" />
                             )}
                             {loadingMore && (
-                                <div className="text-xs text-muted-foreground text-center py-2">
+                                <div role="status" className="text-xs text-muted-foreground text-center py-2">
                                     Loading previous messages...
                                 </div>
                             )}
