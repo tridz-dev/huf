@@ -34,7 +34,7 @@ export function InactiveConversationBanner({ conversationId, status }: Props) {
     <div
       role="status"
       data-testid="inactive-conversation-banner"
-      className="flex flex-none items-center gap-2.5 border-b border-line bg-warning-tint px-4 py-2 text-[13px] text-ink"
+      className="flex flex-none items-center gap-2.5 border-b border-line bg-warning-tint px-4 py-2 text-chat-ui text-ink"
     >
       <Icon className="size-4 shrink-0 text-warning" aria-hidden="true" />
       <span className="min-w-0 flex-1">

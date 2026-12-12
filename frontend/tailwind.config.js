@@ -194,6 +194,11 @@ export default {
           { fontWeight: 'var(--text-ui-weight)' },
         ],
         meta: ['var(--text-meta-size)', {}],
+        // Chat shell sizes (no weight/tracking side effects), see index.css --chat-text-*.
+        'chat-ui': ['var(--chat-text-ui)', {}],
+        'chat-title': ['var(--chat-text-title)', {}],
+        'chat-tag': ['var(--chat-text-tag)', {}],
+        'chat-glyph': ['var(--chat-text-glyph)', {}],
         eyebrow: [
           'var(--text-eyebrow-size)',
           { letterSpacing: 'var(--text-eyebrow-tracking)' },

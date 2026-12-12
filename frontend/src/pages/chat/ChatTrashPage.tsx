@@ -71,7 +71,7 @@ export function ChatTrashPage() {
     <ChatShellFrame>
       <div className="flex h-full w-full flex-col overflow-y-auto">
         <div className="flex items-center justify-between border-b border-line px-6 py-5">
-          <h1 className="text-[16px] font-medium text-ink">{view === 'Trashed' ? 'Trash' : 'Archive'}</h1>
+          <h1 className="text-base font-medium text-ink">{view === 'Trashed' ? 'Trash' : 'Archive'}</h1>
           <div role="tablist" className="flex gap-1">
             {(['Trashed', 'Archived'] as const).map((v) => (
               <button
@@ -80,7 +80,7 @@ export function ChatTrashPage() {
                 aria-selected={view === v}
                 onClick={() => setView(v)}
                 className={cn(
-                  'rounded-chat-row px-2.5 py-1 text-[13px] transition-colors',
+                  'rounded-chat-row px-2.5 py-1 text-chat-ui transition-colors',
                   view === v ? 'bg-chat-row-selected text-ink' : 'text-steel hover:bg-chat-row-hover'
                 )}
               >
@@ -91,9 +91,9 @@ export function ChatTrashPage() {
         </div>
         <div className="flex-1 px-6 py-5">
           {loading ? (
-            <p className="text-[13px] text-steel-soft">Loading...</p>
+            <p className="text-chat-ui text-steel-soft">Loading...</p>
           ) : error ? (
-            <p className="text-[13px] text-destructive">Could not load conversations</p>
+            <p className="text-chat-ui text-destructive">Could not load conversations</p>
           ) : items.length === 0 ? (
             <EmptyState
               variant="passive"
@@ -105,7 +105,7 @@ export function ChatTrashPage() {
             <ul className="divide-y divide-line">
               {items.map((chat) => (
                 <li key={chat.id} className="flex items-center gap-3 py-2" data-testid="trash-row">
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{chat.title || 'Untitled Chat'}</span>
+                  <span className="min-w-0 flex-1 truncate text-chat-ui text-ink">{chat.title || 'Untitled Chat'}</span>
                   {chat.agent && <span className="flex-none truncate text-micro text-steel-soft">{chat.agent}</span>}
                   <Button size="sm" variant="ghost" onClick={() => void restore(chat)}>
                     <Undo2 className="h-4 w-4" />

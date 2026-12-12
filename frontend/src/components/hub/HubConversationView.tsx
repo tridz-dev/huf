@@ -108,7 +108,7 @@ export function HubConversationView({
                 {msg.role === 'assistant' && (
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="text-xs font-medium text-ink">Hub Orchestrator</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-paper-deep text-steel border border-line">System</span>
+                    <span className="text-chat-tag px-1.5 py-0.5 rounded-sm bg-paper-deep text-steel border border-line">System</span>
                   </div>
                 )}
                 {msg.content === '__NO_PROVIDER__' ? (

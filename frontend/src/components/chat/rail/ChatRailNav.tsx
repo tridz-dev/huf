@@ -16,7 +16,7 @@ const NAV_ITEMS = [
 ] as const;
 
 const NAV_ROW_CLASS =
-  'flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-[13px] text-ink transition-colors';
+  'flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui text-ink transition-colors';
 
 export interface ChatRailNavProps {
   className?: string;
@@ -30,7 +30,7 @@ export function ChatRailNav({ className, scope = { kind: 'global' } }: ChatRailN
       <nav className={cn('flex flex-none flex-col px-2 pb-2', className)}>
         <NavLink
           to="/chat/new"
-          className="flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-[13px] text-steel transition-colors hover:bg-chat-row-hover"
+          className="flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui text-steel transition-colors hover:bg-chat-row-hover"
         >
           <ArrowLeft className="h-[15px] w-[15px] shrink-0" />
           All chats
@@ -63,7 +63,7 @@ export function ChatRailNav({ className, scope = { kind: 'global' } }: ChatRailN
     <nav className={cn('flex flex-none flex-col px-2 pb-2', className)}>
       <NavLink
         to="/"
-        className="flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-[13px] text-steel transition-colors hover:bg-chat-row-hover"
+        className="flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui text-steel transition-colors hover:bg-chat-row-hover"
       >
         <ArrowLeft className="h-[15px] w-[15px] shrink-0" />
         Dashboard

@@ -134,6 +134,10 @@
     --chat-bubble:       #F0F0F4;
     --chat-bubble-r:     12px;
     --chat-send-r:       8px;
+    --chat-text-ui:      13px;
+    --chat-text-title:   17px;
+    --chat-text-tag:     10px;
+    --chat-text-glyph:   9px;
 
     /* Typography */
     --display: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;

@@ -31,11 +31,11 @@ export function ProjectHeader({ project, loading, onNewChat }: ProjectHeaderProp
           </>
         ) : (
           <>
-            <h1 className="truncate text-[17px] font-semibold text-ink">
+            <h1 className="truncate text-chat-title font-semibold text-ink">
               {project?.project_name ?? 'Untitled project'}
             </h1>
             {project?.description && (
-              <p className="mt-1 max-w-2xl text-[13px] text-steel">{project.description}</p>
+              <p className="mt-1 max-w-2xl text-chat-ui text-steel">{project.description}</p>
             )}
           </>
         )}

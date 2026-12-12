@@ -107,7 +107,7 @@ function ConversationRow({
           }
         }}
         className={cn(
-          'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-[13px] transition-colors',
+          'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'
         )}
       >
@@ -154,7 +154,7 @@ function SectionHeader({ label, expanded, onToggle, className }: SectionHeaderPr
       onClick={onToggle}
       aria-expanded={expanded}
       className={cn(
-        'flex h-6 flex-none items-center gap-1 rounded-chat-row px-2 text-[11px] text-steel-soft transition-colors hover:text-ink',
+        'flex h-6 flex-none items-center gap-1 rounded-chat-row px-2 text-meta text-steel-soft transition-colors hover:text-ink',
         className
       )}
     >
@@ -292,7 +292,7 @@ export function ChatRailHistory({
       {recentsExpanded && (
         <div ref={scrollContainerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto" id="chat-rail-scroll">
           {error ? (
-            <div className="px-2 text-[13px] text-destructive">Could not load conversations</div>
+            <div className="px-2 text-chat-ui text-destructive">Could not load conversations</div>
           ) : initialLoading ? (
             Array.from({ length: 6 }).map((_, i) => (
               <div key={`chat-rail-skel-${i}`} className="flex h-chat-row items-center px-2">
@@ -300,7 +300,7 @@ export function ChatRailHistory({
               </div>
             ))
           ) : recentChats.length === 0 ? (
-            <div className="px-2 text-[13px] text-steel-soft">No conversations yet</div>
+            <div className="px-2 text-chat-ui text-steel-soft">No conversations yet</div>
           ) : (
             <>
               {recentChats.map((chat) => (
@@ -320,7 +320,7 @@ export function ChatRailHistory({
               ))}
               {hasMore && <div ref={sentinelRef} className="h-2 w-full opacity-0" aria-hidden="true" />}
               {loadingMore && (
-                <div className="px-2 text-[11px] text-steel-soft">Loading more…</div>
+                <div className="px-2 text-meta text-steel-soft">Loading more…</div>
               )}
             </>
           )}

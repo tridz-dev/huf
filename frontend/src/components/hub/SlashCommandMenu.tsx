@@ -92,7 +92,7 @@ export function SlashCommandMenu({ isVisible, query, onSelect, placement = 'belo
             </Button>
           ))}
         </div>
-        <div className="px-3 py-2 border-t border-line bg-paper flex items-center gap-4 text-[11px] text-steel-soft">
+        <div className="px-3 py-2 border-t border-line bg-paper flex items-center gap-4 text-meta text-steel-soft">
           <span className="flex items-center gap-1"><kbd className="px-1.5 py-0.5 bg-panel rounded-sm border border-line text-steel font-mono">↑↓</kbd> navigate</span>
           <span className="flex items-center gap-1"><kbd className="px-1.5 py-0.5 bg-panel rounded-sm border border-line text-steel font-mono">↵</kbd> select</span>
         </div>

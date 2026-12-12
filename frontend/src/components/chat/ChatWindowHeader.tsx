@@ -337,7 +337,7 @@ export function ChatWindowHeader({
         return (
             <header className={headerClassName}>
                 <span
-                    className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink"
+                    className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
                     onDoubleClick={requestRename}
                 >
                     {conversationTitle || agent.agent_name}
@@ -389,7 +389,7 @@ export function ChatWindowHeader({
                     className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
                 >
                     <span
-                        className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink"
+                        className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
                         onDoubleClick={requestRename}
                     >
                         {conversationTitle || agent.agent_name}
@@ -409,7 +409,7 @@ export function ChatWindowHeader({
                 </Link>
             )}
 
-            {model && <span className="hidden whitespace-nowrap font-mono text-[11px] text-steel-soft sm:inline">{model}</span>}
+            {model && <span className="hidden whitespace-nowrap font-mono text-meta text-steel-soft sm:inline">{model}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -434,14 +434,14 @@ export function ChatWindowHeader({
                 <DropdownMenuContent align="end" className="w-[260px] px-0 py-[5px]">
                     <DropdownMenuItem
                         onSelect={() => navigate('/chat/new')}
-                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap sm:hidden"
+                        className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap sm:hidden"
                     >
                         <Plus className="size-[15px]" />
                         New chat
                     </DropdownMenuItem>
                     <DropdownMenuItem
                         onSelect={() => navigate(`/agents/${agent.name}`)}
-                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                        className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                     >
                         <Settings className="size-[15px]" />
                         Agent settings
@@ -455,7 +455,7 @@ export function ChatWindowHeader({
                                     })
                                 );
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             <Pencil className="size-[15px]" />
                             Rename
@@ -467,7 +467,7 @@ export function ChatWindowHeader({
                                 // Let the menu finish closing before opening the sheet.
                                 setTimeout(() => setDataPanelOpen(true), 0);
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             Conversation data
                         </DropdownMenuItem>
@@ -478,7 +478,7 @@ export function ChatWindowHeader({
                             onSelect={() => {
                                 void handleCreateAutomationFromChat();
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             <Zap className="size-[15px]" />
                             Create automation from this chat
@@ -497,7 +497,7 @@ export function ChatWindowHeader({
                                         (conversationStatus as 'Active' | 'Archived' | 'Trashed') ?? 'Active'
                                     );
                                 }}
-                                className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                                className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                             >
                                 <Icon className="size-[15px]" />
                                 {label}
@@ -778,14 +778,14 @@ function AgentSwitcher({
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
                             placeholder="Search agents"
-                            className="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-steel-soft"
+                            className="w-full min-w-0 bg-transparent text-chat-ui text-ink outline-none placeholder:text-steel-soft"
                         />
                     </div>
                 </div>
                 {loading ? (
-                    <div className="px-3 py-3 text-center text-[13px] text-steel">Loading agents...</div>
+                    <div className="px-3 py-3 text-center text-chat-ui text-steel">Loading agents...</div>
                 ) : groups.length === 0 ? (
-                    <div className="px-3 py-3 text-center text-[13px] text-steel">No chat agents available.</div>
+                    <div className="px-3 py-3 text-center text-chat-ui text-steel">No chat agents available.</div>
                 ) : (
                     <div className="max-h-80 overflow-y-auto pt-1 pb-1.5">
                         {groups.map((group, groupIndex) => (
@@ -793,8 +793,8 @@ function AgentSwitcher({
                                 <div
                                     className={
                                         groupIndex > 0
-                                            ? "mt-1 flex h-[22px] items-center px-3 font-mono text-[10px] uppercase tracking-[0.04em] text-steel-soft"
-                                            : "flex h-[22px] items-center px-3 font-mono text-[10px] uppercase tracking-[0.04em] text-steel-soft"
+                                            ? "mt-1 flex h-[22px] items-center px-3 font-mono text-chat-tag uppercase tracking-[0.04em] text-steel-soft"
+                                            : "flex h-[22px] items-center px-3 font-mono text-chat-tag uppercase tracking-[0.04em] text-steel-soft"
                                     }
                                 >
                                     {group.provider}
@@ -814,15 +814,15 @@ function AgentSwitcher({
                                             }
                                         >
                                             <span
-                                                className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] text-[9px] text-white"
+                                                className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] text-chat-glyph text-white"
                                                 style={{ backgroundColor: agentItem.agent_color || DEFAULT_AGENT_COLOR }}
                                             >
                                                 {getInitials(agentItem.agent_name || agentItem.name)}
                                             </span>
-                                            <span className="min-w-0 flex-1 truncate text-[13px]">
+                                            <span className="min-w-0 flex-1 truncate text-chat-ui">
                                                 {agentItem.agent_name || agentItem.name}
                                                 {agentItem.model && (
-                                                    <span className="font-mono text-[11px] text-steel-soft"> {agentItem.model}</span>
+                                                    <span className="font-mono text-meta text-steel-soft"> {agentItem.model}</span>
                                                 )}
                                             </span>
                                             {isCurrent && <Check className="size-[15px] shrink-0 text-ink" />}

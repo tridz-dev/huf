@@ -47,7 +47,7 @@ export function ChatProjectsPage() {
     <ChatShellFrame>
       <div className="flex h-full w-full flex-col overflow-y-auto">
         <div className="flex items-center justify-between px-6 py-5 border-b border-line">
-          <h1 className="text-[16px] font-medium text-ink">Projects</h1>
+          <h1 className="text-base font-medium text-ink">Projects</h1>
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
             Project
@@ -56,7 +56,7 @@ export function ChatProjectsPage() {
 
         <div className="flex-1 px-6 py-5">
           {loading ? (
-            <p className="text-[13px] text-steel-soft">Loading projects...</p>
+            <p className="text-chat-ui text-steel-soft">Loading projects...</p>
           ) : projects.length === 0 ? (
             <div className="flex h-full items-center justify-center">
               <EmptyState
