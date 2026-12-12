@@ -80,6 +80,14 @@ def test_denied_leaves_a_run_that_is_not_success_alone():
 	frappe.db.set_value.assert_not_called()
 
 
+def test_visible_text_caps_and_cleans_the_action_and_error():
+	doc = _decided()
+	doc.summary = '{"action": "' + "x" * 500 + '\\u0007\\nbell"}'
+	text = tc._visible_text(doc, "failed", {"result": {"error": "e\x00" * 400}})
+	assert "x" * 201 not in text and "\x07" not in text and "\x00" not in text and "\n" not in text
+	assert len(text) < 200 + 300 + 100
+
+
 def test_grant_is_issued_only_for_draft_rows():
 	real = types.SimpleNamespace(name="ATC-9", state="pending", tool="t", raw_args="{}", agent="AG")
 	assert tc._grant_field(real) == {}
