@@ -45,10 +45,11 @@ CHAT_DOCTYPES = [
 def _skip_slow_background_jobs():
 	"""Drop the background link sweeps / contact creation that deleting and inserting fixtures enqueue."""
 	real = frappe.enqueue
-	skipped = ("delete_dynamic_links", "create_contact")
+	skipped = ("delete_dynamic_links", "create_contact", "process_single_input")
 
 	def enqueue(method, *args, **kwargs):
-		if isinstance(method, str) and method.rsplit(".", 1)[-1] in skipped:
+		name = method if isinstance(method, str) else getattr(method, "__name__", "")
+		if name.rsplit(".", 1)[-1] in skipped:
 			return None
 		return real(method, *args, **kwargs)
 
@@ -57,6 +58,30 @@ def _skip_slow_background_jobs():
 		yield
 	finally:
 		frappe.enqueue = real
+
+
+def _drop_queued_knowledge_indexing() -> int:
+	"""Remove this site's queued Knowledge Input index jobs.
+
+	The ~280 bundled ERPNext-docs Knowledge Inputs are created and enqueued by `bench migrate`
+	(`after_migrate` -> `seed_erpnext_knowledge`), not by the chat seed. Each job takes about 5 s,
+	so they starve the single worker that queue-first chat runs need. The chat harness never uses
+	knowledge search, so reset/seed cancel whatever is still queued (a running job finishes).
+	"""
+	from frappe.utils.background_jobs import get_queues
+
+	dropped = 0
+	for queue in get_queues():
+		for job in list(queue.jobs):
+			kw = job.kwargs or {}
+			if kw.get("site") != frappe.local.site:
+				continue
+			method = kw.get("method")
+			name = method if isinstance(method, str) else getattr(method, "__name__", "")
+			if name.rsplit(".", 1)[-1] == "process_single_input":
+				job.delete()
+				dropped += 1
+	return dropped
 
 
 def _load() -> dict:
@@ -84,10 +109,11 @@ def reset(force=0):
 	_guard(force)
 	cfg = _load()
 	with _skip_slow_background_jobs():
+		dropped = _drop_queued_knowledge_indexing()
 		_delete_chat_data()
 		_delete_fixture_entities(cfg)
 	frappe.db.commit()
-	print("reset: done")
+	print(f"reset: done (dropped {dropped} queued knowledge index jobs)")
 
 
 def _delete_chat_data() -> None:
@@ -166,6 +192,7 @@ def seed(force=0):
 	frappe.flags.huf_skip_default_roles = True
 	try:
 		with _skip_slow_background_jobs():
+			dropped = _drop_queued_knowledge_indexing()
 			_delete_chat_data()
 			_delete_fixture_entities(cfg)
 			_configure_site(cfg)
@@ -182,7 +209,7 @@ def seed(force=0):
 		frappe.flags.huf_skip_default_roles = False
 	frappe.db.commit()
 	frappe.clear_cache()
-	print("seed: done")
+	print(f"seed: done (dropped {dropped} queued knowledge index jobs)")
 
 
 def _configure_site(cfg: dict) -> None:
