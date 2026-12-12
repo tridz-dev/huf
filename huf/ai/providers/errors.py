@@ -20,6 +20,7 @@ KINDS = (
 	"bad_request",
 	"server_error",
 	"timeout",
+	"circuit_open",
 	"unknown",
 )
 
@@ -31,6 +32,7 @@ PUBLIC_MESSAGES = {
 	"bad_request": "The AI provider rejected this request. Try again or choose a different model.",
 	"server_error": "The AI provider is temporarily unavailable. Please try again in a moment.",
 	"timeout": "The AI provider took too long to respond. Please try again in a moment.",
+	"circuit_open": "The AI provider has been failing repeatedly, so new requests are paused for a moment. Please try again shortly.",
 	"unknown": "The AI provider could not complete this request. Please try again or choose a different model.",
 }
 
