@@ -94,4 +94,4 @@ A new run over a cap is rejected before any conversation or run is written: `run
 the last 6 hours), not from a counter, so a run that finishes, fails or crashes frees its slot (dead
 Started rows are failed by `sweep_stale_runs`). The cap is soft: simultaneous requests can overshoot
 by a few runs. Child runs, eval runs and idempotent replays are never limited. The separate MCP cap
-(`huf_mcp_max_active_agent_runs_per_user`) is unchanged. Code: `huf/ai/agent/admission.py`.
+(`huf_mcp_max_active_agent_runs_per_user`) is unchanged. Code: `huf/ai/run_admission.py`.
