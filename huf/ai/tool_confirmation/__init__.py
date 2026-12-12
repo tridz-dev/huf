@@ -139,6 +139,9 @@ def _redact(obj):
 
 def _grant_field(doc) -> dict:
 	"""``grant_key`` lets the Try panel approve this parked call once in a draft test (see draft_approvals)."""
+	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
+	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
+		return {}
 	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
 		return {}
 	try:
