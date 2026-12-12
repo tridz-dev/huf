@@ -1,7 +1,7 @@
 import type { ToolCallEvent, NewAgentMessageEvent, AgentRunStatusEvent } from '@/hooks/useChatSocket';
 import type { AgentRunStatusResponse, ChatMessage, PendingConversationRun } from '@/services/chatApi';
 import type { ToolUIPart } from 'ai';
-import { reconcileLiveTools } from './chatMessageList.toolDedupe';
+import { reconcileLiveTools } from './realtime/toolDedupe';
 import { mapToolStatusToState } from './utils';
 import type { MessageType } from './types';
 import { upsertWaitingAuthentication } from './realtime/waitingAuth';

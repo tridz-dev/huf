@@ -600,55 +600,6 @@ function AppShell() {
           />
           <Route path="/procedures/*" element={<Navigate to="/procedures" replace />} />
           {decisionRoutes}
-          <Route
-            path="/batch-jobs"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <BatchJobsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/channels/*" element={<Navigate to="/gateways" replace />} />
-          <Route
-            path="/settings"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <AgentSettingsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings/general"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <GeneralSettingsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/settings/developer"
-            element={
-              <ProtectedRoute>
-                <UnifiedLayout>
-                  <Suspense fallback={<PageLoader />}>
-                    <DeveloperSettingsPage />
-                  </Suspense>
-                </UnifiedLayout>
-              </ProtectedRoute>
-            }
-          />
           <Route path="/batch-jobs" element={<GuardedPage><BatchJobsPage /></GuardedPage>} />
           <Route path="/settings" element={<GuardedPage requiredCapability={PAGE_ACCESS.settings} pageName="Settings"><AgentSettingsPage /></GuardedPage>} />
           <Route path="/settings/general" element={<GuardedPage requiredCapability={PAGE_ACCESS_ANY} pageName="Settings"><GeneralSettingsPage /></GuardedPage>} />

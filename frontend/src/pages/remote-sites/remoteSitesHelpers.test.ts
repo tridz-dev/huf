@@ -45,7 +45,7 @@ describe('canRemoveSite', () => {
 });
 
 describe('backend error codes', () => {
-  const src = readFileSync(resolve(__dirname, '../../../../huf/api/remote_sites.py'), 'utf8');
+  const src = readFileSync(resolve(__dirname, '../../../../huf/ai/remote_site/api_support.py'), 'utf8');
   const block = src.slice(src.indexOf('FRIENDLY_MESSAGES = {'), src.indexOf('UNKNOWN_MESSAGE'));
   const backend = [...block.matchAll(/^\t"([a-z_]+)":/gm)].map((m) => m[1]).concat('unknown_adapter');
 
