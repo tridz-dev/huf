@@ -127,6 +127,8 @@ export function ChatMessage({
     // Approvals are decided on the ToolConfirmationCard (huf.ai.tool_confirmation.decide);
     // a tool row only reports that it is awaiting one.
     const toolState = (tool: NonNullable<MessageType['tools']>[number]): ExtendedToolState => {
+        // deriveToolRows already settled cancelled / denied outcomes (recorded or resolved); keep them.
+        if (tool.status === 'output-cancelled' || tool.status === 'output-denied') return tool.status;
         const approval = approvalStateOf(tool.result, confirmationOverrides ?? {});
         if (approval === 'pending') return 'approval-requested';
         if (approval === 'denied') return 'output-denied';

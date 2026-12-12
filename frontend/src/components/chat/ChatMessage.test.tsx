@@ -220,9 +220,8 @@ describe('ChatMessage: persisted decide tool result', () => {
 	}
 });
 
-describe('ChatMessage — tool-call approve/deny is UI-only (TODO(tool-call-approval-api))', () => {
-	it('clicking Allow on a pending-approval tool call shows a toast but calls no backend API', async () => {
-		const user = userEvent.setup();
+describe('ChatMessage — a pending-approval tool row has no inline approve/deny stub', () => {
+	it('shows the needs-approval state without Allow/Deny buttons or a not-wired toast (the approval card owns the decision)', async () => {
 		const { call } = await import('@/lib/frappe-sdk');
 
 		const message = baseMessage({
@@ -244,39 +243,10 @@ describe('ChatMessage — tool-call approve/deny is UI-only (TODO(tool-call-appr
 
 		renderMessage(message);
 
-		await user.click(screen.getByRole('button', { name: 'Allow' }));
-
-		expect(toast.info).toHaveBeenCalledWith("Approving tool calls isn't wired up yet.");
-		expect(call.post).not.toHaveBeenCalled();
-		expect(call.get).not.toHaveBeenCalled();
-	});
-
-	it('clicking Deny on a pending-approval tool call shows a toast but calls no backend API', async () => {
-		const user = userEvent.setup();
-		const { call } = await import('@/lib/frappe-sdk');
-
-		const message = baseMessage({
-			key: 'AR-0003',
-			from: 'assistant',
-			versions: [{ id: 'v-6', content: '' }],
-			tools: [
-				{
-					tool_call_id: 'call-3',
-					name: 'delete_customer_record',
-					description: 'delete_customer_record',
-					status: 'approval-requested',
-					parameters: { id: 'CUST-2' },
-					result: undefined,
-					error: undefined,
-				},
-			],
-		});
-
-		renderMessage(message);
-
-		await user.click(screen.getByRole('button', { name: 'Deny' }));
-
-		expect(toast.info).toHaveBeenCalledWith("Denying tool calls isn't wired up yet.");
+		expect(screen.getByText('needs approval')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument();
+		expect(toast.info).not.toHaveBeenCalled();
 		expect(call.post).not.toHaveBeenCalled();
 		expect(call.get).not.toHaveBeenCalled();
 	});

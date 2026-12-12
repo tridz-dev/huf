@@ -52,8 +52,9 @@ describe('ChatInput modality', () => {
     expect(state()).toEqual({ textarea: true, call: false, mic: false });
     // V3-07: the mic stays visible but disabled, with a hint on how to turn voice on.
     const off = screen.getByLabelText('Voice input is off for this agent');
-    expect(off).toBeDisabled();
-    expect(off.closest('[title]')?.getAttribute('title')).toMatch(/Voice calls/);
+    // The hint is a keyboard-reachable tooltip trigger (aria-disabled, tabindex 0), not a native title.
+    expect(off).toHaveAttribute('aria-disabled', 'true');
+    expect(off).toHaveAttribute('tabindex', '0');
   });
 
   it('voice only: no textarea, call and dictation available', () => {

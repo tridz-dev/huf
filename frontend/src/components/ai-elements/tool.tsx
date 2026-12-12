@@ -28,7 +28,7 @@ export const Tool = ({ className, ...props }: ToolProps) => (
 const STATUS_LABELS: Record<ExtendedToolState, string> = {
   "input-streaming": "pending",
   "input-available": "running",
-  "approval-requested": "awaiting approval",
+  "approval-requested": "needs approval",
   "approval-responded": "responded",
   "output-available": "done",
   "output-error": "failed",
@@ -517,7 +517,7 @@ function ToolGroupCallRow({
           ) : inFlight ? (
             <span className="size-[5px] shrink-0 animate-blink rounded-full bg-signal" />
           ) : (
-            <span className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
+            <span data-status={call.state} className={cn("size-[5px] shrink-0 rounded-full", STATUS_DOT_CLASSES[call.state])} />
           )}
           <span className="max-w-[40%] shrink-0 truncate font-mono text-xs text-foreground">
             {plainToolName(call.name)}
