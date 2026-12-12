@@ -26,16 +26,46 @@ def check_code_report_flags(allow, ack, previous_allow=0, roles=None):
 	return None
 
 
+TRACKED_FLAGS = ("allow_code_reports", "code_reports_ack")
+
+
+def _record_flag_changes(agent_doc, row, before):
+	"""Log a changed code-report flag as an Info comment on the Agent: old -> new and who. No secrets involved."""
+	changes = [
+		f"{field}: {int(before.get(field) or 0)} -> {int(row.get(field) or 0)}"
+		for field in TRACKED_FLAGS
+		if int(before.get(field) or 0) != int(row.get(field) or 0)
+	]
+	if not changes or not agent_doc.get("name"):
+		return
+	label = row.get("credential") or row.get("name") or ""
+	frappe.get_doc(
+		{
+			"doctype": "Comment",
+			"comment_type": "Info",
+			"reference_doctype": agent_doc.doctype,
+			"reference_name": agent_doc.name,
+			"content": _("Remote binding {0} changed by {1}: {2}").format(
+				label, frappe.session.user, "; ".join(changes)
+			),
+		}
+	).insert(ignore_permissions=True)
+
+
 def validate_rows(agent_doc, roles=None):
 	"""Run the code-report rule over an Agent's remote_bindings (child validate is not called by Frappe)."""
 	roles = roles if roles is not None else frappe.get_roles()
 	for row in agent_doc.get("remote_bindings") or []:
-		previous = 0
+		before = {}
 		if row.get("name") and not row.is_new():
-			previous = frappe.db.get_value("Agent Remote Binding", row.name, "allow_code_reports") or 0
+			before = (
+				frappe.db.get_value("Agent Remote Binding", row.name, list(TRACKED_FLAGS), as_dict=True) or {}
+			)
+		previous = before.get("allow_code_reports") or 0
 		error = check_code_report_flags(row.get("allow_code_reports"), row.get("code_reports_ack"), previous, roles)
 		if error:
 			frappe.throw(error, title=_("Code reports"))
+		_record_flag_changes(agent_doc, row, before)
 
 
 class AgentRemoteBinding(Document):
