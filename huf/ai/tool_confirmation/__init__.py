@@ -142,9 +142,6 @@ def _grant_field(doc) -> dict:
 	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
 	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
 		return {}
-	# Only draft-test rows carry a grant: a real pending row must not be replayable from the Try panel.
-	if not str(getattr(doc, "name", "") or "").startswith("draft-"):
-		return {}
 	if getattr(doc, "state", None) != "pending" or not getattr(doc, "raw_args", None):
 		return {}
 	try:
@@ -389,6 +386,15 @@ def _append_followup(doc, state: str, result):
 	_append_visible_reply(doc, state, payload)
 
 
+_ACTION_LEN, _ERROR_LEN = 200, 300
+
+
+def _plain(value, limit: int) -> str:
+	"""Text for the chat: control characters dropped, whitespace collapsed, capped at ``limit``."""
+	text = "".join(" " if ch.isspace() else ch for ch in str(value or "") if ch.isprintable() or ch.isspace())
+	return " ".join(text.split())[:limit]
+
+
 def denied_tool_for_run(run) -> str | None:
 	"""The tool of a call of ``run`` that the user denied, if any (the run must then not end as a plain Success)."""
 	if not run:
@@ -404,7 +410,8 @@ def _visible_text(doc, state, payload) -> str:
 		action = (json.loads(doc.summary or "{}") or {}).get("action")
 	except (ValueError, TypeError, AttributeError):
 		action = None
-	what = f"The action ({action})" if action else f"The action ({doc.tool})"
+	action = _plain(action, _ACTION_LEN) if action else None
+	what = f"The action ({action})" if action else f"The action ({_plain(doc.tool, _ACTION_LEN)})"
 	if state == "executed":
 		return f"{what} was approved and has been done."
 	if state == "denied":
@@ -412,7 +419,7 @@ def _visible_text(doc, state, payload) -> str:
 	error = ""
 	result = payload.get("result")
 	if isinstance(result, dict):
-		error = str(result.get("error") or "")[:300]
+		error = _plain(result.get("error"), _ERROR_LEN)
 	return f"{what} was approved but failed." + (f" {error}" if error else "") + " Please check and try again if needed."
 
 
