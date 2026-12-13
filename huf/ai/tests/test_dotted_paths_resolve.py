@@ -39,6 +39,7 @@ NOT_WHITELISTED_EXEMPT: dict[str, str] = {}
 # Strings that look like dotted huf paths but are not Python paths. path -> reason.
 NOT_A_PYTHON_PATH: dict[str, str] = {
 	"huf.theme": "localStorage key in frontend/src/lib/personalization.ts",
+	"huf.chat.rail.collapsed": "localStorage key in frontend/src/components/chat/shell/shellPrefs.ts",
 	"huf.scenery.enabled": "localStorage key in frontend/src/lib/personalization.ts",
 	"huf.scenery.opacity": "localStorage key in frontend/src/lib/personalization.ts",
 	"huf.utils.send_email": "fake method name in frontend/src/services/mockApi.ts mock data",
