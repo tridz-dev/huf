@@ -175,13 +175,9 @@ export function ChatWindowHeader({
                             setConversationHost(conversation ? (hostFromConversation(conversation) ?? null) : null);
                         }
                     } catch (error) {
+                        // No toast: a missing or unreadable conversation is already shown by the
+                        // page-level not-found / error state (useConversationGate).
                         console.error('Error fetching conversation:', error);
-                        if (!cancelled) {
-                            toast.error("Failed to load conversation", {
-                                description: "Could not fetch conversation details. Please try again.",
-                                duration: 5000,
-                            });
-                        }
                         return;
                     }
                 } else {

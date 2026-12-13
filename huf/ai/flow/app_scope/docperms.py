@@ -10,6 +10,9 @@ Never create, delete, share, export, import, report or permlevel 1 (``definition
 through :mod:`huf.ai.flow.app_scope.drafts`). The scope to ``owner_app`` is applied
 by :mod:`huf.ai.flow.app_scope.access`. Rows are upserted (no duplicates on a re-run). A role that was synced
 earlier and is no longer declared loses its rows. The synced set is kept in a global default.
+
+Runs from ``after_migrate`` and from ``after_app_install``, so a site that installs an app declaring
+``huf_flow_app_access`` has the grant straight away and not only after the next ``bench migrate``.
 """
 
 import json
@@ -47,7 +50,8 @@ def _synced() -> set[tuple[str, str]]:
 		return set()
 
 
-def sync_app_flow_docperms() -> None:
+def sync_app_flow_docperms(app_name: str | None = None) -> None:
+	"""``app_name`` is passed by ``after_app_install`` and ignored: the whole desired set is always synced."""
 	want = desired_rows()
 	previous = _synced()
 	touched = set()
