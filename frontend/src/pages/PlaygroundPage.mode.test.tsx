@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
-vi.mock('@/components/ui/sidebar', () => ({ useSidebar: () => ({ setOpen: vi.fn() }) }));
 vi.mock('@/components/playground/DecisionPlaygroundPanel', () => ({
   DecisionPlaygroundPanel: ({ initialPolicy }: { initialPolicy?: string }) => (
     <div data-testid="decision-panel">{initialPolicy}</div>

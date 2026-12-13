@@ -74,9 +74,9 @@ class TestProcedureSelectionDecision(unittest.TestCase):
 			def get_value_side_effect(doctype, name, fields, as_dict=False):
 				result = None
 				if name == "proc-1":
-					result = SimpleNamespace(procedure_id="proc-1", procedure_name="Procedure One", is_read_only=True, input_schema='{"type": "object"}')
+					result = SimpleNamespace(procedure_id="proc-1", procedure_name="Procedure One", is_read_only=True, input_schema='{"type": "object"}', status="Active", approval_status="Approved")
 				elif name == "proc-2":
-					result = SimpleNamespace(procedure_id="proc-2", procedure_name="Procedure Two", is_read_only=True, input_schema='{"type": "object"}')
+					result = SimpleNamespace(procedure_id="proc-2", procedure_name="Procedure Two", is_read_only=True, input_schema='{"type": "object"}', status="Active", approval_status="Approved")
 				return result
 
 			mock_get_value.side_effect = get_value_side_effect
@@ -113,9 +113,9 @@ class TestProcedureSelectionDecision(unittest.TestCase):
 
 			def get_value_side_effect(doctype, name, fields, as_dict=False):
 				if name == "proc-1":
-					return SimpleNamespace(procedure_id="proc-1", procedure_name="Procedure One", is_read_only=True, input_schema='{"type": "object"}')
+					return SimpleNamespace(procedure_id="proc-1", procedure_name="Procedure One", is_read_only=True, input_schema='{"type": "object"}', status="Active", approval_status="Approved")
 				elif name == "proc-2":
-					return SimpleNamespace(procedure_id="proc-2", procedure_name="Procedure Two", is_read_only=True, input_schema='{"type": "object"}')
+					return SimpleNamespace(procedure_id="proc-2", procedure_name="Procedure Two", is_read_only=True, input_schema='{"type": "object"}', status="Active", approval_status="Approved")
 				return None
 
 			mock_get_value.side_effect = get_value_side_effect
@@ -152,7 +152,7 @@ class TestProcedureSelectionDecision(unittest.TestCase):
 
 			def get_value_side_effect(doctype, name, fields, as_dict=False):
 				if name == "proc-1":
-					return SimpleNamespace(procedure_id="proc-1", procedure_name="Procedure One", is_read_only=True, input_schema='{"type": "object"}')
+					return SimpleNamespace(procedure_id="proc-1", procedure_name="Procedure One", is_read_only=True, input_schema='{"type": "object"}', status="Active", approval_status="Approved")
 				return None
 
 			mock_get_value.side_effect = get_value_side_effect

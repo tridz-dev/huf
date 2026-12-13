@@ -4,7 +4,8 @@
  * card at the end of the transcript instead of a fixed w-80 column, so they
  * read as part of the conversation rather than a standing shell chrome.
  */
-import type { LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { getArtifactIcon } from '@/components/chat/ArtifactsPanel';
 import type { ArtifactPaneTarget } from '@/components/chat/useArtifactPane';
 import type { ArtifactListItem } from '@/services/artifactPanelApi';
@@ -16,18 +17,51 @@ export interface OutputsCardProps {
   activeArtifactName?: string;
 }
 
+const EXPANDED_KEY = 'huf-chat-outputs-expanded';
+
+function readExpanded(): boolean {
+  try {
+    return window.sessionStorage.getItem(EXPANDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeExpanded(expanded: boolean) {
+  try {
+    window.sessionStorage.setItem(EXPANDED_KEY, expanded ? '1' : '0');
+  } catch {
+    // Storage can be blocked; the card then simply starts collapsed each time.
+  }
+}
+
 export function OutputsCard({ artifacts, onOpenArtifact, activeArtifactName }: OutputsCardProps) {
+  // Collapsed by default (one line); the choice is remembered for this browser session.
+  const [expanded, setExpanded] = useState(readExpanded);
   if (artifacts.length === 0) {
     return null;
   }
+  const toggle = () => {
+    setExpanded((prev) => {
+      writeExpanded(!prev);
+      return !prev;
+    });
+  };
 
   return (
     <div className="flex flex-col gap-1 rounded-md border border-line p-2.5">
-      <div className="flex items-center gap-2 text-xs text-steel">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={expanded}
+        aria-label={`Outputs, ${artifacts.length} ${artifacts.length === 1 ? 'file' : 'files'}`}
+        className="flex min-h-8 items-center gap-2 rounded-sm text-left text-xs text-steel"
+      >
+        <ChevronRight className={cn('size-[13px] shrink-0 transition-transform', expanded && 'rotate-90')} aria-hidden="true" />
         <span className="font-medium text-ink">Outputs</span>
         {artifacts.length}
-      </div>
-      {artifacts.map((artifact) => {
+      </button>
+      {expanded && artifacts.map((artifact) => {
         const Icon: LucideIcon = getArtifactIcon(artifact.artifact_type);
         const isActive = artifact.name === activeArtifactName;
         return (

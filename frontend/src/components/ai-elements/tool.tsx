@@ -333,6 +333,8 @@ export type ToolGroupProps = Omit<ComponentProps<typeof Collapsible>, "open" | "
   runStatus?: "Queued" | "Started" | "Success" | "Failed" | "Waiting Authentication";
   /** Groups rehydrated from persisted history have no in-flight signal — render collapsed, not auto-open. */
   isHistorical?: boolean;
+  /** Overflow/action control rendered at the end of the group line (outside the expand trigger). */
+  actions?: ReactNode;
 };
 
 /**
@@ -351,7 +353,7 @@ export type ToolGroupProps = Omit<ComponentProps<typeof Collapsible>, "open" | "
  * work, and auto-closes once it finishes — unless the user has already
  * toggled it by hand, in which case their choice wins from then on.
  */
-export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, className, ...props }: ToolGroupProps) => {
+export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, actions, className, ...props }: ToolGroupProps) => {
   const isRunning = runStatus === "Queued" || runStatus === "Started";
   const [open, setOpen] = useState(!isHistorical && isRunning);
   const [userToggled, setUserToggled] = useState(false);
@@ -375,7 +377,8 @@ export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, c
       }}
       {...props}
     >
-      <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-1.5 rounded-[5px] px-[7px] py-0 -ml-[7px] text-left leading-[22px] transition-colors hover:bg-muted/60">
+      <div className="flex w-full min-w-0 items-center gap-1">
+      <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-[5px] px-[7px] py-0 -ml-[7px] text-left leading-[22px] transition-colors hover:bg-muted/60">
         <Layers2Icon className="size-[13px] shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-xs font-medium text-foreground">
           {calls.some((call) => isInFlight(call.state)) ? title.replace(/^Ran /, "Running ") : title}
@@ -391,6 +394,8 @@ export const ToolGroup = ({ calls, onApprove, onDeny, runStatus, isHistorical, c
         )}
         <ChevronRightIcon className="ml-1 size-[13px] shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
       </CollapsibleTrigger>
+      {actions}
+      </div>
       <CollapsibleContent className="mt-0.5 space-y-0 border-line/50 border-l pl-3 outline-none data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 data-[state=closed]:animate-out data-[state=open]:animate-in">
         <ToolGroupCallRows calls={calls} onApprove={onApprove} onDeny={onDeny} />
       </CollapsibleContent>
