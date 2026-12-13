@@ -104,6 +104,7 @@ class TestProviderRequestCarriesNoToolsWhenOff(unittest.TestCase):
 			patch.object(lp.frappe, "cache", return_value=MagicMock(**{"get_value.return_value": None})), \
 			patch.object(lp, "_resolve_api_key", return_value="k"), \
 			patch.object(lp, "_resolve_api_base", return_value=None), \
+			patch.object(lp, "effective_max_turns", return_value=3), \
 			patch.object(lp, "_litellm_completion_with_retry", side_effect=fake_completion):
 			try:
 				asyncio.run(lp.run(agent, "hi", "OpenAI", "gpt-4o-mini", context={"agent_name": "Agent A"}))
