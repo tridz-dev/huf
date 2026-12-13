@@ -103,6 +103,7 @@ after_app_install = [
     "huf.ai.app_seeding.seeder.on_app_installed",
     "huf.ai.skills.hooks.sync_app_skills",
     "huf.ai.plugins.lifecycle.sync_app_plugins",
+    "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
 ]
 after_migrate = [
     "huf.install.after_migrate",
