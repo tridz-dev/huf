@@ -235,6 +235,16 @@ class TestToolStatusSync(_MessageAuditStep2TestCase):
 class TestConversationIndexRace(_MessageAuditStep2TestCase):
     """MA-11: conversation_index must be unique and monotonically increasing."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # A fresh install marks patches as executed without running them, so a site that
+        # never ran `bench migrate` lacks the unique key this class asserts. The patch is
+        # idempotent; run it so the constraint exists whichever way the site was built.
+        from huf.patches.v1.add_agent_message_conversation_index_unique import execute
+
+        execute()
+
     def test_add_message_assigns_monotonic_indices(self):
         cm = ConversationManager(agent_name=self.agent.name, session_id=self.conversation.session_id)
 
