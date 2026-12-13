@@ -21,7 +21,14 @@ import {
 } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { createContext, memo, useContext, useEffect, useState } from "react";
-import { Streamdown } from "streamdown";
+import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins } from "streamdown";
+import "katex/dist/katex.min.css";
+import { normalizeMath } from "./markdown/markdownMath";
+import { messageSanitizeSchema, rehypeImagePolicy } from "./markdown/markdownImages";
+import { MarkdownLink } from "./markdown/MarkdownLink";
+import { MermaidError } from "./markdown/MermaidError";
+
+const MESSAGE_MERMAID_OPTIONS = { errorComponent: MermaidError };
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -49,7 +56,7 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit flex-col gap-2 overflow-hidden text-[15px] leading-[1.65]",
+      "is-user:dark flex w-fit flex-col gap-2 overflow-hidden text-body-text leading-[1.65]",
       "group-[.is-user]:ml-auto group-[.is-user]:rounded-tl-[16px] group-[.is-user]:rounded-tr-[16px] group-[.is-user]:rounded-br-[16px] group-[.is-user]:rounded-bl-[4px] group-[.is-user]:bg-line group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
       "group-[.is-assistant]:text-foreground",
       className
@@ -316,16 +323,40 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
+// Streamdown's defaults leave single-dollar math off and its sanitiser strips
+// the math-display class (display math then renders inline), so override both.
+const MESSAGE_REMARK_PLUGINS = Object.values({
+  ...defaultRemarkPlugins,
+  math: [(defaultRemarkPlugins.math as [unknown, unknown])[0], { singleDollarTextMath: true }],
+} as typeof defaultRemarkPlugins);
+
+// Order matters: sanitise first, then katex (its MathML/class output would be
+// stripped by the sanitiser if it ran before it; streamdown's default order is
+// raw, katex, sanitize, harden), then the image policy, harden last.
+const MESSAGE_REHYPE_PLUGINS = [
+  defaultRehypePlugins.raw,
+  [(defaultRehypePlugins.sanitize as [unknown, unknown])[0], messageSanitizeSchema],
+  defaultRehypePlugins.katex,
+  [rehypeImagePolicy, {}],
+  defaultRehypePlugins.harden,
+] as unknown as NonNullable<MessageResponseProps["rehypePlugins"]>;
+
 export const MessageResponse = memo(
-  ({ className, controls, ...props }: MessageResponseProps) => (
+  ({ className, controls, children, components, ...props }: MessageResponseProps) => (
     <Streamdown
+      remarkPlugins={MESSAGE_REMARK_PLUGINS}
+      rehypePlugins={MESSAGE_REHYPE_PLUGINS}
+      components={{ a: MarkdownLink, ...components }}
       className={cn(
         "size-full min-w-0 max-w-full overflow-x-auto break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
       )}
       controls={controls ?? { table: false, code: true, mermaid: true }}
+      mermaid={MESSAGE_MERMAID_OPTIONS}
       {...props}
-    />
+    >
+      {typeof children === "string" ? normalizeMath(children) : children}
+    </Streamdown>
   ),
   (prevProps, nextProps) => prevProps.children === nextProps.children
 );

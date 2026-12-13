@@ -16,7 +16,9 @@ class TestVisionGate(IntegrationTestCase):
 	def _validate(self, modalities, filename="a.png"):
 		with patch.object(chat.frappe, "get_doc", return_value=_agent()), patch.object(
 			chat.frappe.db, "get_value", return_value=modalities
-		), patch.object(chat, "_resolve_effective_model", return_value=None):
+		), patch.object(chat, "_resolve_effective_model", return_value=None), patch.object(
+			chat, "assert_agent_access", MagicMock()
+		):
 			return chat._validate_web_file_upload("ag", filename, b"x", model_override=None)
 
 	def test_declared_vision_allowed(self):

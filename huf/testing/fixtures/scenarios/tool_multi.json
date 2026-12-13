@@ -1,0 +1,43 @@
+{
+  "name": "tool_multi",
+  "description": "Parallel tool calls, a second tool round, then a final answer.",
+  "rounds": [
+    {
+      "text": "Let me run two tools.",
+      "tool_calls": [
+        {
+          "name": "test_echo",
+          "arguments": {
+            "topic": "alpha"
+          }
+        },
+        {
+          "name": "test_deterministic_add",
+          "arguments": {
+            "numbers": [
+              10,
+              20
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "tool_calls": [
+        {
+          "name": "test_deterministic_add",
+          "arguments": {
+            "numbers": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "Done. echo returned the topic, the first sum was 30 and the second was 3."
+    }
+  ]
+}

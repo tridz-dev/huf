@@ -5,4 +5,4 @@
  */
 export type ChatRailScope =
   | { kind: 'global' }
-  | { kind: 'project'; projectId: string; projectName: string };
+  | { kind: 'project'; projectId: string; projectName: string; archived?: boolean };

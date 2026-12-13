@@ -1,18 +1,21 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
 import { hasPendingApproval } from './composer/awaitingApproval';
 import { useParams, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
-import { getConversationMessages, createAgentRunFeedback, getConversation, hostFromConversation, type ChatMessage } from "@/services/chatApi";
+import { getConversationMessages, type ChatMessage } from "@/services/chatApi";
+import { ArrowDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ErrorState } from '@/components/ui/resource-state';
 
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
-import { useChatSocket, type ToolCallEvent, type NewAgentMessageEvent, type AgentRunStatusEvent, type ConversationTitleUpdatedEvent } from '@/hooks/useChatSocket';
-import { resetClientToolCallTracking } from '@/lib/clientToolDispatcher';
-import { ChatMessage as ChatMessageComponent } from './ChatMessage';
+import { ChatMessage as ChatMessageComponent, RunningLine } from './ChatMessage';
 import { OlderMessagesRetry } from '../chat-recovery/OlderMessagesRetry';
 import { PendingConfirmationCards } from './confirmation/PendingConfirmationCards';
-import { useFrontendToolCall } from './realtime/useFrontendToolCall';
-import { useToolConfirmations } from './confirmation/useToolConfirmations';
+import { extractConfirmationOutcomes, resolveConfirmations } from './confirmation/confirmationHistory';
+import { MessagesSkeleton } from './message/MessagesSkeleton';
+import { useConversationMeta } from './message/useConversationMeta';
+import { useChatSocketBindings } from './message/useChatSocketBindings';
+import { useChatFeedback } from './message/useChatFeedback';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { ColdStartHero, StarterPromptGrid } from './EmptyChatState';
 import { OutputsCard } from './OutputsCard';
@@ -25,18 +28,26 @@ import { useChatScrollToBottom } from './useChatScrollToBottom';
 import { useRunStatusPolling } from './useRunStatusPolling';
 import { usePendingRunHydration } from './usePendingRunHydration';
 import { findPendingRunId } from './composer/activeRun';
+import { lastUserText } from './composer/guards/inputGuards';
+import { dropSupersededMarkers, isLastUserTurn } from './lifecycle/regenerateTurn';
 import { useCancelledRuns } from './composer/cancelledRuns';
+import { useFailedRuns } from './lifecycle/failedRuns';
 import {
-    dispatchConversationTitleUpdated,
+    countUserOccurrences,
+    hideRegeneratedTurns,
+    loadRegeneratedTurns,
+    markRegenerated,
+    saveRegeneratedTurns,
+    type RegeneratedTurns,
+} from './lifecycle/regeneratedTurns';
+import {
     useConversationTitlePostSuccessFallback,
 } from './useConversationTitleFallback';
 import {
     filterMessagesForConversation,
+    groupTurnRows,
     hasStaleConversationItems,
     mergeConversationItemsIntoMessages,
-    upsertAgentMessageFromSocket,
-    upsertAgentRunStatusFromSocket,
-    upsertToolUpdateFromSocket,
 } from './chatMessageList.mappers';
 
 interface ChatMessageListProps {
@@ -80,11 +91,8 @@ export function ChatMessageList({
     const newlyCreatedConversationIdRef = useRef<string | null>(null);
     const chatInputRef = useRef<ChatInputHandle>(null);
     const [isTransitioningToNewConversation, setIsTransitioningToNewConversation] = useState(false);
-    const [conversationTitle, setConversationTitle] = useState<string | null>(null);
-    const [runSucceeded, setRunSucceeded] = useState(false);
-    // Device id when this conversation is hosted on a desktop (ChatInput uses it to keep such
-    // turns on the request/response path).
-    const [hostedDeviceId, setHostedDeviceId] = useState<string | null>(null);
+    // hostedDeviceId: device id when hosted on a desktop (ChatInput keeps such turns on request/response).
+    const { conversationTitle, setConversationTitle, runSucceeded, setRunSucceeded, hostedDeviceId } = useConversationMeta(chatId);
 
     const {
         agentName,
@@ -100,35 +108,6 @@ export function ChatMessageList({
         autonamingOfConversationTitle,
     } = useChatAgentIdentity(chatId, searchParams);
 
-
-    useEffect(() => {
-        if (!chatId) {
-            setConversationTitle(null);
-            setRunSucceeded(false);
-            setHostedDeviceId(null);
-            return;
-        }
-
-        let cancelled = false;
-
-        getConversation(chatId)
-            .then((conversation) => {
-                if (!cancelled) {
-                    setConversationTitle(conversation?.title ?? null);
-                    setHostedDeviceId(conversation ? (hostFromConversation(conversation)?.deviceId ?? null) : null);
-                }
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setConversationTitle(null);
-                    setHostedDeviceId(null);
-                }
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [chatId]);
 
     // Memoize initialParams to ensure stable reference but detect chatId changes
     const initialParams = useMemo(() => {
@@ -169,6 +148,7 @@ export function ChatMessageList({
         sentinelRef,
         error: messagesError,
         appendItems: appendConversationItems,
+        reset,
         loadMore,
     } = useInfiniteScroll<
         { limit?: number; start?: number },
@@ -196,61 +176,11 @@ export function ChatMessageList({
         autoLoadMore: shouldFetchMessages,
     });
 
-    // Handle tool updates from socket
-    const handleToolUpdate = useCallback((event: ToolCallEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setMessages((prev) => upsertToolUpdateFromSocket(prev, event));
-    }, [chatId]);
-
-    // Handle new agent message events (e.g., Image messages)
-    const handleNewMessage = useCallback((event: NewAgentMessageEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setMessages((prev) => upsertAgentMessageFromSocket(prev, event));
-    }, [chatId]);
-
-    // Handle queued agent run lifecycle events
-    const handleAgentRunStatus = useCallback((event: AgentRunStatusEvent) => {
-        if (event.conversation_id !== chatId) return;
-        if (event.status === 'Success') {
-            setRunSucceeded(true);
-        }
-        setMessages((prev) => upsertAgentRunStatusFromSocket(prev, event));
-    }, [chatId]);
-
-    const handleConversationTitleUpdated = useCallback((event: ConversationTitleUpdatedEvent) => {
-        if (event.conversation_id !== chatId) return;
-        setConversationTitle(event.title);
-        setRunSucceeded(false);
-        dispatchConversationTitleUpdated({
-            conversationId: event.conversation_id,
-            title: event.title,
-            animate: true,
-        });
-    }, [chatId]);
-
-    // Socket events are best-effort/at-least-once, and the same call can
-    // also arrive via the send-message HTTP response (see ChatInput), so
-    // de-duplication is shared across both channels in clientToolDispatcher.
-    // Clear tracked ids whenever the active conversation changes.
-    useEffect(() => {
-        resetClientToolCallTracking();
-    }, [chatId]);
-
-    const handleFrontendToolCall = useFrontendToolCall(chatId ?? undefined);
-
-    const { confirmations, confirmationResolutions, upsertConfirmation, handleApproval, handleConfirmationDecided } = useToolConfirmations(chatId ?? undefined, appendConversationItems, messages);
+    const { confirmations, confirmationResolutions, upsertConfirmation, handleConfirmationDecided } = useChatSocketBindings({
+        chatId, messages, setMessages, setConversationTitle, setRunSucceeded, appendConversationItems,
+    });
 
     const awaitingApproval = hasPendingApproval(confirmations, confirmationResolutions);
-
-    useChatSocket({
-        conversationId: chatId,
-        onApproval: handleApproval,
-        onToolUpdate: handleToolUpdate,
-        onNewMessage: handleNewMessage,
-        onAgentRunStatus: handleAgentRunStatus,
-        onConversationTitleUpdated: handleConversationTitleUpdated,
-        onFrontendToolCall: handleFrontendToolCall,
-    });
 
     useConversationTitlePostSuccessFallback({
         conversationId: chatId,
@@ -261,7 +191,7 @@ export function ChatMessageList({
 
     // Polling fallback: a missed socket event would otherwise leave pending
     // bubbles stuck on Queued/Started forever.
-    useRunStatusPolling(messages, setMessages, chatId);
+    const { stalledRuns, checkStatus } = useRunStatusPolling(messages, setMessages, chatId);
 
     const previousChatIdRef = useRef<string | null>(chatId);
 
@@ -342,55 +272,78 @@ export function ChatMessageList({
         }
     }, [chatId]);
 
-    const shownMessages = useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore);
+    const withRunMarkers = useFailedRuns(
+        chatId,
+        conversationItemsForChat,
+        useCancelledRuns(chatId, conversationItemsForChat, messages, hasMore)
+    );
+    // A regenerate leaves the earlier attempt's failed/stopped marker behind in the run records.
+    const allShownMessages = useMemo(() => dropSupersededMarkers(withRunMarkers), [withRunMarkers]);
 
-    const { scrollContainerRef, scrollToBottomAfterPaint } = useChatScrollToBottom({
+    // Rows saved by older versions: Retry/Regenerate sent the user text again and the backend
+    // stored another user message. Those duplicates stay out of the transcript (live and after reload).
+    const [regenerated, setRegenerated] = useState<RegeneratedTurns>(() => loadRegeneratedTurns(chatId));
+    useEffect(() => {
+        setRegenerated(loadRegeneratedTurns(chatId));
+    }, [chatId]);
+    const regeneratedHidden = useMemo(
+        () => hideRegeneratedTurns(allShownMessages, regenerated),
+        [allShownMessages, regenerated]
+    );
+    // The `confirmation_result` follow-ups are bookkeeping for the model, not chat messages:
+    // they leave the transcript and decide the state of their approval card (live and after reload).
+    const { messages: shownMessages, outcomes: confirmationOutcomes } = useMemo(
+        () => extractConfirmationOutcomes(regeneratedHidden),
+        [regeneratedHidden]
+    );
+    const resolvedConfirmations = useMemo(
+        () => resolveConfirmations(shownMessages, confirmationOutcomes, confirmations),
+        [shownMessages, confirmationOutcomes, confirmations]
+    );
+
+    const { scrollContainerRef, scrollToBottomAfterPaint, showJumpToBottom, jumpToBottom } = useChatScrollToBottom({
         chatId,
         initialLoading,
         messages: shownMessages,
     });
 
-    const handleFeedback = useCallback(
-        async (
-            feedbackType: 'Thumbs Up' | 'Thumbs Down',
-            options?: { agentMessageId?: string; comments?: string }
-        ) => {
-            if (!agentName) {
-                toast.error('Select an agent before submitting feedback');
-                return;
-            }
+    const handleFeedback = useChatFeedback(agentName, chatId);
 
-            try {
-                await createAgentRunFeedback({
-                    agent: agentName,
-                    feedback: feedbackType,
-                    comments: options?.comments,
-                    conversation: chatId ?? undefined,
-                    agent_message: options?.agentMessageId,
-                });
-                toast.success('Thanks for the feedback!');
-            } catch (error) {
-                console.error(error);
-            }
-        },
-        [agentName, chatId]
-    );
-
-    // Regenerate/retry: re-runs a prior user turn through the same send path
-    // as ChatInput (StarterPromptGrid uses the same imperative handle). This
-    // always appends a new user + assistant turn rather than mutating or
-    // removing the original messages — there's no endpoint to edit/replace
-    // history in place, and silently discarding a message the user might
-    // still want to see would be unsafe.
+    // Regenerate/retry of the latest turn re-runs the stored user message on the server (no new
+    // user message). An older turn cannot be re-run that way, so it is sent again as a new turn
+    // and its duplicate bubble is recorded and hidden (see regeneratedTurns.ts).
+    const allShownRef = useRef(allShownMessages);
+    allShownRef.current = allShownMessages;
     const handleRegenerate = useCallback((userContent: string) => {
+        if (chatId && isLastUserTurn(allShownRef.current, userContent)) {
+            void chatInputRef.current?.send(userContent, { regenerate: true });
+            return;
+        }
+        const occurrence = countUserOccurrences(allShownRef.current, userContent);
+        setRegenerated((prev) => {
+            const next = markRegenerated(prev, userContent, occurrence);
+            saveRegeneratedTurns(chatId, next);
+            return next;
+        });
         chatInputRef.current?.send(userContent);
-    }, []);
+    }, [chatId]);
+
+    // The latest finished answer keeps its action row visible (others reveal on hover/focus).
+    const lastAnswerIndex = (() => {
+        for (let i = shownMessages.length - 1; i >= 0; i--) {
+            const m = shownMessages[i];
+            if (m.from === 'assistant' && m.kind !== 'Tool Result' && !m.error && !!m.versions[0]?.content?.trim()) return i;
+            if (m.from === 'user') return -1;
+        }
+        return -1;
+    })();
 
     // Don't show loading state if we already have messages (e.g., during transition)
     const shouldShowLoading = initialLoading && shownMessages.length === 0;
     const isColdStart = isNewChat && shownMessages.length === 0;
     return (
         <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+            <div className="relative flex min-h-0 flex-1 flex-col">
             <OlderMessagesRetry
                 error={messagesError}
                 chatId={chatId}
@@ -398,7 +351,14 @@ export function ChatMessageList({
                 loading={loadingMore}
                 onRetry={() => { void loadMore(); }}
             />
-            <div className="flex-1 overflow-y-auto min-h-0" ref={scrollContainerRef}>
+            <div
+                className="flex-1 overflow-y-auto min-h-0 focus-visible:outline-none"
+                ref={scrollContainerRef}
+                role="log"
+                aria-label="Conversation"
+                aria-live="off"
+                tabIndex={0}
+            >
                 <div className={cn(
                     "flex justify-center",
                     artifactPaneOpen ? "py-[18px]" : (isColdStart ? "py-7" : "py-5")
@@ -409,16 +369,13 @@ export function ChatMessageList({
                     isColdStart && "flex flex-col"
                 )}>
                     {shouldShowLoading ? (
-                        <div className="flex items-center justify-center py-20">
-                            <p className="text-sm text-muted-foreground">Loading messages...</p>
-                        </div>
+                        <MessagesSkeleton />
                     ) : messagesError && !initialLoading && shownMessages.length === 0 ? (
-                        <div className="flex items-center justify-center py-20">
-                            <div className="text-center">
-                                <p className="text-sm text-destructive mb-2">Failed to load messages</p>
-                                <p className="text-xs text-muted-foreground">{messagesError.message || 'An error occurred while fetching messages.'}</p>
-                            </div>
-                        </div>
+                        <ErrorState
+                            title="Couldn't load this conversation"
+                            error="Check your connection and try again."
+                            onRetry={() => void reset()}
+                        />
                     ) : isColdStart ? (
                         <div className="w-full max-w-chat-measure flex flex-col gap-[14px]">
                             <ColdStartHero
@@ -438,11 +395,13 @@ export function ChatMessageList({
                                 <div ref={sentinelRef} className="h-2 w-full opacity-0" aria-hidden="true" />
                             )}
                             {loadingMore && (
-                                <div className="text-xs text-muted-foreground text-center py-2">
+                                <div role="status" className="text-xs text-muted-foreground text-center py-2">
                                     Loading previous messages...
                                 </div>
                             )}
-                            {shownMessages.map((message, index) => {
+                            {groupTurnRows(shownMessages).map((group) => {
+                              const rows = group.map((index) => {
+                                const message = shownMessages[index];
                                 let precedingUserMessage: string | undefined;
                                 if (message.from === 'assistant') {
                                     for (let i = index - 1; i >= 0; i--) {
@@ -457,6 +416,7 @@ export function ChatMessageList({
                                         key={message.key}
                                         message={message}
                                         agentModel={agentModel ?? undefined}
+                                        showActionsAtRest={index === lastAnswerIndex}
                                         showToolExecutionDetails={showToolExecutionDetails}
                                         status={status}
                                         loadingType={loadingType}
@@ -465,11 +425,22 @@ export function ChatMessageList({
                                         precedingUserMessage={precedingUserMessage}
                                         onRegenerate={handleRegenerate}
                                         onSendText={(text) => chatInputRef.current?.send(text)}
-                                        confirmationOverrides={confirmations} confirmationResolutions={confirmationResolutions} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
+                                        stillRunning={stalledRuns.has(message.key)}
+                                        onCheckStatus={() => void checkStatus(message.key)}
+                                        confirmationOverrides={resolvedConfirmations} confirmationResolutions={confirmationResolutions} onConfirmationUpdated={upsertConfirmation} onConfirmationDecided={handleConfirmationDecided}
                                     />
                                 );
+                              });
+                              // Tool activity renders inside its answer, not as a detached row.
+                              return rows.length === 1 ? rows[0] : (
+                                  <div key={`group-${shownMessages[group[0]].key}`} className="flex flex-col gap-2">
+                                      {rows}
+                                  </div>
+                              );
                             })}
-                            <PendingConfirmationCards confirmations={confirmations} messages={messages} resolutions={confirmationResolutions} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
+                            {(status === 'submitted' || status === 'streaming') &&
+                                shownMessages[shownMessages.length - 1]?.from === 'user' && <RunningLine />}
+                            <PendingConfirmationCards confirmations={resolvedConfirmations} messages={messages} resolutions={confirmationResolutions} onUpdated={upsertConfirmation} onDecided={handleConfirmationDecided} />
                             {artifacts && artifacts.length > 0 && onOpenArtifact && (
                                 <OutputsCard
                                     artifacts={artifacts}
@@ -481,6 +452,21 @@ export function ChatMessageList({
                     )}
                 </div>
                 </div>
+            </div>
+            {showJumpToBottom && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-paper shadow-sm"
+                    onClick={jumpToBottom}
+                    aria-label="Jump to latest message"
+                    title="Jump to latest message"
+                    data-testid="jump-to-bottom"
+                >
+                    <ArrowDown className="size-4" />
+                </Button>
+            )}
             </div>
             <div className="max-w-4xl mx-auto w-full shrink-0">
             <ChatInput
@@ -503,6 +489,7 @@ export function ChatMessageList({
                 hostedDeviceId={hostedDeviceId}
                 awaitingApproval={awaitingApproval}
                 pendingRunId={findPendingRunId(messages)}
+                lastUserText={lastUserText(shownMessages)}
             />
             </div>
         </div>

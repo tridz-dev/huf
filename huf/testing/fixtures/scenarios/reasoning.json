@@ -1,0 +1,10 @@
+{
+  "name": "reasoning",
+  "description": "Reasoning content followed by an answer.",
+  "rounds": [
+    {
+      "reasoning": "The user asks a simple question. I will check the facts step by step, then answer briefly.",
+      "text": "After thinking it through: the answer is 42."
+    }
+  ]
+}

@@ -153,3 +153,31 @@ export async function mockOfflineApis(page: Page) {
     }),
   );
 }
+
+/**
+ * Permitted chat agents for a bare /chat. The default agent is the last used one, else Hub
+ * Orchestrator, else the first permitted agent (null when none): a list that includes the
+ * Hub agent keeps the default composer state these specs assert.
+ */
+export const HUB_AGENT = {
+  name: 'Hub Orchestrator',
+  agent_name: 'Hub Orchestrator',
+  provider: 'OpenAI',
+  model: 'gpt-4o',
+  disabled: 0,
+  allow_chat: 1,
+  provider_brand: 'openai',
+  modified: '2026-07-20 10:00:00',
+};
+
+export async function mockChatAgents(page: Page, agents: object[] = [HUB_AGENT]) {
+  await page.route('**/api/resource/Agent?**', (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: agents }) }),
+  );
+  await page.route('**/api/resource/Agent/Hub*Orchestrator**', (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: HUB_AGENT }) }),
+  );
+  await page.route('**/api/resource/AI%20Provider**', (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: [{ name: 'OpenAI' }] }) }),
+  );
+}

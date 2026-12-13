@@ -42,11 +42,13 @@ describe('Chat project failures', () => {
     vi.mocked(getProject).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(project);
     renderProjects('/chat/projects/launch');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load project.');
-    expect(screen.getByText('Could not load conversations')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Could not load this project')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load conversations')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Launch plan')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Could not load this project')).not.toBeInTheDocument();
+    // The conversation list failure is its own, independent state.
+    expect(screen.getByText('Could not load conversations')).toBeInTheDocument();
   });
 
   it('ignores a late rejection after navigating to another project', async () => {
@@ -59,7 +61,7 @@ describe('Chat project failures', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Switch project' }));
     expect(await screen.findByText('Launch plan')).toBeInTheDocument();
     await act(async () => rejectFirst(new Error('Previous request failed')));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Could not load this project')).not.toBeInTheDocument();
     expect(screen.getByText('Launch plan')).toBeInTheDocument();
   });
 
@@ -67,8 +69,8 @@ describe('Chat project failures', () => {
     vi.mocked(listProjects).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce([project]);
     renderProjects();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load projects.');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load projects');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Launch plan')).toBeInTheDocument();
   });
 

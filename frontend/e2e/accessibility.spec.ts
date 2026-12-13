@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { goto, waitForContent, mockOfflineApis } from './helpers';
+import { goto, waitForContent, mockOfflineApis, mockChatAgents, HUB_AGENT } from './helpers';
 
 /**
  * Deterministic accessibility gate (GOAL.md §15): block newly introduced
@@ -120,6 +120,7 @@ test.describe('Accessibility', () => {
   });
 
   test('Chat (default state) has no new serious/critical violations', async ({ page }) => {
+    await mockChatAgents(page);
     await goto(page, '/chat');
     await waitForContent(page);
     await expect(page.getByPlaceholder('Write a message…')).toBeVisible();
@@ -137,7 +138,7 @@ test.describe('Accessibility', () => {
       }),
     );
     await page.route('**/api/resource/Agent?**', (route) =>
-      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: [CHAT_AGENT] }) }),
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: [HUB_AGENT, CHAT_AGENT] }) }),
     );
     await page.route('**/api/resource/Agent/AGT-0001**', (route) =>
       route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: CHAT_AGENT }) }),

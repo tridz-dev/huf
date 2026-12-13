@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { getAgentRunStatus } from '@/services/chatApi';
-import { applyPolledRunStatus, upsertAgentRunStatusFromSocket } from './chatMessageList.mappers';
+import { applyPolledRunStatus } from './chatMessageList.mappers';
 import type { MessageType } from './types';
 
 export const RUN_STATUS_POLL_GRACE_MS = 8000;
 export const RUN_STATUS_POLL_INTERVAL_MS = 5000;
-export const RUN_STATUS_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+/** After this long a pending run gets a neutral "Still running" hint (never a client-side failure). */
+export const RUN_STILL_RUNNING_AFTER_MS = 10 * 60 * 1000;
 
-const RUN_STATUS_POLL_TIMEOUT_ERROR =
-  'The agent run did not finish within 10 minutes. Please try sending the message again.';
+/** Milliseconds until the "Still running" hint should appear for a run first seen at `startedAt`. */
+export function msUntilStillRunning(startedAt: number, now: number): number {
+  return Math.max(0, startedAt + RUN_STILL_RUNNING_AFTER_MS - now);
+}
 
 function isPendingRun(message: MessageType): boolean {
   return message.runStatus === 'Queued' || message.runStatus === 'Started';
@@ -22,15 +25,25 @@ function isPendingRun(message: MessageType): boolean {
  * would stay Queued/Started forever, so while pending runs exist we poll
  * `get_agent_run_status` and replay the same mapper transitions the socket
  * handler would apply. Polling stops when no pending runs remain.
+ *
+ * The server is the only source of truth for how a run ended, so there is no
+ * client-side deadline: a long run that is still Started stays pending instead
+ * of being declared Failed after a fixed time (B-09).
  */
+export interface RunStatusPolling {
+  /** Pending runs that have been going for over 10 minutes. */
+  stalledRuns: ReadonlySet<string>;
+  /** Re-queries one run now and applies whatever the server reports. */
+  checkStatus: (runId: string) => Promise<void>;
+}
+
 export function useRunStatusPolling(
   messages: MessageType[],
   setMessages: Dispatch<SetStateAction<MessageType[]>>,
   conversationId: string | null
-) {
+): RunStatusPolling {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-  const firstSeenRef = useRef<Map<string, number>>(new Map());
   const inFlightRef = useRef(false);
 
   // Joined key only changes when the set of pending runs changes, so a
@@ -40,26 +53,62 @@ export function useRunStatusPolling(
     [messages]
   );
 
+  const [stalledRuns, setStalledRuns] = useState<ReadonlySet<string>>(new Set());
+  const startedAtRef = useRef(new Map<string, number>());
+  const [restartTick, setRestartTick] = useState(0);
+
+  // Per-run 10-minute hint timers. Only the hint changes; status always
+  // comes from the server.
+  useEffect(() => {
+    const ids = pendingKey ? pendingKey.split(',') : [];
+    const now = Date.now();
+    const started = startedAtRef.current;
+    for (const id of [...started.keys()]) if (!ids.includes(id)) started.delete(id);
+    setStalledRuns((prev) => {
+      const next = new Set([...prev].filter((id) => ids.includes(id)));
+      return next.size === prev.size ? prev : next;
+    });
+    const timers = ids.map((id) => {
+      if (!started.has(id)) started.set(id, now);
+      const wait = msUntilStillRunning(started.get(id)!, now);
+      return setTimeout(() => {
+        setStalledRuns((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+      }, wait);
+    });
+    return () => timers.forEach(clearTimeout);
+  }, [pendingKey, restartTick]);
+
+  const checkStatus = useCallback(
+    async (runId: string) => {
+      if (!conversationId) return;
+      try {
+        const result = await getAgentRunStatus(runId);
+        if (result?.status) {
+          setMessages((prev) => applyPolledRunStatus(prev, result, conversationId));
+        }
+        if (result?.status === 'Queued' || result?.status === 'Started') {
+          // Still going: hide the hint and re-arm it for another 10 minutes.
+          startedAtRef.current.set(runId, Date.now());
+          setStalledRuns((prev) => {
+            const next = new Set(prev);
+            next.delete(runId);
+            return next;
+          });
+          setRestartTick((n) => n + 1);
+        }
+      } catch (error) {
+        console.error('Error checking agent run status:', error);
+      }
+    },
+    [conversationId, setMessages]
+  );
+
   useEffect(() => {
     if (!conversationId || !pendingKey) {
       return;
     }
 
     const runIds = pendingKey.split(',');
-
-    // Track when each run was first seen (for the per-run timeout) and prune
-    // runs that are no longer pending.
-    const now = Date.now();
-    for (const runId of runIds) {
-      if (!firstSeenRef.current.has(runId)) {
-        firstSeenRef.current.set(runId, now);
-      }
-    }
-    for (const runId of firstSeenRef.current.keys()) {
-      if (!runIds.includes(runId)) {
-        firstSeenRef.current.delete(runId);
-      }
-    }
 
     const pollOnce = async () => {
       if (inFlightRef.current) return;
@@ -69,20 +118,6 @@ export function useRunStatusPolling(
           runIds.map(async (runId) => {
             const current = messagesRef.current.find((message) => message.key === runId);
             if (!current || !isPendingRun(current)) return;
-
-            const firstSeen = firstSeenRef.current.get(runId) ?? now;
-            if (Date.now() - firstSeen >= RUN_STATUS_POLL_TIMEOUT_MS) {
-              setMessages((prev) =>
-                upsertAgentRunStatusFromSocket(prev, {
-                  type: 'agent_run_status',
-                  agent_run_id: runId,
-                  conversation_id: conversationId,
-                  status: 'Failed',
-                  error: RUN_STATUS_POLL_TIMEOUT_ERROR,
-                })
-              );
-              return;
-            }
 
             try {
               const result = await getAgentRunStatus(runId);
@@ -115,4 +150,6 @@ export function useRunStatusPolling(
       }
     };
   }, [pendingKey, conversationId, setMessages]);
+
+  return { stalledRuns, checkStatus };
 }

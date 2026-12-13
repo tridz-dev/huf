@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, RotateCcw, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { getFileTypeInfo } from '@/utils/fileTypeUtils';
@@ -12,6 +12,8 @@ export interface ChatAttachmentCardProps {
   status?: 'ready' | 'uploading' | 'error';
   error?: string;
   onRemove?: () => void;
+  /** Shown on a failed card; re-uploads (or re-stages) the file. */
+  onRetry?: () => void;
   className?: string;
 }
 
@@ -23,6 +25,7 @@ export function ChatAttachmentCard({
   status = 'ready',
   error,
   onRemove,
+  onRetry,
   className,
 }: ChatAttachmentCardProps) {
   const typeInfo = getFileTypeInfo(file ?? name);
@@ -78,7 +81,20 @@ export function ChatAttachmentCard({
         </p>
       </div>
 
-      {onRemove && status !== 'uploading' && (
+      {onRetry && status === 'error' && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={onRetry}
+          className="h-auto w-auto shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label="Retry upload"
+          title="Retry"
+        >
+          <RotateCcw className="size-4" />
+        </Button>
+      )}
+      {onRemove && (
         <Button
           type="button"
           variant="ghost"

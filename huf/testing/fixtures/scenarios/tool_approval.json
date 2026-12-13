@@ -1,0 +1,20 @@
+{
+  "name": "tool_approval",
+  "description": "Calls e2e_send_notice, which requires confirmation (parks until approved).",
+  "rounds": [
+    {
+      "tool_calls": [
+        {
+          "name": "e2e_send_notice",
+          "arguments": {
+            "recipient": "team@example.com",
+            "message": "Release is ready"
+          }
+        }
+      ]
+    },
+    {
+      "text": "I have asked for your approval before sending the notice."
+    }
+  ]
+}

@@ -116,7 +116,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 			data-state={state}
 			approval={state === 'pending' ? { id: confirmation.id } : { id: confirmation.id, approved }}
 			state={toolState}
-			className="w-full max-w-chat-measure"
+			className="w-full"
 		>
 			<ConfirmationTitle className="flex flex-col gap-1 text-ui-text">
 				<span className="font-medium">{summary.action ?? 'Approval needed'}</span>

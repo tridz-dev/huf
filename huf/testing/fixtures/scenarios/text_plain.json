@@ -1,0 +1,9 @@
+{
+  "name": "text_plain",
+  "description": "Short plain text reply.",
+  "rounds": [
+    {
+      "text": "Sure. Here is a short, plain answer with no formatting at all."
+    }
+  ]
+}

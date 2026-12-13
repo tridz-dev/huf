@@ -34,6 +34,7 @@ CAPABILITIES: dict[str, str] = {
 	"agent.edit": "Edit Agents",
 	"agent.delete": "Delete Agents",
 	"agent.view_all": "View All Agents",
+	"agent.model.override": "Override The Model On Agents",
 	# --- Chat ---
 	"chat.use": "Use Chat",
 	"chat.view_own": "View Own Conversations",

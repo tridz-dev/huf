@@ -25,6 +25,7 @@ class Gate(unittest.TestCase):
 		resolver = MagicMock(return_value=None) if resolve is None else resolve
 		with patch.object(chat.frappe, "get_doc", MagicMock(return_value=_agent(**agent))), \
 				patch.object(chat.frappe, "db", db), \
+				patch.object(chat, "assert_agent_access", MagicMock()), \
 				patch.object(chat, "_resolve_effective_model", resolver):
 			return chat._validate_web_file_upload("ag", filename, data, model_override=model_override)
 
@@ -139,7 +140,8 @@ class TestSizeAndSwitches(Gate):
 		db = MagicMock()
 		db.get_value.return_value = "Vision"
 		with patch.object(chat.frappe, "get_doc", MagicMock(return_value=_agent(model=None))), \
-				patch.object(chat.frappe, "db", db), patch.object(chat, "_resolve_effective_model", MagicMock()):
+				patch.object(chat.frappe, "db", db), patch.object(chat, "_resolve_effective_model", MagicMock()), \
+				patch.object(chat, "assert_agent_access", MagicMock()):
 			doc, err = chat._validate_web_file_upload("ag", "a.png", b"x", model_override="other")
 		self.assertIsNone(err)
 		self.assertEqual(db.get_value.call_args.args[:2], ("AI Model", "other"))

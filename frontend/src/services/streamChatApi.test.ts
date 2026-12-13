@@ -8,7 +8,8 @@ vi.mock('@/components/chat/composer/gatewayRecovery', async (orig) => ({
   recoverRunAfterGateway: vi.fn(),
 }));
 
-import { sendMessage } from './streamChatApi';
+import { newConversation } from './chatApi';
+import { createdConversationIdOf, refreshStreamingAvailability, sendMessage, setStreamingAvailable, streamingAvailable } from './streamChatApi';
 import { recoverRunAfterGateway } from '@/components/chat/composer/gatewayRecovery';
 import { getStreamRunId } from '@/components/chat/composer/activeRun';
 
@@ -100,6 +101,80 @@ describe('sendMessage on a new chat', () => {
     expect(sent.client_idempotency_key).toMatch(/^chat-/);
     expect(recover).toHaveBeenCalledWith(expect.objectContaining({ clientKey: sent.client_idempotency_key }));
     expect(res.message).toMatchObject({ conversation_id: 'NEW', run: { response: 'late answer', agent_run_id: 'R' } });
+  });
+});
+
+describe('B-06 stop the first streamed message of a new chat', () => {
+  it('keeps the conversation announced by run_started when the stream is aborted', async () => {
+    const controller = new AbortController();
+    const enc = new TextEncoder();
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'run_started', agent_run_id: 'RUN-1', conversation_id: 'CONV-1' })}\n\n`));
+        controller.signal.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+      },
+    });
+    stubFetch({ ok: true, status: 200, body } as Partial<Response>);
+    setTimeout(() => controller.abort(), 10);
+    const res = await sendMessage({ agent: 'a', message: 'hi' }, { useStreaming: true, signal: controller.signal });
+    expect(res.message).toMatchObject({ conversation_id: 'CONV-1', success: true });
+    expect((res.message as { run?: { agent_run_id?: string } }).run?.agent_run_id).toBe('RUN-1');
+  });
+});
+
+describe('B-07 streaming availability', () => {
+  it('a failed send does not disable streaming; only a failed ping does', async () => {
+    setStreamingAvailable(true);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) }));
+    await refreshStreamingAvailability();
+    expect(streamingAvailable).toBe(true);
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('down')));
+    await refreshStreamingAvailability();
+    expect(streamingAvailable).toBe(false);
+  });
+});
+
+describe('tools off on a new chat', () => {
+  it('creates over SSE with tools_enabled=0 in the body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([{ type: 'run_started', agent_run_id: 'R', conversation_id: 'C' }, { type: 'complete', success: true, response: 'ok', conversation_id: 'C' }]));
+    vi.stubGlobal('fetch', fetchMock);
+    await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: false }, { useStreaming: true });
+    expect(newConversation).not.toHaveBeenCalled();
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ create_new: true, tools_enabled: 0 });
+  });
+
+  it('omits the flag when tools are on or the conversation already exists', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => sseResponse([{ type: 'complete', success: true, response: 'ok', conversation_id: 'C' }]));
+    vi.stubGlobal('fetch', fetchMock);
+    await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: true }, { useStreaming: true });
+    await sendMessage({ agent: 'a', message: 'hi', conversationId: 'C', toolsEnabled: false }, { useStreaming: true });
+    for (const c of fetchMock.mock.calls) expect(JSON.parse(c[1].body)).not.toHaveProperty('tools_enabled');
+  });
+
+  it('REST fallback still creates with tools_enabled=false', async () => {
+    vi.mocked(newConversation).mockResolvedValue({ message: { conversation_id: 'C', success: true } } as never);
+    await sendMessage({ agent: 'a', message: 'hi', toolsEnabled: false }, { useStreaming: false });
+    expect(vi.mocked(newConversation).mock.calls[0][0]).toMatchObject({ tools_enabled: false });
+  });
+});
+
+describe('T-319 failed first send adopts the server conversation', () => {
+  it('carries the run_started conversation id on the thrown error', async () => {
+    stubFetch(sseResponse([
+      { type: 'run_started', agent_run_id: 'R1', conversation_id: 'CONV-9' },
+      { type: 'error', error: 'invalid api key' },
+    ]));
+    const err = await sendMessage({ agent: 'a', message: 'hi' }, { useStreaming: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(createdConversationIdOf(err)).toBe('CONV-9');
+  });
+  it('takes the id from the error payload too, and not for an existing chat', async () => {
+    stubFetch(sseResponse([{ type: 'error', error: 'boom', conversation_id: 'CONV-7' }]));
+    expect(createdConversationIdOf(await sendMessage({ agent: 'a', message: 'hi' }, { useStreaming: true }).catch((e) => e))).toBe('CONV-7');
+    stubFetch(sseResponse([{ type: 'error', error: 'boom', conversation_id: 'CONV-7' }]));
+    expect(createdConversationIdOf(await sendMessage({ agent: 'a', message: 'hi', conversationId: 'CONV-7' }, { useStreaming: true }).catch((e) => e))).toBeUndefined();
   });
 });
 

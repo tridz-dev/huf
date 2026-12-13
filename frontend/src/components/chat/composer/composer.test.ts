@@ -126,3 +126,12 @@ describe('recoverRunAfterGateway', () => {
     await expect(recoverRunAfterGateway({ startedAt: Date.now() }, fast)).rejects.toThrow(/timed out/);
   });
 });
+
+describe('stop keeps the partial reply (B-06b)', () => {
+  it('marks the stopped bubble cancelled without touching the streamed text', () => {
+    const streaming = msg({ key: 'run1', agentRunId: 'run1', runStatus: 'Started', versions: [{ id: 'run1', content: 'Partial answ' }] });
+    const [stopped] = applyStopOutcome([streaming], 'run1', { status: 'Failed', error: 'Cancelled by user' });
+    expect(stopped.error).toBe('Cancelled by user');
+    expect(stopped.versions[0].content).toBe('Partial answ');
+  });
+});

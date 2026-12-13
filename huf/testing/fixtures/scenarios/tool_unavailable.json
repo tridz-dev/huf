@@ -1,0 +1,17 @@
+{
+  "name": "tool_unavailable",
+  "description": "Calls a tool the agent does not have (tool-toggle checks).",
+  "rounds": [
+    {
+      "tool_calls": [
+        {
+          "name": "not_a_real_tool",
+          "arguments": {}
+        }
+      ]
+    },
+    {
+      "text": "That tool is not available to me."
+    }
+  ]
+}

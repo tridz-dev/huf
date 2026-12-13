@@ -6,7 +6,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('@/services/streamChatApi', () => ({ sendMessage: vi.fn(), streamingAvailable: true, setStreamingAvailable: vi.fn() }));
-vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn() }));
+vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn(), getConversationToolsEnabled: vi.fn().mockResolvedValue(true), setConversationToolsEnabled: vi.fn().mockResolvedValue({ success: true }) }));
 vi.mock('@/lib/clientToolDispatcher', () => ({ executeClientToolCallsFromResponse: vi.fn() }));
 vi.mock('@/components/ai-elements/speech-input', () => ({ SpeechInput: () => <button aria-label="Dictate" /> }));
 vi.mock('@/hooks/useVoiceCall', () => ({ useVoiceCall: () => ({ status: 'idle', error: null, start: vi.fn(), stop: vi.fn() }) }));
@@ -50,6 +50,11 @@ describe('ChatInput modality', () => {
     publishComposerMode('T', { agent_modality: 'Both', voice_enabled: 0 });
     mount('T');
     expect(state()).toEqual({ textarea: true, call: false, mic: false });
+    // V3-07: the mic stays visible but disabled, with a hint on how to turn voice on.
+    const off = screen.getByLabelText('Voice input is off for this agent');
+    // The hint is a keyboard-reachable tooltip trigger (aria-disabled, tabindex 0), not a native title.
+    expect(off).toHaveAttribute('aria-disabled', 'true');
+    expect(off).toHaveAttribute('tabindex', '0');
   });
 
   it('voice only: no textarea, call and dictation available', () => {

@@ -353,8 +353,17 @@ ignore_links_on_delete = ["Knowledge Input", "Knowledge Ingestion", "Knowledge R
 
 # Request Events
 # ----------------
-before_request = ["huf.ai.telegram_web_access_enforce.enforce"]
+before_request = [
+	"huf.ai.telegram_web_access_enforce.enforce",
+	# Test-only: inert unless site_config huf_e2e_mock_llm is set (huf/testing/chat_e2e/mock_llm.py).
+	"huf.testing.chat_e2e.mock_llm.install_if_enabled",
+]
 after_request = ["huf.api.v1.framework_errors.envelope_framework_errors", "huf.ai.external.oauth.add_auth_challenge"]
+
+# Job Events
+# ----------
+before_job = ["huf.testing.chat_e2e.mock_llm.install_if_enabled"]
+# after_job = ["huf.utils.after_job"]
 
 # User Data Protection
 # --------------------
