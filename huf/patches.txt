@@ -78,3 +78,4 @@ huf.patches.v1.allow_unrestricted_ssh_network_for_existing
 huf.patches.v1.ai_model_price_source
 huf.patches.v1.ai_model_price_source_inherit
 huf.patches.v1.agent_run_has_pricing_snapshot
+huf.patches.v1.clear_defaulted_conversation_runtime_mode
