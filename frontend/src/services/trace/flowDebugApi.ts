@@ -71,3 +71,30 @@ export async function rewindRun(flowRunId: string, nodeId: string): Promise<{ re
     handleFrappeError(error, 'Error rewinding the run');
   }
 }
+
+/** Edited variables and mock step outputs for a fork. Values shown as hidden placeholders are refused by the server. */
+export interface DebugOverrides {
+  input?: Record<string, unknown>;
+  vars?: Record<string, unknown>;
+  /** Mock outputs pinned per step id. */
+  steps?: Record<string, unknown>;
+}
+
+export async function forkRunWithOverrides(
+  flowRunId: string,
+  nodeId: string,
+  overrides: DebugOverrides,
+  seq?: number,
+): Promise<{ flow_run_id: string; forked_from: string; start_node_id: string }> {
+  try {
+    const result = await call.post(`${PREFIX}fork_run_with_overrides`, {
+      flow_run_id: flowRunId,
+      node_id: nodeId,
+      overrides_json: JSON.stringify(overrides),
+      ...(seq == null ? {} : { seq }),
+    });
+    return result.message as { flow_run_id: string; forked_from: string; start_node_id: string };
+  } catch (error) {
+    handleFrappeError(error, 'Error starting the changed run');
+  }
+}

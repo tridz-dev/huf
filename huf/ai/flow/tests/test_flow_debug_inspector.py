@@ -166,3 +166,55 @@ class TestFlowDebugInspector(IntegrationTestCase):
 			self.assertEqual(inspector.list_steps(real.name), [])
 		finally:
 			frappe.delete_doc("Agent Flow Run", real.name, ignore_permissions=True, force=True)
+
+
+class TestDebugOverrides(IntegrationTestCase):
+	GRAPH = {"nodes": [{"id": "n1", "type": "output"}, {"id": "n2", "type": "output"}]}
+
+	def test_valid_overrides_are_cleaned(self):
+		from huf.ai.flow.debug import overrides
+
+		clean = overrides.validate(
+			json.dumps({"input": {"a": 1, "_huf_x": 2}, "vars": {"v": 1}, "steps": {"n1": {"out": 1}}}), self.GRAPH
+		)
+		self.assertEqual(clean["input"], {"a": 1})
+		self.assertEqual(clean["steps"], {"n1": {"out": 1}})
+
+	def test_rejections(self):
+		from huf.ai.flow.debug import overrides
+
+		for bad in (
+			{"input": {"a": "[redacted]"}},
+			{"vars": {"__node_outputs__": {}}},
+			{"steps": {"nope": {}}},
+			{"bogus": {}},
+			{"input": {"blob": "x" * (65 * 1024)}},
+			"{not json",
+			[],
+		):
+			with self.assertRaises(frappe.ValidationError, msg=str(bad)[:40]):
+				overrides.validate(bad, self.GRAPH)
+
+	def test_apply_pins_steps_and_does_not_mutate(self):
+		from huf.ai.flow.debug import overrides
+
+		ctx = {"input": {"a": 0}, "vars": {"k": 1}, "__node_outputs__": {"n1": {"x": 1}}, "_huf_steps": {"open": {}}}
+		out = overrides.apply(ctx, {"vars": {"k": 2}, "steps": {"n1": {"x": 9}}})
+		self.assertEqual(out["vars"], {"k": 2})
+		self.assertEqual(out["__node_outputs__"]["n1"], {"x": 9})
+		self.assertNotIn("_huf_steps", out)
+		self.assertEqual(ctx["vars"], {"k": 1})
+
+	def test_fork_refuses_live_and_real_runs(self):
+		from huf.ai.flow.debug import overrides
+
+		flow = _make_flow()
+		try:
+			live = _make_run(flow, status="Running")
+			real = _make_run(flow, run_mode="Real")
+			for run in (live, real):
+				with self.assertRaises(frappe.ValidationError):
+					overrides.fork(run.name, "n1", {"vars": {"a": 1}})
+			self.assertEqual(frappe.db.get_value("Agent Flow Run", live.name, "status"), "Running")
+		finally:
+			frappe.db.rollback()

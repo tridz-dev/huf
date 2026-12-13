@@ -9,7 +9,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 
-from huf.ai.flow.debug import breakpoints, enabled, inspector, runtime
+from huf.ai.flow.debug import breakpoints, enabled, inspector, overrides, runtime
 
 
 def _owned_test_run(flow_run_id: str) -> dict:
@@ -94,3 +94,13 @@ def rewind_run(flow_run_id: str, node_id: str) -> dict:
 	_owned_test_run(flow_run_id)
 	runtime.rewind(flow_run_id, node_id)
 	return {"rewound_to": node_id}
+
+
+@frappe.whitelist(methods=["POST"])
+def fork_run_with_overrides(flow_run_id: str, node_id: str, overrides_json: str | dict | None = None, seq: int | None = None) -> dict:
+	"""Start a new test run at ``node_id`` of a finished test run with edited variables or pinned (mock) step outputs.
+
+	The source run is never changed, and a run that is still going cannot be forked.
+	"""
+	_owned_test_run(flow_run_id)
+	return overrides.fork(flow_run_id, node_id, overrides_json, seq)
