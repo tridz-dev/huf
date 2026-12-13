@@ -346,7 +346,7 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
 
   return (
     <>
-      <aside aria-label="Conversation history" className={cn('flex h-full w-chat-rail flex-none flex-col border-r border-line bg-paper', className)}>
+      <aside aria-label="Conversation history" className={cn('flex h-full flex-none flex-col border-r border-line bg-paper', className ?? 'w-chat-rail')}>
         <ChatRailToolbar onToggleRail={onToggleRail} />
         <ChatRailNav scope={scope} />
         <ChatRailHistory
