@@ -998,8 +998,6 @@ def _publish_stream_tool_outcome(context, tool_call, tool_name, result_content, 
     )
     published = True
     try:
-        if getattr(frappe.local, "_realtime_log", None) is None:
-            frappe.local._realtime_log = []
         if checkpoint:
             transaction_checkpoint(reason="agent_streaming_progress")
     except Exception:

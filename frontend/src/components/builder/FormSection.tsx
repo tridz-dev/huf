@@ -27,8 +27,8 @@ export function FormSection({ title, description, actions, children, id, classNa
   const headId = `${id ?? auto}-title`;
   return (
     <section id={id} aria-labelledby={headId} className={cn('rounded-lg border border-line bg-panel p-5', className)}>
-      <div className="mb-4 flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="mb-4 flex flex-wrap items-start gap-3">
+        <div className="min-w-[12rem] flex-1">
           <h2 id={headId} className="text-subtitle font-semibold text-ink">{title}</h2>
           {description && <p className="mt-0.5 text-ui-text text-steel">{description}</p>}
         </div>

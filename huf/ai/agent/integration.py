@@ -297,7 +297,8 @@ class AgentManager:
 
             merged_server_names = []
             seen_servers = set()
-            for name in agent_mcp_servers + skill_mcp_servers:
+            from huf.ai.remote_site.binding import filter_server_names
+            for name in filter_server_names(self.agent_doc, agent_mcp_servers + skill_mcp_servers):
                 if name and name not in seen_servers:
                     seen_servers.add(name)
                     merged_server_names.append(name)
@@ -3259,6 +3260,8 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
     finalized the run, so a late Success cannot overwrite e.g. 'Failed (Stale run)'.
     """
     fields = {k: v for k, v in fields.items() if k not in ("status", "modified")}
+    from huf.ai.tool_confirmation.followup import denied_outcome
+    status, fields = denied_outcome(run_name, status, fields)
     ts = now_datetime()
     cols = ", ".join(f"`{k}`=%s" for k in fields)
     sql = f"update `tabAgent Run` set status=%s, {cols + ', ' if cols else ''}modified=%s where name=%s and status='Started'"
@@ -5106,11 +5109,8 @@ async def _run_agent_stream_impl(
                 )
 
 # Re-exported: hooks.py and tests import these from this module.
-from huf.ai.agent.permission_conditions import (  # noqa: E402
-	get_context_artifact_permission_conditions,
-	get_conversation_permission_conditions,
-	get_message_permission_conditions,
-	get_prompt_snapshot_permission_conditions,
-	get_run_permission_conditions,
-	get_tool_call_permission_conditions,
+from huf.ai.agent.integration_parts.permission_conditions import (  # noqa: E402
+	get_context_artifact_permission_conditions, get_conversation_permission_conditions,
+	get_message_permission_conditions, get_prompt_snapshot_permission_conditions,
+	get_run_permission_conditions, get_tool_call_permission_conditions,
 )

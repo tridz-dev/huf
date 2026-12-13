@@ -17,10 +17,18 @@ export function McpHeaderActions() {
   }
 
   return (
-    <Button variant="display" onClick={handleNewMcp} size="sm">
-      <Plus className="w-4 h-4 mr-2" />
-      New MCP server
-    </Button>
+    <div className="flex items-center gap-2">
+      <Button variant="outline" onClick={() => navigate('/mcp/remote-sites')} size="sm">
+        Remote sites
+      </Button>
+      <Button variant="outline" onClick={() => navigate('/mcp/connect-site')} size="sm">
+        Connect a Frappe site
+      </Button>
+      <Button variant="display" onClick={handleNewMcp} size="sm">
+        <Plus className="w-4 h-4 mr-2" />
+        New MCP server
+      </Button>
+    </div>
   );
 }
 

@@ -182,3 +182,12 @@ export function handleFrappeError(error: unknown, context?: string): never {
   // Throw user-friendly error
   throw createFrappeError(error, context);
 }
+
+/** True when a Frappe/HTTP error is a permission refusal (403 or PermissionError), however the SDK wrapped it. */
+export function isPermissionDenied(error: unknown, depth = 0): boolean {
+  const e = error as { httpStatus?: number; status?: number; exc_type?: string; exception?: string; response?: { status?: number }; originalError?: unknown } | null | undefined;
+  if (!e || typeof e !== 'object' || depth > 3) return false;
+  if (e.httpStatus === 403 || e.status === 403 || e.response?.status === 403) return true;
+  if (e.exc_type === 'PermissionError' || (typeof e.exception === 'string' && e.exception.includes('PermissionError'))) return true;
+  return isPermissionDenied(e.originalError, depth + 1);
+}
