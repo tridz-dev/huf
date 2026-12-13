@@ -12,7 +12,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.agent import admission
+from huf.ai import run_admission as admission
 
 OFF = {"active": 0, "per_agent": 0, "queued": 0}
 
