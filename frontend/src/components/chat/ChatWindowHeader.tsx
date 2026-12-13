@@ -22,6 +22,7 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
     DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -175,13 +176,9 @@ export function ChatWindowHeader({
                             setConversationHost(conversation ? (hostFromConversation(conversation) ?? null) : null);
                         }
                     } catch (error) {
+                        // No toast: a missing or unreadable conversation is already shown by the
+                        // page-level not-found / error state (useConversationGate).
                         console.error('Error fetching conversation:', error);
-                        if (!cancelled) {
-                            toast.error("Failed to load conversation", {
-                                description: "Could not fetch conversation details. Please try again.",
-                                duration: 5000,
-                            });
-                        }
                         return;
                     }
                 } else {
@@ -390,6 +387,7 @@ export function ChatWindowHeader({
                 <button
                     type="button"
                     className="-mx-1 flex min-w-[5rem] shrink items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
+                    title={model ? `${agent.agent_name} · ${friendlyModelName(model)}` : agent.agent_name}
                 >
                     <span
                         className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
@@ -411,8 +409,6 @@ export function ChatWindowHeader({
                     {projectName}
                 </Link>
             )}
-
-            {model && <span className="min-w-[5.5rem] max-w-[8rem] shrink truncate whitespace-nowrap text-meta text-steel-soft sm:max-w-[16rem]" title={model}>{friendlyModelName(model)}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -442,6 +438,11 @@ export function ChatWindowHeader({
                         <Plus className="size-[15px]" />
                         New chat
                     </DropdownMenuItem>
+                    {model && (
+                        <DropdownMenuLabel className="px-3 py-1 text-micro font-normal text-steel-soft" data-testid="header-model-label">
+                            Model: {friendlyModelName(model)}
+                        </DropdownMenuLabel>
+                    )}
                     <DropdownMenuItem
                         onSelect={() => navigate(linkRoutes.agent(agent.name))}
                         className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"

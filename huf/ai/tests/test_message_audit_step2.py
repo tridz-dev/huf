@@ -235,6 +235,19 @@ class TestToolStatusSync(_MessageAuditStep2TestCase):
 class TestConversationIndexRace(_MessageAuditStep2TestCase):
     """MA-11: conversation_index must be unique and monotonically increasing."""
 
+    def test_indexes_created_by_doctype_hooks_exist(self):
+        from huf.db_indexes import index_exists
+
+        for doctype, name in (
+            ("Agent Message", "uk_agent_message_conversation_index"),
+            ("Agent Run", "uniq_agent_run_conv_idempotency_key"),
+            ("Agent Run", "idx_agent_run_conv_status_seq"),
+            ("Agent Run", "idx_agent_run_analytics_time_status"),
+            ("Conversation Pin", "idx_conversation_pin_user_pinned_at"),
+            ("Agent Run Analytics Rollup", "idx_agent_run_rollup_unique"),
+        ):
+            self.assertTrue(index_exists(doctype, name), f"{name} missing on {doctype}")
+
     def test_add_message_assigns_monotonic_indices(self):
         cm = ConversationManager(agent_name=self.agent.name, session_id=self.conversation.session_id)
 

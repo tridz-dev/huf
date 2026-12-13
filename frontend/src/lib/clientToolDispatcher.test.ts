@@ -48,7 +48,7 @@ describe('clientToolDispatcher', () => {
 
     expect(submitClientToolResultMock).toHaveBeenCalledWith({
       callId: 'call-2',
-      error: 'No client tool handler registered for "missingTool"',
+      error: expect.stringContaining('"missingTool" tool is not supported in this client'),
     });
   });
 

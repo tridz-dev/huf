@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import { Workflow } from 'lucide-react';
+import { MoreHorizontal, Workflow } from 'lucide-react';
 import { ProposeProcedureDialog } from '@/components/ProposeProcedureDialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 /** A procedure is a repeatable sequence of steps: a single tool call is not worth proposing one. */
 export const MIN_TOOL_CALLS_FOR_PROCEDURE = 2;
@@ -11,49 +16,47 @@ interface ProposeProcedureActionProps {
 }
 
 /**
- * "Check for a procedure" suggestion for a completed assistant turn that involved at
- * least one tool call (see ChatMessage.tsx, which only renders this when
- * `message.tools` is non-empty). Opens ProposeProcedureDialog, which does the actual
+ * Action menu for a tool-group row of a completed assistant turn with at least
+ * MIN_TOOL_CALLS_FOR_PROCEDURE tool calls (see ChatMessage.tsx). It replaces the
+ * old always-visible "Check for a procedure" chip: a rare builder action does not
+ * need a line under every answer. The trigger is a real button (keyboard and
+ * touch reachable); the menu item opens ProposeProcedureDialog, which does the
  * propose-then-accept round trip against huf.ai.procedure.proposal.
  *
- * Deliberately NOT hover-gated like the copy/thumbs/retry row: this points at a feature
- * most users don't know exists yet, so it stays visible with its own label rather than
- * hiding behind hover as a bare icon (which read as a stray, unexplained control).
- *
- * Labeled "Check for a procedure", not "Save as procedure": eligibility is only known
- * server-side, after the dialog opens (huf.ai.procedure.proposal is deliberately
- * conservative -- e.g. one tool argument the model picked with no traceable source
- * anywhere in the run disqualifies the whole thing, see procedure/proposal.py). A
- * confident "Save" button that then tells you "actually, no" reads as a broken
- * promise; framing this as a check the user is choosing to run sets the right
- * expectation up front.
+ * Labeled "Check for a procedure", not "Save as procedure": eligibility is only
+ * known server-side, after the dialog opens, so this is framed as a check.
  */
 export function ProposeProcedureAction({ agentRunName }: ProposeProcedureActionProps) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <TooltipProvider delayDuration={200}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              aria-describedby="propose-procedure-hint"
-              className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-micro text-steel-soft transition-colors hover:bg-paper-deep hover:text-ink"
-            >
-              <Workflow className="size-[13px]" />
-              Check for a procedure
-            </button>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-64">
-            Turn the steps this answer took into a reusable procedure. Huf checks whether they can be repeated safely.
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-      <span id="propose-procedure-hint" className="sr-only">
-        Turn the steps this answer took into a reusable procedure.
-      </span>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Tool call actions"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-steel-soft transition-colors hover:bg-paper-deep hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <MoreHorizontal className="size-[14px]" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuItem
+            onSelect={() => {
+              // Let the menu finish closing before the dialog takes focus.
+              setTimeout(() => setOpen(true), 0);
+            }}
+            className="gap-2 text-chat-ui"
+          >
+            <Workflow className="size-[14px] shrink-0" aria-hidden="true" />
+            <span className="flex flex-col">
+              <span>Check for a procedure</span>
+              <span className="text-micro text-steel-soft">Turn these steps into a reusable procedure, if they can be repeated safely.</span>
+            </span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {open && (
         <ProposeProcedureDialog agentRunName={agentRunName} open={open} onOpenChange={setOpen} />
       )}

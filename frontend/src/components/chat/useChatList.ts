@@ -24,19 +24,21 @@ interface UseChatListOptions {
   project?: string;
   /** When set, scopes the chat list to conversations belonging to this agent. */
   agent?: string;
+  /** Title search (debounce before passing). */
+  search?: string;
 }
 
 export function useChatList(options: UseChatListOptions = {}) {
-  const { refreshKey, refreshOnRouteChange = false, enabled = true, project, agent } = options;
+  const { refreshKey, refreshOnRouteChange = false, enabled = true, project, agent, search } = options;
   const location = useLocation();
 
   // Memoized so identity only changes when the active scope actually changes -
   // useInfiniteScroll resets pagination whenever initialParams changes.
   const initialParams = useMemo(
     () => ({
-      filters: buildChatListFilters({ project, agent, channels: HISTORY_CHANNELS }) as ConversationListParams['filters'],
+      filters: buildChatListFilters({ project, agent, search, channels: HISTORY_CHANNELS }) as ConversationListParams['filters'],
     }),
-    [agent, project]
+    [agent, project, search]
   );
 
   const {

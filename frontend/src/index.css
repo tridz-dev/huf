@@ -35,7 +35,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #5E5E63;
     --steel-soft: #6A6A6F;
-    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
+    --steel-soft-ink: #68686D; /* AA text step of steel-soft: 4.5:1+ on paper, panel, row hover and selected */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -277,7 +277,7 @@
     --ink-soft:   #D1D1D6;
     --steel:      #98989D;
     --steel-soft: #8A8A8F;
-    --steel-soft-ink: #8E8E93; /* AA text step of steel-soft (4.5:1+) */
+    --steel-soft-ink: #A4A4A9; /* AA text step of steel-soft: 4.5:1+ on paper, panel, row hover and selected */
     --line:       #38383A;
     --line-marketing: #38383A;
     --line-dark:  #545458;
@@ -367,7 +367,7 @@
     --ink-soft:   #2A2F36;
     --steel:      #5E5E63;
     --steel-soft: #6A6A6F;
-    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
+    --steel-soft-ink: #68686D; /* AA text step of steel-soft: 4.5:1+ on paper, panel, row hover and selected */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
