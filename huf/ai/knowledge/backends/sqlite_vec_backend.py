@@ -307,6 +307,9 @@ class SQLiteVecBackend(KnowledgeBackend):
 		with self._get_connection(readonly=True) as conn:
 			return sql_chunks(conn, input_id, start, limit)
 
+	def check_rebuild_safe(self, embedding_dim=None) -> None:
+		self._require_embedding_dim(embedding_dim)
+
 	def clear(self) -> None:
 		# DROP + recreate (not DELETE) so a changed vector_dimension takes effect on rebuild;
 		# CREATE ... IF NOT EXISTS in initialize() keeps the old vec0 width forever.

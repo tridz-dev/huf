@@ -108,13 +108,13 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.assertTrue(self.backend._initialized)
 		self.assertEqual(self.backend.knowledge_source, "test_source")
-		self.assertEqual(self.backend.index_name, "test_test_source")
+		self.assertEqual(self.backend.index_name, "test_test_site_test_source")
 
 		self.mock_redis_module.Redis.assert_called_once_with(host="localhost", port=6379)
 
 		schema = self.mock_index_cls.call_args[0][0]
 		schema_dict = schema.to_dict()
-		self.assertEqual(schema_dict["index"]["name"], "test_test_source")
+		self.assertEqual(schema_dict["index"]["name"], "test_test_site_test_source")
 		vector_field = next(f for f in schema_dict["fields"] if f["type"] == "vector")
 		self.assertEqual(vector_field["attrs"]["dims"], 1536)
 		tag_names = {f["name"] for f in schema_dict["fields"] if f["type"] == "tag"}
@@ -160,7 +160,7 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertEqual(call_kwargs["port"], 6379)
 		self.assertNotIn("username", call_kwargs)
 		self.assertNotIn("password", call_kwargs)
-		self.assertEqual(self.backend.index_name, "huf_test_source")
+		self.assertEqual(self.backend.index_name, "huf_test_site_test_source")
 
 	def test_initialize_without_dependencies(self):
 		"""Initialization fails with a clear error when redisvl is missing."""
@@ -229,7 +229,7 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.mock_index.query.return_value = [
 			{
-				"id": "huf_test_source/vector_chunk_1",
+				"id": "huf_test_site_test_source/vector_chunk_1",
 				"vector_distance": "0.05",
 				"text": "Test result",
 				"chunk_id": "chunk_1",
@@ -337,7 +337,7 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.assertEqual(stats["backend_type"], "redis")
 		self.assertEqual(stats["knowledge_source"], "test_source")
-		self.assertEqual(stats["index_name"], "huf_test_source")
+		self.assertEqual(stats["index_name"], "huf_test_site_test_source")
 		self.assertTrue(stats["initialized"])
 		self.assertEqual(stats["chunk_count"], 5)
 
@@ -441,10 +441,6 @@ class TestRedisBackendRegistry(unittest.TestCase):
 		self.assertNotIn("redis", _BUILTIN_BACKENDS)
 
 
-if __name__ == "__main__":
-	unittest.main()
-
-
 class TestRedisDimensionAndDrops(TestRedisBackend):
 	"""C6: dimension change recreates the index; dropped chunks raise."""
 
@@ -490,3 +486,60 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 			self.backend.clear()
 		create.assert_called_once()
 		self.assertEqual(self.backend.index, "new")
+
+
+class TestRedisSiteScopedIndex(TestRedisBackend):
+	"""R7: two sites on one Redis never share an index, so a dimension change cannot drop the other's."""
+
+	def test_index_name_includes_site(self):
+		self._initialize({"vector_dimension": 3072})
+		self.assertEqual(self.backend.index_name, "huf_test_site_test_source")
+		frappe.local.site = "other.site"
+		other = RedisBackend()
+		other.knowledge_source, other.index_prefix = "test_source", "huf"
+		self.assertNotEqual(other._scoped_index_name(), self.backend.index_name)
+
+	def _info_by_name(self, existing):
+		def ft(name):
+			m = MagicMock()
+			if name in existing:
+				m.info.return_value = {"num_docs": 1}
+			else:
+				m.info.side_effect = Exception("Unknown index name")
+			m.search.return_value = MagicMock(total=3, docs=[])
+			return m
+
+		self.backend.redis_client.ft.side_effect = ft
+
+	def test_legacy_index_with_own_chunks_is_kept_until_rebuild(self):
+		self._initialize()
+		self._info_by_name({"huf_test_source"})
+		self.assertEqual(self.backend._resolve_index_name(), "huf_test_source")
+
+	def test_fresh_source_uses_scoped_index(self):
+		self._initialize()
+		self._info_by_name(set())
+		self.assertEqual(self.backend._resolve_index_name(), "huf_test_site_test_source")
+
+	def test_rebuild_on_legacy_shared_index_never_drops_it_with_other_sites_docs(self):
+		self._initialize({"vector_dimension": 3072})
+		self.backend.index_name = "huf_test_source"
+		self._info_by_name({"huf_test_source"})
+		with patch.object(rb, "redis_delete_scoped"), patch.object(
+			rb, "redis_drop_if_empty"
+		) as drop_if_empty, patch.object(self.backend, "_create_index", return_value="new"):
+			self.backend.clear()
+		self.mock_index.delete.assert_not_called()
+		drop_if_empty.assert_called_once()
+		self.assertEqual(self.backend.index, "new")
+
+	def test_check_rebuild_safe_refuses_wrong_embedding_size(self):
+		self._initialize({"vector_dimension": 768})
+		with self.assertRaises(frappe.ValidationError):
+			self.backend.check_rebuild_safe(3072)
+		self.backend.check_rebuild_safe(768)
+		self.backend.check_rebuild_safe(None)
+
+
+if __name__ == "__main__":
+	unittest.main()

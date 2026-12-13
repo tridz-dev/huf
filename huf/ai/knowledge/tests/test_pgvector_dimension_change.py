@@ -55,3 +55,68 @@ class TestPgvectorRebuild(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			b._rebuild_table_if_dimension_changed()
 		self.assertFalse(any("DROP" in str(c.args[0]) for c in conn.execute.call_args_list))
+
+
+class TestPgvectorPreflightIsNonDestructive(TestPgvectorRebuild):
+	"""R7: a refused dimension change must be detected before this source's rows are deleted."""
+
+	def _preflight(self, live, total, own, dim=3072, embedding_dim=None):
+		b, conn = self._backend(live=live, remaining=total)
+		with patch.object(PGVectorBackend, "_count_by_filters", return_value=(own, 1)):
+			b.check_rebuild_safe(embedding_dim)
+		return b, conn
+
+	def test_shared_table_refused_without_any_write(self):
+		b, conn = self._backend(live=768, remaining=7)
+		with patch.object(PGVectorBackend, "_count_by_filters", return_value=(2, 1)):
+			with self.assertRaises(frappe.ValidationError):
+				b.check_rebuild_safe(None)
+		sql = " ".join(str(c.args[0]) for c in conn.execute.call_args_list)
+		self.assertNotIn("DROP", sql)
+		self.assertNotIn("DELETE", sql)
+
+	def test_own_rows_only_is_allowed(self):
+		self._preflight(live=768, total=2, own=2)
+
+	def test_same_dimension_is_allowed(self):
+		self._preflight(live=3072, total=9, own=1)
+
+	def test_wrong_embedding_size_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._preflight(live=3072, total=0, own=0, embedding_dim=1536)
+
+
+class TestRebuildPreflightOrder(unittest.TestCase):
+	def test_refusal_happens_before_clear(self):
+		from huf.ai.knowledge import indexer
+
+		source = MagicMock(total_chunks=4, vector_dimension=3072)
+		source.name = "ks"
+		backend = MagicMock()
+		backend.check_rebuild_safe.side_effect = frappe.ValidationError("shared")
+		with patch("huf.ai.knowledge.embedding.resolve_embedding_config", return_value={"model": "m"}), patch(
+			"huf.ai.knowledge.embedding.get_embeddings", return_value=[[0.0] * 3072]
+		):
+			with self.assertRaises(frappe.ValidationError):
+				indexer._preflight_rebuild(source, backend)
+		backend.check_rebuild_safe.assert_called_once_with(3072)
+		backend.clear.assert_not_called()
+
+	def test_failed_embedding_probe_stops_before_clear(self):
+		from huf.ai.knowledge import indexer
+
+		source = MagicMock(total_chunks=4, vector_dimension=3072)
+		backend = MagicMock()
+		with patch("huf.ai.knowledge.embedding.resolve_embedding_config", return_value={"model": "m"}), patch(
+			"huf.ai.knowledge.embedding.get_embeddings", side_effect=RuntimeError("quota exhausted")
+		):
+			with self.assertRaises(RuntimeError):
+				indexer._preflight_rebuild(source, backend)
+		backend.clear.assert_not_called()
+
+	def test_empty_source_skips_probe(self):
+		from huf.ai.knowledge import indexer
+
+		backend = MagicMock()
+		indexer._preflight_rebuild(MagicMock(total_chunks=0), backend)
+		backend.check_rebuild_safe.assert_not_called()

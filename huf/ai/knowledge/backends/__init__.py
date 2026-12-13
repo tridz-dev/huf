@@ -136,6 +136,28 @@ class KnowledgeBackend(ABC):
 		"""Clear all chunks from the backend."""
 		pass
 
+	def check_rebuild_safe(self, embedding_dim: int | None = None) -> None:
+		"""Raise, without changing anything, when ``clear()`` followed by a rebuild cannot succeed.
+
+		``embedding_dim`` is the size the embedding model really returns (None if unknown).
+
+		Called before a rebuild wipes the index, so a refusal never costs the source its data.
+		"""
+
+	def _require_embedding_dim(self, embedding_dim: int | None) -> None:
+		"""Shared check for fixed-width stores: the model's vector size must be the store's."""
+		want = int(getattr(self, "dimension", 0) or 0)
+		if embedding_dim and want and embedding_dim != want:
+			import frappe
+			from frappe import _
+
+			frappe.throw(
+				_(
+					"The embedding model returns {0}-dimension vectors but Vector Dimension is {1}. "
+					"Nothing was deleted; set Vector Dimension (or Embedding size) to {0} and rebuild again."
+				).format(embedding_dim, want)
+			)
+
 	def destroy(self) -> None:
 		"""Remove the source's index entirely (chunk text and vectors).
 

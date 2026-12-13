@@ -409,6 +409,30 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"PGVector dimension check failed for {self.table_name}: {exc!s}")
 			return None
 
+	def _shared_table_error(self, live_dim: int):
+		return frappe.ValidationError(
+			_(
+				"The table {0} stores {1}-dimension vectors and is shared with other sources, "
+				"so it cannot change to {2}. Use a different table name for this source."
+			).format(self.table_name, live_dim, self.dimension)
+		)
+
+	def check_rebuild_safe(self, embedding_dim: int | None = None) -> None:
+		"""Refuse, before anything is deleted, a dimension change this table cannot take."""
+		if not self._initialized:
+			return
+		self._require_embedding_dim(embedding_dim)
+		live_dim = self._existing_table_dimension()
+		if live_dim is None or live_dim == self.dimension:
+			return
+		engine = create_engine(self._get_sqlalchemy_url())
+		table = self._get_sql_table_name()
+		with engine.begin() as conn:
+			total = conn.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar() or 0
+		own, _inputs = self._count_by_filters()
+		if total - own > 0:
+			raise self._shared_table_error(live_dim)
+
 	def _rebuild_table_if_dimension_changed(self) -> None:
 		"""A changed vector_dimension needs a new table: the column size is fixed at creation.
 
@@ -423,12 +447,7 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 		with engine.begin() as conn:
 			remaining = conn.execute(text(f'SELECT COUNT(*) FROM "{table}"')).scalar() or 0
 			if remaining:
-				frappe.throw(
-					_(
-						"The table {0} stores {1}-dimension vectors and is shared with other sources, "
-						"so it cannot change to {2}. Use a different table name for this source."
-					).format(self.table_name, live_dim, self.dimension)
-				)
+				raise self._shared_table_error(live_dim)
 			conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
 		self.vector_store = self._create_vector_store()
 		from llama_index.core import StorageContext
