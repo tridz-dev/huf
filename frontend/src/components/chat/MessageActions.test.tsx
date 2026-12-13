@@ -55,6 +55,17 @@ describe('MessageActions (U-04a)', () => {
 		expect(onFeedback).toHaveBeenCalledWith('Thumbs Up', { agentMessageId: 'AM-1' });
 	});
 
+	it('shows the saved feedback as pressed after a reload and does not post it again', async () => {
+		const { onFeedback } = renderActions({ initialFeedback: 'Thumbs Up' });
+		expect(screen.getByTestId('feedback-pressed')).toHaveAttribute('data-feedback', 'Thumbs Up');
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'More actions' }));
+		const helpful = await screen.findByRole('menuitem', { name: /^Helpful/ });
+		expect(helpful).toHaveAttribute('aria-disabled', 'true');
+		await user.click(helpful);
+		expect(onFeedback).not.toHaveBeenCalled();
+	});
+
 	it('renders a `model · time` micro line', () => {
 		renderActions();
 		const line = screen.getByTestId('message-micro').textContent ?? '';

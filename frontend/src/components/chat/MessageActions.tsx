@@ -21,6 +21,8 @@ interface MessageActionsProps {
   content: string;
   agentMessageId?: string;
   agentRunId?: string;
+  /** Feedback already saved for this answer (restored after a reload). */
+  initialFeedback?: 'Thumbs Up' | 'Thumbs Down';
   /** Model that produced the answer, shown in the `model · time` micro line. */
   model?: string;
   /** When the answer was created (ISO or Frappe datetime), shown in the micro line. */
@@ -50,6 +52,7 @@ export function MessageActions({
   content,
   agentMessageId,
   agentRunId,
+  initialFeedback,
   model,
   createdAt,
   onFeedback,
@@ -61,7 +64,8 @@ export function MessageActions({
   const detailsHref = useHref(`/executions/${agentRunId ?? ''}`);
   // The feedback already saved for this answer, and the one being saved (so a repeat click
   // never posts twice).
-  const [sent, setSent] = useState<'Thumbs Up' | 'Thumbs Down' | null>(null);
+  const [sentLocal, setSent] = useState<'Thumbs Up' | 'Thumbs Down' | null>(null);
+  const sent = sentLocal ?? initialFeedback ?? null;
   const inFlightRef = useRef(false);
   // Feedback links to the stored answer, so it waits until that message has a real id.
   const canSendFeedback = isPersistedMessageId(agentMessageId);
