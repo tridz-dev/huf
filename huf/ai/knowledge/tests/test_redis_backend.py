@@ -108,13 +108,13 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.assertTrue(self.backend._initialized)
 		self.assertEqual(self.backend.knowledge_source, "test_source")
-		self.assertEqual(self.backend.index_name, "test_test_source")
+		self.assertEqual(self.backend.index_name, "test_test_site_test_source")
 
 		self.mock_redis_module.Redis.assert_called_once_with(host="localhost", port=6379)
 
 		schema = self.mock_index_cls.call_args[0][0]
 		schema_dict = schema.to_dict()
-		self.assertEqual(schema_dict["index"]["name"], "test_test_source")
+		self.assertEqual(schema_dict["index"]["name"], "test_test_site_test_source")
 		vector_field = next(f for f in schema_dict["fields"] if f["type"] == "vector")
 		self.assertEqual(vector_field["attrs"]["dims"], 1536)
 		tag_names = {f["name"] for f in schema_dict["fields"] if f["type"] == "tag"}
@@ -160,7 +160,7 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertEqual(call_kwargs["port"], 6379)
 		self.assertNotIn("username", call_kwargs)
 		self.assertNotIn("password", call_kwargs)
-		self.assertEqual(self.backend.index_name, "huf_test_source")
+		self.assertEqual(self.backend.index_name, "huf_test_site_test_source")
 
 	def test_initialize_without_dependencies(self):
 		"""Initialization fails with a clear error when redisvl is missing."""
@@ -353,7 +353,7 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.assertEqual(stats["backend_type"], "redis")
 		self.assertEqual(stats["knowledge_source"], "test_source")
-		self.assertEqual(stats["index_name"], "huf_test_source")
+		self.assertEqual(stats["index_name"], "huf_test_site_test_source")
 		self.assertTrue(stats["initialized"])
 		self.assertEqual(stats["chunk_count"], 5)
 
@@ -548,6 +548,39 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 				self.backend.clear()
 		delete.assert_not_called()
 		create.assert_not_called()
+
+	def test_check_rebuild_safe_refuses_shared_index_without_touching_it(self):
+		self._shared_index(total=10, own=3)
+		with patch.object(rb, "redis_delete_scoped") as delete:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.check_rebuild_safe()
+		delete.assert_not_called()
+		self.backend.index.delete.assert_not_called()
+
+	def test_index_name_is_scoped_to_the_site(self):
+		self._initialize({"vector_dimension": 3072})
+		site = frappe.scrub(frappe.local.site)
+		self.assertIn(site, self.backend._scoped_index_name())
+		self.assertNotEqual(self.backend._scoped_index_name(), self.backend._legacy_index_name())
+
+	def test_resolve_prefers_scoped_name_for_a_new_source(self):
+		self._initialize({"vector_dimension": 3072})
+		with patch.object(self.backend, "_index_exists", return_value=False):
+			self.assertEqual(self.backend._resolve_index_name(), self.backend._scoped_index_name())
+
+	def test_resolve_keeps_legacy_name_while_it_holds_own_chunks(self):
+		self._initialize({"vector_dimension": 3072})
+		legacy = self.backend._legacy_index_name()
+		with patch.object(self.backend, "_index_exists", side_effect=lambda n: n == legacy), \
+			patch.object(self.backend, "_holds_own_docs", return_value=True):
+			self.assertEqual(self.backend._resolve_index_name(), legacy)
+
+	def test_resolve_ignores_legacy_index_holding_only_other_sites(self):
+		self._initialize({"vector_dimension": 3072})
+		legacy = self.backend._legacy_index_name()
+		with patch.object(self.backend, "_index_exists", side_effect=lambda n: n == legacy), \
+			patch.object(self.backend, "_holds_own_docs", return_value=False):
+			self.assertEqual(self.backend._resolve_index_name(), self.backend._scoped_index_name())
 
 	def test_clear_dimension_change_with_only_own_documents_deletes_then_recreates(self):
 		self._shared_index(total=3, own=3)
