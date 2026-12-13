@@ -69,6 +69,7 @@ const ChatScheduledPage = lazy(() =>
 );
 const ChatTrashRoute = lazy(() => import('./pages/chat/ChatTrashRoute'));
 const Executions = lazy(() => import('./pages/Executions'));
+const HufInferenceUsagePage = lazy(() => import('./pages/HufInferenceUsagePage'));
 const AnalyticsEntityDetailPage = lazy(() => import('./pages/AnalyticsEntityDetailPage'));
 const AgentRunDetailPageWrapper = lazy(() => import('./pages/AgentRunDetailPageWrapper'));
 const AgentContextArtifactsPage = lazy(() => import('./pages/AgentContextArtifactsPage'));
@@ -567,6 +568,7 @@ function AppShell() {
           <Route path="/executions" element={<GuardedPage requiredCapability={PAGE_ACCESS.executions} pageName="Executions"><Executions /></GuardedPage>} />
           <Route path="/evaluations" element={<GuardedPage><EvalDashboardPage /></GuardedPage>} />
           <Route path="/analytics" element={<Navigate to="/executions?tab=analytics" replace />} />
+          <Route path="/huf-inference/usage" element={<GuardedPage><HufInferenceUsagePage /></GuardedPage>} />
           <Route path="/analytics/:dimension/:entity" element={<GuardedPage><AnalyticsEntityDetailPage /></GuardedPage>} />
           <Route
             path="/executions/:runId"
