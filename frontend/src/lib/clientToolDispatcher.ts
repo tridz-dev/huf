@@ -71,6 +71,16 @@ async function trySubmitClientToolResult(
 }
 
 /**
+ * Text the agent receives when this browser has no handler for a frontend tool. The app
+ * registers no built-in handlers (only `registerClientTool` / `window.hufClientTools`
+ * add them), so this is what every such call returns; it tells the model to carry on
+ * without the tool rather than retry it.
+ */
+export function unsupportedClientToolMessage(functionName: string): string {
+  return `The "${functionName}" tool is not supported in this client: this browser has no handler for it. Do not retry it; continue without it or tell the user it is unavailable here.`;
+}
+
+/**
  * Execute a client-side ("frontend") tool call and submit its result back to
  * the backend. Shared by both the socket path (`frontend_tool_call_initiated`)
  * and the HTTP response path (`client_side_tool_calls`).
@@ -92,7 +102,7 @@ export async function executeClientToolCall({
   if (!handler) {
     const submitted = await trySubmitClientToolResult({
       callId,
-      error: `No client tool handler registered for "${functionName}"`,
+      error: unsupportedClientToolMessage(functionName),
     });
     if (!submitted) releaseClientToolCall(callId);
     return;
