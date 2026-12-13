@@ -96,6 +96,8 @@ interface ChatInputProps {
     pendingRunId?: string | null;
     /** Text of the newest user message; ArrowUp in an empty composer recalls it. */
     lastUserText?: string;
+    /** An approval card is pending: Stop would only cancel a call the user has not decided on. */
+    awaitingApproval?: boolean;
 }
 
 const VOICE_OFF_HINT = "Voice is off for this agent. Turn on Voice calls in the agent's Channels settings to dictate or record.";
@@ -119,6 +121,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     hostedDeviceId = null,
     pendingRunId = null,
     lastUserText = '',
+    awaitingApproval = false,
 }: ChatInputProps, ref) {
     const currentDraftKey = draftKey(chatId, agentName);
     const [message, setMessage] = useState(() => loadDraft(currentDraftKey));
@@ -589,7 +592,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }));
 
     const { canStop, handleStop: stopRun } = useRunStop({
-        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || hasPending, abortControllerRef, setMessages,
+        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || hasPending, awaitingApproval, abortControllerRef, setMessages,
     });
     const handleStop = useCallback(() => {
         if (stopGuardRef.current.blocked()) return;

@@ -206,10 +206,8 @@ def secret_digest(*parts):
 
 	from huf.ai.tool_confirmation.hashing import _hmac_key
 
-	h = hmac.new(_hmac_key(), b"huf-secret-digest", hashlib.sha256)
-	for p in parts:
-		h.update(b"\x00" + str(p or "").encode())
-	return h.hexdigest()
+	msg = b"huf-secret-digest" + b"".join(b"\x00" + str(p or "").encode() for p in parts)
+	return hmac.digest(_hmac_key(), msg, hashlib.sha256).hex()
 
 
 def binding_fingerprint(

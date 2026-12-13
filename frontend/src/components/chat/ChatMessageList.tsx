@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
+import { hasPendingApproval } from './composer/awaitingApproval';
 import { useParams, useSearchParams } from "react-router-dom";
 import { getConversationMessages, type ChatMessage } from "@/services/chatApi";
 import { ArrowDown } from "lucide-react";
@@ -178,6 +179,8 @@ export function ChatMessageList({
     const { confirmations, confirmationResolutions, upsertConfirmation, handleConfirmationDecided } = useChatSocketBindings({
         chatId, messages, setMessages, setConversationTitle, setRunSucceeded, appendConversationItems,
     });
+
+    const awaitingApproval = hasPendingApproval(confirmations, confirmationResolutions);
 
     useConversationTitlePostSuccessFallback({
         conversationId: chatId,
@@ -484,6 +487,7 @@ export function ChatMessageList({
                 runImmediately={runImmediately}
                 artifactPaneOpen={artifactPaneOpen}
                 hostedDeviceId={hostedDeviceId}
+                awaitingApproval={awaitingApproval}
                 pendingRunId={findPendingRunId(messages)}
                 lastUserText={lastUserText(shownMessages)}
             />

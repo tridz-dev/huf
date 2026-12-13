@@ -250,3 +250,16 @@ def test_mixed_resolution_is_refused():
 	resolver = lambda host, port: [(2, 1, 6, "", ("127.0.0.1", 0)), (2, 1, 6, "", ("10.0.0.1", 0))]  # noqa: E731
 	with _conf():
 		assert policy.normalise_site_url("http://a.localhost:8000", resolver=resolver)[1]
+
+
+def test_private_host_log_carries_no_hostname_or_credentials(caplog):
+	import logging
+
+	from huf.ai.outbound import ssrf
+
+	with patch.object(ssrf, "private_hosts_enabled", return_value=True), patch.object(
+		ssrf.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 0))]
+	), caplog.at_level(logging.WARNING):
+		ips, err = ssrf.resolve_public_ips("http://user:hunter2@localhost:8000/x")
+	assert ips and not err
+	assert "hunter2" not in caplog.text and "user" not in caplog.text
