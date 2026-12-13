@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, ListFilter, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,17 +47,17 @@ export function ChatRailFilter({ onSearchChange, agent, agents, onAgentChange, c
         }
       }}
     >
-      <label className="relative min-w-0 flex-1">
-        <span className="sr-only">Search conversations</span>
+      <div className="relative min-w-0 flex-1">
         <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-steel-soft" />
-        <input
+        <Input
           type="search"
+          aria-label="Search conversations"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Search chats"
-          className="h-chat-row w-full rounded-chat-row bg-chat-row-hover pl-7 pr-2 text-chat-ui text-ink placeholder:text-steel-soft focus:outline-none focus-visible:ring-1 focus-visible:ring-signal"
+          className="h-chat-row rounded-chat-row border-0 bg-chat-row-hover py-0 pl-7 pr-2 text-chat-ui text-ink placeholder:text-steel-soft"
         />
-      </label>
+      </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button

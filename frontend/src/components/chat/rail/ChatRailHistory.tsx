@@ -124,8 +124,7 @@ function ConversationRow({
         onBlurCapture={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') setRenaming(false); }}
         data-rail-row=""
         onClick={(e) => {
-          // Only prevent navigation if the click is directly on a menu item
-          // Check if the event originated from within the context menu portal
+          // Ignore clicks that originate inside the context menu portal.
           const target = e.target as HTMLElement;
           const isFromMenu = target.closest('[data-radix-portal]') ||
                             target.closest('[role="menuitem"]') ||
@@ -304,13 +303,11 @@ export function ChatRailHistory({
       scrollRef.current = scrollContainerRef.current;
     }
   }, [scrollRef]);
-
   useEffect(() => {
     if (addItem && onAddItemReady) {
       onAddItemReady(addItem);
     }
   }, [addItem, onAddItemReady]);
-
 
   // The list only asks for chat/voice channels, so a conversation opened by link or created by an
   // API/agent run (no channel) would be open yet missing from Recents. Add the open conversation
@@ -388,8 +385,7 @@ export function ChatRailHistory({
 
   const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
   const isMobile = useCoarsePointer();
-  // The rail has no agent filter/search/sort (only the project scope), so "filtered to one agent"
-  // is derived: every listed row shares the same agent, making the label redundant.
+  // Label is redundant when an agent filter is active or every listed row shares one agent.
   const showAgent = useMemo(
     () => !agent && new Set([...visiblePinned, ...recentChats].map((c) => c.agent).filter(Boolean)).size > 1,
     [visiblePinned, recentChats, agent],
