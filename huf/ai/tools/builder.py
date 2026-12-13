@@ -247,6 +247,7 @@ def create_huf_table(
 	from huf.huf.doctype.huf_data_table.api import create_data_table, get_table_schema
 	from huf.huf.doctype.huf_data_table.validators import (
 		get_search_fields,
+		normalize_fieldname,
 		resolve_autoname,
 		validate_and_prepare_fields,
 	)
@@ -285,6 +286,7 @@ def create_huf_table(
 		)
 
 	validated_fields = validate_and_prepare_fields(fields)
+	title_field = normalize_fieldname(title_field or "")
 	autoname = resolve_autoname(autoname_method, title_field)
 	search_fields = get_search_fields(validated_fields)
 
