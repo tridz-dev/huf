@@ -126,6 +126,7 @@ def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
 
 	if config.get("mode") == engine.parallel_safety.FOREACH_MODE_PARALLEL:
 		# Worker threads run only allow-listed steps; every DB access stays on this thread (see flow/parallel).
+		worker_steps = engine.parallel_safety.worker_steps_enabled()
 		return engine.parallel_exec.exec_parallel_foreach(
 			flow_run,
 			node,
@@ -133,9 +134,10 @@ def _exec_foreach(flow_run, node: dict, config: dict, settings: dict) -> dict:
 			ctx,
 			items,
 			by_id=engine._flow_nodes_by_id(settings),
-			run_node=engine._pure_node_runner(settings),
+			run_node=engine._pure_node_runner(settings, flow_run, worker_steps),
 			is_cancelled=lambda: engine.run_cancelled(flow_run.name),
 			enabled=engine.parallel_safety.parallel_enabled,
+			worker_steps=worker_steps,
 		)
 
 	body_ids = config.get("body") or []
