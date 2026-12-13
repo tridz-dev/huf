@@ -807,10 +807,7 @@ def _fetch_external_image_data_url(url: str) -> dict:
     raise ImageAttachmentError("too many redirects")
 
 
-_ATTACHMENT_NOT_ACCESSIBLE_NOTE = (
-    "[Note: an attached image could not be read because you do not have access to it. "
-    "Tell the user the attachment was not accessible.]"
-)
+from huf.ai.agent.chat_guards.attachment_note import ATTACHMENT_NOT_ACCESSIBLE_NOTE as _ATTACHMENT_NOT_ACCESSIBLE_NOTE, inaccessible_image_part  # noqa: E402
 
 
 def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
@@ -846,8 +843,7 @@ def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
             encoded = base64.b64encode(f.read()).decode("utf-8")
         return {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}}
     except frappe.PermissionError:
-        logger.warning("Image attachment not readable by the run user; not embedded")
-        return {"type": "text", "text": _ATTACHMENT_NOT_ACCESSIBLE_NOTE}
+        return inaccessible_image_part()
     except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"Validation/Operation warning: {e!s}")
     except Exception as e:  # boundary exception handler: external provider/tool boundary
