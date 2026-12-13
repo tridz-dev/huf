@@ -21,3 +21,22 @@ class TestSqliteVecDimensionChange(unittest.TestCase):
 			with b2._get_connection() as conn:
 				conn.execute("INSERT INTO chunks_vec(rowid, embedding) VALUES (1, ?)", ("[1,2,3,4,5,6]",))
 				self.assertEqual(conn.execute("SELECT COUNT(*) FROM chunks_vec").fetchone()[0], 1)
+
+
+@unittest.skipUnless(check_sqlite_vec_available(), "sqlite-vec not available")
+class TestSqliteVecRefusalKeepsData(unittest.TestCase):
+	def test_wrong_embedding_size_is_refused_and_data_kept(self):
+		import frappe
+
+		with tempfile.TemporaryDirectory() as tmp, patch(
+			"huf.ai.knowledge.backends.sqlite_vec_backend.get_files_path", return_value=tmp
+		):
+			b = SQLiteVecBackend()
+			b.initialize("keep", {"vector_dimension": 4})
+			with b._get_connection() as conn:
+				conn.execute("INSERT INTO chunks_vec(rowid, embedding) VALUES (1, ?)", ("[1,2,3,4]",))
+			with self.assertRaises(frappe.ValidationError):
+				b.check_rebuild_safe(6)
+			b.check_rebuild_safe(4)
+			with b._get_connection() as conn:
+				self.assertEqual(conn.execute("SELECT COUNT(*) FROM chunks_vec").fetchone()[0], 1)

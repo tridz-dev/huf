@@ -247,6 +247,28 @@ def process_single_input(knowledge_input: str, wait_seconds: int = 240, poll_sec
 		time.sleep(poll_seconds)
 
 
+def _preflight_rebuild(source, backend) -> None:
+	"""Refuse a rebuild that is bound to fail while the existing index is still intact.
+
+	The rebuild clears the index first, so anything that would make the re-embedding fail
+	(the model or key is rejected, the embedding size is not the store's vector
+	dimension, the backend cannot change its dimension) is checked before the wipe.
+	"""
+	from .embedding import get_embeddings, resolve_embedding_config
+
+	if not (source.total_chunks or 0):
+		return
+	cfg = resolve_embedding_config(source.name)
+	vectors = get_embeddings(
+		texts=["rebuild preflight"],
+		model=cfg["model"],
+		api_key=cfg.get("api_key"),
+		api_base=cfg.get("api_base"),
+		dimensions=cfg.get("dimensions"),
+	)
+	backend.check_rebuild_safe(len(vectors[0]) if vectors and vectors[0] else None)
+
+
 def rebuild_knowledge_index(knowledge_source: str) -> dict:
 	"""
 	Rebuild entire index for a knowledge source.
@@ -270,6 +292,7 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 			backend_class = get_backend(source.knowledge_type)
 			backend = backend_class()
 			backend.initialize(source.name, _build_backend_config(source))
+			_preflight_rebuild(source, backend)
 			backend.clear()
 			from .parent_store import delete_parents_for_source
 

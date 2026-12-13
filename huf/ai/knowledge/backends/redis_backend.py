@@ -187,9 +187,45 @@ class RedisBackend(KnowledgeBackend):
 			connection_kwargs["password"] = self.config["redis_password"]
 		return redis.Redis(**connection_kwargs)
 
+	def _scoped_index_name(self) -> str:
+		"""Index name unique to this site and source: two sites on one Redis never share an index."""
+		return f"{self.index_prefix}_{frappe.scrub(frappe.local.site)}_{frappe.scrub(self.knowledge_source)}"
+
+	def _legacy_index_name(self) -> str:
+		return f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
+
+	def _index_exists(self, name: str) -> bool:
+		try:
+			self.redis_client.ft(name).info()
+			return True
+		except Exception:
+			return False
+
+	def _holds_own_docs(self, name: str) -> bool:
+		from redis.commands.search.query import Query
+
+		try:
+			res = self.redis_client.ft(name).search(
+				Query(
+					f"@site_name:{{{_escape_tag(frappe.local.site)}}} "
+					f"@knowledge_source:{{{_escape_tag(self.knowledge_source)}}}"
+				).paging(0, 0)
+			)
+			return int(res.total) > 0
+		except Exception:
+			return False
+
+	def _resolve_index_name(self) -> str:
+		"""Site-scoped name; the pre-scoping shared name only while it still holds this source's chunks."""
+		scoped = self._scoped_index_name()
+		legacy = self._legacy_index_name()
+		if not self._index_exists(scoped) and self._index_exists(legacy) and self._holds_own_docs(legacy):
+			return legacy
+		return scoped
+
 	def _create_index(self) -> Any:
 		"""Build the IndexSchema and SearchIndex, creating the index if needed."""
-		self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
+		self.index_name = self._resolve_index_name()
 		schema = IndexSchema.from_dict(
 			{
 				"index": {
@@ -480,6 +516,9 @@ class RedisBackend(KnowledgeBackend):
 		]
 		return page_chunks(chunks, start, limit)
 
+	def check_rebuild_safe(self, embedding_dim=None) -> None:
+		self._require_embedding_dim(embedding_dim)
+
 	def clear(self) -> None:
 		"""Drop this source's RediSearch index (and its documents), then recreate it."""
 		if not self._initialized or not self.index:
@@ -489,7 +528,14 @@ class RedisBackend(KnowledgeBackend):
 			redis_delete_scoped(
 				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
 			)
+			if self.index_name == self._legacy_index_name() and self.index_name != self._scoped_index_name():
+				# Pre-scoping index shared by every site on this Redis: leave it to the others
+				# (dropped only once empty) and continue on this site's own index.
+				redis_drop_if_empty(self.redis_client, self.index)
+				self.index = self._create_index()
+				return
 			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
+			# The index is this site's own, so dropping it cannot touch another site's chunks.
 			live_dim = self._index_dimension()
 			if live_dim is not None and live_dim != self.dimension:
 				self.index.delete(drop=True)
