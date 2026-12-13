@@ -100,6 +100,14 @@ class TestRunProviderCatchesRealLLMFailures(unittest.IsolatedAsyncioTestCase):
     """The key regression test: proves the except block (and therefore the
     fallback branch) is reachable from a real in-coroutine litellm failure."""
 
+    def setUp(self):
+        # The Subscription CLI guard reads the provider row through the real cache. On a bench
+        # that pickles a document whose class was reloaded by another test (PicklingError),
+        # and it is not what these tests are about, so stub the guard out.
+        guard = patch.object(RunProvider, "_assert_not_subscription_cli", MagicMock())
+        guard.start()
+        self.addCleanup(guard.stop)
+
     async def test_litellm_failure_propagates_and_never_reaches_legacy_fallback(self):
         """FIX-E: an API failure from inside the litellm coroutine must surface
         as the same exception; the legacy provider module must NOT be called
