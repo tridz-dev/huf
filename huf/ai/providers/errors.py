@@ -133,6 +133,37 @@ def classify_text(text: str) -> str:
 	return "unknown"
 
 
+# HUF Inference gateway codes -> (error kind, user message). Money is shown by the UI, not here.
+GATEWAY_ERRORS = {
+	"insufficient_balance": (
+		"quota_exceeded",
+		"Your HUF Inference balance is used up. Recharge $10 and continue where you left off.",
+	),
+	"spend_cap_reached": (
+		"auth",
+		"Your HUF Inference spend cap has been reached. Raise the cap in HUF Inference settings to continue.",
+	),
+	"key_revoked": (
+		"auth",
+		"Your HUF Inference key was revoked. Reconnect HUF Inference to continue.",
+	),
+	"account_suspended": (
+		"auth",
+		"Your HUF Inference account is suspended. Contact HUF support to restore access.",
+	),
+	"model_unavailable": (
+		"model_not_found",
+		"This model is not available on HUF Inference right now. Choose a different model and try again.",
+	),
+}
+
+
+def gateway_message(code: str) -> str | None:
+	"""User message for a HUF Inference gateway error code (None for unmapped codes)."""
+	entry = GATEWAY_ERRORS.get(code)
+	return entry[1] if entry else None
+
+
 class ProviderError(Exception):
 	"""A provider call failed. ``str(exc)`` is the user-safe public message.
 
@@ -160,3 +191,8 @@ class ProviderError(Exception):
 		detail = f"{provider} {type(exc).__name__}: {exc}"
 		kind = classify_status(status, f"{type(exc).__name__} {exc}")
 		return cls(kind, status_code=status, detail=detail)
+
+	@classmethod
+	def from_gateway_code(cls, code: str, status_code=None, detail: str = "") -> "ProviderError":
+		kind, message = GATEWAY_ERRORS.get(code, ("unknown", None))
+		return cls(kind, status_code=status_code, detail=detail or code, public_message=message)
