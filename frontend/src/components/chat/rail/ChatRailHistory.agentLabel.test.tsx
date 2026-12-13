@@ -74,3 +74,14 @@ describe('rail row agent label', () => {
     expect(screen.queryByTestId('chat-row-agent-c1')).toBeNull();
   });
 });
+
+describe('rail filter pass-through', () => {
+  it('applies the agent filter and hides the label for it', () => {
+    render(
+      <MemoryRouter>
+        <ChatRailHistory selectedChatId={null} search="x" agent="Alpha" onRename={vi.fn()} onFork={vi.fn()} titleRefs={{ current: new Map() }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId('chat-row-agent-c1')).toBeNull();
+  });
+});

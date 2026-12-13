@@ -47,6 +47,11 @@ export interface ChatRailHistoryProps {
    * project-scoped variant. Omit for the global/unscoped rail.
    */
   project?: string;
+  /** Debounced title search and agent filter (both applied server-side to Recents). */
+  search?: string;
+  agent?: string;
+  /** Reports agents seen in loaded rows, to populate the agent filter. */
+  onAgentsSeen?: (agents: string[]) => void;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -239,6 +244,9 @@ export function ChatRailHistory({
   selectedChatId,
   pinnedChats = [],
   project,
+  search,
+  agent,
+  onAgentsSeen,
   onRename,
   onFork,
   titleRefs,
@@ -257,7 +265,7 @@ export function ChatRailHistory({
     scrollRef,
     addItem,
     refresh,
-  } = useChatList({ refreshOnRouteChange: false, project });
+  } = useChatList({ refreshOnRouteChange: false, project, search, agent });
 
   // A12: a conversation moved in/out of a Project (via ConversationMenu)
   // may enter or leave this list's scope - re-fetch from the first page
@@ -307,6 +315,7 @@ export function ChatRailHistory({
   // The list only asks for chat/voice channels, so a conversation opened by link or created by an
   // API/agent run (no channel) would be open yet missing from Recents. Add the open conversation
   // once the list has loaded, if it belongs in this rail's scope.
+  const filtered = !!(search || agent);
   const checkedSelectedRef = useRef<string | null>(null);
   const selectedIdRef = useRef(selectedChatId);
   selectedIdRef.current = selectedChatId;
@@ -318,7 +327,7 @@ export function ChatRailHistory({
     };
   }, []);
   useEffect(() => {
-    if (!selectedChatId || initialLoading || error) return;
+    if (!selectedChatId || initialLoading || error || filtered) return;
     if (chats.some((chat) => chat.id === selectedChatId) || pinnedChats.some((chat) => chat.id === selectedChatId)) {
       checkedSelectedRef.current = null; // listed: look again if a refresh later drops it
       return;
@@ -361,9 +370,20 @@ export function ChatRailHistory({
 
   // A conversation shown under Pinned must not also appear under Recents.
   const { pinned: visiblePinned, recents: recentChats } = useMemo(
-    () => partitionRailChats(chats, pinnedChats),
-    [chats, pinnedChats]
+    () => {
+      const q = search?.toLowerCase();
+      const pins = filtered
+        ? pinnedChats.filter((c) => (!agent || c.agent === agent) && (!q || c.title.toLowerCase().includes(q)))
+        : pinnedChats;
+      return partitionRailChats(chats, pins);
+    },
+    [chats, pinnedChats, filtered, agent, search]
   );
+  useEffect(() => {
+    if (!onAgentsSeen) return;
+    const seen = [...chats, ...pinnedChats].map((c) => c.agent).filter(Boolean);
+    if (seen.length) onAgentsSeen(Array.from(new Set(seen)));
+  }, [chats, pinnedChats, onAgentsSeen]);
   const hasPinned = visiblePinned.length > 0;
 
   const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
@@ -371,8 +391,8 @@ export function ChatRailHistory({
   // The rail has no agent filter/search/sort (only the project scope), so "filtered to one agent"
   // is derived: every listed row shares the same agent, making the label redundant.
   const showAgent = useMemo(
-    () => new Set([...visiblePinned, ...recentChats].map((c) => c.agent).filter(Boolean)).size > 1,
-    [visiblePinned, recentChats],
+    () => !agent && new Set([...visiblePinned, ...recentChats].map((c) => c.agent).filter(Boolean)).size > 1,
+    [visiblePinned, recentChats, agent],
   );
   const hintFor = (chat: ChatListItem) => (duplicates.has(chat.title) ? disambiguator(chat) : undefined);
 
@@ -449,7 +469,7 @@ export function ChatRailHistory({
               </div>
             ))
           ) : recentChats.length === 0 ? (
-            <div className="px-2 text-chat-ui text-steel-soft">No conversations yet</div>
+            <div className="px-2 text-chat-ui text-steel-soft">{filtered ? 'No matching conversations' : 'No conversations yet'}</div>
           ) : (
             <>
               {recentChats.map((chat) => (
