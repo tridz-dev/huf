@@ -80,6 +80,8 @@ interface ChatInputProps {
     hostedDeviceId?: string | null;
     /** Newest Queued/Started run of the open conversation (drives Stop for queued runs). */
     pendingRunId?: string | null;
+    /** An approval card is pending: Stop would only cancel a call the user has not decided on. */
+    awaitingApproval?: boolean;
 }
 
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
@@ -100,6 +102,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     artifactPaneOpen = false,
     hostedDeviceId = null,
     pendingRunId = null,
+    awaitingApproval = false,
 }: ChatInputProps, ref) {
     const [message, setMessage] = useState('');
     // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
@@ -528,7 +531,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }));
 
     const { canStop, handleStop } = useRunStop({
-        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || !!pendingFile, abortControllerRef, setMessages,
+        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || !!pendingFile, awaitingApproval, abortControllerRef, setMessages,
     });
 
     const handleDesktopRetry = useCallback(async () => {

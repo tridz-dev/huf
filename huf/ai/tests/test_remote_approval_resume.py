@@ -349,3 +349,14 @@ def test_row_parked_with_old_unkeyed_fingerprint_is_refused_at_resume(monkeypatc
 	stored = policy.bound_call(SERVER, "update_document", ARGS, "CRED", old_fp)
 	assert "changed" in policy.check_resume(stored, new_fp, "CRED")
 	assert policy.check_resume(policy.bound_call(SERVER, "update_document", ARGS, "CRED", new_fp), new_fp, "CRED") is None
+
+
+def test_key_digests_are_keyed_and_match_header_forms():
+	from huf.ai.remote_site import binding_guards as bg
+
+	with patch("huf.ai.tool_confirmation.hashing._hmac_key", return_value=b"k1"):
+		forms = bg._key_digests("key", "secret")
+		assert bg._any_match({bg._header_digest("Bearer key:secret ")}, forms)
+		assert not bg._any_match({bg._header_digest("Bearer other:secret")}, forms)
+	with patch("huf.ai.tool_confirmation.hashing._hmac_key", return_value=b"k2"):
+		assert not bg._any_match(forms, bg._key_digests("key", "secret"))

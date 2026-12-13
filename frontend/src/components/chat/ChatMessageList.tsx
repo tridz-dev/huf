@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from "react";
+import { hasPendingApproval } from './composer/awaitingApproval';
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { getConversationMessages, createAgentRunFeedback, getConversation, hostFromConversation, type ChatMessage } from "@/services/chatApi";
@@ -238,6 +239,8 @@ export function ChatMessageList({
     const handleFrontendToolCall = useFrontendToolCall(chatId ?? undefined);
 
     const { confirmations, confirmationResolutions, upsertConfirmation, handleApproval, handleConfirmationDecided } = useToolConfirmations(chatId ?? undefined, appendConversationItems, messages);
+
+    const awaitingApproval = hasPendingApproval(confirmations, confirmationResolutions);
 
     useChatSocket({
         conversationId: chatId,
@@ -498,6 +501,7 @@ export function ChatMessageList({
                 runImmediately={runImmediately}
                 artifactPaneOpen={artifactPaneOpen}
                 hostedDeviceId={hostedDeviceId}
+                awaitingApproval={awaitingApproval}
                 pendingRunId={findPendingRunId(messages)}
             />
             </div>
