@@ -428,6 +428,10 @@ class PGVectorBackend(LlamaIndexBackend, KnowledgeBackend):
 			frappe.logger().warning(f"PGVector dimension check failed for {self.table_name}: {exc!s}")
 			return None
 
+	def check_rebuild_safe(self) -> None:
+		if self._initialized:  # refuses a shared-table dimension change before any delete
+			self._dimension_rebuild_needed()
+
 	def _dimension_rebuild_needed(self) -> bool:
 		"""True when the table's vector width differs from the configured one.
 

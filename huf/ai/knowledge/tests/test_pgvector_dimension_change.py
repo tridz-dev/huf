@@ -58,6 +58,16 @@ class TestPgvectorRebuild(unittest.TestCase):
 			b._dimension_rebuild_needed()
 		self.assertFalse(any("DROP" in str(c.args[0]) for c in conn.execute.call_args_list))
 
+	def test_check_rebuild_safe_refuses_a_shared_table_and_changes_nothing(self):
+		b, conn = self._backend(live=768, remaining=5)
+		with self.assertRaises(frappe.ValidationError):
+			b.check_rebuild_safe()
+		self.assertFalse(any("DROP" in str(c.args[0]) for c in conn.execute.call_args_list))
+
+	def test_check_rebuild_safe_passes_an_unshared_table(self):
+		b, _conn = self._backend(live=768, remaining=0)
+		b.check_rebuild_safe()
+
 	def test_clear_refuses_a_shared_table_before_deleting_this_sources_rows(self):
 		b, _conn = self._backend(live=768, remaining=5)
 		b.vector_store = MagicMock()

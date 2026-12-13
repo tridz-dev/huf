@@ -10,6 +10,7 @@ import frappe
 
 TOOL_NAME_PREFIX = "flow__"
 RUN_OK = "Success"
+MAX_FLOW_TOOL_DEPTH = 3
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,14 @@ def _valid_args(schema: dict, args: dict) -> str | None:
 
 def invoke_bound_flow(bound: BoundFlow, args: dict, *, approved: bool = False) -> dict:
 	"""Run a bound flow once, as the caller. Never raises: returns ``{ok, status, run, output, error}``."""
+	depth = int(getattr(frappe.flags, "huf_flow_tool_depth", 0) or 0)
+	if depth >= MAX_FLOW_TOOL_DEPTH:
+		return _fail("recursion_limit", f"Flow tool recursion depth limit ({MAX_FLOW_TOOL_DEPTH}) exceeded.")
+	ancestry = list(getattr(frappe.flags, "huf_flow_tool_ancestry", None) or [])
+	if bound.flow in ancestry:
+		return _fail("recursion_limit", f"Recursive flow tool invocation detected for '{bound.flow}'.")
+	frappe.flags.huf_flow_tool_depth = depth + 1
+	frappe.flags.huf_flow_tool_ancestry = ancestry + [bound.flow]
 	try:
 		denied = _check_caller(bound.flow)
 		if denied:
@@ -147,6 +156,9 @@ def invoke_bound_flow(bound: BoundFlow, args: dict, *, approved: bool = False) -
 	except Exception as exc:  # noqa: BLE001 - a failing flow never fails the agent
 		frappe.logger("huf").warning(f"Bound flow {bound.flow} raised: {exc!s}")
 		return _fail("error", str(exc))
+	finally:
+		frappe.flags.huf_flow_tool_depth = depth
+		frappe.flags.huf_flow_tool_ancestry = ancestry
 
 
 def _output_of(run) -> object:

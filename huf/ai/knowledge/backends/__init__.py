@@ -148,6 +148,12 @@ class KnowledgeBackend(ABC):
 		"""Clear all chunks from the backend."""
 		pass
 
+	def check_rebuild_safe(self) -> None:
+		"""Raise, changing nothing, when ``clear()`` followed by a rebuild cannot succeed.
+
+		Called before a rebuild wipes the index, so a refusal never costs the source its data.
+		"""
+
 	def destroy(self) -> None:
 		"""Remove the source's index entirely (chunk text and vectors).
 

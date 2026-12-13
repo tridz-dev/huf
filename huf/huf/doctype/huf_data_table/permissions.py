@@ -49,6 +49,7 @@ def sync_data_table_permissions() -> None:
 		if not doctype_name:
 			continue
 
+		messages_before = len(frappe.local.message_log or [])
 		try:
 			if not frappe.db.exists("DocType", doctype_name):
 				continue
@@ -58,8 +59,11 @@ def sync_data_table_permissions() -> None:
 			dt.set("permissions", new_permissions)
 			dt.save(ignore_permissions=True)
 		except Exception:
+			# frappe.throw queues a popup even when caught; drop it so an unrelated
+			# request does not show it.
+			del frappe.local.message_log[messages_before:]
 			frappe.log_error(
-				title="Failed to sync data table permissions",
+				title=f"Failed to sync data table permissions: {doctype_name}"[:140],
 				message=frappe.get_traceback(),
 			)
 

@@ -30,6 +30,17 @@ _MAX_ROWS = 30
 _NAVIGATION = {"sidebar", "header"}
 
 
+def _observe_pattern(page) -> None:
+	"""W19 shadow hook: queue a Jev comparison for the pattern the LLM picked. Never raises, never alters the plan."""
+	try:
+		from huf.ai.deskai.tools.pattern_choice import enabled, observe_llm_pick
+
+		if enabled() and isinstance(page.get("pattern"), dict):
+			observe_llm_pick(str(page.get("title") or ""), str(page.get("title") or ""), page["pattern"].get("name"))
+	except Exception:  # noqa: BLE001
+		pass
+
+
 def validate_typed_plan(value: Any) -> dict[str, Any]:
 	"""Return a normalized plan after resolving every local reference and field."""
 	value = schema.normalize_plan(value)
@@ -72,6 +83,8 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 		vctx = BlockValidationContext(binding_ids, binding_rows, action_ids, action_rows, known_routes, _field_map)
 		if ("layout" in page) == ("pattern" in page):
 			raise ContractError("A page needs exactly one of layout or pattern")
+		if "pattern" in page:
+			_observe_pattern(page)
 		layout = _list(expand_pattern(page["pattern"], vctx) if "pattern" in page else page["layout"], 1, 20, "page layout")
 		page_index = len(normal_pages)
 		blocks = _each(
