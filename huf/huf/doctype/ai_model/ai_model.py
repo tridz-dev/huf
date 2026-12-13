@@ -147,7 +147,7 @@ def get_models_by_modality(doctype, txt, searchfield, start, page_len, filters):
 	if modality not in MODEL_MODALITY_OPTIONS:
 		frappe.throw(_("Invalid modality: {0}").format(modality))
 
-	conditions = ["(model_name LIKE %(txt)s OR name LIKE %(txt)s)"]
+	conditions = ["IFNULL(disabled, 0) = 0", "(model_name LIKE %(txt)s OR name LIKE %(txt)s)"]
 	params = {
 		"txt": f"%{txt or ''}%",
 		"modality": modality,
