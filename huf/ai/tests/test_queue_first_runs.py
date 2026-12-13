@@ -58,6 +58,11 @@ def _make_agent_doc(**overrides):
 
 class TestQueueFirstRuns(unittest.TestCase):
     def setUp(self):
+        # Chat gates need a real Agent; these tests use mock agents.
+        for target in ("assert_chat_enabled_for", "_stored_conversation_model"):
+            patcher = patch("huf.ai.agent.chat." + target, new=MagicMock(return_value=None))
+            patcher.start()
+            self.addCleanup(patcher.stop)
         # _execute_agent_run caches a RunBudget in a process-wide ContextVar. Built here
         # from a MagicMock run doc, that budget (deadline_at=MagicMock) would otherwise
         # leak into every later test in the shared ``bench run-tests`` process.

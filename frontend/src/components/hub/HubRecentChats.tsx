@@ -40,7 +40,7 @@ export function HubRecentChats({ onSelect }: HubRecentChatsProps) {
         <IconRailButton icon={History} label="Recent chats" />
       </PopoverTrigger>
       <PopoverContent side="right" align="start" sideOffset={8} className="w-72 p-1 bg-panel border-line">
-        <p className="px-3 pt-2 pb-1 font-mono text-[11px] uppercase tracking-widest text-steel">
+        <p className="px-3 pt-2 pb-1 font-mono text-meta uppercase tracking-widest text-steel">
           Recent chats
         </p>
         {isLoading ? (

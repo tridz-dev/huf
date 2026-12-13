@@ -8,6 +8,7 @@
   "title",
   "status",
   "pinned",
+  "tools_enabled",
   "trashed_at",
   "archived_at",
   "agent",
@@ -69,6 +70,13 @@
    "fieldtype": "Check",
    "default": "0",
    "label": "Pinned"
+  },
+  {
+   "default": "1",
+   "description": "When off, runs in this conversation are sent to the model with no tools at all (plain chat).",
+   "fieldname": "tools_enabled",
+   "fieldtype": "Check",
+   "label": "Tools Enabled"
   },
   {
    "fieldname": "trashed_at",

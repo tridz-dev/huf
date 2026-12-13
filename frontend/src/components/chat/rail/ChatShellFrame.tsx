@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelLeftOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { ChatRail } from './ChatRail';
+import { useDialogFocus } from '@/hooks/dialog/useDialogFocus';
+import { useKeyboardShortcut } from '@/lib/shortcuts/useKeyboardShortcut';
 
 export interface ChatShellFrameProps {
   children: React.ReactNode;
@@ -41,13 +43,51 @@ export function ChatShellFrame({
   const sidebarOpen = isControlled ? controlledSidebarOpen : internalSidebarOpen;
   const toggleSidebar = isControlled ? (controlledToggleSidebar ?? toggleInternalSidebar) : toggleInternalSidebar;
 
+  // Ctrl/Cmd+B toggles the rail (listed under Toggle sidebar in the shortcuts
+  // dialog); it must work from the composer too. Esc closes the mobile overlay.
+  useKeyboardShortcut({ key: 'b', mod: true }, () => toggleSidebar(), { allowInEditable: true });
+  useKeyboardShortcut({ key: 'Escape' }, () => toggleSidebar(), {
+    enabled: isMobile && sidebarOpen,
+    alwaysAllowKeys: [],
+  });
+
+  // Mobile drawer: trap focus inside, return it to the opener on close.
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(isMobile && sidebarOpen, drawerRef);
+
   return (
-    <section className="flex h-full overflow-hidden relative">
+    <div className="flex h-full overflow-hidden relative">
+      <a
+        href="#chat-main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('chat-main-content')?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-chat-row focus:bg-panel focus:px-3 focus:py-1.5 focus:text-chat-ui focus:text-ink focus:shadow-lg"
+      >
+        Skip to conversation
+      </a>
       {/* Sidebar - overlay on mobile, inline on desktop */}
       {isMobile ? (
         sidebarOpen && (
-          <div className="absolute inset-0 z-30 bg-sidebar">
-            <ChatRail onToggleRail={toggleSidebar} />
+          <div className="absolute inset-0 z-30 flex">
+            <div
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Conversations"
+              className="h-full w-[85%] max-w-[22rem] bg-sidebar shadow-xl"
+            >
+              <ChatRail onToggleRail={toggleSidebar} />
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Close conversations"
+              data-testid="rail-backdrop"
+              onClick={toggleSidebar}
+              className="h-full flex-1 bg-black/40"
+            />
           </div>
         )
       ) : (
@@ -61,7 +101,7 @@ export function ChatShellFrame({
         </div>
       )}
 
-      <div className="flex-1 min-w-0 min-h-0 h-full relative">
+      <div id="chat-main-content" tabIndex={-1} className="flex-1 min-w-0 min-h-0 h-full relative outline-none">
         {/* Uncontrolled callers (the Projects/Artifacts/Scheduled placeholder
             pages) render no header of their own, so there is no "first item
             in the 40px header row" to host the expand control per spec 28.5.
@@ -85,6 +125,6 @@ export function ChatShellFrame({
       </div>
 
       {rightPane}
-    </section>
+    </div>
   );
 }

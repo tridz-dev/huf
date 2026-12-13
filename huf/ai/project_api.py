@@ -306,6 +306,7 @@ def get_pinned_conversations(project: str | None = None) -> list[dict]:
         .inner_join(Conv)
         .on(Pin.conversation == Conv.name)
         .where(Pin.user == user)
+        .where(Conv.status.isnull() | Conv.status.notin(["Hidden", "Archived", "Trashed", "Deleted"]))
         .select(Pin.conversation, Pin.pinned_at)
         .orderby(Pin.pinned_at, order=frappe.qb.desc)
         # Pinned is a small, deliberate set rather than a paginated list, but
@@ -329,7 +330,7 @@ def get_pinned_conversations(project: str | None = None) -> list[dict]:
     conversations = frappe.get_list(
         "Agent Conversation",
         filters={"name": ["in", conversation_names]},
-        fields=["name", "title", "agent", "project", "model", "last_activity", "channel"],
+        fields=["name", "title", "agent", "project", "model", "tools_enabled", "last_activity", "channel"],
     )
 
     for conv in conversations:

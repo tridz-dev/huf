@@ -16,9 +16,10 @@ export default defineConfig({
   // toHaveScreenshot() fails writing a missing baseline.
   // Run with UPDATE_SNAPSHOTS=1 (and --update-snapshots) to (re)generate.
   // e2e/decision/ is a live-site suite with its own playwright.config.ts and run.sh.
+  // e2e/chat-e2e needs a live seeded bench; it runs via e2e/chat-e2e/playwright.config.ts.
   testIgnore: process.env.UPDATE_SNAPSHOTS || process.platform === 'darwin'
-    ? [/deployed/, /e2e[\\/]decision[\\/]/]
-    : [/deployed/, /visual-regression/, /e2e[\\/]decision[\\/]/],
+    ? [/deployed/, /e2e[\\/]decision[\\/]/, /chat-e2e\//]
+    : [/deployed/, /visual-regression/, /e2e[\\/]decision[\\/]/, /chat-e2e\//],
   fullyParallel: true,
   retries: 1,
   timeout: 15000,

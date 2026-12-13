@@ -15,13 +15,26 @@ export interface UseKeyboardShortcutOptions {
 }
 
 /**
+ * The handler decides first (it may inspect `defaultPrevented` to yield to a
+ * menu/dialog that already took the key); returning `false` means "not
+ * handled", so the browser default is left alone.
+ */
+export function runShortcutHandler(
+  event: Pick<KeyboardEvent, 'preventDefault'>,
+  handler: (event: KeyboardEvent) => void | boolean
+): void {
+  if (handler(event as KeyboardEvent) === false) return;
+  event.preventDefault();
+}
+
+/**
  * Binds a single keyboard shortcut. Ignores keydowns while focus is in an
  * editable element unless `allowInEditable` or `alwaysAllowKeys` say
  * otherwise, and cleans up on unmount.
  */
 export function useKeyboardShortcut(
   binding: ShortcutBinding,
-  handler: (event: KeyboardEvent) => void,
+  handler: (event: KeyboardEvent) => void | boolean,
   opts: UseKeyboardShortcutOptions = {}
 ): void {
   const handlerRef = useRef(handler);
@@ -66,8 +79,7 @@ export function useKeyboardShortcut(
         return;
       }
 
-      keyboardEvent.preventDefault();
-      handlerRef.current(keyboardEvent);
+      runShortcutHandler(keyboardEvent, handlerRef.current);
     };
 
     el.addEventListener('keydown', listener);

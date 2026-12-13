@@ -23,13 +23,13 @@ export function ProjectList({ projects, onSelect }: ProjectListProps) {
           >
             <Folder className="mt-0.5 h-4 w-4 shrink-0 text-steel-soft" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] font-medium text-ink">{project.project_name}</p>
+              <p className="truncate text-sm font-medium text-ink">{project.project_name}</p>
               {project.description && (
-                <p className="truncate text-[13px] text-steel mt-0.5">{project.description}</p>
+                <p className="truncate text-chat-ui text-steel mt-0.5">{project.description}</p>
               )}
             </div>
             {project.last_activity && (
-              <span className="shrink-0 text-[12px] text-steel-soft whitespace-nowrap mt-0.5">
+              <span className="shrink-0 text-xs text-steel-soft whitespace-nowrap mt-0.5">
                 Active {formatTimeAgo(project.last_activity)}
               </span>
             )}

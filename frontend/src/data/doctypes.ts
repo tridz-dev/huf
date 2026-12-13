@@ -11,6 +11,7 @@ export const doctype = {
   "Agent Trigger": "Agent Trigger",
   "Agent Conversation": "Agent Conversation",
   "Agent Message": "Agent Message",
+  File: "File",
   "Agent Run": "Agent Run",
   "Agent Prompt": "Agent Prompt",
   "Agent Prompt Category": "Agent Prompt Category",

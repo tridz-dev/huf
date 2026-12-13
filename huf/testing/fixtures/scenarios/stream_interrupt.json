@@ -1,0 +1,11 @@
+{
+  "name": "stream_interrupt",
+  "description": "Stream drops mid-reply (also fails non-stream).",
+  "chunk_delay_ms": 60,
+  "rounds": [
+    {
+      "text": "This reply starts normally but the connection drops before it can finish, leaving the answer cut short in the middle of a sentence and never completing properly.",
+      "interrupt_after_chars": 60
+    }
+  ]
+}

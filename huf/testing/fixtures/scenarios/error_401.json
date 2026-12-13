@@ -1,0 +1,12 @@
+{
+  "name": "error_401",
+  "description": "Provider auth error.",
+  "rounds": [
+    {
+      "error": {
+        "class": "AuthenticationError",
+        "message": "Mock 401: invalid api key"
+      }
+    }
+  ]
+}

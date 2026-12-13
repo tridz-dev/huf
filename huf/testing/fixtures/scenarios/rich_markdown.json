@@ -1,0 +1,9 @@
+{
+  "name": "rich_markdown",
+  "description": "Markdown: headings, list, table, code block, quote, link.",
+  "rounds": [
+    {
+      "text": "## Quarterly summary\n\nHere is a **rich** reply with _several_ elements:\n\n- First point with `inline code`\n- Second point with a [link](https://example.com)\n- Third point\n\n| Region | Q1 | Q2 | Change |\n|---|---:|---:|---:|\n| North | 120 | 140 | +16.7% |\n| South | 98 | 91 | -7.1% |\n| West | 210 | 255 | +21.4% |\n\n```python\ndef growth(a, b):\n    return (b - a) / a * 100\n```\n\n> Note: figures are fixture data, not real.\n\n1. Review the table\n2. Check the code\n3. Ask a follow-up\n"
+    }
+  ]
+}

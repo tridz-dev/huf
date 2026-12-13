@@ -1,0 +1,9 @@
+{
+  "name": "default",
+  "description": "Plain text reply (also used when no marker is present).",
+  "rounds": [
+    {
+      "text": "This is a mocked reply from the E2E harness. You said: \"{{user_text}}\""
+    }
+  ]
+}

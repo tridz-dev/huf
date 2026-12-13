@@ -807,6 +807,9 @@ def _fetch_external_image_data_url(url: str) -> dict:
     raise ImageAttachmentError("too many redirects")
 
 
+from huf.ai.agent.chat_guards.attachment_note import ATTACHMENT_NOT_ACCESSIBLE_NOTE as _ATTACHMENT_NOT_ACCESSIBLE_NOTE, inaccessible_image_part  # noqa: E402
+
+
 def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
     """Embed a local Frappe file as a base64 data URI for multimodal LLM calls.
 
@@ -839,6 +842,8 @@ def _file_dict_to_data_image_url(file_dict: dict) -> dict | None:
         with open(file_path, "rb") as f:
             encoded = base64.b64encode(f.read()).decode("utf-8")
         return {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}}
+    except frappe.PermissionError:
+        return inaccessible_image_part()
     except (frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError, TypeError, AttributeError) as e:
         logger.warning(f"Validation/Operation warning: {e!s}")
     except Exception as e:  # boundary exception handler: external provider/tool boundary

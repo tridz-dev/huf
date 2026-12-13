@@ -67,6 +67,7 @@ const ChatArtifactsPage = lazy(() =>
 const ChatScheduledPage = lazy(() =>
   import('./pages/chat/ChatPlaceholderPages').then((m) => ({ default: m.ChatScheduledPage }))
 );
+const ChatTrashRoute = lazy(() => import('./pages/chat/ChatTrashRoute'));
 const Executions = lazy(() => import('./pages/Executions'));
 const AnalyticsEntityDetailPage = lazy(() => import('./pages/AnalyticsEntityDetailPage'));
 const AgentRunDetailPageWrapper = lazy(() => import('./pages/AgentRunDetailPageWrapper'));
@@ -520,6 +521,7 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          <Route path="/chat/trash" element={<Suspense fallback={<PageLoader />}><ChatTrashRoute /></Suspense>} />
           <Route
             path="/chat/:chatId"
             element={

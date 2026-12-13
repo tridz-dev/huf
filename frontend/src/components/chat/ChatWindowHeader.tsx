@@ -1,23 +1,23 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState} from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { friendlyModelName } from '@/lib/display/modelName';
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
     ArrowLeft,
     BarChart3,
-    Check,
     ChevronDown,
     MoreVertical,
+    Archive,
+    Trash2,
+    Undo2,
     PanelLeft,
     PanelLeftOpen,
     Pencil,
     Plus,
-    Search,
     Settings,
     Zap,
 } from "lucide-react";
 import { Button } from "../ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -25,18 +25,21 @@ import {
     DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { getInitials } from "@/utils/getInitials";
+import { lifecycleActionsFor } from "./lifecycle/conversationActions";
+import { changeConversationStatus } from "./shell/changeStatus";
+import { CONVERSATION_STATUS_EVENT } from "./shell/useConversationGate";
 import { getConversation, hostFromConversation, type DesktopHostRef } from "@/services/chatApi";
-import { getAgent, getChatAgents, type ChatAgentItem } from "@/services/agentApi";
+import { getAgent, getChatAgents} from "@/services/agentApi";
 import type { AgentDoc } from "@/types/agent.types";
-import { DEFAULT_AGENT_COLOR } from "@/data/color";
 import { ConversationDataPanel } from "@/components/conversation/ConversationDataPanel";
-import { DEFAULT_COLD_START_AGENT } from "./useChatAgentIdentity";
+import { getProject } from "@/services/projectApi";
+import { resolveDefaultChatAgent } from "./shell/defaultAgent";
 import { draftAutomationFromConversation } from "@/services/automationApi";
 import { DesktopHostBadge } from "./desktop/DesktopHostBadge";
 import { DesktopPermissionModeControl } from "./desktop/DesktopPermissionModeControl";
 import { linkRoutes } from '@/lib/link-routes';
 
+import { AgentSwitcher } from "./header/AgentSwitcher";
 interface ChatWindowHeaderProps {
     chatId?: string | null;
     onToggleSidebar?: () => void;
@@ -86,6 +89,7 @@ export function ChatWindowHeader({
     // whether `agent` has resolved yet.
     const [conversationProject, setConversationProject] = useState<string | null>(null);
     // Where the open conversation runs when Huf Desktop hosts it; null for server conversations.
+    const [conversationStatus, setConversationStatusState] = useState<string>('Active');
     const [conversationHost, setConversationHost] = useState<DesktopHostRef | null>(null);
     // Bumped when a rebind moves the conversation to another workspace, so the label re-reads.
     const [hostRefreshKey, setHostRefreshKey] = useState(0);
@@ -167,6 +171,7 @@ export function ChatWindowHeader({
                             setConversationModel(model);
                             setConversationTitle(title);
                             setConversationProject(conversation?.project ?? null);
+                            setConversationStatusState((conversation as { status?: string } | undefined)?.status ?? 'Active');
                             setConversationHost(conversation ? (hostFromConversation(conversation) ?? null) : null);
                         }
                     } catch (error) {
@@ -180,7 +185,7 @@ export function ChatWindowHeader({
                         return;
                     }
                 } else {
-                    agentName = searchParams.get('agent') ?? DEFAULT_COLD_START_AGENT;
+                    agentName = searchParams.get('agent') || (await resolveDefaultChatAgent(getChatAgents));
                 }
 
                 if (agentName) {
@@ -223,7 +228,53 @@ export function ChatWindowHeader({
         };
     }, [chatId, searchParams, hostRefreshKey]);
 
+    useEffect(() => {
+        const onStatus = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; status: string }>).detail;
+            if (detail?.conversationId === chatId) setConversationStatusState(detail.status);
+        };
+        window.addEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+        return () => window.removeEventListener(CONVERSATION_STATUS_EVENT, onStatus);
+    }, [chatId]);
+
+    // Project crumb (U-06): resolve the conversation's project to its display name.
+    const [projectName, setProjectName] = useState<string | null>(null);
+    useEffect(() => {
+        if (!conversationProject) {
+            setProjectName(null);
+            return;
+        }
+        let cancelled = false;
+        getProject(conversationProject).then((project) => {
+            if (!cancelled) setProjectName(project?.project_name ?? null);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [conversationProject]);
+
+    // Rename (rail row, overflow menu) and auto-naming dispatch this event;
+    // without a listener the header kept showing the stale title (B-12).
+    useEffect(() => {
+        const onTitleUpdated = (event: Event) => {
+            const detail = (event as CustomEvent<{ conversationId: string; title: string }>).detail;
+            if (detail && detail.conversationId === chatId) {
+                setConversationTitle(detail.title);
+            }
+        };
+        window.addEventListener('huf:conversation-title-updated', onTitleUpdated);
+        return () => window.removeEventListener('huf:conversation-title-updated', onTitleUpdated);
+    }, [chatId]);
+
     const showOpenSidebarBtn = !!onToggleSidebar;
+
+    // Double-clicking the title renames the conversation (same event as the overflow menu).
+    const requestRename = () => {
+        if (!chatId || !conversationTitle) return;
+        window.dispatchEvent(
+            new CustomEvent('huf:conversation-rename-request', { detail: { conversationId: chatId } })
+        );
+    };
 
     const model = conversationModel || agent?.model;
     // For an existing conversation, use its own project. For a not-yet-
@@ -245,6 +296,7 @@ export function ChatWindowHeader({
     if (!agent) {
         return (
             <header className={headerClassName}>
+                <h1 className="sr-only">New chat</h1>
                 {railCollapsed ? (
                     <CollapsedRailCluster onExpandRail={onExpandRail} navigate={navigate} />
                 ) : (
@@ -255,6 +307,7 @@ export function ChatWindowHeader({
                             size="icon"
                             className="h-8 w-8 text-steel hover:text-ink"
                             onClick={onToggleSidebar}
+                            data-rail-opener=""
                         >
                             <PanelLeftOpen className="w-4 h-4" />
                             <span className="sr-only">Open conversations</span>
@@ -283,10 +336,23 @@ export function ChatWindowHeader({
     if (artifactPaneOpen || analyticsPaneOpen) {
         return (
             <header className={headerClassName}>
-                <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
+                <h1 className="sr-only">{conversationTitle || agent.agent_name}</h1>
+                <span
+                    className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
+                    onDoubleClick={requestRename}
+                >
                     {conversationTitle || agent.agent_name}
                 </span>
-                {conversationTitle && <span className="shrink-0 text-micro text-steel-soft">{agent.agent_name}</span>}
+                {conversationTitle && <span className="hidden shrink-0 text-micro text-steel-soft sm:inline">{agent.agent_name}</span>}
+                {conversationProject && projectName && (
+                <Link
+                    to={`/chat/projects/${encodeURIComponent(conversationProject)}`}
+                    title={`Project: ${projectName}`}
+                    className="hidden max-w-[140px] shrink truncate text-micro text-steel-soft hover:text-ink sm:inline"
+                >
+                    {projectName}
+                </Link>
+                )}
                 {conversationHost && <DesktopHostBadge host={conversationHost} compact />}
                 <span className="flex-1" />
                 <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
@@ -297,6 +363,7 @@ export function ChatWindowHeader({
 
     return (
         <header className={headerClassName}>
+            <h1 className="sr-only">{conversationTitle || agent.agent_name}</h1>
             {railCollapsed ? (
                 <CollapsedRailCluster onExpandRail={onExpandRail} navigate={navigate} />
             ) : (
@@ -307,6 +374,7 @@ export function ChatWindowHeader({
                         size="icon"
                         className="h-8 w-8 text-steel hover:text-ink"
                         onClick={onToggleSidebar}
+                        data-rail-opener=""
                     >
                         <PanelLeftOpen className="w-4 h-4" />
                         <span className="sr-only">Open conversations</span>
@@ -323,7 +391,10 @@ export function ChatWindowHeader({
                     type="button"
                     className="-mx-1 flex min-w-[5rem] shrink items-center gap-1 rounded-md px-1 py-0.5 hover:bg-paper-deep"
                 >
-                    <span className="truncate text-[14px] font-[590] tracking-[-0.01em] text-ink">
+                    <span
+                        className="truncate text-sm font-[590] tracking-[-0.01em] text-ink"
+                        onDoubleClick={requestRename}
+                    >
                         {conversationTitle || agent.agent_name}
                     </span>
                     {conversationTitle && <span className="hidden shrink-0 text-micro text-steel-soft sm:inline">{agent.agent_name}</span>}
@@ -331,7 +402,17 @@ export function ChatWindowHeader({
                 </button>
             </AgentSwitcher>
 
-            {model && <span className="min-w-[5.5rem] max-w-[8rem] shrink truncate whitespace-nowrap font-mono text-[11px] text-steel-soft sm:max-w-[16rem]" title={model}>{friendlyModelName(model)}</span>}
+            {conversationProject && projectName && (
+                <Link
+                    to={`/chat/projects/${encodeURIComponent(conversationProject)}`}
+                    title={`Project: ${projectName}`}
+                    className="hidden max-w-[140px] shrink truncate text-micro text-steel-soft hover:text-ink sm:inline"
+                >
+                    {projectName}
+                </Link>
+            )}
+
+            {model && <span className="min-w-[5.5rem] max-w-[8rem] shrink truncate whitespace-nowrap text-meta text-steel-soft sm:max-w-[16rem]" title={model}>{friendlyModelName(model)}</span>}
 
             {conversationHost && (
                 <DesktopHostBadge host={conversationHost} className="max-w-[260px]" />
@@ -355,8 +436,15 @@ export function ChatWindowHeader({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-[260px] px-0 py-[5px]">
                     <DropdownMenuItem
+                        onSelect={() => navigate('/chat/new')}
+                        className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap sm:hidden"
+                    >
+                        <Plus className="size-[15px]" />
+                        New chat
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
                         onSelect={() => navigate(linkRoutes.agent(agent.name))}
-                        className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                        className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                     >
                         <Settings className="size-[15px]" />
                         Agent settings
@@ -370,7 +458,7 @@ export function ChatWindowHeader({
                                     })
                                 );
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             <Pencil className="size-[15px]" />
                             Rename
@@ -382,7 +470,7 @@ export function ChatWindowHeader({
                                 // Let the menu finish closing before opening the sheet.
                                 setTimeout(() => setDataPanelOpen(true), 0);
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             Conversation data
                         </DropdownMenuItem>
@@ -393,12 +481,32 @@ export function ChatWindowHeader({
                             onSelect={() => {
                                 void handleCreateAutomationFromChat();
                             }}
-                            className="h-[30px] gap-[9px] px-3 py-0 text-[13px] whitespace-nowrap"
+                            className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
                         >
                             <Zap className="size-[15px]" />
                             Create automation from this chat
                         </DropdownMenuItem>
                     )}
+                    {chatId && lifecycleActionsFor(conversationStatus).filter((a) => a !== 'delete').map((action) => {
+                        const Icon = action === 'archive' ? Archive : action === 'trash' ? Trash2 : Undo2;
+                        const label = action === 'archive' ? 'Archive' : action === 'trash' ? 'Move to trash' : 'Restore';
+                        return (
+                            <DropdownMenuItem
+                                key={action}
+                                onSelect={() => {
+                                    void changeConversationStatus(
+                                        chatId,
+                                        action as 'archive' | 'trash' | 'restore',
+                                        (conversationStatus as 'Active' | 'Archived' | 'Trashed') ?? 'Active'
+                                    );
+                                }}
+                                className="h-[30px] gap-[9px] px-3 py-0 text-chat-ui whitespace-nowrap"
+                            >
+                                <Icon className="size-[15px]" />
+                                {label}
+                            </DropdownMenuItem>
+                        );
+                    })}
                 </DropdownMenuContent>
             </DropdownMenu>
 
@@ -436,6 +544,7 @@ function CollapsedRailCluster({ onExpandRail, navigate }: CollapsedRailClusterPr
             <button
                 type="button"
                 onClick={onExpandRail}
+                data-rail-opener=""
                 className="flex-none text-steel hover:text-ink"
             >
                 <PanelLeft className="size-[17px]" />
@@ -447,12 +556,12 @@ function CollapsedRailCluster({ onExpandRail, navigate }: CollapsedRailClusterPr
                 className="flex-none text-steel hover:text-ink"
             >
                 <ArrowLeft className="size-[17px]" />
-                <span className="sr-only">Dashboard</span>
+                <span className="sr-only">Hub</span>
             </button>
             <button
                 type="button"
                 onClick={() => navigate('/chat/new')}
-                className="flex-none text-steel hover:text-ink"
+                className="hidden flex-none text-steel hover:text-ink sm:block"
             >
                 <Plus className="size-[17px]" />
                 <span className="sr-only">New chat</span>
@@ -481,7 +590,7 @@ function ArtifactPaneToggle({ open, onToggle }: ArtifactPaneToggleProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            className={open ? "h-8 w-8 shrink-0 text-ink hover:text-ink" : "h-8 w-8 shrink-0 text-steel hover:text-ink"}
             onClick={onToggle}
         >
             {/* Lucide's PanelRight is a stroke-only outline: its <rect> carries no
@@ -532,203 +641,11 @@ function AnalyticsPaneToggle({ open, onToggle }: AnalyticsPaneToggleProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className={open ? "h-8 w-8 text-ink hover:text-ink" : "h-8 w-8 text-steel hover:text-ink"}
+            className={open ? "h-8 w-8 shrink-0 text-ink hover:text-ink" : "h-8 w-8 shrink-0 text-steel hover:text-ink"}
             onClick={onToggle}
         >
             <BarChart3 className="size-[17px]" strokeWidth={open ? 2.25 : 2} aria-hidden="true" />
             <span className="sr-only">{open ? "Hide analytics" : "Show analytics"}</span>
         </Button>
-    );
-}
-
-interface AgentSwitcherProps {
-    /** Name (doctype id) of the agent currently active in this chat window,
-     * or null when no conversation/agent has been resolved yet. */
-    currentAgentName: string | null;
-    /** HUF Project the resulting new conversation should inherit (spec
-     * §9/§22: agent switching never mutates the open conversation, but a
-     * switch made from inside a Project must still land in that Project). */
-    projectId?: string | null;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    /** Trigger element the popover anchors to and opens from (wrapped `asChild`). */
-    children: ReactNode;
-}
-
-/** Local-provider name match. There is no "is local" flag on the provider
- * doctype, so this is a heuristic on the provider's display name. */
-const LOCAL_PROVIDER_PATTERN = /ollama|local|lm ?studio/i;
-
-interface AgentProviderGroup {
-    provider: string;
-    agents: ChatAgentItem[];
-}
-
-/** Groups agents by provider, local providers first (see
- * `LOCAL_PROVIDER_PATTERN`), then the rest alphabetically. */
-function groupAgentsByProvider(agents: ChatAgentItem[]): AgentProviderGroup[] {
-    const byProvider = new Map<string, ChatAgentItem[]>();
-    for (const agentItem of agents) {
-        const provider = agentItem.provider || "Other";
-        const bucket = byProvider.get(provider);
-        if (bucket) {
-            bucket.push(agentItem);
-        } else {
-            byProvider.set(provider, [agentItem]);
-        }
-    }
-
-    const providers = Array.from(byProvider.keys());
-    providers.sort((a, b) => {
-        const aLocal = LOCAL_PROVIDER_PATTERN.test(a);
-        const bLocal = LOCAL_PROVIDER_PATTERN.test(b);
-        if (aLocal !== bLocal) return aLocal ? -1 : 1;
-        return a.localeCompare(b);
-    });
-
-    return providers.map((provider) => ({ provider, agents: byProvider.get(provider) ?? [] }));
-}
-
-/**
- * Clickable agent name in the chat header. Opens a popover listing the
- * agents available for chat (same `getChatAgents` source as the sidebar's
- * "new chat" picker and the chat-only header) so the user can switch
- * without leaving the conversation view.
- *
- * Picking an agent starts a new chat with that agent rather than mutating
- * the open conversation — conversations are pinned to the agent they were
- * created with (see `useChatAgentIdentity`, which only reads `?agent=` for
- * chats that do not yet have a chatId), so switching mid-conversation has
- * no existing "continue with a different agent" semantics to preserve.
- */
-function AgentSwitcher({
-    currentAgentName,
-    projectId,
-    open,
-    onOpenChange,
-    children,
-}: AgentSwitcherProps) {
-    const navigate = useNavigate();
-    const [agents, setAgents] = useState<ChatAgentItem[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [search, setSearch] = useState("");
-
-    useEffect(() => {
-        if (!open) return;
-
-        let cancelled = false;
-        setLoading(true);
-
-        getChatAgents()
-            .then((data) => {
-                if (!cancelled) setAgents(data);
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [open]);
-
-    // Reset the search box each time the picker opens rather than leaving a
-    // stale query behind from the last time it was used.
-    useEffect(() => {
-        if (open) setSearch("");
-    }, [open]);
-
-    const handleSelect = (agentName: string) => {
-        onOpenChange(false);
-        const query = new URLSearchParams({ agent: agentName });
-        if (projectId) query.set('project', projectId);
-        navigate(`/chat?${query.toString()}`);
-    };
-
-    const filteredAgents = useMemo(() => {
-        const query = search.trim().toLowerCase();
-        if (!query) return agents;
-        return agents.filter((agentItem) => {
-            const name = (agentItem.agent_name || agentItem.name).toLowerCase();
-            const model = (agentItem.model || "").toLowerCase();
-            return name.includes(query) || model.includes(query);
-        });
-    }, [agents, search]);
-
-    const groups = useMemo(() => groupAgentsByProvider(filteredAgents), [filteredAgents]);
-
-    return (
-        <Popover open={open} onOpenChange={onOpenChange}>
-            <PopoverTrigger asChild>{children}</PopoverTrigger>
-            <PopoverContent
-                align="start"
-                className="w-[300px] rounded-[12px] border-input p-0 shadow-lg"
-            >
-                <div className="border-b border-paper-deep p-2">
-                    {/* 8px, not rounded-lg: --r-lg is 14px here, which reads as a pill
-                        at 28px tall. Spec 28.4 draws a rounded rectangle. */}
-                    <div className="flex h-7 items-center gap-[7px] rounded-[8px] bg-paper-deep px-[9px]">
-                        <Search className="size-[14px] shrink-0 text-steel-soft" />
-                        <input
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            placeholder="Search agents"
-                            className="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-steel-soft"
-                        />
-                    </div>
-                </div>
-                {loading ? (
-                    <div className="px-3 py-3 text-center text-[13px] text-steel">Loading agents...</div>
-                ) : groups.length === 0 ? (
-                    <div className="px-3 py-3 text-center text-[13px] text-steel">No chat agents available.</div>
-                ) : (
-                    <div className="max-h-80 overflow-y-auto pt-1 pb-1.5">
-                        {groups.map((group, groupIndex) => (
-                            <div key={group.provider}>
-                                <div
-                                    className={
-                                        groupIndex > 0
-                                            ? "mt-1 flex h-[22px] items-center px-3 font-mono text-[10px] uppercase tracking-[0.04em] text-steel-soft"
-                                            : "flex h-[22px] items-center px-3 font-mono text-[10px] uppercase tracking-[0.04em] text-steel-soft"
-                                    }
-                                >
-                                    {group.provider}
-                                </div>
-                                {group.agents.map((agentItem) => {
-                                    const isCurrent = agentItem.name === currentAgentName;
-                                    const hasModel = !!agentItem.model;
-                                    return (
-                                        <button
-                                            key={agentItem.name}
-                                            type="button"
-                                            onClick={() => handleSelect(agentItem.name)}
-                                            className={
-                                                (isCurrent ? "bg-paper-deep " : "hover:bg-paper-deep ") +
-                                                (hasModel ? "" : "opacity-55 ") +
-                                                "flex h-[34px] items-center gap-[9px] px-3 text-left"
-                                            }
-                                        >
-                                            <span
-                                                className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] text-[9px] text-white"
-                                                style={{ backgroundColor: agentItem.agent_color || DEFAULT_AGENT_COLOR }}
-                                            >
-                                                {getInitials(agentItem.agent_name || agentItem.name)}
-                                            </span>
-                                            <span className="min-w-0 flex-1 truncate text-[13px]">
-                                                {agentItem.agent_name || agentItem.name}
-                                                {agentItem.model && (
-                                                    <span className="text-[11px] text-steel-soft" title={agentItem.model}> {friendlyModelName(agentItem.model)}</span>
-                                                )}
-                                            </span>
-                                            {isCurrent && <Check className="size-[15px] shrink-0 text-ink" />}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </PopoverContent>
-        </Popover>
     );
 }

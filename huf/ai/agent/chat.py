@@ -13,10 +13,16 @@ from huf.ai import audio_service
 from huf.ai import conversation_fork
 from huf.ai import media_prep
 from huf.ai import sdk_tools
-from huf.ai.agent.access import assert_agent_access
+from huf.ai.agent.chat_guards import regenerate as regenerate_turns
+from huf.ai.agent.chat_guards.chat_access import assert_chat_enabled_for, assert_conversation_agent, staged_upload_error
+from huf.ai.agent.chat_guards.lifecycle import DEFAULT_TRASH_RETENTION_DAYS, _STATUS_REQUIRED_POLICY, _effective_policy, _policy_permits, purge_conversation
+from huf.ai.agent.chat_guards.model_override import stored_conversation_model
+from huf.ai.agent.chat_guards.tools_toggle import store_tools_enabled
+from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
 from huf.ai.conversation.message_guards import require_conversation_writer, require_public_message_role
-from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, run_agent_sync
+from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, is_model_override_allowed, run_agent_sync
 from huf.ai.conversation_manager import ConversationManager
+from huf.permissions import can_read_file
 
 
 @frappe.whitelist()
@@ -166,17 +172,10 @@ def upload_audio_and_transcribe_web(
     agent_doc = frappe.get_doc("Agent", agent)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
-    # Ensure conversation exists (or create a new one)
-    conv = None
-    if conversation:
-        try:
-            conv = frappe.get_doc("Agent Conversation", conversation)
-        except frappe.DoesNotExistError:
-            conv = None
-
-    if not conv:
-        cm = ConversationManager(agent_name=agent, channel="Chat")
-        conv = cm.create_new_conversation()
+    # Ensure conversation exists (or create a new one). An existing conversation
+    # must belong to the caller and to the agent being addressed: otherwise a
+    # user could append voice messages (and agent runs) to someone else's chat.
+    conv = _ensure_web_chat_conversation(agent, conversation)
 
     conversation_id = conv.name
 
@@ -262,10 +261,11 @@ def upload_audio_and_transcribe_web(
         }
 
     # Run agent with transcript as prompt, within the same conversation
+    assert_agent_allows_chat(agent_doc)
     effective_model = (
         model_override
         if model_override
-        else (conv.model if conv and conv.model else frappe.db.get_value("Agent", agent, "model"))
+        else (_stored_conversation_model(conv, agent) or frappe.db.get_value("Agent", agent, "model"))
     )
     run_result = run_agent_sync(
         agent_name=agent,
@@ -377,6 +377,10 @@ def render_markdown(content: str = "") -> str:
         return frappe.utils.escape_html(content or "")
 
 
+def _stored_conversation_model(conv_doc, agent_name):
+    return stored_conversation_model(conv_doc, agent_name, is_model_override_allowed)
+
+
 def _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret):
     """The host block of a new conversation: None for a server conversation, else the desktop's
     device (only a lease-secret-authenticated desktop may create one)."""
@@ -389,11 +393,12 @@ def _host_for_new_conversation(execution_host, desktop_executor_id, desktop_leas
     return host_from_desktop_request(desktop_executor_id, desktop_lease_secret)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_conversation(
     agent: str,
     channel: str = "Chat",
     project: str | None = None,
+    tools_enabled=1,
     execution_host: str | None = None,
     desktop_executor_id: str | None = None,
     desktop_lease_secret: str | None = None,
@@ -412,13 +417,18 @@ def create_conversation(
     agent_doc = frappe.get_doc("Agent", agent)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
+    assert_agent_allows_chat(agent_doc)
+
     try:
         host = _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret)
         cm = ConversationManager(agent_name=agent, channel=channel)
         conversation = cm.create_new_conversation(project=project, host=host)
+        if not _is_truthy(tools_enabled):
+            conversation.db_set("tools_enabled", 0)
         return {
             "success": True,
             "conversation_id": conversation.name,
+            "tools_enabled": 1 if _is_truthy(tools_enabled) else 0,
         }
     except Exception:  # boundary exception handler: API endpoint
         # API boundary: log unexpected failure with traceback, then re-raise.
@@ -447,10 +457,14 @@ def set_conversation_model_override(conversation: str, model_override: str | Non
     if not agent_name:
         frappe.throw(_("Conversation has no agent set"))
 
+    _assert_owns_conversation(conv_doc.owner)
+
     agent_doc = frappe.get_doc("Agent", agent_name)
     assert_agent_access(agent_doc, user=frappe.session.user)
 
     if model_override:
+        if not is_model_override_allowed(agent_doc, None, model_override, user=frappe.session.user):
+            frappe.throw(_("Model override not allowed for this agent"), frappe.PermissionError)
         _resolve_effective_model(agent_doc, model=model_override)
         conv_doc.db_set("model", model_override)
     else:
@@ -460,6 +474,35 @@ def set_conversation_model_override(conversation: str, model_override: str | Non
         "success": True,
         "conversation_id": conv_doc.name,
         "model": conv_doc.model,
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def set_conversation_tools_enabled(conversation: str, enabled=1):
+    """Turn tools on or off for one conversation (owner or System Manager only).
+
+    With tools off, every later run in the conversation is plain chat: the run builds no
+    tools at all (see ``AgentManager._setup_tools``). Returns the stored state.
+    """
+    if not conversation:
+        frappe.throw(_("conversation is required"))
+
+    try:
+        conv_doc = frappe.get_doc("Agent Conversation", conversation)
+    except frappe.DoesNotExistError:
+        frappe.throw(_("Conversation not found: {0}").format(conversation))
+
+    _assert_owns_conversation(conv_doc.owner)
+
+    if conv_doc.agent:
+        assert_agent_access(frappe.get_doc("Agent", conv_doc.agent), user=frappe.session.user)
+
+    value = store_tools_enabled(conv_doc, enabled)
+
+    return {
+        "success": True,
+        "conversation_id": conv_doc.name,
+        "tools_enabled": value,
     }
 
 
@@ -477,17 +520,22 @@ def fork_conversation(conversation_id: str, mode: str, title: str | None = None,
 
 
 @frappe.whitelist()
-def new_conversation(agent: str, message: str, skip_user_message=0, files=None, model_override: str | None = None, project: str | None = None, desktop_executor_id: str | None = None, execution_host: str | None = None, desktop_lease_secret: str | None = None):
+def new_conversation(agent: str, message: str, skip_user_message=0, files=None, model_override: str | None = None, project: str | None = None, desktop_executor_id: str | None = None, execution_host: str | None = None, desktop_lease_secret: str | None = None, tools_enabled=1):
 
     if not agent:
         frappe.throw(_("agent is required"))
     if not message:
         frappe.throw(_("message is required"))
 
+    # Same gate as the SSE path; checked before a conversation is created.
+    assert_chat_enabled_for(agent, assert_agent_access)
+
     try:
         host = _host_for_new_conversation(execution_host, desktop_executor_id, desktop_lease_secret)
         cm = ConversationManager(agent_name=agent, channel="Chat")
         conversation = cm.create_new_conversation(project=project, host=host)
+        if not _is_truthy(tools_enabled):
+            conversation.db_set("tools_enabled", 0)
 
         effective_model = model_override if model_override else frappe.db.get_value("Agent", agent, "model")
 
@@ -514,6 +562,7 @@ def new_conversation(agent: str, message: str, skip_user_message=0, files=None, 
         response = {
             "success": True,
             "conversation_id": conversation.name,
+            "tools_enabled": 1 if _is_truthy(tools_enabled) else 0,
             "run": run_result
         }
         if isinstance(run_result, dict) and run_result.get("desktop_tools") is not None:
@@ -529,16 +578,19 @@ def new_conversation(agent: str, message: str, skip_user_message=0, files=None, 
 @frappe.whitelist()
 def send_message_to_conversation(
     conversation: str,
-    message: str,
+    message: str | None = None,
     skip_user_message=0,
     files=None,
     model_override: str | None = None,
     desktop_executor_id: str | None = None,
     desktop_lease_secret: str | None = None,
+    regenerate=0,
 ):
+    """Send a turn. ``regenerate=1`` re-runs the last user message without storing it again."""
     if not conversation:
         frappe.throw(_("conversation is required"))
-    if not message:
+    regenerate = regenerate_turns.is_truthy(regenerate)
+    if not regenerate and not message:
         frappe.throw(_("message is required"))
 
     try:
@@ -550,20 +602,28 @@ def send_message_to_conversation(
         if not conv_doc.is_active:
             frappe.throw(_("Conversation is not active"))
 
-        if conv_doc.get("status") == "Trashed":
+        if getattr(conv_doc, "status", None) == "Trashed":
             frappe.throw(_("Conversation is in the trash. Restore it before sending messages."))
 
         agent_name = conv_doc.agent
         if not agent_name:
             frappe.throw(_("Conversation has no agent set"))
 
+        assert_chat_enabled_for(agent_name, assert_agent_access)
+
         # Prefer the explicit runtime override, then the persisted conversation
         # override, then the agent's default model.
         effective_model = (
             model_override
             if model_override
-            else (conv_doc.model or frappe.db.get_value("Agent", agent_name, "model"))
+            else (_stored_conversation_model(conv_doc, agent_name) or frappe.db.get_value("Agent", agent_name, "model"))
         )
+
+        if regenerate:
+            turn = regenerate_turns.prepare_regenerate(conv_doc.name)
+            regenerate_turns.apply_regenerate(turn)
+            message = turn.prompt
+            skip_user_message = 1
 
         result = run_agent_sync(
             agent_name=agent_name,
@@ -748,6 +808,8 @@ def upload_file_and_process_web(
         if conv and conv.owner != frappe.session.user:
             frappe.throw(_("You do not have permission to upload to this conversation."), frappe.PermissionError)
 
+        assert_conversation_agent(conv, agent)
+
     if not conv:
         cm = ConversationManager(agent_name=agent, channel="Chat")
         conv = cm.create_new_conversation()
@@ -832,6 +894,7 @@ def _validate_web_file_upload(agent: str, filename: str, file_bytes: bytes, mode
         frappe.throw(_("agent is required"))
 
     agent_doc = frappe.get_doc("Agent", agent)
+    assert_agent_access(agent_doc, user=frappe.session.user)
 
     if not agent_doc.get("allow_file_upload"):
         return None, {"success": False, "error": _("File uploads are disabled for this agent.")}
@@ -892,6 +955,8 @@ def _ensure_web_chat_conversation(agent: str, conversation: str | None = None):
         if conv and conv.owner != frappe.session.user:
             frappe.throw(_("You do not have permission to upload to this conversation."), frappe.PermissionError)
 
+        assert_conversation_agent(conv, agent)
+
     if not conv:
         cm = ConversationManager(agent_name=agent, channel="Chat")
         conv = cm.create_new_conversation()
@@ -916,7 +981,7 @@ def upload_file_attachment_web(filename: str, b64data: str, agent: str, model_ov
     except (ValueError, binascii.Error):
         frappe.throw(_("Invalid base64 data"))
 
-    _unused, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
+    _validated_agent, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
     if error:
         return error
 
@@ -952,7 +1017,7 @@ def _load_staged_chat_file(file_id: str, agent: str):
 
     file_doc = frappe.get_doc("File", file_id)
 
-    if file_doc.owner != frappe.session.user:
+    if file_doc.owner != frappe.session.user or not can_read_file(file_doc):
         frappe.throw(_("You do not have permission to use this file."), frappe.PermissionError)
 
     if file_doc.attached_to_doctype == "Agent" and file_doc.attached_to_name != agent:
@@ -1052,6 +1117,13 @@ def prepare_message_with_file_web(
     if not file_id and (not b64data or not filename):
         frappe.throw(_("Either file_id or filename and file data are required"))
 
+    if not agent:
+        frappe.throw(_("agent is required"))
+
+    uploads_error = staged_upload_error(agent, file_id, assert_agent_access)
+    if uploads_error:
+        return uploads_error
+
     file_bytes = None
     if not file_id:
         if "," in b64data:
@@ -1061,7 +1133,7 @@ def prepare_message_with_file_web(
         except (ValueError, binascii.Error):
             frappe.throw(_("Invalid base64 data"))
 
-        _unused, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
+        _validated_agent, error = _validate_web_file_upload(agent, filename, file_bytes, model_override=model_override)
         if error:
             return error
 
@@ -1278,72 +1350,10 @@ def add_message(
 
 VALID_CONVERSATION_STATUSES = ("Active", "Hidden", "Archived", "Trashed")
 
-# Ordered escalation of destructive actions a retention policy may permit.
-_RETENTION_POLICY_ORDER = ("allow_hide", "allow_archive", "allow_trash", "allow_delete")
-
-# Minimum retention policy required to move a conversation into each status.
-_STATUS_REQUIRED_POLICY = {
-    "Hidden": "allow_hide",
-    "Archived": "allow_archive",
-    "Trashed": "allow_trash",
-}
-
-
-def _policy_permits(policy: str, required: str) -> bool:
-    """Check whether `policy` is at least as permissive as `required` on the escalation ladder."""
-    if not policy or policy not in _RETENTION_POLICY_ORDER:
-        return False
-    return _RETENTION_POLICY_ORDER.index(policy) >= _RETENTION_POLICY_ORDER.index(required)
-
-
 def _assert_owns_conversation(conv_owner: str):
     """Only the conversation's owner or a System Manager may change its lifecycle state."""
     if conv_owner != frappe.session.user and "System Manager" not in frappe.get_roles():
         raise frappe.PermissionError(_("You do not have permission to manage this conversation."))
-
-
-def _effective_policy(policy: str | None) -> str:
-    """Doctype Select default only applies to new docs — rows created before this policy
-    field existed have no value in the DB. Treat missing/unrecognized policy as the same
-    'allow_trash' default declared on the Agent doctype, rather than silently denying every
-    lifecycle action for pre-existing agents."""
-    if policy in _RETENTION_POLICY_ORDER:
-        return policy
-    return "allow_trash"
-
-
-def _orphan_conversation_links(conversation: str):
-    """Clear every Link field across the schema that points at this Agent Conversation,
-    instead of deleting the referencing records — preserves Agent Message/Agent Run/etc.
-    as an audit trail and avoids frappe.exceptions.LinkExistsError on delete_doc."""
-    link_fields = frappe.get_all(
-        "DocField",
-        filters={"fieldtype": "Link", "options": "Agent Conversation"},
-        fields=["parent as doctype", "fieldname"],
-    )
-    link_fields += frappe.get_all(
-        "Custom Field",
-        filters={"fieldtype": "Link", "options": "Agent Conversation"},
-        fields=["dt as doctype", "fieldname"],
-    )
-    for link in link_fields:
-        if link.doctype == "Agent Conversation":
-            continue
-        if link.doctype == "Agent Context Artifact":
-            # T-11b (F-16): artifacts get a real cascade -- delete, not orphan --
-            # via AgentConversation.on_trash -> context_artifacts.delete_conversation_artifacts.
-            # That cascade runs inside frappe.delete_doc's on_trash step, which is *after*
-            # this function (called by hard_delete_conversation before delete_doc), so it
-            # must still see this conversation's artifacts; nulling the link here first
-            # would silently orphan them instead.
-            continue
-        meta = frappe.get_meta(link.doctype)
-        if meta.istable:
-            # Child tables are deleted along with their parent document; nothing to orphan.
-            continue
-        record_names = frappe.get_all(link.doctype, filters={link.fieldname: conversation}, pluck="name")
-        for record_name in record_names:
-            frappe.db.set_value(link.doctype, record_name, link.fieldname, None, update_modified=False)
 
 
 @frappe.whitelist()
@@ -1389,12 +1399,7 @@ def hard_delete_conversation(conversation: str):
             _("This agent's retention policy does not allow permanently deleting conversations.")
         )
 
-    _orphan_conversation_links(conversation)
-
-    frappe.delete_doc("Agent Conversation", conversation, ignore_permissions=True)
-    frappe.db.commit()
-
-    return {"status": "ok", "deleted": conversation}
+    return purge_conversation(conversation)
 
 
 def purge_trashed_conversations():
@@ -1411,12 +1416,17 @@ def purge_trashed_conversations():
                 continue
 
             trash_retention_days = frappe.db.get_value("Agent", conv.agent, "trash_retention_days")
-            if trash_retention_days is None or trash_retention_days == -1:
+            if trash_retention_days is None:
+                # Rows created before the field existed: same default as the Agent doctype.
+                trash_retention_days = DEFAULT_TRASH_RETENTION_DAYS
+            if trash_retention_days == -1:
                 continue
 
             age_days = (frappe.utils.now_datetime() - conv.trashed_at).days
             if age_days >= trash_retention_days:
-                hard_delete_conversation(conv.name)
+                # Retention expiry is the agent's own setting; it must not depend on the
+                # per-user retention policy (the default allow_trash can never hard-delete).
+                purge_conversation(conv.name)
         except Exception:  # boundary exception handler: scheduler job
             frappe.log_error(
                 message=f"purge_trashed_conversations error for {conv.name}: {frappe.get_traceback()}",

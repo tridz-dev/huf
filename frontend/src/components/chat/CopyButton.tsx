@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from '@/lib/utils';
 import { copyText } from '@/lib/clipboard';
 
-export function CopyButton({ content}: { content: string}) {
+export function CopyButton({ content, className, what = 'response' }: { content: string; className?: string; what?: string }) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -23,10 +24,10 @@ export function CopyButton({ content}: { content: string}) {
     try {
       if (!(await copyText(content))) throw new Error('Copy failed');
       setCopied(true);
-      toast.success('Response copied');
+      toast.success('Copied');
     } catch (error) {
       console.error(error);
-      toast.error('Unable to copy response');
+      toast.error(`Unable to copy ${what}`);
     }
   };
   return (
@@ -34,11 +35,12 @@ export function CopyButton({ content}: { content: string}) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-steel-soft hover:text-ink"
+          className={cn("text-steel-soft hover:text-ink", copied && "text-good", className)}
           onClick={handleCopy}
-          aria-label={copied ? 'Copied' : 'Copy response'}
+          aria-label={copied ? 'Copied' : `Copy ${what}`}
+          title={copied ? 'Copied' : `Copy ${what}`}
         >
-          {copied ? <Check className="size-[15px]" /> : <Copy className="size-[15px]" />}
+          {copied ? <Check className="size-[14px]" /> : <Copy className="size-[14px]" />}
         </Button>
   )
 }
