@@ -25,7 +25,7 @@ export const RESERVED_FIELDNAMES: ReadonlySet<string> = new Set(`
 	reset_seen reset_values_if_no_permlevel_access round_floats_in run_before_save_methods
 	run_method run_notifications run_post_save_methods run_trigger save save_version set
 	set_docstatus set_fetch_from_value set_name_in_children set_new_name set_onload
-	set_parent_in_children set_title_field set_user_and_timestamp
+	set_parent_in_children set_title_field set_user_and_timestamp set_workflow_state_on_cancel
 	show_unique_validation_message submit throw_length_exceeded_error unlock update
 	update_child_table update_children update_if_missing update_modified update_single
 	validate_amended_from validate_from_to_dates validate_higher_perm_levels
