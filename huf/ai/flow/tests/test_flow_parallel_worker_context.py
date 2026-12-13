@@ -137,6 +137,14 @@ class TestFlowWorkerContextCall(unittest.TestCase):
 		self.assertEqual(fake.local.lang, "en")
 		self.assertTrue(fake.flags.in_test and fake.flags.mute_emails)
 
+	def test_flow_tool_recursion_guard_follows_the_step(self):
+		fake = _FakeFrappe()
+		ctx = _ctx_factory(carried_flags={"huf_flow_tool_depth": 2, "huf_flow_tool_ancestry": ["F-A", "F-B"]})
+		self._call(ctx, lambda: None, fake)
+		self.assertEqual(fake.flags.huf_flow_tool_depth, 2)
+		self.assertEqual(fake.flags.huf_flow_tool_ancestry, ["F-A", "F-B"])
+		self.assertIsNot(fake.flags.huf_flow_tool_ancestry, ctx.carried_flags["huf_flow_tool_ancestry"])
+
 	def test_error_rolls_back_destroys_and_reraises(self):
 		fake, ctx = _FakeFrappe(), _ctx_factory()
 

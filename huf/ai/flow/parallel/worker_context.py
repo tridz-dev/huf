@@ -28,6 +28,10 @@ from typing import Any
 
 import frappe
 
+#: ``frappe.flags`` that must follow a step onto a worker thread. ``frappe.init`` there starts with empty flags, so
+#: without this a flow tool called from a parallel ``agent.run`` would restart the flow-tool recursion guard at zero.
+CARRIED_FLAGS = ("huf_flow_tool_depth", "huf_flow_tool_ancestry")
+
 
 def _safe_attr(obj: Any, attr: str, default: Any = None) -> Any:
 	"""``getattr`` that also treats an unbound ``frappe.local`` (RuntimeError) as absent."""
@@ -81,6 +85,9 @@ class FlowWorkerContext:
 		flags = _safe_attr(frappe, "flags")
 		self.in_test = bool(_safe_attr(flags, "in_test", False))
 		self.mute_emails = bool(_safe_attr(flags, "mute_emails", False))
+		self.carried_flags = {
+			name: value for name in CARRIED_FLAGS if (value := _safe_attr(flags, name)) is not None
+		}
 		self.budget = self._peek_budget()
 		self.step_test_active = self._step_test_active()
 
@@ -126,6 +133,8 @@ class FlowWorkerContext:
 				frappe.local.lang = self.lang
 			frappe.flags.in_test = self.in_test
 			frappe.flags.mute_emails = self.mute_emails
+			for name, value in self.carried_flags.items():
+				setattr(frappe.flags, name, list(value) if isinstance(value, list) else value)
 			if self.budget is not None:
 				from huf.ai.run_budget import set_current_budget
 
