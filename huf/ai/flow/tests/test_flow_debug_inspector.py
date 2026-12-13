@@ -249,6 +249,8 @@ class TestDebugOverrides(IntegrationTestCase):
 		from huf.ai.flow.debug import overrides
 
 		flow = _make_flow()
+		# Forking resolves the graph through the engine, which only loads a published definition.
+		flow.db_set("status", "Active")
 		try:
 			src = _make_run(flow)
 			inspector.record_step(src, "n1", json.dumps({"vars": {"k": 1}}))
