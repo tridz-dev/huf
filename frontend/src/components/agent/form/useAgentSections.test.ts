@@ -55,6 +55,19 @@ beforeEach(() => {
 });
 
 describe('useAgentSections', () => {
+  it('a duplicate-name server error survives an unrelated edit and clears when the name changes', async () => {
+    const { result } = await mount();
+    api.updateAgentSection.mockRejectedValueOnce(new Error('Agent with name Taken already exists'));
+    act(() => { result.current.form.setValue('agent_name', 'Taken'); });
+    await act(async () => { await result.current.sections.saveNow(); });
+    expect(result.current.sections.errors.map((e) => e.fieldId)).toContain('agent_name');
+    act(() => { result.current.form.setValue('description', 'unrelated edit'); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    expect(result.current.sections.errors.map((e) => e.fieldId)).toContain('agent_name');
+    act(() => { result.current.form.setValue('agent_name', 'Fresh'); });
+    await waitFor(() => expect(result.current.sections.errors.map((e) => e.fieldId)).not.toContain('agent_name'));
+  });
+
   it('rename then a later section failing navigates only after all sections were attempted', async () => {
     const { result } = await mount();
     const order: string[] = [];

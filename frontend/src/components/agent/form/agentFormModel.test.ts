@@ -2,11 +2,19 @@
 import { describe, expect, it } from 'vitest';
 import { mapAgentDocToFormValues } from './agentFormModel';
 import { agentFormSchema } from '../types';
+import type { AgentDoc } from '@/types/agent.types';
 
 describe('agentFormSchema limits and plan rows', () => {
   const base = { ...mapAgentDocToFormValues({}), agent_name: 'a', instructions: 'x', provider: 'p', model: 'm' };
-  it.each([['history_limit', -3], ['history_limit', 0], ['history_limit', 999999], ['max_turns', 0], ['max_turns', 101]])('rejects %s=%s', (field, value) => {
+  it.each([['history_limit', -3], ['history_limit', 999999], ['max_turns', -1], ['max_context_chars', 1.5]])('rejects %s=%s', (field, value) => {
     expect(agentFormSchema.safeParse({ ...base, [field]: value }).success).toBe(false);
+  });
+  it.each([['history_limit', 0], ['max_knowledge_tokens', 0], ['max_turns', 0], ['max_context_chars', 0], ['max_turns', 150]])('accepts %s=%s (0 means default; the site ceiling is enforced server-side)', (field, value) => {
+    expect(agentFormSchema.safeParse({ ...base, [field]: value }).success).toBe(true);
+  });
+  it('a stored agent with 0 limits still validates after load', () => {
+    const v = mapAgentDocToFormValues({ history_limit: 0, max_turns: 0, max_knowledge_tokens: 0, max_context_chars: 0 } as Partial<AgentDoc>);
+    expect(agentFormSchema.safeParse({ ...v, agent_name: 'a', instructions: 'x', provider: 'p', model: 'm' }).success).toBe(true);
   });
   it('accepts sane limits', () => {
     expect(agentFormSchema.safeParse({ ...base, history_limit: 20, max_turns: 10 }).success).toBe(true);
@@ -17,7 +25,6 @@ describe('agentFormSchema limits and plan rows', () => {
     if (r.success) expect(r.data.default_plan[0].output_ref).toBe('');
   });
 });
-import type { AgentDoc } from '@/types/agent.types';
 
 describe('mapAgentDocToFormValues template normalisation', () => {
   it('Local mode has no template or version; 0 becomes undefined', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UseFormReturn } from 'react-hook-form';
 import type { AgentFormValues } from '../types';
@@ -65,6 +65,16 @@ describe('AccessTab', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Use Huf Desktop' }));
     expect(f().getValues('desktop_access_cli')).toBe('allowed');
     expect(f().getValues('desktop_access_skills')).toBe('ask');
+  });
+
+  it('desktop access: turning back on after all levels were off restores ask, not all-off', async () => {
+    const f = mount({ allow_remote_desktop: true, desktop_access_cli: 'off', desktop_access_files: 'off', desktop_access_skills: 'off', desktop_access_local_mcp: 'off',
+      desktop_access_browser: 'off', desktop_access_installs: 'off', desktop_access_processes: 'off' });
+    await userEvent.click(screen.getByRole('switch', { name: 'Use Huf Desktop' }));
+    act(() => { f().setValue('allow_remote_desktop', false); });
+    await userEvent.click(screen.getByRole('switch', { name: 'Use Huf Desktop' }));
+    expect(f().getValues('desktop_access_cli')).toBe('ask');
+    expect(f().getValues('desktop_access_processes')).toBe('ask');
   });
 
   it('desktop access: per-capability change and remote control fire callbacks', async () => {
