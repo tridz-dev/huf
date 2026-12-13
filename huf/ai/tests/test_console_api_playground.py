@@ -143,7 +143,7 @@ class TestRunPromptErrors(_RunBase):
 		self.assertEqual(result["response"], "")
 		self.assertEqual(result["input_tokens"], 0)
 		self.assertEqual(result["output_tokens"], 0)
-		self.assertEqual(result["cost"], 0.0)
+		self.assertIsNone(result["cost"])
 
 	def test_permission_denied(self):
 		with patch("huf.ai.console_api.has_capability", return_value=False):

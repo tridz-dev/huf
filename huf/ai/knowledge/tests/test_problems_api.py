@@ -55,7 +55,7 @@ class TestLibraryAndProblems(IntegrationTestCase):
 		_input(b, "Indexed")
 		res = library.get_library(search="alpha-lib")
 		self.assertEqual(res["total"], 1)
-		self.assertEqual(res["items"][0]["counts"], {"total": 2, "indexed": 1, "pending": 0, "failed": 1})
+		self.assertEqual(res["items"][0]["counts"], {"total": 2, "indexed": 1, "pending": 0, "failed": 1, "skipped": 0})
 		self.assertEqual(res["items"][0]["health"], "attention")
 		self.assertIn("description", res["items"][0])
 
