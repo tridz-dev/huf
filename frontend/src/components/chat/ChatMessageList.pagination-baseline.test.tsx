@@ -17,6 +17,7 @@ vi.mock('@/services/chatApi', () => ({
   getConversationMessages,
   getConversation,
   createAgentRunFeedback: vi.fn(),
+  getConversationFeedback: () => Promise.resolve({}),
   hostFromConversation: () => null,
 }));
 vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }));

@@ -14,4 +14,10 @@ describe('buildChatListFilters', () => {
     expect(f).toContainEqual(['project', '=', 'P1']);
     expect(f.some((x) => x[0] === 'agent')).toBe(false);
   });
+
+  it('adds a title search and an agent filter', () => {
+    const f = buildChatListFilters({ search: 'plan', agent: 'A1', channels: ['Chat'] });
+    expect(f).toContainEqual(['title', 'like', '%plan%']);
+    expect(f).toContainEqual(['agent', '=', 'A1']);
+  });
 });

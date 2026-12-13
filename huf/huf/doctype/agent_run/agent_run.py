@@ -98,3 +98,14 @@ class AgentRun(Document):
 					frappe.throw(_("Invalid Reference Name: {0} for DocType {1}").format(self.reference_name, self.reference_doctype))
 		elif self.reference_name:
 			frappe.throw(_("Reference DocType is required when Reference Name is specified."))
+
+
+def on_doctype_update():
+	"""Indexes that were added by patches only, missing on fresh installs."""
+	from huf.db_indexes import ensure_index
+
+	ensure_index("Agent Run", ["conversation", "idempotency_key"], "uniq_agent_run_conv_idempotency_key", unique=True)
+	ensure_index("Agent Run", ["conversation", "status", "sequence"], "idx_agent_run_conv_status_seq")
+	ensure_index("Agent Run", ["start_time", "status"], "idx_agent_run_analytics_time_status")
+	ensure_index("Agent Run", ["agent", "start_time"], "idx_agent_run_analytics_agent_time")
+	ensure_index("Agent Run", ["provider", "model", "start_time"], "idx_agent_run_analytics_model_time")

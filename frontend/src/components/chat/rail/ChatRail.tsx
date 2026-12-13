@@ -6,6 +6,7 @@ import { getAgent } from '@/services/agentApi';
 import { getProject, getPinnedConversations } from '@/services/projectApi';
 import { ChatRailToolbar } from './ChatRailToolbar';
 import { ChatRailNav } from './ChatRailNav';
+import { ChatRailFilter } from './ChatRailFilter';
 import { ChatRailHistory } from './ChatRailHistory';
 import { ChatRailFooter } from './ChatRailFooter';
 import { ForkConversationDialog } from '../ForkConversationDialog';
@@ -42,6 +43,17 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
   const [forkDialogConversationId, setForkDialogConversationId] = useState<string | null>(null);
   const [forkDialogTitle, setForkDialogTitle] = useState<string>('');
   const [forkDialogAgentName, setForkDialogAgentName] = useState<string>('');
+
+  // Rail filter: debounced title search + agent filter (server-side, via useChatList).
+  const [search, setSearch] = useState('');
+  const [agentFilter, setAgentFilter] = useState('');
+  const [knownAgents, setKnownAgents] = useState<string[]>([]);
+  const handleAgentsSeen = useCallback((seen: string[]) => {
+    setKnownAgents((prev) => {
+      const next = Array.from(new Set([...prev, ...seen])).sort((a, b) => a.localeCompare(b));
+      return next.length === prev.length ? prev : next;
+    });
+  }, []);
 
   // Ref map to store refs for each conversation title
   const titleRefs = useRef<Map<string, ConversationTitleRef>>(new Map());
@@ -346,13 +358,22 @@ export function ChatRail({ onToggleRail, className }: ChatRailProps) {
 
   return (
     <>
-      <aside aria-label="Conversation history" className={cn('flex h-full w-chat-rail flex-none flex-col border-r border-line bg-paper', className)}>
-        <ChatRailToolbar onToggleRail={onToggleRail} />
+      <aside aria-label="Conversation history" className={cn('flex h-full flex-none flex-col border-r border-line bg-paper', className ?? 'w-chat-rail')}>
+        <ChatRailToolbar onToggleRail={onToggleRail} scope={scope} />
         <ChatRailNav scope={scope} />
+        <ChatRailFilter
+          onSearchChange={setSearch}
+          agent={agentFilter}
+          agents={agentFilter && !knownAgents.includes(agentFilter) ? [...knownAgents, agentFilter] : knownAgents}
+          onAgentChange={setAgentFilter}
+        />
         <ChatRailHistory
           selectedChatId={selectedChatId}
           pinnedChats={pinnedChats}
           project={scopeProjectId}
+          search={search || undefined}
+          agent={agentFilter || undefined}
+          onAgentsSeen={handleAgentsSeen}
           onRename={handleRename}
           onFork={handleFork}
           titleRefs={titleRefs}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import { useSidebar } from '@/components/ui/sidebar';
 import {
   CompareView,
   PlaygroundShell,
@@ -31,7 +30,6 @@ export { PlaygroundPage };
 export default PlaygroundPage;
 
 function PlaygroundPage() {
-  const { setOpen } = useSidebar();
   const [loading, setLoading] = useState(true);
   const [agents, setAgents] = useState<AgentDoc[]>([]);
   const [providers, setProviders] = useState<AIProvider[]>([]);
@@ -49,12 +47,6 @@ function PlaygroundPage() {
   const [decisionRunning, setDecisionRunning] = useState(false);
   // Bumped by the header Run button; the Decision panel owns its run logic and reacts to it.
   const [decisionRunRequest, setDecisionRunRequest] = useState(0);
-
-  // Close the global app sidebar so the playground uses the full viewport width.
-  useEffect(() => {
-    setOpen(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     (async () => {

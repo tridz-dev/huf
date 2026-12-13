@@ -1,7 +1,27 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { createAgentRunFeedback } from '@/services/chatApi';
+import { createAgentRunFeedback, getConversationFeedback } from '@/services/chatApi';
 import { submitWithStoreRetry } from '../lifecycle/feedbackRetry';
+
+export type SavedFeedback = Record<string, 'Thumbs Up' | 'Thumbs Down'>;
+
+/** The user's saved feedback for the open conversation, keyed by agent message id. */
+export function useSavedFeedback(chatId: string | null): SavedFeedback {
+    const [saved, setSaved] = useState<SavedFeedback>({});
+    useEffect(() => {
+        let cancelled = false;
+        setSaved({});
+        if (chatId) {
+            void getConversationFeedback(chatId).then((map) => {
+                if (!cancelled) setSaved(map);
+            });
+        }
+        return () => {
+            cancelled = true;
+        };
+    }, [chatId]);
+    return saved;
+}
 
 export function useChatFeedback(agentName: string | null | undefined, chatId: string | null) {
     const handleFeedback = useCallback(

@@ -20,7 +20,6 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('sonner', () => ({ toast: h.toast }));
-vi.mock('@/components/ui/sidebar', () => ({ useSidebar: () => ({ setOpen: vi.fn() }) }));
 vi.mock('@/components/playground/DecisionPlaygroundPanel', () => ({
   DecisionPlaygroundPanel: ({ runRequest }: { runRequest: number }) => <div data-testid="decision" data-run-request={runRequest} />,
 }));
