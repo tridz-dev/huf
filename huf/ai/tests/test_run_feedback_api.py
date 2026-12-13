@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 
-from huf.ai import run_feedback_api as api
+from huf.ai.conversation import run_feedback_api as api
 
 
 def _doc(name="AGF-1", feedback="Thumbs Up"):
@@ -29,7 +29,7 @@ class TestSubmitRunFeedback(unittest.TestCase):
 
 	def test_first_vote_inserts_with_run_resolved_from_message(self):
 		created = _doc()
-		with patch.object(api.frappe.db, "get_value", side_effect=["RUN-1", None]) as gv, patch.object(
+		with patch.object(api, "require_permission"), patch.object(api.frappe, "has_permission", return_value=True), patch.object(api.frappe.db, "get_value", side_effect=["RUN-1", None]) as gv, patch.object(
 			api.frappe, "get_doc", return_value=created
 		) as get_doc:
 			out = api.submit_run_feedback("A", "Thumbs Up", agent_message="MSG-1")
@@ -45,7 +45,7 @@ class TestSubmitRunFeedback(unittest.TestCase):
 
 	def test_repeat_vote_updates_the_existing_row(self):
 		existing = _doc(feedback="Thumbs Up")
-		with patch.object(api.frappe.db, "get_value", side_effect=["RUN-1", "AGF-1"]), patch.object(
+		with patch.object(api, "require_permission"), patch.object(api.frappe, "has_permission", return_value=True), patch.object(api.frappe.db, "get_value", side_effect=["RUN-1", "AGF-1"]), patch.object(
 			api.frappe, "get_doc", return_value=existing
 		) as get_doc:
 			out = api.submit_run_feedback("A", "Thumbs Down", comments="no", agent_message="MSG-1")
@@ -57,7 +57,7 @@ class TestSubmitRunFeedback(unittest.TestCase):
 		get_doc.assert_called_once_with("Agent Run Feedback", "AGF-1")
 
 	def test_message_without_run_dedupes_on_message(self):
-		with patch.object(api.frappe.db, "get_value", side_effect=[None, "AGF-9"]) as gv, patch.object(
+		with patch.object(api, "require_permission"), patch.object(api.frappe, "has_permission", return_value=True), patch.object(api.frappe.db, "get_value", side_effect=[None, "AGF-9"]) as gv, patch.object(
 			api.frappe, "get_doc", return_value=_doc("AGF-9")
 		):
 			out = api.submit_run_feedback("A", "Thumbs Up", agent_message="MSG-2")

@@ -706,7 +706,7 @@ export interface AgentRunFeedbackParams {
 export async function createAgentRunFeedback(params: AgentRunFeedbackParams): Promise<void> {
   try {
     // Server-side idempotent per (user, agent run): a repeat vote updates the stored row.
-    await call.post('huf.ai.run_feedback_api.submit_run_feedback', {
+    await call.post('huf.ai.conversation.run_feedback_api.submit_run_feedback', {
       agent: params.agent,
       feedback: params.feedback,
       comments: params.comments,
@@ -723,7 +723,7 @@ export async function getConversationFeedback(
   conversation: string
 ): Promise<Record<string, 'Thumbs Up' | 'Thumbs Down'>> {
   try {
-    const result = await call.post('huf.ai.run_feedback_api.get_my_conversation_feedback', { conversation });
+    const result = await call.post('huf.ai.conversation.run_feedback_api.get_my_conversation_feedback', { conversation });
     return (result?.message ?? result ?? {}) as Record<string, 'Thumbs Up' | 'Thumbs Down'>;
   } catch {
     return {};

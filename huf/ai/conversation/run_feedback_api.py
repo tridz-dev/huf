@@ -7,6 +7,8 @@ changed vote) updates the stored row instead of inserting a duplicate.
 import frappe
 from frappe import _
 
+from huf.ai.api_support import require_permission
+
 VALID_FEEDBACK = ("Thumbs Up", "Thumbs Down")
 
 
@@ -29,7 +31,7 @@ def _find_existing(user: str, agent_run: str | None, agent_message: str | None) 
 	return frappe.db.get_value("Agent Run Feedback", filters, "name", order_by="creation asc")
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def submit_run_feedback(
 	agent: str,
 	feedback: str,
@@ -42,6 +44,7 @@ def submit_run_feedback(
 	if feedback not in VALID_FEEDBACK:
 		frappe.throw(_("Invalid feedback value."), frappe.ValidationError)
 
+	require_permission(frappe.has_permission("Agent Run Feedback", "create"), "Not permitted to send feedback")
 	user = frappe.session.user
 	run = _resolve_run(agent_message, agent_run)
 	existing = _find_existing(user, run, agent_message)
@@ -74,6 +77,7 @@ def submit_run_feedback(
 @frappe.whitelist()
 def get_my_conversation_feedback(conversation: str) -> dict[str, str]:
 	"""Map of agent message id to the caller's saved feedback for one conversation."""
+	require_permission(frappe.has_permission("Agent Run Feedback", "read"), "Not permitted to read feedback")
 	message_ids = frappe.get_all("Agent Message", filters={"conversation": conversation}, pluck="name")
 	if not message_ids:
 		return {}
