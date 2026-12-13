@@ -57,6 +57,8 @@ export const SidebarProvider = React.forwardRef<
     defaultOpen?: boolean
     /** Window width (px) at or below which the navigation is the icon rail on its own, until the person opens it. */
     collapseBelow?: number
+    /** Set false when a page owns Ctrl/Cmd+B itself (e.g. the chat shell). */
+    keyboardShortcut?: boolean
     open?: boolean
     onOpenChange?: (open: boolean) => void
   }
@@ -65,6 +67,7 @@ export const SidebarProvider = React.forwardRef<
     {
       defaultOpen = true,
       collapseBelow,
+      keyboardShortcut = true,
       open: openProp,
       onOpenChange: setOpenProp,
       className,
@@ -86,6 +89,7 @@ export const SidebarProvider = React.forwardRef<
     }, [isMobile, setOpen, setOpenMobile])
 
     React.useEffect(() => {
+      if (!keyboardShortcut) return
       const handleKeyDown = (event: KeyboardEvent) => {
         if (
           event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
@@ -98,7 +102,7 @@ export const SidebarProvider = React.forwardRef<
 
       window.addEventListener("keydown", handleKeyDown)
       return () => window.removeEventListener("keydown", handleKeyDown)
-    }, [toggleSidebar])
+    }, [toggleSidebar, keyboardShortcut])
 
     const state = open ? "expanded" : "collapsed"
 
@@ -294,33 +298,113 @@ export const SidebarTrigger = React.forwardRef<
 })
 SidebarTrigger.displayName = "SidebarTrigger"
 
+/** Horizontal travel (px) past which dragging the rail opens or closes the sidebar. */
+const RAIL_DRAG_THRESHOLD = 40
+
+type RailDrag = { id: number; startX: number; cursor: string; userSelect: string }
+
 export const SidebarRail = React.forwardRef<
   HTMLButtonElement,
   React.ComponentProps<"button">
->(({ className, ...props }, ref) => {
-  const { toggleSidebar } = useSidebar()
+>(
+  (
+    {
+      className,
+      onClick,
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel,
+      onLostPointerCapture,
+      ...props
+    },
+    ref
+  ) => {
+    const { toggleSidebar, setOpen, isMobile } = useSidebar()
+    const drag = React.useRef<RailDrag | null>(null)
+    const dragged = React.useRef(false)
 
-  return (
-    <button
-      ref={ref}
-      data-sidebar="rail"
-      aria-label="Toggle sidebar"
-      tabIndex={-1}
-      onClick={toggleSidebar}
-      title="Toggle sidebar"
-      className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border group-data-[side=left]:-right-4 group-data-[side=right]:left-0 sm:flex",
-        "[[data-side=left]_&]:cursor-w-resize [[data-side=right]_&]:cursor-e-resize",
-        "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full group-data-[collapsible=offcanvas]:hover:bg-sidebar",
-        "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
-        "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
-        className
-      )}
-      {...props}
-    />
-  )
-})
+    const endDrag = React.useCallback(() => {
+      const current = drag.current
+      if (!current) return
+      drag.current = null
+      document.body.style.cursor = current.cursor
+      document.body.style.userSelect = current.userSelect
+      // The click that follows a drag must not also toggle; clear the flag once it has had its chance.
+      if (dragged.current) window.setTimeout(() => { dragged.current = false }, 0)
+    }, [])
+
+    // Restore body styles if the rail unmounts mid-drag.
+    React.useEffect(() => endDrag, [endDrag])
+
+    return (
+      <button
+        ref={ref}
+        data-sidebar="rail"
+        aria-label="Toggle sidebar"
+        tabIndex={-1}
+        title="Toggle sidebar"
+        onPointerDown={(event) => {
+          onPointerDown?.(event)
+          if (isMobile || event.button !== 0) return
+          dragged.current = false
+          drag.current = {
+            id: event.pointerId,
+            startX: event.clientX,
+            cursor: document.body.style.cursor,
+            userSelect: document.body.style.userSelect,
+          }
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+          document.body.style.cursor = "col-resize"
+          document.body.style.userSelect = "none"
+        }}
+        onPointerMove={(event) => {
+          onPointerMove?.(event)
+          const current = drag.current
+          if (!current || current.id !== event.pointerId) return
+          const delta = event.clientX - current.startX
+          // "Outward" is the direction the sidebar grows: right for a left sidebar, left for a right one.
+          const side = event.currentTarget.closest("[data-side]")?.getAttribute("data-side")
+          const outward = side === "right" ? -delta : delta
+          if (Math.abs(outward) <= RAIL_DRAG_THRESHOLD) return
+          dragged.current = true
+          setOpen(outward > 0)
+          current.startX = event.clientX
+        }}
+        onPointerUp={(event) => {
+          onPointerUp?.(event)
+          endDrag()
+        }}
+        onPointerCancel={(event) => {
+          onPointerCancel?.(event)
+          endDrag()
+        }}
+        onLostPointerCapture={(event) => {
+          onLostPointerCapture?.(event)
+          endDrag()
+        }}
+        onClick={(event) => {
+          onClick?.(event)
+          if (dragged.current) {
+            dragged.current = false
+            return
+          }
+          toggleSidebar()
+        }}
+        className={cn(
+          "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 touch-none transition-all ease-linear after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border group-data-[side=left]:-right-4 group-data-[side=right]:left-0 sm:flex",
+          "[[data-side=left]_&]:cursor-w-resize [[data-side=right]_&]:cursor-e-resize",
+          "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
+          "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full group-data-[collapsible=offcanvas]:hover:bg-sidebar",
+          "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
+          "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
+          className
+        )}
+        {...props}
+      />
+    )
+  }
+)
 SidebarRail.displayName = "SidebarRail"
 
 export const SidebarInset = React.forwardRef<
