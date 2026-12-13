@@ -184,6 +184,7 @@ class TestStreamSalvageOnDisconnect(unittest.TestCase):
 			patch("huf.ai.subscription.executor.is_subscription_cli_provider", lambda *a, **k: False),
 			patch.object(agent_integration, "assert_agent_access", lambda *a, **k: None),
 			patch.object(agent_integration, "has_capability", lambda *a, **k: True),
+			patch.object(agent_integration, "has_agent_run_capability", lambda *a, **k: True),
 			patch.object(agent_integration, "safe_commit", lambda *a, **k: None),
 			patch.object(agent_integration, "transaction_checkpoint", lambda *a, **k: None),
 			patch.object(agent_integration, "serialize_tools", lambda *a, **k: []),
