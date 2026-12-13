@@ -51,10 +51,10 @@ export function ChatRailFooter({ className }: ChatRailFooterProps) {
             className
           )}
         >
-          <span className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-signal text-[10px] text-white">
+          <span className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-signal text-chat-tag text-white">
             {getInitials(displayName)}
           </span>
-          <span className="min-w-0 flex-1 truncate text-[13px]">{displayName}</span>
+          <span className="min-w-0 flex-1 truncate text-chat-ui">{displayName}</span>
           <ChevronsUpDown className="h-[15px] w-[15px] shrink-0 text-steel-soft" />
         </button>
       </DropdownMenuTrigger>

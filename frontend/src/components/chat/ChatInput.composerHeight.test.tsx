@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { composerMaxHeight } from './composer/composerHeight';
 
 vi.mock('@/services/streamChatApi', () => ({ sendMessage: vi.fn(), streamingAvailable: true, setStreamingAvailable: vi.fn() }));
-vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn() }));
+vi.mock('@/services/chatApi', () => ({ transcribeAudio: vi.fn(), prepareMessageWithFile: vi.fn(), uploadFileAttachment: vi.fn(), getConversationToolsEnabled: vi.fn().mockResolvedValue(true) }));
 vi.mock('@/lib/clientToolDispatcher', () => ({ executeClientToolCallsFromResponse: vi.fn() }));
 vi.mock('@/components/ai-elements/speech-input', () => ({ SpeechInput: () => null }));
 vi.mock('@/hooks/useVoiceCall', () => ({ useVoiceCall: () => ({ status: 'idle', error: null, start: vi.fn(), end: vi.fn() }) }));

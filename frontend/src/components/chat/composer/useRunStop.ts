@@ -13,6 +13,8 @@ interface UseRunStopParams {
   pendingRunId: string | null;
   /** True when the composer holds a draft: Send wins over Stop for a queued run. */
   hasDraft: boolean;
+  /** A tool call waits on an undecided approval card: hide Stop. An approved call is still running, so Stop stays. */
+  awaitingApproval?: boolean;
   abortControllerRef: MutableRefObject<AbortController | null>;
   setMessages: Dispatch<SetStateAction<MessageType[]>>;
 }
@@ -34,8 +36,8 @@ async function findStoppedRun(clientKey: string): Promise<string | null> {
  * Agent Run, aborts the SSE fetch (if any), shows the message as stopping and
  * only shows it as cancelled once the run itself is terminal.
  */
-export function useRunStop({ isStreaming, pendingRunId, hasDraft, abortControllerRef, setMessages }: UseRunStopParams) {
-  const canStop = isStreaming || (!!pendingRunId && !hasDraft);
+export function useRunStop({ isStreaming, pendingRunId, hasDraft, awaitingApproval = false, abortControllerRef, setMessages }: UseRunStopParams) {
+  const canStop = !awaitingApproval && (isStreaming || (!!pendingRunId && !hasDraft));
   const inFlightRef = useRef<Set<string>>(new Set());
 
   const handleStop = useCallback(() => {

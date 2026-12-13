@@ -12,13 +12,21 @@ import { cn } from '@/lib/utils';
 // suppressErrorRendering is required: without it, a failed render() still
 // injects mermaid's own unstyled bomb-icon error SVG into the page before
 // throwing, bypassing our try/catch and the styled error card below.
-mermaid.initialize({
+function isDarkTheme(): boolean {
+	return typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'midnight';
+}
+
+function initMermaid(dark: boolean) {
+	mermaid.initialize({
 	startOnLoad: false,
-	theme: 'neutral',
+	theme: dark ? 'dark' : 'neutral',
 	securityLevel: 'strict',
 	fontFamily: 'inherit',
 	suppressErrorRendering: true,
-});
+	});
+}
+
+initMermaid(isDarkTheme());
 
 interface MermaidProps {
 	chart: string;
@@ -31,8 +39,17 @@ export function Mermaid({ chart, className }: MermaidProps) {
 	const [error, setError] = useState<string>('');
 	const [isLoading, setIsLoading] = useState(true);
 	const uniqueId = useId().replace(/:/g, '-');
+	// Re-render when the app switches between light and midnight (data-theme).
+	const [dark, setDark] = useState(isDarkTheme);
 
 	useEffect(() => {
+		const observer = new MutationObserver(() => setDark(isDarkTheme()));
+		observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+		return () => observer.disconnect();
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
 		const render = async () => {
 			if (!chart || !chart.trim()) {
 				setError('No chart content provided');
@@ -46,21 +63,26 @@ export function Mermaid({ chart, className }: MermaidProps) {
 
 				// Generate a unique ID for this render
 				const id = `mermaid-${uniqueId}-${Date.now()}`;
+				initMermaid(dark);
 
 				// Render the mermaid diagram
 				const { svg: renderedSvg } = await mermaid.render(id, chart.trim());
-				setSvg(renderedSvg);
+				if (!cancelled) setSvg(renderedSvg);
 			} catch (e) {
+				if (cancelled) return;
 				const errorMessage = e instanceof Error ? e.message : 'Failed to render diagram';
 				setError(errorMessage);
 				setSvg('');
 			} finally {
-				setIsLoading(false);
+				if (!cancelled) setIsLoading(false);
 			}
 		};
 
 		render();
-	}, [chart, uniqueId]);
+		return () => {
+			cancelled = true;
+		};
+	}, [chart, uniqueId, dark]);
 
 	if (isLoading) {
 		return (

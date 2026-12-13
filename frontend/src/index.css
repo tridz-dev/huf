@@ -33,9 +33,9 @@
     /* Text & lines */
     --ink:        #1D1D1F;
     --ink-soft:   #2A2F36;
-    --steel:      #6E6E73;
-    --steel-soft: #98989D;
-    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
+    --steel:      #5E5E63;
+    --steel-soft: #6A6A6F;
+    --steel-soft-ink: #68686D; /* AA text step of steel-soft: 4.5:1+ on paper, panel, row hover and selected */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;
@@ -137,7 +137,7 @@
     --chat-row-r:        7px;
     --chat-header-h:     40px;
     --chat-footer-h:     44px;
-    --chat-turn-gap:     32px;
+    --chat-turn-gap:     22px;
     --chat-measure:      620px;
     --chat-wide:         720px;
     --chat-row-hover:    #F0F0F4;
@@ -145,6 +145,10 @@
     --chat-bubble:       #F0F0F4;
     --chat-bubble-r:     12px;
     --chat-send-r:       8px;
+    --chat-text-ui:      13px;
+    --chat-text-title:   17px;
+    --chat-text-tag:     10px;
+    --chat-text-glyph:   9px;
 
     /* Typography */
     --display: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
@@ -272,8 +276,8 @@
     --ink:        #F5F5F7;
     --ink-soft:   #D1D1D6;
     --steel:      #98989D;
-    --steel-soft: #636366;
-    --steel-soft-ink: #8E8E93; /* AA text step of steel-soft (4.5:1+) */
+    --steel-soft: #8A8A8F;
+    --steel-soft-ink: #A4A4A9; /* AA text step of steel-soft: 4.5:1+ on paper, panel, row hover and selected */
     --line:       #38383A;
     --line-marketing: #38383A;
     --line-dark:  #545458;
@@ -361,9 +365,9 @@
     --panel:      #FFFFFF;
     --ink:        #1D1D1F;
     --ink-soft:   #2A2F36;
-    --steel:      #6E6E73;
-    --steel-soft: #98989D;
-    --steel-soft-ink: #6F6F75; /* AA text step of steel-soft (4.5:1+) */
+    --steel:      #5E5E63;
+    --steel-soft: #6A6A6F;
+    --steel-soft-ink: #68686D; /* AA text step of steel-soft: 4.5:1+ on paper, panel, row hover and selected */
     --line:       #ECECF0;
     --line-marketing: #ECECF0;
     --line-dark:  #343A42;

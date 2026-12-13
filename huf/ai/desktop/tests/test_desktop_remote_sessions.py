@@ -170,6 +170,7 @@ class RemoteBase(unittest.TestCase):
 			"provider": self.provider,
 			"model": self.model,
 			"allow_all_users": 1,
+			"allow_chat": 1,
 			"persist_conversation": 1,
 			"agent_tool": [{"tool": n} for n in self.tool_rows],
 		}

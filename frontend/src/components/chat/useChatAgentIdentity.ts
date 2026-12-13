@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 
 import { getConversation } from '@/services/chatApi';
-import { getAgent } from '@/services/agentApi';
+import { getAgent, getChatAgents } from '@/services/agentApi';
+import { resolveDefaultChatAgent, writeLastAgent } from './shell/defaultAgent';
 import type { AgentStarterPromptRow } from '@/types/agent.types';
 import { publishComposerMode, useComposerMode } from './composer/composerMode';
 
@@ -38,7 +39,7 @@ export function useChatAgentIdentity(chatId: string | null, searchParams: URLSea
   const [agentName, setAgentName] = useState<string>(() =>
     chatId
       ? consumeAgentNameCache(chatId)
-      : (searchParams.get('agent') ?? DEFAULT_COLD_START_AGENT)
+      : (searchParams.get('agent') ?? '')
   );
   const [agentDisplayName, setAgentDisplayName] = useState<string>('');
   const [agentModel, setAgentModel] = useState<string | null>(null);
@@ -71,7 +72,10 @@ export function useChatAgentIdentity(chatId: string | null, searchParams: URLSea
         const conversation = await getConversation(conversationId);
         if (!conversation?.agent) return;
 
-        if (!cancelled) setAgentName(conversation.agent);
+        if (!cancelled) {
+          writeLastAgent(conversation.agent);
+          setAgentName(conversation.agent);
+        }
 
         try {
           const agentData = await getAgent(conversation.agent);
@@ -109,8 +113,18 @@ export function useChatAgentIdentity(chatId: string | null, searchParams: URLSea
     }
 
     async function loadFromQueryParam() {
-      const agentFromQuery = searchParams.get('agent') ?? DEFAULT_COLD_START_AGENT;
-      if (!cancelled) setAgentName(agentFromQuery);
+      let agentFromQuery = searchParams.get('agent');
+      if (!agentFromQuery) {
+        // Bare chat: the shared default (last used, else Hub Orchestrator, else first permitted).
+        agentFromQuery = await resolveDefaultChatAgent(getChatAgents);
+      }
+      if (cancelled) return;
+      if (!agentFromQuery) {
+        setAgentName('');
+        return;
+      }
+      writeLastAgent(agentFromQuery);
+      setAgentName(agentFromQuery);
 
       try {
         const agentData = await getAgent(agentFromQuery);

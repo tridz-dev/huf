@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import React, { useState, useRef, forwardRef, useImperativeHandle, useEffect } from "react";
 import { toast } from 'sonner';
 import { updateConversationTitle } from "@/services/chatApi";
+import { dispatchConversationTitleUpdated } from "./useConversationTitleFallback";
 import { useTypewriterText } from "@/hooks/useTypewriterText";
 import { clipConversationTitle } from "@/lib/display/clipTitle";
 
@@ -27,10 +28,12 @@ type ConversationTitleProps = {
     conversationId: string,
     animate?: boolean,
     className?: string,
+    /** False when a parent link already owns keyboard focus (rail rows): no nested button / tab stop. */
+    tabStop?: boolean,
 } & VariantProps<typeof conversationTitleVariants>
 
 const ConversationTitle = forwardRef<ConversationTitleRef, ConversationTitleProps>(
-    function ConversationTitle({variant, value, conversationId, animate = false, className}, ref){
+    function ConversationTitle({variant, value, conversationId, animate = false, className, tabStop = true}, ref){
     const [active, setActive] = useState(false);
     const [shouldAnimate, setShouldAnimate] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +152,7 @@ const ConversationTitle = forwardRef<ConversationTitleRef, ConversationTitleProp
     async function updateTitle(nextValue:string){
         try{
             await updateConversationTitle(conversationId, nextValue)
+            dispatchConversationTitleUpdated({ conversationId, title: nextValue, animate: false })
             toast.success("Conversation title updated")
         }catch(error){
             toast.error('Failed to update conversation title', {
@@ -163,11 +167,15 @@ const ConversationTitle = forwardRef<ConversationTitleRef, ConversationTitleProp
             <div
                 className={cn(conversationTitleVariants({ variant }), "relative min-w-0", className)}
                 onDoubleClick={toggleInput}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter') toggleInput();
-                }}
+                {...(tabStop
+                    ? {
+                          role: "button",
+                          tabIndex: 0,
+                          onKeyDown: (e: React.KeyboardEvent) => {
+                              if (e.key === 'Enter') toggleInput();
+                          },
+                      }
+                    : {})}
             >
                 <span className="invisible block truncate" aria-hidden="true">
                     {clipConversationTitle(value, variant)}

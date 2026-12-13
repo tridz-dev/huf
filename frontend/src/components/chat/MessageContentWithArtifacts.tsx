@@ -16,6 +16,7 @@ import { hasWebPreviews } from '@/utils/webPreviewParser';
 import { hasJSXPreviews } from '@/utils/jsxPreviewParser';
 import { parseMessagePreviewContent, unwrapJsonWrappedAnswer } from '@/utils/messageContentParser';
 import { decodeHtmlEntities } from '@/utils/decodeHtmlEntities';
+import { hideUnterminatedArtifact, stripStyleBlocks } from '@/utils/text/messageTextSafety';
 import { parseUIComponents, hasUIComponents } from './ui-components/uiComponentParser';
 import type { ParsedUIComponent } from '@/types/artifact.types';
 import { CitationPill } from '@/components/knowledge/run/CitationPill';
@@ -38,7 +39,14 @@ interface MessageContentWithArtifactsProps {
 
 export function MessageContentWithArtifacts({ content, messageId, citations, hideMarkers, metadata }: MessageContentWithArtifactsProps) {
 	const rawContent = unwrapJsonWrappedAnswer(decodeHtmlEntities(content));
-	const decodedContent = hasSourcesTail(metadata) ? stripSourcesTail(rawContent) : rawContent;
+	const tailStripped = hasSourcesTail(metadata) ? stripSourcesTail(rawContent) : rawContent;
+	// An artifact still streaming (or malformed) has no closing tag: never print its body as prose.
+	const { text: decodedContent, incomplete: hasIncompleteArtifact } = hideUnterminatedArtifact(tailStripped);
+	const incompleteNote = hasIncompleteArtifact ? (
+		<p className="text-micro text-steel" role="status" data-testid="artifact-incomplete">
+			Artifact incomplete
+		</p>
+	) : null;
 	const cited = citations?.length
 		? {
 				text: linkFilenameCitations(linkCitations(decodedContent, citations.map((c) => c.n)), citations),
@@ -58,9 +66,14 @@ export function MessageContentWithArtifacts({ content, messageId, citations, hid
 
 	if (!contentHasArtifacts && !contentHasWebPreviews && !contentHasJSXPreviews && !contentHasUIComponents) {
 		return (
-			<div className="min-w-0 max-w-full overflow-x-auto">
-				<MessageResponse components={cited?.components}>{cited?.text ?? (hideMarkers ? hideCitationMarkers(decodedContent) : decodedContent)}</MessageResponse>
-			</div>
+			<>
+				<div className="min-w-0 max-w-full overflow-x-auto">
+					<MessageResponse components={cited?.components}>
+						{stripStyleBlocks(cited?.text ?? (hideMarkers ? hideCitationMarkers(decodedContent) : decodedContent))}
+					</MessageResponse>
+				</div>
+				{incompleteNote}
+			</>
 		);
 	}
 
@@ -81,7 +94,7 @@ export function MessageContentWithArtifacts({ content, messageId, citations, hid
 		<>
 			{textContent && textContent.trim() && (
 				<div className="min-w-0 max-w-full overflow-x-auto">
-					<MessageResponse>{textContent}</MessageResponse>
+					<MessageResponse>{stripStyleBlocks(textContent)}</MessageResponse>
 				</div>
 			)}
 
@@ -108,6 +121,7 @@ export function MessageContentWithArtifacts({ content, messageId, citations, hid
 					messageId={messageId}
 				/>
 			))}
+			{incompleteNote}
 		</>
 	);
 }

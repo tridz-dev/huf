@@ -276,6 +276,14 @@ class TestRetryAndTimeout(_FakeServerBase):
 
 
 class TestOAuth401(_FakeServerBase):
+	def setUp(self):
+		super().setUp()
+		# mcp>=2 reports a 401 as a bare error, so the client probes the endpoint through the SSRF-safe
+		# requester; the fake server is on loopback, which that requester only reaches in dev opt-in mode.
+		p = patch("huf.ai.outbound.ssrf.private_hosts_enabled", return_value=True)
+		p.start()
+		self.addCleanup(p.stop)
+
 	def test_401_triggers_refresh_then_retry_succeeds(self):
 		STATE.token = "good"
 		state = {"token": "stale", "refreshed": 0}

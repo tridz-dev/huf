@@ -65,9 +65,9 @@ export function MoveToProjectDialog({ open, onOpenChange, currentProject, onMove
 
         <div className="flex max-h-72 flex-col gap-1 overflow-y-auto py-2">
           {loading ? (
-            <div className="px-2 py-3 text-center text-[13px] text-steel">Loading projects...</div>
+            <div className="px-2 py-3 text-center text-chat-ui text-steel">Loading projects...</div>
           ) : selectableProjects.length === 0 ? (
-            <div className="px-2 py-3 text-center text-[13px] text-steel">No other projects available.</div>
+            <div className="px-2 py-3 text-center text-chat-ui text-steel">No other projects available.</div>
           ) : (
             selectableProjects.map((project) => (
               <button
@@ -75,7 +75,7 @@ export function MoveToProjectDialog({ open, onOpenChange, currentProject, onMove
                 type="button"
                 onClick={() => setSelected(project.name)}
                 className={cn(
-                  'flex items-center rounded-md px-3 py-2 text-left text-[13px] transition-colors',
+                  'flex items-center rounded-md px-3 py-2 text-left text-chat-ui transition-colors',
                   selected === project.name ? 'bg-paper-deep text-ink' : 'hover:bg-paper-deep/60'
                 )}
               >
