@@ -54,8 +54,8 @@ export function DataTableBuilderPage() {
 	}, [isEdit, tableId]);
 
 	const errors = useMemo(
-		() => (showErrors ? validateBuilder(state.tableName, state.fields) : null),
-		[showErrors, state.tableName, state.fields]
+		() => (showErrors ? validateBuilder(state.tableName, state.fields, state.originalFields) : null),
+		[showErrors, state.tableName, state.fields, state.originalFields]
 	);
 	const errorIndexes = useMemo(
 		() => new Set(Object.keys(errors?.fields ?? {}).map(Number)),
@@ -137,7 +137,7 @@ export function DataTableBuilderPage() {
 	);
 
 	const handleSave = async () => {
-		const found = validateBuilder(state.tableName, state.fields);
+		const found = validateBuilder(state.tableName, state.fields, state.originalFields);
 		if (found.count > 0) {
 			setShowErrors(true);
 			if (found.tableName || found.noFields) dispatch({ type: 'SELECT_FIELD', payload: null });

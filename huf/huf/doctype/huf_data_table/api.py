@@ -16,7 +16,9 @@ from huf.permissions import (
 from .permissions import sync_data_table_permissions
 from .validators import (
 	LAYOUT_FIELD_TYPES,
+	drop_removed_field_references,
 	get_search_fields,
+	normalize_fieldname,
 	resolve_autoname,
 	validate_and_prepare_fields,
 )
@@ -169,6 +171,8 @@ def create_data_table(
 		frappe.throw(f"Table '{table_name}' already exists")
 
 	validated_fields = validate_and_prepare_fields(fields)
+	# Keep the reference in step with the normalised fieldnames.
+	title_field = normalize_fieldname(title_field or "")
 
 	autoname = resolve_autoname(autoname_method, title_field)
 
@@ -248,9 +252,10 @@ def update_data_table(
 		if isinstance(fields, str):
 			fields = json.loads(fields)
 
-		validated_fields = validate_and_prepare_fields(fields)
+		validated_fields = validate_and_prepare_fields(fields, registry.doctype_name)
 
 		dt = frappe.get_doc("DocType", registry.doctype_name)
+		drop_removed_field_references(dt, registry, {f["fieldname"] for f in validated_fields})
 		dt.fields = []
 		for field_data in validated_fields:
 			dt.append("fields", field_data)
