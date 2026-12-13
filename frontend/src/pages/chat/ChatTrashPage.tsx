@@ -61,8 +61,10 @@ export function ChatTrashPage() {
       () => hardDeleteConversation(chat.id),
       'Could not delete conversation'
     );
-    if (!ok) return;
+    // Close on success and on failure alike: runConversationAction already toasts the
+    // server's message, so a failed delete never leaves the dialog open.
     setPendingDelete(null);
+    if (!ok) return;
     setItems((prev) => prev.filter((c) => c.id !== chat.id));
     toast.success('Conversation deleted');
   };
@@ -108,11 +110,11 @@ export function ChatTrashPage() {
                 <li key={chat.id} className="flex items-center gap-3 py-2" data-testid="trash-row">
                   <span className="min-w-0 flex-1 truncate text-chat-ui text-ink">{chat.title || 'Untitled Chat'}</span>
                   {chat.agent && <span className="flex-none truncate text-micro text-steel-soft">{chat.agent}</span>}
-                  <Button size="sm" variant="ghost" onClick={() => void restore(chat)}>
+                  <Button size="sm" variant="ghost" aria-label={`Restore ${chat.title || 'Untitled Chat'}`} onClick={() => void restore(chat)}>
                     <Undo2 className="h-4 w-4" />
                     Restore
                   </Button>
-                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setPendingDelete(chat)}>
+                  <Button size="sm" variant="ghost" className="text-destructive" aria-label={`Delete forever ${chat.title || 'Untitled Chat'}`} onClick={() => setPendingDelete(chat)}>
                     <Trash2 className="h-4 w-4" />
                     Delete forever
                   </Button>

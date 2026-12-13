@@ -64,6 +64,8 @@ interface ChatMessageProps {
     showToolExecutionDetails?: boolean;
     status: 'submitted' | 'streaming' | 'ready' | 'error';
     loadingType?: LoadingType;
+    /** Saved feedback for this answer, restored from the server. */
+    initialFeedback?: 'Thumbs Up' | 'Thumbs Down';
     onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void | boolean | Promise<boolean | void>;
     scrollToBottomAfterPaint: (instant?: boolean) => void;
     /** Content of the user turn that produced this assistant message, if known. */
@@ -92,6 +94,7 @@ export function ChatMessage({
     status,
     loadingType = 'default',
     onFeedback,
+    initialFeedback,
     scrollToBottomAfterPaint,
     precedingUserMessage,
     onRegenerate,
@@ -171,6 +174,8 @@ export function ChatMessage({
         }
     }
 
+    const canProposeProcedure = isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && !!runId &&
+        (message.tools ?? []).filter((t) => !isInternalKnowledgeTool(t.name)).length >= MIN_TOOL_CALLS_FOR_PROCEDURE;
     const hasTools = showToolExecutionDetails && !!message.tools && message.tools.length > 0;
     // A persisted `Tool Result` record's content is the call narrative, which the
     // tool rows already show; any other message that carries tools (live answer
@@ -205,6 +210,7 @@ export function ChatMessage({
                             calls={looseTools.map(toToolGroupCall)}
                             runStatus={message.runStatus}
                             isHistorical={!message.runStatus}
+                            actions={canProposeProcedure ? <ProposeProcedureAction agentRunName={runId!} /> : undefined}
                         />
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
@@ -228,11 +234,6 @@ export function ChatMessage({
                         <RunningLine />
                     )}
                     {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
-                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (message.tools ?? []).filter((t) => !isInternalKnowledgeTool(t.name)).length >= MIN_TOOL_CALLS_FOR_PROCEDURE && (
-                        <div className="mt-1.5 flex items-center">
-                            <ProposeProcedureAction agentRunName={runId} />
-                        </div>
-                    )}
                 </div>
             )}
             {showBody && (
@@ -456,6 +457,7 @@ export function ChatMessage({
                                 <MessageActions
                                     content={message.versions[0].content}
                                     onFeedback={onFeedback}
+                                    initialFeedback={initialFeedback}
                                     agentMessageId={message.versions[0].id}
                                     agentRunId={runId}
                                     model={agentModel}

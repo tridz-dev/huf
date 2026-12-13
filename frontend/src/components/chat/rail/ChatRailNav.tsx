@@ -1,18 +1,15 @@
 import { NavLink } from 'react-router-dom';
-import { Plus, Folder, FileText, Clock, ArrowLeft, Trash2 } from 'lucide-react';
+import { Plus, Folder, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ChatRailScope } from './chatRailScope';
 
-// Rail navigation: Hub row sits above the items as the way back out of the chat shell.
-// Five rows below it, each 26px tall, with a 13px label and a 15px icon. Geometry from
-// spec section 28. Projects, Artifacts and Scheduled route to placeholder pages until
-// each has something real behind it.
+// Rail navigation. The Hub link lives in the toolbar row (ChatRailToolbar).
+// Two rows below it, each 26px tall, with a 13px label and a 15px icon. Geometry from
+// spec section 28. Artifacts and Scheduled have no rail row until their pages have real content
+// (the routes still resolve); Trash lives in the footer menu.
 const NAV_ITEMS = [
   { label: 'New',       to: '/chat/new',       icon: Plus,     emphasis: true },
   { label: 'Projects',  to: '/chat/projects',  icon: Folder,   emphasis: false },
-  { label: 'Artifacts', to: '/chat/artifacts', icon: FileText, emphasis: false },
-  { label: 'Scheduled', to: '/chat/scheduled', icon: Clock,    emphasis: false },
-  { label: 'Trash',     to: '/chat/trash',     icon: Trash2,   emphasis: false },
 ] as const;
 
 const NAV_ROW_CLASS =
@@ -72,14 +69,6 @@ export function ChatRailNav({ className, scope = { kind: 'global' } }: ChatRailN
 
   return (
     <nav className={cn('flex flex-none flex-col px-2 pb-2', className)}>
-      <NavLink
-        to="/"
-        className="flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui text-steel transition-colors hover:bg-chat-row-hover"
-      >
-        <ArrowLeft className="h-[15px] w-[15px] shrink-0" />
-        Hub
-      </NavLink>
-      <div className="mx-2 my-[5px] h-px bg-line" />
       {NAV_ITEMS.map(({ label, to, icon: Icon, emphasis }) => (
         <NavLink
           key={to}
