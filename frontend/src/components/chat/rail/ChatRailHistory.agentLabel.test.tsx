@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatListItem } from '@/services/chatApi';
@@ -10,7 +10,7 @@ vi.mock('../ConversationTitle', () => ({ default: ({ value }: { value: string })
 vi.mock('../ConversationMenu', () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../desktop/DesktopHostBadge', () => ({ DesktopHostBadge: () => null }));
 let mobile = false;
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => mobile }));
+vi.mock('./useCoarsePointer', () => ({ useCoarsePointer: () => mobile }));
 
 let listed: ChatListItem[] = [];
 vi.mock('../useChatList', () => ({
@@ -31,23 +31,41 @@ const renderRail = () =>
 beforeEach(() => { mobile = false; listed = [item('c1', 'Alpha'), item('c2', 'Beta')]; });
 afterEach(cleanup);
 
+const rowLink = (title: string) => screen.getByText(title).closest('a') as HTMLElement;
+
 describe('rail row agent label', () => {
-  it('is hidden by default on desktop and revealed on hover and keyboard focus via group classes', () => {
+  it('is not on the row at rest on desktop (screen-reader text only)', () => {
     renderRail();
-    const label = screen.getByTestId('chat-row-agent-c1');
-    expect(label.className).toContain('hidden');
-    expect(label.className).toContain('group-hover:block');
-    expect(label.className).toContain('group-focus-visible:block');
-    expect(label.className).toContain('top-full');
-    expect(label.textContent).toBe('Alpha');
+    expect(screen.getByTestId('chat-row-agent-c1').className).toContain('sr-only');
+    expect(screen.queryByTestId('chat-row-tip-c1')).toBeNull();
   });
 
-  it('is always visible beneath the title on mobile', () => {
+  it('is revealed in a portalled tip on keyboard focus', async () => {
+    renderRail();
+    act(() => { fireEvent.focus(rowLink('T c1')); });
+    const tip = await screen.findByTestId('chat-row-tip-c1');
+    expect(tip.textContent).toContain('Alpha');
+    expect(document.getElementById('chat-rail-scroll')?.contains(tip)).toBe(false);
+  });
+
+  it('is not revealed while the row title is being renamed', async () => {
+    renderRail();
+    const link = rowLink('T c1');
+    const input = document.createElement('input');
+    link.appendChild(input);
+    act(() => { fireEvent.focus(input); });
+    act(() => { fireEvent.focus(link); });
+    expect(screen.queryByTestId('chat-row-tip-c1')).toBeNull();
+  });
+
+  it('is always visible beneath the title on touch, with 44px rows and no tip', () => {
     mobile = true;
     renderRail();
     const label = screen.getByTestId('chat-row-agent-c1');
-    expect(label.className).not.toContain('hidden');
-    expect(label.className).not.toContain('absolute');
+    expect(label.className).not.toContain('sr-only');
+    expect(rowLink('T c1').className).toContain('min-h-[44px]');
+    act(() => { fireEvent.focus(rowLink('T c1')); });
+    expect(screen.queryByTestId('chat-row-tip-c1')).toBeNull();
   });
 
   it('is omitted when the list is a single agent', () => {

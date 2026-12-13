@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, MessageSquare, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getConversation, hostFromConversation, type ChatListItem } from '@/services/chatApi';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { useCoarsePointer } from './useCoarsePointer';
+import { Portal as TooltipPortal } from '@radix-ui/react-tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip';
 import { useLocalStorageBoolean } from '@/hooks/useLocalStorageBoolean';
 import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
@@ -65,7 +67,7 @@ interface ConversationRowProps {
   hint?: string;
   /** Agent label policy: false when the list is a single agent (label would be redundant). */
   showAgent: boolean;
-  /** Touch layout: no hover, so the agent sits permanently under the title. */
+  /** Touch layout (no hover): the agent sits permanently under the title, 44px rows. */
   isMobile: boolean;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
@@ -96,7 +98,8 @@ function ConversationRow({
   const placeholder = isPlaceholderTitle(chat.title);
   const label = placeholder ? snippet ?? 'New chat' : chat.title;
   const hasAgent = showAgent && !!chat.agent;
-  const agentBelow = hasAgent && isMobile;
+  const [tipOpen, setTipOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   return (
     <ConversationMenu
       conversationId={chat.id}
@@ -108,8 +111,12 @@ function ConversationRow({
       onPinChange={onPinChange}
       onStatusChange={onStatusChange}
     >
+      <Tooltip open={tipOpen && !renaming && !isMobile} onOpenChange={setTipOpen}>
+       <TooltipTrigger asChild>
       <Link
         to={`/chat/${chat.id}`}
+        onFocusCapture={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') setRenaming(true); }}
+        onBlurCapture={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') setRenaming(false); }}
         data-rail-row=""
         onClick={(e) => {
           // Only prevent navigation if the click is directly on a menu item
@@ -146,8 +153,8 @@ function ConversationRow({
           }
         }}
         className={cn(
-          'group relative flex items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
-          agentBelow ? 'min-h-chat-row py-1' : 'h-chat-row',
+          'group flex items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
+          isMobile ? 'min-h-[44px] py-1' : 'h-chat-row',
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'
         )}
       >
@@ -171,12 +178,7 @@ function ConversationRow({
           {hasAgent && (
             <span
               data-testid={`chat-row-agent-${chat.id}`}
-              className={cn(
-                'block truncate text-micro text-steel-soft',
-                !isMobile &&
-                  // Desktop: overlay under the row (no layout shift); revealed on hover / keyboard focus.
-                  'pointer-events-none absolute left-[32px] right-2 top-full z-10 hidden rounded-chat-row bg-chat-row-hover px-1 shadow-sm group-hover:block group-focus-visible:block group-focus-within:block'
-              )}
+              className={cn('block truncate text-micro text-steel-soft', !isMobile && 'sr-only')}
             >
               {chat.agent}
             </span>
@@ -187,6 +189,21 @@ function ConversationRow({
         ) : null}
         {chat.host && <DesktopHostBadge host={chat.host} compact className="flex-none" />}
       </Link>
+       </TooltipTrigger>
+       <TooltipPortal>
+       <TooltipContent
+         side="bottom"
+         align="start"
+         alignOffset={24}
+         collisionPadding={8}
+         data-testid={`chat-row-tip-${chat.id}`}
+         className="pointer-events-none max-w-[16rem] bg-chat-row-hover px-2 py-1 text-chat-ui text-ink shadow-sm"
+       >
+         <div className="line-clamp-2 break-words">{label}</div>
+         {hasAgent && <div className="truncate text-micro text-steel-soft">{chat.agent}</div>}
+       </TooltipContent>
+       </TooltipPortal>
+      </Tooltip>
     </ConversationMenu>
   );
 }
@@ -350,7 +367,7 @@ export function ChatRailHistory({
   const hasPinned = visiblePinned.length > 0;
 
   const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
-  const isMobile = useIsMobile();
+  const isMobile = useCoarsePointer();
   // The rail has no agent filter/search/sort (only the project scope), so "filtered to one agent"
   // is derived: every listed row shares the same agent, making the label redundant.
   const showAgent = useMemo(
@@ -360,6 +377,7 @@ export function ChatRailHistory({
   const hintFor = (chat: ChatListItem) => (duplicates.has(chat.title) ? disambiguator(chat) : undefined);
 
   return (
+    <TooltipProvider delayDuration={350} skipDelayDuration={150}>
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden px-2"
       onKeyDown={(event) => {
@@ -461,5 +479,6 @@ export function ChatRailHistory({
         </div>
       )}
     </div>
+    </TooltipProvider>
   );
 }
