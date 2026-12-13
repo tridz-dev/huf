@@ -15,7 +15,9 @@ export function PendingConfirmationCards({ confirmations, messages, resolutions,
   return (
     <>
       {Object.values(confirmations)
-        .filter((c) => applyResolution(c, resolutions?.[c.id]).state === 'pending' && !messages.some((m) =>
+        // An approved request stays on screen as "Running" until its outcome lands: the tool runs in a background
+        // job, so the card must not vanish at the click and leave nothing visible until the follow-up arrives.
+        .filter((c) => ['pending', 'approved'].includes(applyResolution(c, resolutions?.[c.id]).state) && !messages.some((m) =>
           m.kind === 'Tool Result' &&
           parseConfirmationRequest(m.versions[0]?.content ?? m.tools?.[0]?.result)?.id === c.id))
         .map((c) => (

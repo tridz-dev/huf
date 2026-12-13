@@ -605,3 +605,88 @@ describe('mergeConversationItemsIntoMessages: streamed bubble and persisted repl
     expect(next.map((m) => m.key).sort()).toEqual(['AM-9', 'AR-1']);
   });
 });
+
+describe('mergeConversationItemsIntoMessages with a live tool bubble', () => {
+  const tool = (id: string) => ({ tool_call_id: id, name: 'frappe_get_record', description: 'x', status: 'output-available' as const, parameters: {} });
+  const row = (id: string, tc: string) =>
+    ({ id, conversation: 'C', content: 'res', isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: 'frappe_get_record', toolCallId: tc, toolStatus: 'Completed' }) as unknown as ChatMessage;
+  const live = (content: string): MessageType[] => [
+    { key: 'AR-1', from: 'assistant', versions: [{ id: 'AR-1', content }], tools: [tool('tc1'), tool('tc2')] } as MessageType,
+  ];
+
+  it('shows a run\'s tool calls once when the persisted rows arrive after an approval refresh', () => {
+    const next = mergeConversationItemsIntoMessages(live(''), [row('M1', 'tc1'), row('M2', 'tc2')], false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    expect(next.flatMap((m) => m.tools ?? []).map((t) => t.tool_call_id)).toEqual(['tc1', 'tc2']);
+  });
+
+  it('keeps the live bubble text but not its duplicate tools', () => {
+    const next = mergeConversationItemsIntoMessages(live('Working on it'), [row('M1', 'tc1'), row('M2', 'tc2')], false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    expect(next.some((m) => m.key === 'AR-1' && !m.tools)).toBe(true);
+  });
+
+  it('keeps live calls the persisted rows do not have yet', () => {
+    const next = mergeConversationItemsIntoMessages(live(''), [row('M1', 'tc1')], false);
+    expect(next.find((m) => m.key === 'AR-1')?.tools?.map((t) => t.tool_call_id)).toEqual(['tc2']);
+  });
+});
+
+describe('mergeConversationItemsIntoMessages: approval follow-up order and ids', () => {
+  const liveTool = (id: string, parameters: Record<string, unknown> = { name: 'A' }) =>
+    ({ tool_call_id: id, name: 'frappe_create_doc', description: 'x', status: 'output-available' as const, parameters, result: undefined, error: undefined });
+  const stored = (id: string, tc: string, args: string) =>
+    ({ id, conversation: 'C', content: 'res', isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: 'frappe_create_doc', toolCallId: tc, toolArgs: args, toolStatus: 'Completed' }) as unknown as ChatMessage;
+
+  it('keeps the live answer above the persisted follow-up of the same run', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: 'I need approval.' }], tools: [liveTool('call_1')] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'U1', conversation: 'C', content: 'do it', isAgent: false, agentRun: 'AR-1' },
+      { id: 'F1', conversation: 'C', content: 'The action was denied.', isAgent: true, agentRun: 'AR-1', kind: 'Message' },
+    ];
+    const keys = mergeConversationItemsIntoMessages(prev, items, false).map((m) => m.key);
+    expect(keys).toEqual(['U1', 'AR-1', 'F1']);
+  });
+
+  it('shows the tool group once when the live id differs from the stored id', () => {
+    const prev: MessageType[] = [
+      { key: 'AR-1', from: 'assistant', agentRunId: 'AR-1', versions: [{ id: 'AR-1', content: '' }], tools: [liveTool('call_1'), liveTool('call_2', { name: 'B' })] },
+    ];
+    const items = [stored('M1', 'ATC-1', '{"name":"A"}'), stored('M2', 'ATC-2', '{"name":"B"}')];
+    const next = mergeConversationItemsIntoMessages(prev, items, false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    expect(next.flatMap((m) => m.tools ?? [])).toHaveLength(2);
+  });
+});
+
+describe('mergeConversationItemsIntoMessages: live shapes captured after Approve (RFS-143)', () => {
+  // Shapes captured from a real chat: the live bubble was re-keyed to the persisted answer row, its calls came from
+  // the socket (the completed events carry no arguments, create_document stayed "input-available" in the tool row).
+  const schemaCall = { tool_call_id: 'call_SCHEMA', name: 'get_doctype_schema', description: 'get_doctype_schema', status: 'output-available' as const, parameters: {}, result: '{"module":"Selling"}', error: undefined };
+  const createRunning = { tool_call_id: 'call_CREATE', name: 'create_document', description: 'create_document', status: 'input-available' as const, parameters: { doctype: 'Customer', data: { customer_name: 'R7 approve 2' } }, result: undefined, error: undefined };
+  const createDone = { ...createRunning, status: 'output-available' as const, parameters: {}, result: '{"denied":true,"id":"ATC-1"}', error: undefined };
+  const toolRow = (id: string, name: string, tc: string, args: string, status: string) =>
+    ({ id, conversation: 'C', content: `Requesting Tool: ${name}`, isAgent: true, agentRun: 'AR-1', kind: 'Tool Result', toolName: name, toolCallId: tc, toolArgs: args, toolStatus: status }) as unknown as ChatMessage;
+
+  it('shows one tool group and the finished state of the approved call', () => {
+    const prev: MessageType[] = [
+      { key: 'M-schema', from: 'assistant', agentRunId: 'AR-1', kind: 'Tool Result', versions: [{ id: 'M-schema', content: '' }], tools: [schemaCall, createRunning] },
+      { key: 'M-answer', from: 'assistant', agentRunId: 'AR-1', kind: 'Message', versions: [{ id: 'M-answer', content: 'Please approve.' }], tools: [schemaCall, createDone] },
+    ];
+    const items: ChatMessage[] = [
+      { id: 'U1', conversation: 'C', content: 'create it', isAgent: false, agentRun: 'AR-1' } as ChatMessage,
+      toolRow('M-schema', 'get_doctype_schema', 'call_SCHEMA', '{"doctype": "Customer"}', 'Completed'),
+      toolRow('M-create', 'create_document', 'call_CREATE', '{"doctype": "Customer", "data": {"customer_name": "R7 approve 2"}}', 'Completed'),
+      { id: 'M-answer', conversation: 'C', content: 'Please approve.', isAgent: true, agentRun: 'AR-1', kind: 'Message' } as ChatMessage,
+      { id: 'F1', conversation: 'C', content: 'The action was approved and has been done.', isAgent: true, agentRun: 'AR-1', kind: 'Message' } as ChatMessage,
+    ];
+    const next = mergeConversationItemsIntoMessages(prev, items, false);
+    expect(next.filter((m) => m.tools?.length)).toHaveLength(1);
+    const calls = next.flatMap((m) => m.tools ?? []);
+    expect(calls.map((t) => t.tool_call_id)).toEqual(['call_SCHEMA', 'call_CREATE']);
+    expect(calls[1].status).toBe('output-available');
+    expect(next.find((m) => m.key === 'M-answer')?.tools).toBeUndefined();
+  });
+});

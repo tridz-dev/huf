@@ -13,8 +13,8 @@ describe('runAgentDraftTest payload', () => {
     expect(post).toHaveBeenCalledWith(EP, { agent_name: 'A', prompt: 'hi', draft_overrides: '{}' });
   });
   it('sends grants as a JSON string', async () => {
-    await runAgentDraftTest('A', 'hi', {}, [{ tool: 't', grant_key: 'g' }]);
-    expect(post.mock.calls[0][1].approved_calls).toBe('[{"tool":"t","grant_key":"g"}]');
+    await runAgentDraftTest('A', 'hi', {}, [{ tool: 't', grant_key: 'g', nonce: 'n' }]);
+    expect(post.mock.calls[0][1].approved_calls).toBe('[{"tool":"t","grant_key":"g","nonce":"n"}]');
   });
   it('keeps empty lists (they override saved rows) and drops undefined scalars', async () => {
     await runAgentDraftTest('A', 'hi', { agent_tool: [], agent_knowledge: [], agent_mcp_server: [], agent_skill: [], provider: undefined, temperature: 0 });
