@@ -189,7 +189,8 @@ class RedisBackend(KnowledgeBackend):
 
 	def _create_index(self) -> Any:
 		"""Build the IndexSchema and SearchIndex, creating the index if needed."""
-		self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
+		# Site name is part of the index so two sites sharing one Redis never share (or drop) an index.
+		self.index_name = f"{self.index_prefix}_{frappe.scrub(frappe.local.site)}_{frappe.scrub(self.knowledge_source)}"
 		schema = IndexSchema.from_dict(
 			{
 				"index": {

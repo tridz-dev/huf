@@ -108,13 +108,13 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.assertTrue(self.backend._initialized)
 		self.assertEqual(self.backend.knowledge_source, "test_source")
-		self.assertEqual(self.backend.index_name, "test_test_source")
+		self.assertEqual(self.backend.index_name, "test_test_site_test_source")
 
 		self.mock_redis_module.Redis.assert_called_once_with(host="localhost", port=6379)
 
 		schema = self.mock_index_cls.call_args[0][0]
 		schema_dict = schema.to_dict()
-		self.assertEqual(schema_dict["index"]["name"], "test_test_source")
+		self.assertEqual(schema_dict["index"]["name"], "test_test_site_test_source")
 		vector_field = next(f for f in schema_dict["fields"] if f["type"] == "vector")
 		self.assertEqual(vector_field["attrs"]["dims"], 1536)
 		tag_names = {f["name"] for f in schema_dict["fields"] if f["type"] == "tag"}
@@ -160,7 +160,7 @@ class TestRedisBackend(unittest.TestCase):
 		self.assertEqual(call_kwargs["port"], 6379)
 		self.assertNotIn("username", call_kwargs)
 		self.assertNotIn("password", call_kwargs)
-		self.assertEqual(self.backend.index_name, "huf_test_source")
+		self.assertEqual(self.backend.index_name, "huf_test_site_test_source")
 
 	def test_initialize_without_dependencies(self):
 		"""Initialization fails with a clear error when redisvl is missing."""
@@ -337,7 +337,7 @@ class TestRedisBackend(unittest.TestCase):
 
 		self.assertEqual(stats["backend_type"], "redis")
 		self.assertEqual(stats["knowledge_source"], "test_source")
-		self.assertEqual(stats["index_name"], "huf_test_source")
+		self.assertEqual(stats["index_name"], "huf_test_site_test_source")
 		self.assertTrue(stats["initialized"])
 		self.assertEqual(stats["chunk_count"], 5)
 
@@ -490,3 +490,22 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 			self.backend.clear()
 		create.assert_called_once()
 		self.assertEqual(self.backend.index, "new")
+
+
+class TestRedisIndexNameIncludesSite(unittest.TestCase):
+	def test_index_name_is_site_scoped(self):
+		names = []
+		for site in ("a.localhost", "b.localhost"):
+			with patch.object(frappe.local, "site", site, create=True):
+				b = RedisBackend()
+				b.knowledge_source = "docs"
+				b.index_prefix = "huf"
+				b.redis_client = MagicMock()
+				with patch.object(rb, "SearchIndex", MagicMock()):
+					try:
+						b._create_index()
+					except Exception:
+						pass
+				names.append(b.index_name)
+		self.assertNotEqual(names[0], names[1])
+		self.assertIn(frappe.scrub("a.localhost"), names[0])

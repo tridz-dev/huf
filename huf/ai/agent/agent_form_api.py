@@ -125,6 +125,7 @@ def set_workspace_default_model(provider: str = None, model: str = None) -> dict
     return {"provider": model_provider, "model": model}
 
 
+MAX_INSTRUCTIONS_CHARS = 100_000
 _RANGES = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0)}
 
 
@@ -139,12 +140,25 @@ def _clean_overrides(draft_overrides) -> dict:
     if not isinstance(draft_overrides, dict):
         frappe.throw(_("draft_overrides must be an object."), frappe.ValidationError)
     cleaned = {k: draft_overrides[k] for k in DRAFT_OVERRIDE_FIELDS if k in draft_overrides}
+    for key in ("instructions", "provider", "model"):
+        value = cleaned.get(key)
+        if value is not None and not isinstance(value, str):
+            frappe.throw(_("{0} must be text.").format(key), frappe.ValidationError)
+    if len(cleaned.get("instructions") or "") > MAX_INSTRUCTIONS_CHARS:
+        frappe.throw(
+            _("instructions must be at most {0} characters.").format(MAX_INSTRUCTIONS_CHARS),
+            frappe.ValidationError,
+        )
     for key in ("temperature", "top_p"):
         if cleaned.get(key) not in (None, ""):
+            if isinstance(cleaned[key], bool):
+                frappe.throw(_("{0} must be a number.").format(key), frappe.ValidationError)
             try:
                 cleaned[key] = float(cleaned[key])
             except (TypeError, ValueError):
                 frappe.throw(_("{0} must be a number.").format(key), frappe.ValidationError)
+            if cleaned[key] != cleaned[key] or cleaned[key] in (float("inf"), float("-inf")):
+                frappe.throw(_("{0} must be a finite number.").format(key), frappe.ValidationError)
             low, high = _RANGES[key]
             if not low <= cleaned[key] <= high:
                 frappe.throw(_("{0} must be between {1} and {2}.").format(key, low, high), frappe.ValidationError)
@@ -342,10 +356,11 @@ def run_agent_draft_test(agent_name: str, prompt: str, draft_overrides=None) -> 
     """
     if not agent_name or not prompt:
         frappe.throw(_("Agent Name and prompt are required."), frappe.ValidationError)
-    agent_doc = frappe.get_doc("Agent", agent_name)
+    # A missing agent and a no-edit-access agent must look identical (no name-enumeration oracle).
     try:
+        agent_doc = frappe.get_doc("Agent", agent_name)
         agent_doc.check_permission("write")
-    except frappe.PermissionError:
+    except (frappe.DoesNotExistError, frappe.PermissionError):
         frappe.throw(_("You need edit access to this agent to run a draft test."), frappe.PermissionError)
     overrides = _clean_overrides(draft_overrides)
     _validate_draft_overrides(overrides)

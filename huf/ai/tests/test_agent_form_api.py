@@ -362,3 +362,52 @@ class DraftHardening(unittest.TestCase):
         src = open(os.path.join(ROOT, "ai", "agent", "agent_form_api.py")).read()
         self.assertNotIn("@rate_limit", src)
 
+
+
+class DraftTestInputValidation(unittest.TestCase):
+    """F4: override fields are type/size checked with clean ValidationErrors."""
+
+    def test_non_string_fields_rejected(self):
+        m = _load(_fake_frappe())
+        for field in ("instructions", "model", "provider"):
+            for bad in ({"a": 1}, ["x"], 5, True):
+                with self.assertRaises(_ValErr, msg=f"{field}={bad!r}"):
+                    m._clean_overrides({field: bad})
+
+    def test_instructions_length_capped(self):
+        m = _load(_fake_frappe())
+        with self.assertRaises(_ValErr):
+            m._clean_overrides({"instructions": "x" * 100_001})
+        self.assertEqual(len(m._clean_overrides({"instructions": "x" * 100_000})["instructions"]), 100_000)
+
+    def test_numeric_rejects_bool_and_nonfinite(self):
+        m = _load(_fake_frappe())
+        for bad in (True, False, float("nan"), float("inf"), "nan", "inf"):
+            with self.assertRaises(_ValErr, msg=repr(bad)):
+                m._clean_overrides({"temperature": bad})
+
+    def test_none_values_still_allowed(self):
+        m = _load(_fake_frappe())
+        self.assertEqual(m._clean_overrides({"model": None, "provider": ""})["model"], None)
+
+
+class DraftTestNotFoundUniform(unittest.TestCase):
+    """F5: missing agent and no-edit-access agent give the same response."""
+
+    def test_same_error_for_missing_and_forbidden(self):
+        class _DNE(Exception):
+            pass
+
+        f = _fake_frappe()
+        f.DoesNotExistError = _DNE
+        m = _load(f)
+        f.get_doc.side_effect = _DNE("Agent X not found")
+        with self.assertRaises(_PermErr) as missing:
+            m.run_agent_draft_test("X", "hi", {})
+        doc = MagicMock()
+        doc.check_permission.side_effect = _PermErr("no")
+        f.get_doc.side_effect = None
+        f.get_doc.return_value = doc
+        with self.assertRaises(_PermErr) as forbidden:
+            m.run_agent_draft_test("Y", "hi", {})
+        self.assertEqual(str(missing.exception), str(forbidden.exception))
