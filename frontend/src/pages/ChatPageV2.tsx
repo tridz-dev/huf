@@ -27,6 +27,7 @@ import {
 import { ProviderKeyNotice } from "@/components/chat/shell/ProviderKeyNotice";
 import { useProviderKeyState } from "@/components/chat/shell/useProviderKeyState";
 import { useExecutionsAccess } from "@/hooks/permissions/useExecutionsAccess";
+import { useRailAutoCollapse } from "@/components/chat/shell/useRailAutoCollapse";
 import { useDialogFocus } from "@/hooks/dialog/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
@@ -221,6 +222,7 @@ function ChatPage() {
                 ? "artifact"
                 : "analytics";
     const rightPaneVisible = artifactAvailable || analyticsAvailable;
+    useRailAutoCollapse({ enabled: !isMobile, paneOpen: rightPaneVisible, railOpen: sidebarOpen, setRailOpen: setSidebarOpen });
     // On phones the artifact lives in PhoneCanvasLayout; the fixed sheet only
     // carries the analytics pane (?pane=analytics).
     const sheetPaneVisible = rightPaneVisible && !(isMobile && effectiveVisiblePane === "artifact");
