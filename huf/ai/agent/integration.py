@@ -1947,8 +1947,8 @@ def run_agent_sync(
 
 
 def _admission_refusal(agent_name, parent_run_id, run_kind, conversation_id=None, client_idempotency_key=None):
-    """Refusal message from the opt-in run cap (site config, see ``huf.ai.agent.admission``), else None."""
-    from huf.ai.agent.admission import EVAL_RUN_KIND, admission_message, limits
+    """Refusal message from the opt-in run cap (site config, see ``huf.ai.run_admission``), else None."""
+    from huf.ai.run_admission import EVAL_RUN_KIND, admission_message, limits
     from huf.ai.evals.sandbox import run_kind_for_new_run
 
     if not any(limits().values()):
