@@ -67,6 +67,7 @@ const ChatArtifactsPage = lazy(() =>
 const ChatScheduledPage = lazy(() =>
   import('./pages/chat/ChatPlaceholderPages').then((m) => ({ default: m.ChatScheduledPage }))
 );
+const ChatTrashRoute = lazy(() => import('./pages/chat/ChatTrashRoute'));
 const Executions = lazy(() => import('./pages/Executions'));
 const AnalyticsEntityDetailPage = lazy(() => import('./pages/AnalyticsEntityDetailPage'));
 const AgentRunDetailPageWrapper = lazy(() => import('./pages/AgentRunDetailPageWrapper'));
@@ -81,6 +82,8 @@ const AgentProcedureDetailPageWrapper = lazy(
 const BatchJobsPage = lazy(() => import('./pages/BatchJobsPage'));
 const McpDetailsPageWrapper = lazy(() => import('./pages/McpDetailsPageWrapper'));
 const McpListingPage = lazy(() => import('./pages/McpListingPage'));
+const RemoteSiteWizardPage = lazy(() => import('./pages/remote-sites/RemoteSiteWizardPage'));
+const RemoteSitesManagePage = lazy(() => import('./pages/remote-sites/RemoteSitesManagePage'));
 const MeetingsPage = lazy(() => import('./pages/MeetingsPage'));
 const MeetingRecorderPage = lazy(() => import('./pages/MeetingRecorderPage'));
 const MeetingDetailPageWrapper = lazy(() => import('./pages/MeetingDetailPageWrapper'));
@@ -518,6 +521,7 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          <Route path="/chat/trash" element={<Suspense fallback={<PageLoader />}><ChatTrashRoute /></Suspense>} />
           <Route
             path="/chat/:chatId"
             element={
@@ -773,6 +777,8 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
+          <Route path="/mcp/connect-site" element={<ProtectedRoute createResource="mcp"><UnifiedLayout><Suspense fallback={<PageLoader />}><RemoteSiteWizardPage /></Suspense></UnifiedLayout></ProtectedRoute>} />
+          <Route path="/mcp/remote-sites" element={<ProtectedRoute createResource="mcp"><UnifiedLayout><Suspense fallback={<PageLoader />}><RemoteSitesManagePage /></Suspense></UnifiedLayout></ProtectedRoute>} />
           <Route
             path="/mcp/:mcpId"
             element={

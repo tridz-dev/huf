@@ -6,6 +6,7 @@ import {
   type ChatListItem,
   type ConversationListParams,
 } from '@/services/chatApi';
+import { buildChatListFilters } from './lifecycle/chatListFilters';
 import { formatTimeAgo } from '@/utils/time';
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 
@@ -33,9 +34,7 @@ export function useChatList(options: UseChatListOptions = {}) {
   // useInfiniteScroll resets pagination whenever initialParams changes.
   const initialParams = useMemo(
     () => ({
-      filters: (project
-        ? [["channel", "in", HISTORY_CHANNELS], ["project", "=", project], ...(agent ? [["agent", "=", agent]] : [])]
-        : [["channel", "in", HISTORY_CHANNELS], ...(agent ? [["agent", "=", agent]] : [])]) as ConversationListParams['filters'],
+      filters: buildChatListFilters({ project, agent, channels: HISTORY_CHANNELS }) as ConversationListParams['filters'],
     }),
     [agent, project]
   );

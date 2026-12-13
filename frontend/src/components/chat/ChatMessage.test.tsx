@@ -5,7 +5,7 @@
 // test against ChatMessageList's rendering path. Follows the jsdom +
 // Testing Library pattern established in components/ui/badge.test.tsx.
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -156,7 +156,9 @@ describe('ChatMessage — tool-call rendering', () => {
 		// closed) — expand it via the same trigger a user would click.
 		await user.click(screen.getByText('search_knowledge_base'));
 
-		expect(screen.getByText(/query: "refund policy"/)).toBeInTheDocument();
+		// Arguments render through the shared JsonViewer under a label, not as a one-line dump.
+		expect(screen.getByText('Arguments')).toBeInTheDocument();
+		await waitFor(() => expect(screen.getByText(/refund policy/)).toBeInTheDocument());
 	});
 });
 
@@ -218,9 +220,8 @@ describe('ChatMessage: persisted decide tool result', () => {
 	}
 });
 
-describe('ChatMessage — tool-call approve/deny is UI-only (TODO(tool-call-approval-api))', () => {
-	it('clicking Allow on a pending-approval tool call shows a toast but calls no backend API', async () => {
-		const user = userEvent.setup();
+describe('ChatMessage — a pending-approval tool row has no inline approve/deny stub', () => {
+	it('shows the needs-approval state without Allow/Deny buttons or a not-wired toast (the approval card owns the decision)', async () => {
 		const { call } = await import('@/lib/frappe-sdk');
 
 		const message = baseMessage({
@@ -242,39 +243,10 @@ describe('ChatMessage — tool-call approve/deny is UI-only (TODO(tool-call-appr
 
 		renderMessage(message);
 
-		await user.click(screen.getByRole('button', { name: 'Allow' }));
-
-		expect(toast.info).toHaveBeenCalledWith("Approving tool calls isn't wired up yet.");
-		expect(call.post).not.toHaveBeenCalled();
-		expect(call.get).not.toHaveBeenCalled();
-	});
-
-	it('clicking Deny on a pending-approval tool call shows a toast but calls no backend API', async () => {
-		const user = userEvent.setup();
-		const { call } = await import('@/lib/frappe-sdk');
-
-		const message = baseMessage({
-			key: 'AR-0003',
-			from: 'assistant',
-			versions: [{ id: 'v-6', content: '' }],
-			tools: [
-				{
-					tool_call_id: 'call-3',
-					name: 'delete_customer_record',
-					description: 'delete_customer_record',
-					status: 'approval-requested',
-					parameters: { id: 'CUST-2' },
-					result: undefined,
-					error: undefined,
-				},
-			],
-		});
-
-		renderMessage(message);
-
-		await user.click(screen.getByRole('button', { name: 'Deny' }));
-
-		expect(toast.info).toHaveBeenCalledWith("Denying tool calls isn't wired up yet.");
+		expect(screen.getByText('needs approval')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument();
+		expect(toast.info).not.toHaveBeenCalled();
 		expect(call.post).not.toHaveBeenCalled();
 		expect(call.get).not.toHaveBeenCalled();
 	});
@@ -424,6 +396,204 @@ describe('ChatMessage list rendering — duplicate message ids are NOT deduplica
 		);
 
 		expect(screen.getAllByText('Duplicate content')).toHaveLength(2);
+	});
+});
+
+describe('ChatMessage — tools and final answer render together (B-05)', () => {
+	const tool = {
+		tool_call_id: 'call-b05',
+		name: 'search_knowledge_base',
+		description: 'search_knowledge_base',
+		status: 'output-available' as const,
+		parameters: { query: 'refund policy' },
+		result: '{"hits": 3}',
+		error: undefined,
+	};
+
+	it('renders the tool row and the answer text for an assistant message that has both', () => {
+		renderMessage(
+			baseMessage({
+				key: 'MSG-B05',
+				from: 'assistant',
+				versions: [{ id: 'v-b05', content: 'Found 3 matching articles.' }],
+				tools: [tool],
+			})
+		);
+
+		expect(screen.getByText('search_knowledge_base')).toBeInTheDocument();
+		expect(screen.getByText('Found 3 matching articles.')).toBeInTheDocument();
+	});
+
+	it('does not render the call narrative of a persisted Tool Result record as an answer', () => {
+		renderMessage(
+			baseMessage({
+				key: 'MSG-TR',
+				from: 'assistant',
+				kind: 'Tool Result',
+				versions: [{ id: 'v-tr', content: 'Requesting Tool: search_knowledge_base\n\n**Tool Result:**\n{"hits": 3}' }],
+				tools: [tool],
+			})
+		);
+
+		expect(screen.getByText('search_knowledge_base')).toBeInTheDocument();
+		expect(screen.queryByText(/Requesting Tool/)).toBeNull();
+	});
+});
+
+describe('ChatMessage — failed run row (U-23 / B-18)', () => {
+	it('shows the error card with a Retry that re-runs the preceding user turn', async () => {
+		const user = userEvent.setup();
+		const onRegenerate = vi.fn();
+		render(
+			<MemoryRouter>
+				<ChatMessage
+					message={baseMessage({
+						key: 'failed-AR-9',
+						from: 'assistant',
+						runStatus: 'Failed',
+						error: 'provider exploded',
+						versions: [{ id: 'failed-AR-9', content: '' }],
+					})}
+					status="ready"
+					onFeedback={noop}
+					scrollToBottomAfterPaint={noop}
+					precedingUserMessage="write the report"
+					onRegenerate={onRegenerate}
+				/>
+			</MemoryRouter>
+		);
+
+		expect(screen.getByText('provider exploded')).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: /retry/i }));
+		expect(onRegenerate).toHaveBeenCalledWith('write the report');
+	});
+});
+
+describe('ChatMessage — running state for tools and runs (U-11)', () => {
+	it('shows the running dot on an in-flight tool and a working line while the run has no answer', () => {
+		renderMessage(
+			baseMessage({
+				key: 'AR-RUN',
+				from: 'assistant',
+				runStatus: 'Started',
+				versions: [{ id: 'v-run', content: '' }],
+				tools: [
+					{
+						tool_call_id: 'call-run',
+						name: 'slow_tool',
+						description: 'slow_tool',
+						status: 'input-available',
+						parameters: {},
+						result: undefined,
+						error: undefined,
+					},
+				],
+			}),
+			'streaming'
+		);
+
+		expect(screen.getByText('Running')).toBeInTheDocument();
+		expect(screen.getByRole('status')).toHaveTextContent('Working...');
+	});
+
+	it('does not show the working line once the run is done', () => {
+		renderMessage(
+			baseMessage({
+				key: 'AR-DONE',
+				from: 'assistant',
+				versions: [{ id: 'v-done', content: 'Finished.' }],
+			})
+		);
+
+		expect(screen.queryByRole('status')).toBeNull();
+	});
+});
+
+describe('ChatMessage — action row (U-04a / U-02)', () => {
+	const answer = (overrides: Partial<MessageType> = {}) =>
+		baseMessage({ key: 'AM-A', from: 'assistant', versions: [{ id: 'AM-A', content: 'The answer.' }], ...overrides });
+
+	it('offers Copy and Regenerate on an answer that also has tools', () => {
+		renderMessage(
+			answer({
+				tools: [
+					{
+						tool_call_id: 'c1',
+						name: 'lookup',
+						description: 'lookup',
+						status: 'output-available',
+						parameters: {},
+						result: '{}',
+						error: undefined,
+					},
+				],
+			})
+		);
+		expect(screen.getByRole('button', { name: 'Copy response' })).toBeInTheDocument();
+	});
+
+	it('keeps the action row out of layout (absolute) and hidden at rest unless it is the latest answer', () => {
+		const { container } = renderMessage(answer());
+		const row = screen.getByRole('button', { name: 'Copy response' }).closest('div.absolute') as HTMLElement;
+		expect(row).not.toBeNull();
+		expect(row.className).toContain('opacity-0');
+		expect(row.className).toContain('focus-within:opacity-100');
+		cleanup();
+		render(
+			<MemoryRouter>
+				<ChatMessage message={answer()} status="ready" onFeedback={noop} scrollToBottomAfterPaint={noop} showActionsAtRest />
+			</MemoryRouter>
+		);
+		const visible = screen.getByRole('button', { name: 'Copy response' }).closest('div.absolute') as HTMLElement;
+		expect(visible.className).toContain('opacity-100');
+		void container;
+	});
+});
+
+describe('ChatMessage — body text size (U-05)', () => {
+	it('uses the 15px body token for assistant and user text, not a 13px literal', () => {
+		const { container } = renderMessage(baseMessage({ key: 'u', from: 'user' }));
+		const userBody = container.querySelector('.is-user > div') as HTMLElement;
+		expect(userBody.className).toContain('text-body-text');
+		expect(userBody.className).not.toContain('text-[13px]');
+		cleanup();
+		const { container: c2 } = renderMessage(
+			baseMessage({ key: 'a', from: 'assistant', versions: [{ id: 'a', content: 'Hi' }] })
+		);
+		const assistantBody = c2.querySelector('.is-assistant > div') as HTMLElement;
+		expect(assistantBody.className).toContain('text-body-text');
+		expect(assistantBody.className).not.toContain('text-[13px]');
+	});
+});
+
+describe('ChatMessage — cards fill the column (U-20)', () => {
+	it('lets tool rows and the error card use the full transcript column', () => {
+		const { container } = renderMessage(
+			baseMessage({
+				key: 'AR-T',
+				from: 'assistant',
+				kind: 'Tool Result',
+				versions: [{ id: 'v-t', content: 'narrative' }],
+				tools: [
+					{
+						tool_call_id: 'c',
+						name: 'lookup',
+						description: 'lookup',
+						status: 'output-available',
+						parameters: {},
+						result: '{}',
+						error: undefined,
+					},
+				],
+			})
+		);
+		expect(container.innerHTML).not.toContain('max-w-chat-measure');
+		cleanup();
+		const { container: c2 } = renderMessage(
+			baseMessage({ key: 'AR-E', from: 'assistant', runStatus: 'Failed', error: 'boom', versions: [{ id: 'e', content: '' }] })
+		);
+		expect(c2.innerHTML).not.toContain('max-w-chat-measure');
+		expect(c2.innerHTML).not.toContain('max-w-xl');
 	});
 });
 

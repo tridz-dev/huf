@@ -1,18 +1,20 @@
 import { SourceMention } from '@/components/knowledge/mention/SourceMention';
-import { friendlyModelName } from '@/lib/display/modelName';
 import { useAgentKnows } from '@/components/knowledge/mention/useAgentKnows';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from "react";
 import { toast } from "sonner";
 import { ArrowUp, Mic, MicOff, Phone, PhoneOff, Plus, Square } from "lucide-react";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import {
   sendMessage,
   streamingAvailable,
-  setStreamingAvailable,
+  refreshStreamingAvailability,
+  withCreatedConversationId,
+  createdConversationIdOf,
 } from "@/services/streamChatApi";
 import { patchMessage, streamToolHandlers, toolsUpdater, type ToolsUpdater } from "./stream/streamTools";
-import { transcribeAudio, prepareMessageWithFile, uploadFileAttachment } from "@/services/chatApi";
-import type { PrepareMessageWithFileFile, TranscribeAudioResponse, ClientToolCallPayload } from "@/services/chatApi";
+import { prepareMessageWithFile} from "@/services/chatApi";
+import type { PrepareMessageWithFileFile, ClientToolCallPayload } from "@/services/chatApi";
 import { executeClientToolCallsFromResponse } from "@/lib/clientToolDispatcher";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
 import { ChatAttachmentCard } from "@/components/chat/ChatAttachmentCard";
@@ -20,11 +22,22 @@ import { getFileTypeInfo } from "@/utils/fileTypeUtils";
 import { getFrappeErrorMessage } from "@/lib/frappe-error";
 import { cn } from "@/lib/utils";
 import type { MessageType } from './types';
+import { useAudioRecordedHandler } from './composer/voice/useAudioRecordedHandler';
+import { useStagedFiles, type PendingFile } from './composer/staging/useStagedFiles';
 import { cacheReasoning } from './chatMessageList.mappers';
 import { cacheAgentNameForChat } from './useChatAgentIdentity';
 import { useVoiceCall } from '@/hooks/useVoiceCall';
 import { VoiceCallOverlay } from './VoiceCallOverlay';
 import { useRunStop } from './composer/useRunStop';
+import { dropRepliesAfterLastUser } from './lifecycle/regenerateTurn';
+import { useConversationTools } from './composer/useConversationTools';
+import { ToolsToggle } from './composer/ToolsToggle';
+import { createSendLock, createStopGuard, releaseCreatingConversation } from './composer/guards/sendGuard';
+import { FailedRecordingBanner } from './composer/FailedRecordingBanner';
+import { clearDraft, draftKey, loadDraft, saveDraft } from './composer/guards/draftStore';
+import { isImeEnter, micErrorMessage, shouldEscStop, shouldRecallLast } from './composer/guards/inputGuards';
+import { MAX_ATTACHMENTS, acceptFor, filesFromTransfer, hasFiles} from './composer/guards/attachments';
+import { useUploadCapabilities } from './composer/useUploadCapabilities';
 import { useComposerMode } from './composer/composerMode';
 import { DesktopRunBanner } from './desktop/DesktopRunBanner';
 import { DesktopRunError, parseDesktopRunFailure, rebindDesktopConversation } from '@/services/desktopHostApi';
@@ -41,7 +54,8 @@ export type LoadingType = 'default' | 'transcribing';
 const RUN_RESPONSE_TIMEOUT_MS = 180_000;
 
 export interface ChatInputHandle {
-    send(text: string): Promise<void>;
+    /** `regenerate` re-runs the last user message server-side instead of sending it as a new turn. */
+    send(text: string, options?: { regenerate?: boolean }): Promise<void>;
     insertText(text: string): void;
 }
 
@@ -80,7 +94,13 @@ interface ChatInputProps {
     hostedDeviceId?: string | null;
     /** Newest Queued/Started run of the open conversation (drives Stop for queued runs). */
     pendingRunId?: string | null;
+    /** Text of the newest user message; ArrowUp in an empty composer recalls it. */
+    lastUserText?: string;
+    /** An approval card is pending: Stop would only cancel a call the user has not decided on. */
+    awaitingApproval?: boolean;
 }
+
+const VOICE_OFF_HINT = "Voice is off for this agent. Turn on Voice calls in the agent's Channels settings to dictate or record.";
 
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
     chatId,
@@ -100,11 +120,26 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     artifactPaneOpen = false,
     hostedDeviceId = null,
     pendingRunId = null,
+    lastUserText = '',
+    awaitingApproval = false,
 }: ChatInputProps, ref) {
-    const [message, setMessage] = useState('');
+    const currentDraftKey = draftKey(chatId, agentName);
+    const [message, setMessage] = useState(() => loadDraft(currentDraftKey));
+    // Unsent text follows the conversation (or the agent, for a new chat) across switches in this session.
+    const draftKeyRef = useRef(currentDraftKey);
+    useEffect(() => {
+        if (draftKeyRef.current !== currentDraftKey) {
+            draftKeyRef.current = currentDraftKey;
+            setMessage(loadDraft(currentDraftKey));
+            return;
+        }
+        saveDraft(currentDraftKey, message);
+    }, [currentDraftKey, message]);
     // A hosted-conversation turn the server declined (desktop offline, workspace changed, remote
     // control off). `text` is the message to send again on Retry.
     const [desktopFailure, setDesktopFailure] = useState<{ error: DesktopRunError; text: string } | null>(null);
+    // Recording whose transcription failed: kept so the same take can be retried or discarded.
+    const [failedRecording, setFailedRecording] = useState<Blob | null>(null);
     const [desktopBannerBusy, setDesktopBannerBusy] = useState(false);
     const [desktopBannerNote, setDesktopBannerNote] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -116,6 +151,16 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     // the internal 3s connectivity guard in streamChatApi.ts — that guard
     // has its own job and is untouched by this.
     const abortControllerRef = useRef<AbortController | null>(null);
+    // Synchronous single-flight guard: `isSubmitting` only updates after a render,
+    // so rapid Enter/click would otherwise send the same message twice.
+    const sendLockRef = useRef(createSendLock());
+    // Send turns into Stop in the same spot: the second click of a double-click must not land on it.
+    const stopGuardRef = useRef(createStopGuard());
+    // Per-conversation tools switch (default on). Applies to the next run; a new chat passes it on create.
+    const { toolsEnabled, toolsEnabledRef, toggleTools, persistOffForCreated } = useConversationTools(
+        chatId,
+        newlyCreatedConversationIdRef,
+    );
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const knownSources = useAgentKnows(agentName);
     const isAudioRecordingFlowRef = useRef(false);
@@ -125,27 +170,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     const runTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastRunActivityRef = useRef(0);
     const runTimedOutRef = useRef(false);
-    const [pendingFile, setPendingFile] = useState<{
-        file: File;
-        name: string;
-        fileId?: string;
-        fileUrl?: string;
-        status: 'uploading' | 'ready' | 'error';
-        error?: string;
-    } | null>(null);
-    // Further images attached to the same message as pendingFile (multi-image turns).
-    const [extraImages, setExtraImages] = useState<{
-        file: File;
-        name: string;
-        fileId?: string;
-        status: 'uploading' | 'ready' | 'error';
-        error?: string;
-    }[]>([]);
+    // Files staged for the next message (picker, drop or paste). Each uploads on its own.
+    const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+    const [dragActive, setDragActive] = useState(false);
+    const uploading = pendingFiles.some((f) => f.status === 'uploading');
+    const hasPending = pendingFiles.length > 0;
 
     // "Talk to this agent" voice call; call/dictation follow the agent's modality.
     const composerMode = useComposerMode(agentName);
     const voiceOnly = composerMode === 'voice';
     const showVoice = composerMode !== 'text';
+    // What the model can read: narrows the picker and rejects early with the right reason.
+    const uploadCaps = useUploadCapabilities(agentName, agentModel, allowFileUpload);
     const voiceCall = useVoiceCall(agentName, chatId ?? undefined);
     const voiceCallErrorRef = useRef<string | null>(null);
     useEffect(() => {
@@ -253,6 +289,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             updateAssistantReasoning?: (reasoning: string) => void;
             updateAssistantTools?: ToolsUpdater;
             skipUserMessage?: boolean;
+            regenerate?: boolean;
             files?: PrepareMessageWithFileFile[];
             signal?: AbortSignal;
         }) => {
@@ -261,6 +298,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             // explicit direct-execution mode, used only for agents with the
             // advanced `run_immediately` policy when the stream endpoint is
             // reachable.
+            // SSE create carries `tools_enabled`, so a new tools-off chat can stream too.
             const useStreaming = streamingAvailable && runImmediately && !hostedDeviceId;
             armRunTimeout(params.assistantMessageId);
             const trackActivity = (content: string) => {
@@ -278,11 +316,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         message: params.message,
                         conversationId: params.conversationId,
                         skipUserMessage: params.skipUserMessage,
+                        regenerate: params.regenerate,
                         files: params.files,
                         // Only relevant the first time a conversation is created -
                         // once `conversationId` exists the project is already set
                         // on the document (moving it happens via ConversationMenu).
                         project: params.conversationId ? undefined : project,
+                        toolsEnabled: params.conversationId ? undefined : toolsEnabledRef.current,
                     },
                     {
                         useStreaming,
@@ -319,7 +359,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         (msg?.error as string) ||
                         (runAck?.error as string) ||
                         'The agent run failed.';
-                    throw new Error(errorText);
+                    throw withCreatedConversationId(
+                        new Error(errorText),
+                        chatId ? undefined : ((msg?.conversation_id as string) || (runAck?.conversation_id as string) || undefined),
+                    );
                 }
                 const conversationId =
                     (msg?.conversation_id as string) ??
@@ -352,7 +395,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 clearRunTimeout();
             }
         },
-        [agentName, project, runImmediately, hostedDeviceId, armRunTimeout, clearRunTimeout]
+        [agentName, project, runImmediately, hostedDeviceId, armRunTimeout, clearRunTimeout, toolsEnabledRef]
     );
 
     const syncAssistantMessageId = useCallback(
@@ -398,8 +441,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         });
     }, []);
 
-    const sendTextMessage = useCallback(async (text: string) => {
+    const sendTextMessage = useCallback(async (text: string, sendOptions?: { regenerate?: boolean }) => {
         if (!text || !agentName) return;
+        const regenerate = !!sendOptions?.regenerate && !!chatId;
+        if (!sendLockRef.current.tryAcquire()) return;
+        stopGuardRef.current.markSent();
 
         setIsSubmitting(true);
         onStatusChange('submitted');
@@ -411,13 +457,20 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         setDesktopBannerNote(null);
 
         const userMessageKey = `user-${Date.now()}`;
-        const userMessage: MessageType = {
-            key: userMessageKey,
-            from: 'user',
-            versions: [{ id: userMessageKey, content: text }],
-        };
-        setMessages((prev) => [...prev, userMessage]);
-        setMessage('');
+        if (regenerate) {
+            // The server re-runs the stored user message: no new user bubble, and the
+            // superseded reply (answer, tool rows, error) leaves the transcript right away.
+            setMessages((prev) => dropRepliesAfterLastUser(prev));
+        } else {
+            const userMessage: MessageType = {
+                key: userMessageKey,
+                from: 'user',
+                versions: [{ id: userMessageKey, content: text }],
+            };
+            setMessages((prev) => [...prev, userMessage]);
+            setMessage('');
+            clearDraft(draftKeyRef.current);
+        }
         if (textareaRef.current) textareaRef.current.focus();
 
         const assistantMessageId = `assistant-${Date.now()}`;
@@ -453,6 +506,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 updateAssistantReasoning,
                 updateAssistantTools,
                 signal: controller.signal,
+                regenerate,
             });
             if (runTimedOutRef.current) {
                 // Hang guard already converted the bubble to an error card.
@@ -468,7 +522,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 )
             );
             if (queued && agentRunId) {
-                linkUserMessageToRun(userMessageKey, agentRunId);
+                if (!regenerate) linkUserMessageToRun(userMessageKey, agentRunId);
                 setMessages((prev) =>
                     prev.map((msg) =>
                         msg.key === assistantMessageId
@@ -485,10 +539,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 newlyCreatedConversationIdRef.current = conversationId;
                 cacheAgentNameForChat(conversationId, agentName);
                 onConversationCreated(conversationId, agentName);
-                setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
-            } else {
-                isCreatingConversationRef.current = false;
             }
+            releaseCreatingConversation(isCreatingConversationRef, !!(conversationId && onConversationCreated));
             setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
         } catch (error) {
             if (error instanceof DesktopRunError) {
@@ -499,11 +551,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 setMessages((prev) =>
                     prev.filter((msg) => msg.key !== userMessageKey && msg.key !== assistantKey && msg.key !== assistantMessageId)
                 );
-                setMessage((current) => current || text);
+                if (!regenerate) setMessage((current) => current || text);
                 setDesktopFailure({ error, text });
                 return;
             }
-            if (streamingAvailable) setStreamingAvailable(false);
+            // One failed send must not turn streaming off for the whole session (B-07):
+            // re-probe the endpoint instead and keep the flag unless the ping itself fails.
+            if (streamingAvailable) void refreshStreamingAvailability();
             isCreatingConversationRef.current = false;
             onStatusChange('error');
             const errorText = error instanceof Error ? error.message : 'An error occurred';
@@ -512,6 +566,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 // assistant bubble or an endless loading state).
                 markAssistantError(assistantKey, errorText);
             }
+            // The server created the conversation before the run failed: adopt it so the
+            // URL leaves /chat/new and the follow-up reuses it (no orphan).
+            const createdId = chatId ? undefined : createdConversationIdOf(error);
+            if (createdId && onConversationCreated) {
+                newlyCreatedConversationIdRef.current = createdId;
+                cacheAgentNameForChat(createdId, agentName);
+                onConversationCreated(createdId, agentName);
+                releaseCreatingConversation(isCreatingConversationRef, true);
+            }
             toast.error('Failed to send message', {
                 description: errorText,
             });
@@ -519,17 +582,35 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             setIsSubmitting(false);
             setIsStreamingResponse(false);
             abortControllerRef.current = null;
+            sendLockRef.current.release();
         }
-    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId]);
+    }, [agentName, chatId, onConversationCreated, onStatusChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, hostedDeviceId, toolsEnabledRef]);
 
     useImperativeHandle(ref, () => ({
         send: sendTextMessage,
         insertText: (t) => { setMessage((m) => (m ? `${m.trimEnd()} ` : '') + t); textareaRef.current?.focus(); },
     }));
 
-    const { canStop, handleStop } = useRunStop({
-        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || !!pendingFile, abortControllerRef, setMessages,
+    const { canStop, handleStop: stopRun } = useRunStop({
+        isStreaming: isStreamingResponse, pendingRunId, hasDraft: !!message.trim() || hasPending, awaitingApproval, abortControllerRef, setMessages,
     });
+    const handleStop = useCallback(() => {
+        if (stopGuardRef.current.blocked()) return;
+        stopRun();
+    }, [stopRun]);
+
+    const formRef = useRef<HTMLFormElement>(null);
+    // Esc stops generation unless a menu, dialog, pane or other field owns the key.
+    useEffect(() => {
+        if (!canStop) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (!shouldEscStop({ key: e.key, defaultPrevented: e.defaultPrevented, canStop, paneOpen: artifactPaneOpen, target: e.target, composerEl: formRef.current })) return;
+            e.preventDefault();
+            handleStop();
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [canStop, artifactPaneOpen, handleStop]);
 
     const handleDesktopRetry = useCallback(async () => {
         if (!desktopFailure || isSubmitting) return;
@@ -582,24 +663,21 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     const handleSubmit = useCallback(async (e: React.FormEvent) => {
         e.preventDefault();
 
-        const hasStagedFile = pendingFile?.status === 'ready' && !!pendingFile.fileId;
-        const extrasUploading = extraImages.some((x) => x.status === 'uploading');
-        if ((!message.trim() && !hasStagedFile) || !agentName || isSubmitting || pendingFile?.status === 'uploading' || extrasUploading) {
+        const readyFiles = pendingFiles.filter((f) => f.status === 'ready' && !!f.fileId);
+        const hasStagedFile = readyFiles.length > 0;
+        if ((!message.trim() && !hasStagedFile) || !agentName || isSubmitting || uploading) {
             return;
         }
 
-        if (hasStagedFile && pendingFile?.fileId) {
+        if (hasStagedFile) {
+            const pendingFile = readyFiles[0];
+            if (!sendLockRef.current.tryAcquire()) return;
+            stopGuardRef.current.markSent();
             const stagedFile = pendingFile.file;
             const messageText = message.trim();
             const displayContent = messageText || `📎 ${pendingFile.name}`;
             const typeInfo = getFileTypeInfo(stagedFile);
             const previewUrl = typeInfo.isImage ? URL.createObjectURL(stagedFile) : undefined;
-            const readyExtras = extraImages.filter((x) => x.status === 'ready' && x.fileId);
-            const extraAttachments = readyExtras.map((x) => ({
-                name: x.name,
-                label: 'Image',
-                previewUrl: URL.createObjectURL(x.file),
-            }));
 
             setIsSubmitting(true);
             onStatusChange('submitted');
@@ -617,17 +695,22 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     label: typeInfo.label,
                     previewUrl,
                 },
-                attachments: extraAttachments.length
-                    ? [{ name: pendingFile.name, label: typeInfo.label, previewUrl }, ...extraAttachments]
-                    : undefined,
+                moreAttachments: readyFiles.slice(1).map((f) => {
+                    const info = getFileTypeInfo(f.file);
+                    return {
+                        name: f.name,
+                        label: info.label,
+                        previewUrl: info.isImage ? URL.createObjectURL(f.file) : undefined,
+                    };
+                }),
             };
             setMessages((prev) => [...prev, userMessage]);
             setMessage('');
-            const sentFileId = pendingFile.fileId;
+            clearDraft(draftKeyRef.current);
+            const sentFileId = pendingFile.fileId as string;
             const sentFileName = pendingFile.name;
-            const sentExtraIds = readyExtras.map((x) => x.fileId as string);
-            setPendingFile(null);
-            setExtraImages([]);
+            const sentIds = new Set(readyFiles.map((f) => f.id));
+            setPendingFiles((prev) => prev.filter((f) => !sentIds.has(f.id)));
 
             const assistantMessageId = `assistant-${Date.now()}`;
             setMessages((prev) => [
@@ -658,6 +741,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             let assistantKey = assistantMessageId;
 
             let runPhase = false;
+            let preparedConversationId: string | undefined;
             try {
                 const prepareRes = await prepareMessageWithFile({
                     file_id: sentFileId,
@@ -665,9 +749,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     agent: agentName,
                     conversation: chatId ?? undefined,
                     message: messageText,
-                    extraFileIds: sentExtraIds,
                 });
 
+                if (!chatId) preparedConversationId = prepareRes?.conversation_id || undefined;
                 if (!prepareRes?.success || !prepareRes.agent_prompt) {
                     throw new Error(
                         typeof prepareRes?.error === 'string'
@@ -694,8 +778,29 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     );
                 }
 
-                setPendingFile(null);
+                // More than one file: each gets its own message record in the same conversation; the run sees them all.
+                const extraFiles: NonNullable<typeof prepareRes.files> = [];
+                for (const extra of readyFiles.slice(1)) {
+                    const extraRes = await prepareMessageWithFile({
+                        file_id: extra.fileId as string,
+                        filename: extra.name,
+                        agent: agentName,
+                        conversation: prepareRes.conversation_id ?? chatId ?? undefined,
+                        message: '',
+                    });
+                    if (!extraRes?.success) {
+                        throw new Error(
+                            typeof extraRes?.error === 'string'
+                                ? extraRes.error
+                                : getFrappeErrorMessage(extraRes?.error) || `Failed to prepare ${extra.name}`
+                        );
+                    }
+                    extraFiles.push(...(extraRes.files ?? []));
+                }
+
                 if (!chatId) isCreatingConversationRef.current = true;
+                // prepare created the conversation without the flag: switch tools off before the run.
+                if (!chatId && prepareRes.conversation_id) await persistOffForCreated(prepareRes.conversation_id);
 
                 runPhase = true;
                 const { conversationId, agentMessageId, agentRunId, queued } = await runAgentAndUpdateAssistant({
@@ -705,7 +810,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     updateAssistantContent,
                     updateAssistantReasoning,
                     skipUserMessage: true,
-                    files: prepareRes.files,
+                    files: [...(prepareRes.files ?? []), ...extraFiles],
                     signal: controller.signal,
                 });
                 if (runTimedOutRef.current) {
@@ -741,17 +846,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     newlyCreatedConversationIdRef.current = conversationId;
                     cacheAgentNameForChat(conversationId, agentName);
                     onConversationCreated(conversationId, agentName);
-                    setTimeout(() => { isCreatingConversationRef.current = false; }, 500);
-                } else {
-                    isCreatingConversationRef.current = false;
                 }
+                releaseCreatingConversation(isCreatingConversationRef, !!(conversationId && onConversationCreated));
                 setTimeout(() => textareaRef.current?.focus(), chatId ? 100 : 200);
             } catch (error) {
                 if (runTimedOutRef.current) {
                     isCreatingConversationRef.current = false;
                     return;
                 }
-                if (streamingAvailable && !(error instanceof DesktopRunError)) setStreamingAvailable(false);
+                if (streamingAvailable && !(error instanceof DesktopRunError)) void refreshStreamingAvailability();
                 isCreatingConversationRef.current = false;
                 onStatusChange('error');
                 const errorText = error instanceof Error ? error.message : 'Failed to send file';
@@ -759,14 +862,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     // The file was accepted; the run itself failed — show an
                     // error card instead of swallowing the user message.
                     markAssistantError(assistantKey, errorText);
+                    const createdId = chatId ? undefined : (createdConversationIdOf(error) ?? preparedConversationId);
+                    if (createdId && onConversationCreated) {
+                        newlyCreatedConversationIdRef.current = createdId;
+                        cacheAgentNameForChat(createdId, agentName);
+                        onConversationCreated(createdId, agentName);
+                        releaseCreatingConversation(isCreatingConversationRef, true);
+                    }
                 } else {
-                    setPendingFile({
-                        file: stagedFile,
-                        name: sentFileName,
-                        fileId: sentFileId,
-                        status: 'error',
-                        error: errorText,
-                    });
+                    setPendingFiles((prev) => [
+                        ...readyFiles.map((f) => ({ ...f, status: 'error' as const, error: errorText })),
+                        ...prev,
+                    ]);
                     setMessages((prev) =>
                         prev.filter((msg) => msg.key !== userMessageKey && msg.key !== assistantKey)
                     );
@@ -778,164 +885,24 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 setIsSubmitting(false);
                 setIsStreamingResponse(false);
                 abortControllerRef.current = null;
+                sendLockRef.current.release();
             }
             return;
         }
 
         await sendTextMessage(message.trim());
-    }, [message, agentName, pendingFile, extraImages, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately]);
+    }, [message, agentName, pendingFiles, uploading, isSubmitting, sendTextMessage, onStatusChange, chatId, onConversationCreated, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError, runImmediately, persistOffForCreated, toolsEnabledRef]);
 
-    const handleAudioRecorded = useCallback(async (blob: Blob): Promise<string> => {
-        const filename = `recording-${Date.now()}.webm`;
-        const reader = new FileReader();
-        const b64 = await new Promise<string>((resolve, reject) => {
-            reader.onloadend = () => {
-                const result = reader.result as string;
-                const base64 = result.includes(',') ? result.split(',')[1] : result;
-                resolve(base64 ?? '');
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-        });
+    const handleAudioRecorded = useAudioRecordedHandler({
+        agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef,
+        newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant,
+        syncAssistantMessageId, linkUserMessageToRun, markAssistantError, persistOffForCreated, setFailedRecording,
+        isAudioRecordingFlowRef, runTimedOutRef,
+    });
 
-        const userMessageKey = `user-${Date.now()}`;
-        const assistantMessageId = `assistant-${Date.now()}`;
-        setMessages((prev) => [
-            ...prev,
-            { key: assistantMessageId, from: 'assistant' as const, versions: [{ id: assistantMessageId, content: '' }] },
-        ]);
-        onStatusChange('submitted');
-        onLoadingTypeChange?.('transcribing');
-
-        const failTranscription = (title: string, description: string): never => {
-            setMessages((prev) => prev.filter((m) => m.key !== assistantMessageId));
-            onStatusChange('error');
-            onLoadingTypeChange?.('default');
-            isCreatingConversationRef.current = false;
-            toast.error(title, { description });
-            throw new Error(description);
-        };
-
-        let res: TranscribeAudioResponse | undefined;
-        try {
-            res = await transcribeAudio({
-                filename,
-                b64data: b64,
-                agent: agentName,
-                conversation: chatId ?? undefined,
-            });
-        } catch (err) {
-            failTranscription(
-                'Transcription failed',
-                err instanceof Error ? err.message : 'The audio could not be transcribed. Please try again.'
-            );
-        }
-
-        if (!res?.success) {
-            failTranscription(
-                'Transcription failed',
-                (typeof res?.error === 'string' && res.error) || 'The audio could not be transcribed. Please try again.'
-            );
-        }
-
-        const transcript = (res?.transcript ?? '').trim();
-        if (!transcript) {
-            failTranscription(
-                'No speech detected',
-                'The recording was transcribed but no text was detected. Please try again and speak clearly.'
-            );
-        }
-
-        isAudioRecordingFlowRef.current = true;
-        setMessages((prev) => {
-            const idx = prev.findIndex((m) => m.key === assistantMessageId);
-            const userMessage: MessageType = {
-                key: userMessageKey,
-                from: 'user',
-                kind: 'Audio',
-                voiceMessage: res?.file_url,
-                versions: [{ id: userMessageKey, content: transcript }],
-            };
-            if (idx < 0) return [...prev, userMessage];
-            return [...prev.slice(0, idx), userMessage, ...prev.slice(idx)];
-        });
-        onLoadingTypeChange?.('default');
-        if (!chatId) isCreatingConversationRef.current = true;
-        const updateAssistantContent = (content: string) => {
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.key === assistantMessageId ? { ...m, versions: [{ id: assistantMessageId, content }] } : m
-                )
-            );
-            scrollToBottomAfterPaint?.(false);
-        };
-        const updateAssistantReasoning = (reasoning: string) => {
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.key === assistantMessageId ? { ...m, reasoning, reasoningStreaming: true } : m
-                )
-            );
-            scrollToBottomAfterPaint?.(false);
-        };
-        let currentAssistantKey = assistantMessageId;
-        try {
-            // The transcribe endpoint already persisted the user message;
-            // skip persisting it again in the run (queue-first workers
-            // otherwise add a second user message).
-            const { agentMessageId, agentRunId, queued } = await runAgentAndUpdateAssistant({
-                message: transcript,
-                conversationId: res?.conversation_id,
-                assistantMessageId,
-                updateAssistantContent,
-                updateAssistantReasoning,
-                skipUserMessage: true,
-            });
-            if (runTimedOutRef.current) {
-                // Hang guard already converted the bubble to an error card.
-                isCreatingConversationRef.current = false;
-                return transcript;
-            }
-            currentAssistantKey = (queued && agentRunId) ? agentRunId : assistantMessageId;
-            setMessages((prev) =>
-                prev.map((msg) =>
-                    (msg.key === currentAssistantKey || msg.key === assistantMessageId)
-                        ? { ...msg, reasoningStreaming: false }
-                        : msg
-                )
-            );
-            if (queued && agentRunId) {
-                linkUserMessageToRun(userMessageKey, agentRunId);
-                setMessages((prev) =>
-                    prev.map((msg) =>
-                        msg.key === assistantMessageId
-                            ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
-                            : msg
-                    )
-                );
-            }
-            if (agentMessageId && !queued) {
-                syncAssistantMessageId(currentAssistantKey, agentMessageId);
-            }
-            onStatusChange('ready');
-            if (res?.conversation_id && onConversationCreated) {
-                newlyCreatedConversationIdRef.current = res.conversation_id;
-                cacheAgentNameForChat(res.conversation_id, agentName);
-                onConversationCreated(res.conversation_id, agentName);
-            }
-            return transcript;
-        } catch (agentErr) {
-            isCreatingConversationRef.current = false;
-            onStatusChange('error');
-            const agentErrorText = agentErr instanceof Error ? agentErr.message : 'An error occurred';
-            if (!runTimedOutRef.current) {
-                markAssistantError(currentAssistantKey, agentErrorText);
-            }
-            toast.error('Failed to send message', {
-                description: agentErrorText,
-            });
-            throw agentErr;
-        }
-    }, [agentName, chatId, onConversationCreated, onStatusChange, onLoadingTypeChange, isCreatingConversationRef, newlyCreatedConversationIdRef, setMessages, scrollToBottomAfterPaint, runAgentAndUpdateAssistant, syncAssistantMessageId, linkUserMessageToRun, markAssistantError]);
+    const handleRetryRecording = useCallback(() => {
+        if (failedRecording) void handleAudioRecorded(failedRecording).catch(() => undefined);
+    }, [failedRecording, handleAudioRecorded]);
 
     const handleTranscriptionChange = useCallback((text: string) => {
         if (isAudioRecordingFlowRef.current) {
@@ -945,80 +912,49 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         setMessage((prev) => (prev ? `${prev} ${text}` : text));
     }, []);
 
-    const MAX_IMAGES_PER_MESSAGE = 5;
+    const { addFiles, handleFileSelected, removePending, retryPending } = useStagedFiles({
+        agentName, agentModel, allowFileUpload, maxUploadSizeMb, uploadCaps, pendingFiles, setPendingFiles, readFileAsBase64, textareaRef,
+    });
 
-    const uploadStaged = useCallback(async (file: File) => {
-        try {
-            const b64 = await readFileAsBase64(file);
-            const res = await uploadFileAttachment({ filename: file.name, b64data: b64, agent: agentName as string });
-            if (!res?.success || !res.file_id) {
-                return {
-                    ok: false as const,
-                    error: typeof res?.error === 'string' ? res.error : getFrappeErrorMessage(res?.error) || 'Upload failed',
-                };
-            }
-            return { ok: true as const, fileId: res.file_id as string, fileUrl: res.file_url as string | undefined };
-        } catch (err) {
-            return {
-                ok: false as const,
-                error: getFrappeErrorMessage(err) || (err instanceof Error ? err.message : 'Upload failed'),
-            };
-        }
-    }, [agentName, readFileAsBase64]);
+    const handlePaste = useCallback((e: React.ClipboardEvent) => {
+        if (!hasFiles(e.clipboardData)) return;
+        const files = filesFromTransfer(e.clipboardData);
+        if (!files.length) return;
+        e.preventDefault();
+        addFiles(files);
+    }, [addFiles]);
 
-    const handleFileSelected = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files ?? []);
-        e.target.value = '';
-        if (!files.length || !agentName) return;
+    const handleDragOver = useCallback((e: React.DragEvent) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        setDragActive(true);
+    }, []);
 
-        const sizeLimitMb = maxUploadSizeMb ?? 25;
-        // Track locally: state is stale inside this loop.
-        let primary: File | null = pendingFile ? pendingFile.file : null;
-        let imageCount = (pendingFile ? 1 : 0) + extraImages.length;
+    const handleDragLeave = useCallback((e: React.DragEvent) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setDragActive(false);
+    }, []);
 
-        for (const file of files) {
-            if (file.size > sizeLimitMb * 1024 * 1024) {
-                toast.error(`${file.name} exceeds the maximum size of ${sizeLimitMb} MB.`);
-                continue;
-            }
-            const isImage = getFileTypeInfo(file).isImage;
-
-            if (!primary) {
-                primary = file;
-                imageCount = 1;
-                setPendingFile({ file, name: file.name, status: 'uploading' });
-                const r = await uploadStaged(file);
-                setPendingFile(r.ok
-                    ? { file, name: file.name, fileId: r.fileId, fileUrl: r.fileUrl, status: 'ready' }
-                    : { file, name: file.name, status: 'error', error: r.error });
-                if (r.ok) textareaRef.current?.focus();
-                continue;
-            }
-
-            if (!isImage || !getFileTypeInfo(primary).isImage) {
-                toast.error('Only images can be attached together. Remove the current attachment first.');
-                continue;
-            }
-            if (imageCount >= MAX_IMAGES_PER_MESSAGE) {
-                toast.error(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} images per message.`);
-                continue;
-            }
-            imageCount += 1;
-            setExtraImages((prev) => [...prev, { file, name: file.name, status: 'uploading' }]);
-            const r = await uploadStaged(file);
-            setExtraImages((prev) => prev.flatMap((x) => {
-                if (x.file !== file) return [x];
-                return r.ok ? [{ ...x, fileId: r.fileId, status: 'ready' as const }] : [{ ...x, status: 'error' as const, error: r.error }];
-            }));
-        }
-    }, [agentName, maxUploadSizeMb, pendingFile, extraImages, uploadStaged]);
+    const handleDrop = useCallback((e: React.DragEvent) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault(); // never let the browser navigate to a dropped file
+        setDragActive(false);
+        if (isSubmitting) return;
+        addFiles(filesFromTransfer(e.dataTransfer));
+    }, [addFiles, isSubmitting]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (isImeEnter(e)) return; // Enter confirming an IME candidate must not send
+        if (shouldRecallLast(e, message, lastUserText)) {
+            e.preventDefault();
+            setMessage(lastUserText);
+            return;
+        }
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSubmit(e as unknown as React.FormEvent<HTMLFormElement>);
         }
-    }, [handleSubmit]);
+    }, [handleSubmit, message, lastUserText]);
 
     // Auto-resize textarea based on content
     const adjustTextareaHeight = useCallback(() => {
@@ -1102,7 +1038,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         : 'Call ended';
 
         return (
-            <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+            <div className="mx-auto w-full max-w-chat-wide flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
                 <div
                     key={voiceCall.status}
                     className="flex items-center gap-2.5 rounded-chat-bubble border border-input bg-panel px-[13px] py-[11px] transition-colors duration-300 animate-drop motion-reduce:animate-none"
@@ -1125,7 +1061,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                             )}
                         />
                     </span>
-                    <span className="flex-1 text-[13px] text-ui-text truncate">{statusLabel}</span>
+                    <span className="flex-1 text-ui-text truncate">{statusLabel}</span>
                     {voiceCall.status === 'live' && (
                         <button
                             type="button"
@@ -1165,7 +1101,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
 
     return (
-        <div className="flex-none px-[26px] pb-4 animate-drop motion-reduce:animate-none">
+        <div className={cn("mx-auto w-full max-w-chat-wide flex-none pb-4 animate-drop motion-reduce:animate-none", artifactPaneOpen ? "px-[22px]" : "px-[26px]")}>
             {desktopFailure && (
                 <DesktopRunBanner
                     error={desktopFailure.error}
@@ -1180,14 +1116,28 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     }}
                 />
             )}
-            <form onSubmit={handleSubmit}>
-                <div className={cn(
+            {failedRecording && (
+                <FailedRecordingBanner
+                    busy={isSubmitting}
+                    onRetry={handleRetryRecording}
+                    onDiscard={() => setFailedRecording(null)}
+                />
+            )}
+            <form ref={formRef} onSubmit={handleSubmit}>
+                <div
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleDrop}
+                    data-testid="composer-dropzone"
+                    className={cn(
                     "rounded-chat-bubble border border-input bg-panel",
+                    dragActive && "border-dashed border-ink bg-muted/40",
                     artifactPaneOpen && "px-[12px] py-[10px]"
                 )}>
                     {!voiceOnly && <SourceMention textareaRef={textareaRef} value={message} onChange={setMessage} sources={knownSources} />}
                     {!voiceOnly && <textarea
                         ref={textareaRef}
+                        data-chat-composer
                         value={message}
                         onChange={(e) => {
                             setMessage(e.target.value);
@@ -1195,9 +1145,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         }}
                         rows={2}
                         onKeyDown={handleKeyDown}
+                        onPaste={handlePaste}
                         placeholder="Write a message…"
                         className={cn(
-                            "flex w-full min-h-[60px] max-h-[200px] resize-none rounded bg-transparent text-[13px] text-ui-text placeholder:text-steel-soft border-none shadow-none outline-none focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50",
+                            "flex w-full min-h-[60px] max-h-[200px] resize-none rounded bg-transparent text-ui-text placeholder:text-steel-soft border-none shadow-none outline-none focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50",
                             artifactPaneOpen ? "p-0" : "px-[13px] pb-1 pt-[11px]"
                         )}
                         style={{
@@ -1207,58 +1158,43 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         disabled={isSubmitting}
                     />}
                     {!voiceOnly && draftOverflows && <ComposerScrollCue />}
-                    {pendingFile && (
-                        <div className="px-3 pt-2 w-full">
-                            <ChatAttachmentCard
-                                name={pendingFile.name}
-                                file={pendingFile.file}
-                                status={pendingFile.status}
-                                error={pendingFile.error}
-                                onRemove={
-                                    pendingFile.status !== 'uploading'
-                                        ? () => {
-                                            // Promote the next image so removing the first keeps the rest.
-                                            const [next, ...rest] = extraImages;
-                                            setPendingFile(next ?? null);
-                                            setExtraImages(rest);
-                                        }
-                                        : undefined
-                                }
-                            />
-                            {extraImages.map((img, idx) => (
+                    {hasPending && (
+                        <div className="flex w-full flex-col gap-1.5 px-3 pt-2" data-testid="pending-files">
+                            {pendingFiles.map((f) => (
                                 <ChatAttachmentCard
-                                    key={`${img.name}-${idx}`}
-                                    className="mt-2"
-                                    name={img.name}
-                                    file={img.file}
-                                    status={img.status}
-                                    error={img.error}
-                                    onRemove={
-                                        img.status !== 'uploading'
-                                            ? () => setExtraImages((prev) => prev.filter((_, i) => i !== idx))
-                                            : undefined
-                                    }
+                                    key={f.id}
+                                    name={f.name}
+                                    file={f.file}
+                                    status={f.status}
+                                    error={f.error}
+                                    onRemove={() => removePending(f.id)}
+                                    onRetry={f.status === 'error' ? () => retryPending(f.id) : undefined}
                                 />
                             ))}
                         </div>
                     )}
-                    {(!artifactPaneOpen || voiceOnly) && (
-                    <div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5">
+                    <div
+                        className={cn(
+                            "flex min-w-0 items-center",
+                            artifactPaneOpen ? "gap-1.5 pt-1.5" : "gap-2.5 px-2.5 pb-2 pt-1.5"
+                        )}
+                        data-testid="composer-controls"
+                    >
                             {allowFileUpload && (
                                 <>
                                     <input
                                         ref={fileInputRef}
                                         type="file"
+                                        accept={acceptFor(uploadCaps)}
                                         multiple
-                                        accept="image/*,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.xml,.html,.htm,audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac"
                                         className="hidden"
                                         onChange={handleFileSelected}
-                                        disabled={isSubmitting || pendingFile?.status === 'uploading'}
+                                        disabled={isSubmitting || pendingFiles.length >= MAX_ATTACHMENTS}
                                     />
                                     <button
                                         type="button"
                                         className="shrink-0 text-steel disabled:pointer-events-none disabled:opacity-50"
-                                        disabled={isSubmitting || pendingFile?.status === 'uploading'}
+                                        disabled={isSubmitting || pendingFiles.length >= MAX_ATTACHMENTS}
                                         onClick={() => fileInputRef.current?.click()}
                                         aria-label="Attach file"
                                     >
@@ -1266,14 +1202,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     </button>
                                 </>
                             )}
+                            <ToolsToggle
+                                toolsEnabled={toolsEnabled}
+                                onToggle={() => void toggleTools()}
+                                disabled={isSubmitting}
+                            />
                             <span className="flex-1" />
-                            {agentModel && (
-                                <span className="text-[12px] text-steel" title={agentModel}>{friendlyModelName(agentModel)}</span>
-                            )}
-                            {showVoice && (voiceOnly || !message.trim()) && !pendingFile && (
+                            {/* The model is named once, in the chat header (also in the compact pane layout). */}
+                            {showVoice && (voiceOnly || !message.trim()) && !hasPending && (
                                 <SpeechInput
                                     onTranscriptionChange={handleTranscriptionChange}
                                     onAudioRecorded={handleAudioRecorded}
+                                    onError={(err) => toast.error(micErrorMessage(err))}
                                     preferServerStt={true}
                                     disabled={isSubmitting}
                                     size="icon"
@@ -1283,7 +1223,38 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                     className="shrink-0"
                                 />
                             )}
-                            {showVoice && (voiceOnly || !message.trim()) && !pendingFile && voiceCall.status === 'idle' && (
+                            {!showVoice && !message.trim() && !hasPending && (
+                                // Voice is the agent's switch (Voice calls): keep the control visible but off, and say how to turn it on.
+                                // The disabled button cannot take focus, so the focusable wrapper carries the Tooltip (keyboard + touch).
+                                <TooltipProvider delayDuration={150}>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span
+                                            tabIndex={0}
+                                            role="button"
+                                            aria-disabled="true"
+                                            aria-label="Voice input is off for this agent"
+                                            data-testid="voice-off-hint-trigger"
+                                            className="inline-flex shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        >
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled
+                                                tabIndex={-1}
+                                                aria-hidden="true"
+                                                className="bg-transparent text-steel hover:bg-transparent"
+                                            >
+                                                <Mic className="size-[17px]" />
+                                            </Button>
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{VOICE_OFF_HINT}</TooltipContent>
+                                </Tooltip>
+                                </TooltipProvider>
+                            )}
+                            {showVoice && (voiceOnly || !message.trim()) && !hasPending && voiceCall.status === 'idle' && (
                                 <Button
                                     type="button"
                                     variant="ghost"
@@ -1306,12 +1277,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                 >
                                     <Square className="size-3.5" fill="currentColor" />
                                 </Button>
-                            ) : (voiceOnly && !pendingFile) ? null : (
+                            ) : (voiceOnly && !hasPending) ? null : (
                                 <Button
                                     type="submit"
                                     disabled={
-                                        pendingFile?.status === 'uploading' ||
-                                        ((!message.trim() && !(pendingFile?.status === 'ready' && pendingFile.fileId)) ||
+                                        uploading ||
+                                        ((!message.trim() && !pendingFiles.some((f) => f.status === 'ready' && f.fileId)) ||
                                             isSubmitting)
                                     }
                                     className="shrink-0 !h-[26px] !w-[26px] !p-0 rounded-chat-send bg-ink hover:bg-ink/90 text-paper"
@@ -1321,11 +1292,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                                 </Button>
                             )}
                         </div>
-                    )}
                 </div>
             </form>
             {!artifactPaneOpen && (
-                <div className="mt-[7px] text-center text-[11px] text-steel-soft">
+                <div className="mt-[7px] text-center text-meta text-steel-soft">
                     AI output can be inaccurate. Double check important info.
                 </div>
             )}

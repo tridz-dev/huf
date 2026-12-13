@@ -10,7 +10,7 @@ from pathlib import Path
 DOCTYPE_ROOT = Path(__file__).resolve().parents[2] / "huf" / "doctype"
 RIGHTS = (
 	"read", "write", "create", "delete", "submit", "cancel", "amend",
-	"report", "export", "import", "print", "email", "share", "select", "if_owner",
+	"report", "export", "import", "print", "email", "share", "select",
 )
 
 

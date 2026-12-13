@@ -20,7 +20,9 @@ from huf.ai import guest_run, run_delivery
 from huf.ai.agent.access import (
 	TRIGGER_DIRECT_API,
 	assert_agent_access,
+	assert_http_run_allows_chat,
 	assert_native_execution,
+	has_agent_run_capability,
 	resolve_run_identity_and_authorize,
 )
 from huf.ai.agent.access import (
@@ -29,6 +31,9 @@ from huf.ai.agent.access import (
 from huf.ai.agent.agent_form_api import apply_draft_overrides
 from huf.ai.conversation_manager import ConversationManager, safe_history_slice, safe_history_split
 from huf.ai.knowledge.context_builder import build_knowledge_context, inject_knowledge_context
+from huf.ai.agent.chat_guards.model_override import is_model_override_allowed, model_override_requested  # noqa: F401
+from huf.ai.agent.chat_guards.tools_toggle import conversation_tools_enabled, failed_tool_error
+from huf.ai.agent.chat_guards.regenerate import settle_for_run
 from huf.ai.model_metadata import resolve_model_context_window
 from huf.ai.providers.errors import ProviderError, classify_status, redact_text
 from huf.ai.providers.litellm import ProviderUnavailableError, _normalize_model_name
@@ -260,6 +265,10 @@ class AgentManager:
         self.tools=[]
         self.tool_sources = {}
 
+        # Per-conversation "tools off": plain chat, nothing callable is built.
+        if not conversation_tools_enabled(self.conversation_id):
+            return
+
         try:
             from huf.ai.sdk_tools import create_agent_tools
             agent_tools = create_agent_tools(
@@ -297,7 +306,8 @@ class AgentManager:
 
             merged_server_names = []
             seen_servers = set()
-            for name in agent_mcp_servers + skill_mcp_servers:
+            from huf.ai.remote_site.binding import filter_server_names
+            for name in filter_server_names(self.agent_doc, agent_mcp_servers + skill_mcp_servers):
                 if name and name not in seen_servers:
                     seen_servers.add(name)
                     merged_server_names.append(name)
@@ -954,6 +964,9 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 doc_id = existing_queued[0]
                 doc = frappe.get_doc("Agent Tool Call", doc_id)
 
+                if not error and result is not None:
+                    error = failed_tool_error(result)
+
                 update_data = {}
 
                 if result is not None:
@@ -1595,6 +1608,8 @@ def run_agent_sync(
             frappe.ValidationError,
         )
 
+    assert_http_run_allows_chat(agent_doc)  # B-10b: a direct HTTP call by a user honours allow_chat
+
     identity = resolve_run_identity_and_authorize(
         agent_doc,
         TRIGGER_DIRECT_API,
@@ -1612,30 +1627,11 @@ def run_agent_sync(
         model = None
 
     # Check model override permissions (ST-09.10)
-    if model or provider:
-        allowed_set = {
-            (row.provider, row.model)
-            for row in frappe.get_all(
-                "Agent Allowed Model",
-                filters={"parent": agent_doc.name},
-                fields=["provider", "model"],
-            )
-        }
-        # Semantics are explicit, not inferred from emptiness: an empty
-        # allow-list means "only the agent's configured model is accepted" —
-        # ANY override, including one that would otherwise be a no-op
-        # (matching the agent's own model), is rejected unless the caller
-        # holds agent.model.override. Reviewer item 13: the original
-        # `if agent.allowed_models and not allowed` skipped the check
-        # entirely whenever the list was empty — the default state of every
-        # agent — which is the exact unguarded behavior F-21 reports.
-        override_requested = (provider, model) != (agent_doc.provider, agent_doc.model)
-        if override_requested and (provider, model) not in allowed_set:
-            if not has_capability(frappe.session.user, "agent.model.override"):
-                frappe.throw(
-                    _("Model override not allowed for this agent"),
-                    frappe.PermissionError,
-                )
+    if not is_model_override_allowed(agent_doc, provider, model, user=frappe.session.user):
+        frappe.throw(
+            _("Model override not allowed for this agent"),
+            frappe.PermissionError,
+        )
 
     model_selection_context = {}  # filled by Model Routing (IP §12)
     resolved_provider, resolved_model, resolved_model_name = _resolve_effective_model(
@@ -3259,6 +3255,8 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
     finalized the run, so a late Success cannot overwrite e.g. 'Failed (Stale run)'.
     """
     fields = {k: v for k, v in fields.items() if k not in ("status", "modified")}
+    from huf.ai.tool_confirmation.followup import denied_outcome
+    status, fields = denied_outcome(run_name, status, fields)
     ts = now_datetime()
     cols = ", ".join(f"`{k}`=%s" for k in fields)
     sql = f"update `tabAgent Run` set status=%s, {cols + ', ' if cols else ''}modified=%s where name=%s and status='Started'"
@@ -3278,6 +3276,7 @@ def _guarded_finish_started_run(run_name: str, status: str, **fields) -> bool:
         mark_cancelled_tool_calls(run_name, message="Run finished before the tool completed")
     except Exception:
         frappe.logger("huf").warning(f"could not close open tool calls of run {run_name}")
+    settle_for_run(run_name, status)
     return True
 
 
@@ -3889,6 +3888,7 @@ async def _run_agent_stream_impl(
     client_idempotency_key: str = None,
     desktop_executor_id: str = None,
     desktop_lease_secret: str = None,
+    tools_enabled=True,
     _huf_stream_state: dict = None,
 ):
     """
@@ -3960,7 +3960,7 @@ async def _run_agent_stream_impl(
             return
 
         # 1b. Capability check for logged-in users
-        if frappe.session.user != "Guest" and not has_capability(frappe.session.user, "agent.use"):
+        if frappe.session.user != "Guest" and not has_agent_run_capability(frappe.session.user, agent_doc):
             yield {
                 "type": "error",
                 "error": "You are not authorized to use this agent."
@@ -4001,6 +4001,9 @@ async def _run_agent_stream_impl(
                 title=f"Streaming chat with {agent_name}",
                 project=project
             )
+            # Tools-off new chat: flag set before the run is built (follow-ups: set_conversation_tools_enabled).
+            if not _is_truthy(tools_enabled):
+                frappe.db.set_value("Agent Conversation", conversation.name, "tools_enabled", 0)
         else:
             conversation = conv_manager.get_or_create_conversation(
                 title=f"Streaming chat with {agent_name}",
@@ -5106,11 +5109,8 @@ async def _run_agent_stream_impl(
                 )
 
 # Re-exported: hooks.py and tests import these from this module.
-from huf.ai.agent.permission_conditions import (  # noqa: E402
-	get_context_artifact_permission_conditions,
-	get_conversation_permission_conditions,
-	get_message_permission_conditions,
-	get_prompt_snapshot_permission_conditions,
-	get_run_permission_conditions,
-	get_tool_call_permission_conditions,
+from huf.ai.agent.integration_parts.permission_conditions import (  # noqa: E402
+	get_context_artifact_permission_conditions, get_conversation_permission_conditions,
+	get_message_permission_conditions, get_prompt_snapshot_permission_conditions,
+	get_run_permission_conditions, get_tool_call_permission_conditions,
 )

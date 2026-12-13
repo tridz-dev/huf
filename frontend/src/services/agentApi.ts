@@ -305,7 +305,7 @@ export interface ChatAgentItem {
  * Return the set of existing AI Provider document names.
  * Used to filter out agents whose provider link is stale/deleted.
  */
-async function getValidProviderNames(): Promise<Set<string>> {
+async function getValidProviderNames(): Promise<Set<string> | null> {
   try {
     const providers = await db.getDocList(doctype['AI Provider'], {
       fields: ['name'],
@@ -315,7 +315,7 @@ async function getValidProviderNames(): Promise<Set<string>> {
   } catch (error) {
     // Fail-open: if the caller cannot read AI Provider, do not hide agents.
     console.error('Failed to load AI Provider names for agent filtering', error);
-    return new Set<string>();
+    return null;
   }
 }
 
@@ -404,7 +404,7 @@ export async function getChatAgents(): Promise<ChatAgentItem[]> {
     ]);
 
     const validAgents = (agents as ChatAgentItem[]).filter(
-      (agent) => agent.provider && validProviders.has(agent.provider)
+      (agent) => validProviders === null || (agent.provider && validProviders.has(agent.provider))
     );
 
     return validAgents;
@@ -1041,7 +1041,7 @@ export async function getAgentModels(
 
     // Map agents to model format, dropping agents whose provider no longer exists
     const mappedModels: AgentModelItem[] = (agents as Array<Record<string, string>>)
-      .filter((agent) => agent.provider && validProviders.has(agent.provider))
+      .filter((agent) => validProviders === null || (agent.provider && validProviders.has(agent.provider)))
       .map((agent) => ({
         id: agent.name,
         name: agent.agent_name || agent.name,

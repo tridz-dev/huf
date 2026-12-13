@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
 	Confirmation,
@@ -14,6 +14,7 @@ import {
 	decideConfirmation,
 	parseExpiresAt,
 	confirmationErrorMessage,
+	fetchConfirmation,
 	getConfirmationErrorCode,
 	type ToolConfirmation,
 } from '@/services/toolConfirmation/toolConfirmationApi';
@@ -26,7 +27,7 @@ function formatCountdown(ms: number): string {
 }
 
 const STATE_LABEL: Record<string, string> = {
-	approved: 'Sending…',
+	approved: 'Running…',
 	executed: 'Approved and sent',
 	denied: 'Denied',
 	expired: 'Expired',
@@ -50,12 +51,20 @@ export interface ToolConfirmationCardProps {
 
 export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now = Date.now }: ToolConfirmationCardProps) {
 	const [busy, setBusy] = useState(false);
+	const [decideError, setDecideError] = useState<string | null>(null);
+	const [lockedMessage, setLockedMessage] = useState<string | null>(null);
+	const wrapRef = useRef<HTMLDivElement>(null);
 	const [tick, setTick] = useState(() => now());
 	const expiry = parseExpiresAt(confirmation.expires_at);
 	const isPending = confirmation.state === 'pending';
 	const locallyExpired = isPending && expiry !== null && tick >= expiry;
 	const state = locallyExpired ? 'expired' : confirmation.state;
-	const actionable = state === 'pending' && !busy;
+	const actionable = state === 'pending' && !busy && !lockedMessage;
+
+	// A card that needs a decision must not sit below the assistant prose: bring it into view when it appears.
+	useEffect(() => {
+		if (confirmation.state === 'pending') wrapRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+	}, [confirmation.id, confirmation.state]);
 
 	useEffect(() => {
 		if (!isPending || expiry === null) return;
@@ -70,6 +79,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 	const decide = async (approve: boolean) => {
 		if (!actionable) return;
 		setBusy(true);
+		setDecideError(null);
 		try {
 			const { confirmation: updated } = await decideConfirmation(confirmation.id, approve);
 			onUpdated?.(updated);
@@ -78,25 +88,35 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 			else toast.success(approve ? 'Approved.' : 'Denied.');
 		} catch (error) {
 			const code = getConfirmationErrorCode(error);
-			toast.error(confirmationErrorMessage(error));
-			// The request is no longer pending server-side: lock the card.
+			const text = confirmationErrorMessage(error);
+			toast.error(text);
+			// Only a server-confirmed outcome changes the card; any other failure never recorded a decision, so the
+			// card must not claim approved/denied and stays actionable so the user can retry.
 			if (code === 'expired') onUpdated?.({ ...confirmation, state: 'expired' });
-			else if (code === 'already_decided') onUpdated?.({ ...confirmation, state: 'approved' });
-			else if (code === 'args_changed' || code === 'role_denied' || code === 'not_found') {
-				onUpdated?.({ ...confirmation, state: 'denied' });
-			} else if (code === 'execution_failed') onUpdated?.({ ...confirmation, state: 'failed' });
+			else if (code === 'execution_failed') onUpdated?.({ ...confirmation, state: 'failed' });
+			else if (code === 'already_decided' || code === 'not_found' || code === 'args_changed' || code === 'role_denied') {
+				// Final on the server: show its real state, or lock the card if that cannot be read.
+				try {
+					const real = await fetchConfirmation(confirmation.id, confirmation);
+					if (real.state === 'pending') setLockedMessage(text);
+					else onUpdated?.(real);
+				} catch {
+					setLockedMessage(code === 'already_decided' ? 'Someone already answered this.' : 'This request is gone. Ask the agent again.');
+				}
+			} else setDecideError(text);
 		} finally {
 			setBusy(false);
 		}
 	};
 
 	return (
+		<div ref={wrapRef} className="w-full max-w-chat-measure">
 		<Confirmation
 			data-testid="tool-confirmation-card"
 			data-state={state}
 			approval={state === 'pending' ? { id: confirmation.id } : { id: confirmation.id, approved }}
 			state={toolState}
-			className="w-full max-w-chat-measure"
+			className="w-full"
 		>
 			<ConfirmationTitle className="flex flex-col gap-1 text-ui-text">
 				<span className="font-medium">{summary.action ?? 'Approval needed'}</span>
@@ -104,6 +124,7 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 					{summary.recipient_count !== null && (<><dt className="text-steel">Recipients</dt><dd>{summary.recipient_count}</dd></>)}
 					{summary.template && (<><dt className="text-steel">Template</dt><dd>{summary.template}</dd></>)}
 					{summary.channel && (<><dt className="text-steel">Channel</dt><dd>{summary.channel}</dd></>)}
+					{summary.details && (<><dt className="text-steel">Details</dt><dd className="whitespace-pre-wrap">{summary.details}</dd></>)}
 					{summary.sample && (<><dt className="text-steel">Sample</dt><dd className="whitespace-pre-wrap">{summary.sample}</dd></>)}
 				</dl>
 				{state === 'pending' && expiry !== null && (
@@ -124,8 +145,15 @@ export function ToolConfirmationCard({ confirmation, onUpdated, onDecided, now =
 					<ConfirmationAction disabled={!actionable} onClick={() => decide(true)}>Approve</ConfirmationAction>
 				</ConfirmationActions>
 			</ConfirmationRequest>
+			{lockedMessage && state === 'pending' && (
+				<p role="alert" data-testid="confirmation-locked" className="px-4 pb-3 text-micro text-destructive">{lockedMessage}</p>
+			)}
+			{decideError && state === 'pending' && (
+				<p role="alert" data-testid="confirmation-decide-error" className="px-4 pb-3 text-micro text-destructive">{decideError}</p>
+			)}
 			<ConfirmationAccepted><span className="sr-only">Approved</span></ConfirmationAccepted>
 			<ConfirmationRejected><span className="sr-only">Not approved</span></ConfirmationRejected>
 		</Confirmation>
+		</div>
 	);
 }

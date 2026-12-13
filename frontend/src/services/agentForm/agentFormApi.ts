@@ -90,8 +90,8 @@ export const getWorkspaceDefaultModel = () =>
 export const setWorkspaceDefaultModel = (provider: string | null, model: string) =>
   request<WorkspaceDefaultModel>('post', 'set_workspace_default_model', { provider, model });
 
-/** One approve-once grant: the tool and the grant_key from the parked confirmation_request. */
-export interface DraftApprovedCall { tool: string; grant_key: string }
+/** One approve-once grant: the tool, grant_key and one-time nonce from the parked confirmation_request. */
+export interface DraftApprovedCall { tool: string; grant_key: string; nonce: string }
 
 export const runAgentDraftTest = (
   agentName: string,

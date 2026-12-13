@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import type { AutosaveState, FormError } from '@/components/builder';
 import { getAgentSection, updateAgentSection, getAgentDesktopAccess, updateAgentDesktopAccess, DESKTOP_ACCESS_DOC_FIELDS, type AgentConfigSection } from '@/services/agentApi';
 import { getToolFunctionsByName } from '@/services/toolApi';
-import { getMCPServer, type MCPServerRef } from '@/services/mcpApi';
+import { getReadableMCPServer, type MCPServerRef } from '@/services/mcpApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
 import type { AgentDoc } from '@/types/agent.types';
 import { writeToolDetailsSetting } from '@/components/chat/useChatAgentIdentity';
@@ -147,7 +147,8 @@ export function useAgentSections({ id, isNew, form, abilities, canSave, onRename
       const refs = toMcpRefs(data.agent_mcp_server as AgentMcpServerRow[] | undefined);
       const mcp: MCPServerRef[] = await Promise.all(refs.map(async (server) => {
         try {
-          const doc = await getMCPServer(server.mcp_server);
+          const doc = await getReadableMCPServer(server.mcp_server);
+          if (!doc) return { ...server, mcp_enabled: undefined };
           return { ...server, server_name: doc.server_name || server.server_name || server.mcp_server, description: doc.description || server.description,
             mcp_enabled: doc.enabled === 1 ? 1 : 0, server_url: doc.server_url || server.server_url };
         } catch { return { ...server, mcp_enabled: undefined }; }

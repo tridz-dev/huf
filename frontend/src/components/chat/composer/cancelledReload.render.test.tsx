@@ -17,6 +17,7 @@ vi.mock('@/services/chatApi', () => ({
   getPendingConversationRuns: vi.fn().mockResolvedValue([]),
   getAgentRunStatus: vi.fn(),
   createAgentRunFeedback: vi.fn(),
+  getConversationFeedback: () => Promise.resolve({}),
   hostFromConversation: () => null,
 }));
 vi.mock('@/hooks/useChatSocket', () => ({ useChatSocket: vi.fn() }));
@@ -25,7 +26,7 @@ vi.mock('../useChatAgentIdentity', () => ({ useChatAgentIdentity: () => ({ agent
 vi.mock('../confirmation/useToolConfirmations', () => ({ useToolConfirmations: () => ({ confirmations: {} }) }));
 vi.mock('../confirmation/PendingConfirmationCards', () => ({ PendingConfirmationCards: () => null }));
 vi.mock('../realtime/useFrontendToolCall', () => ({ useFrontendToolCall: () => vi.fn() }));
-vi.mock('../useRunStatusPolling', () => ({ useRunStatusPolling: vi.fn() }));
+vi.mock('../useRunStatusPolling', () => ({ useRunStatusPolling: vi.fn(() => ({ stalledRuns: new Set<string>(), checkStatus: vi.fn() })) }));
 vi.mock('../useConversationTitleFallback', () => ({
   useConversationTitlePostSuccessFallback: vi.fn(),
   dispatchConversationTitleUpdated: vi.fn(),

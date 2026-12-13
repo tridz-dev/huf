@@ -1,0 +1,12 @@
+{
+  "name": "error_429",
+  "description": "Provider rate limit error.",
+  "rounds": [
+    {
+      "error": {
+        "class": "RateLimitError",
+        "message": "Mock 429: rate limit exceeded"
+      }
+    }
+  ]
+}

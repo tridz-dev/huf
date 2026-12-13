@@ -17,6 +17,7 @@ vi.mock('@/services/chatApi', () => ({
   getConversationMessages,
   getConversation,
   createAgentRunFeedback: vi.fn(),
+  getConversationFeedback: () => Promise.resolve({}),
   hostFromConversation: () => null,
 }));
 vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }));
@@ -34,7 +35,7 @@ vi.mock('./confirmation/useToolConfirmations', () => ({
 }));
 vi.mock('./confirmation/PendingConfirmationCards', () => ({ PendingConfirmationCards: () => null }));
 vi.mock('./realtime/useFrontendToolCall', () => ({ useFrontendToolCall: () => vi.fn() }));
-vi.mock('./useRunStatusPolling', () => ({ useRunStatusPolling: vi.fn() }));
+vi.mock('./useRunStatusPolling', () => ({ useRunStatusPolling: vi.fn(() => ({ stalledRuns: new Set<string>(), checkStatus: vi.fn() })) }));
 vi.mock('./usePendingRunHydration', () => ({ usePendingRunHydration: vi.fn() }));
 vi.mock('./useConversationTitleFallback', () => ({
   useConversationTitlePostSuccessFallback: vi.fn(), dispatchConversationTitleUpdated: vi.fn(),
@@ -189,13 +190,13 @@ describe('ChatMessageList older-page recovery', () => {
     expect(getConversationMessages).toHaveBeenNthCalledWith(2, { conversation: 'chat-1', limit: 20, start: 20 });
   });
 
-  it('shows the first-page error without a message list or retry control', async () => {
+  it('shows the first-page error state with a retry control and no message list', async () => {
     getConversationMessages.mockRejectedValueOnce(new Error('conversation unavailable'));
     renderChat();
 
-    expect(await screen.findByText('Failed to load messages')).toBeInTheDocument();
-    expect(screen.getByText('conversation unavailable')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /retry|load more/i })).toBeNull();
+    expect(await screen.findByText("Couldn't load this conversation")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry|try again/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /load more/i })).toBeNull();
     expect(getConversationMessages).toHaveBeenCalledTimes(1);
     expect(getConversationMessages).toHaveBeenCalledWith({ conversation: 'chat-1', limit: 20, start: 0 });
     expect(observers).toHaveLength(0);
@@ -251,12 +252,12 @@ describe('ChatMessageList older-page recovery', () => {
       .mockRejectedValueOnce(new Error('chat one unavailable'))
       .mockResolvedValueOnce({ data: [{ ...recentMessage, conversation: 'chat-2' }], hasMore: false });
     const view = renderChat();
-    await screen.findByText('chat one unavailable');
+    await screen.findByText("Couldn't load this conversation");
     expect(toastError).toHaveBeenCalledTimes(1);
 
     view.rerender(<MemoryRouter><ChatMessageList chatId="chat-2" /></MemoryRouter>);
     await screen.findByText('Recent persisted message');
-    expect(screen.queryByText('chat one unavailable')).toBeNull();
+    expect(screen.queryByText("Couldn't load this conversation")).toBeNull();
     expect(toastError).toHaveBeenCalledTimes(1);
   });
 

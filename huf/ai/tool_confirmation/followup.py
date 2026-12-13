@@ -65,3 +65,100 @@ def _append_followup(doc, state: str, result):
 			role="system",
 		)
 	frappe.get_doc(row).insert(ignore_permissions=True)
+	_append_visible_reply(doc, state, payload)
+
+
+_ACTION_LEN, _ERROR_LEN = 200, 300
+
+
+def _plain(value, limit: int) -> str:
+	"""Text for the chat: control characters dropped, whitespace collapsed, capped at ``limit``."""
+	text = "".join(" " if ch.isspace() else ch for ch in str(value or "") if ch.isprintable() or ch.isspace())
+	return " ".join(text.split())[:limit]
+
+
+def denied_tool_for_run(run) -> str | None:
+	"""The tool of a call of ``run`` that the user denied, if any (the run must then not end as a plain Success)."""
+	if not run:
+		return None
+	try:
+		tool = frappe.db.get_value("Agent Tool Confirmation", {"agent_run": run, "state": "denied"}, "tool")
+		return tool if isinstance(tool, str) and tool else None
+	except Exception:
+		return None
+
+
+def _visible_text(doc, state, payload) -> str:
+	try:
+		action = (json.loads(doc.summary or "{}") or {}).get("action")
+	except (ValueError, TypeError, AttributeError):
+		action = None
+	action = _plain(action, _ACTION_LEN) if action else None
+	what = f"The action ({action})" if action else f"The action ({_plain(doc.tool, _ACTION_LEN)})"
+	if state == "executed":
+		return f"{what} was approved and has been done."
+	if state == "denied":
+		return f"{what} was denied. It was not run."
+	error = ""
+	result = payload.get("result")
+	if isinstance(result, dict):
+		error = _plain(result.get("error"), _ERROR_LEN)
+	return f"{what} was approved but failed." + (f" {error}" if error else "") + " Please check and try again if needed."
+
+
+def _append_visible_reply(doc, state, payload):
+	"""A plain assistant message in the chat, so the earlier "pending approval, please confirm" text is
+	followed by the outcome (RFS-110). Chat conversations only; never for expiry/cancel."""
+	if state not in ("executed", "denied", "failed"):
+		return
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "Agent Message",
+				"conversation": doc.conversation,
+				"conversation_index": _next_index(doc.conversation),
+				"is_agent_message": 1,
+				"kind": "Message",
+				"role": "agent",
+				"content": _visible_text(doc, state, payload),
+				"agent": getattr(doc, "agent", None) or None,
+				"agent_run": getattr(doc, "agent_run", None) or None,
+				"status": "Completed",
+			}
+		).insert(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(title="tool_confirmation: visible follow-up failed")
+
+
+def _mark_run_denied(doc):
+	"""A denied call was not executed: the run that parked it no longer ends as a plain Success (RFS-132)."""
+	run = getattr(doc, "agent_run", None)
+	if not run:
+		return
+	try:
+		if frappe.db.get_value("Agent Run", run, "status") != "Success":
+			return
+		frappe.db.set_value(
+			"Agent Run",
+			run,
+			{
+				"status": "Failed",
+				"error_code": "approval_denied",
+				"error_message": f"Approval denied: '{doc.tool}' was not executed.",
+			},
+			update_modified=True,
+		)
+	except Exception:
+		frappe.log_error(title="tool_confirmation: marking run denied failed")
+
+
+def denied_outcome(run_name, status, fields):
+	"""A run that had a call denied while it was still running must not end as a plain Success."""
+	if status == "Success" and (denied_tool := denied_tool_for_run(run_name)):
+		fields = {
+			**fields,
+			"error_code": "approval_denied",
+			"error_message": f"Approval denied: '{denied_tool}' was not executed.",
+		}
+		return "Failed", fields
+	return status, fields

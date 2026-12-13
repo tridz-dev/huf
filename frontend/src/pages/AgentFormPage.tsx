@@ -32,6 +32,7 @@ import { AgentCreateCard, type AgentCreateValues } from '@/components/agent/crea
 import { AgentTryPanel } from '@/components/agent/try/AgentTryPanel';
 import { DeleteAgentFlow } from '@/components/agent/delete/DeleteAgentFlow';
 import { ProcedureBindingsTab } from '@/components/agent/ProcedureBindingsTab';
+import { RemoteSiteCard } from '@/components/remote-sites/RemoteSiteCard';
 import { useAttachableSources } from '@/components/agent/knowledge/useAttachableSources';
 import { AccessTabContainer } from '@/components/agent/form/AccessTabContainer';
 import { ProviderModelDialogs } from '@/components/agent/form/ProviderModelDialogs';
@@ -261,6 +262,7 @@ export function AgentFormPage() {
                     promptOptions={options.promptOptions} loadingPrompts={options.loadingPrompts} locked={systemLocked}
                     onPromptCreated={(o) => options.setPromptOptions((prev) => (prev.some((p) => p.value === o.value) ? prev : [o, ...prev]))}
                     onAddProvider={() => setDialog('provider')} onAddModel={() => setDialog('model')} />
+                  <RemoteSiteCard agentId={agentId} compact />
                 </TabsContent>
 
                 <TabsContent value="abilities" className="mt-5">
@@ -273,6 +275,7 @@ export function AgentFormPage() {
                       agentTokenCap={values.max_knowledge_tokens || undefined} locked={systemLocked}
                       skillOptions={options.skillOptions} agentId={agentId} />
                   )}
+                  <RemoteSiteCard agentId={agentId} />
                 </TabsContent>
 
                 <TabsContent value="channels" className="mt-5">

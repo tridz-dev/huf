@@ -92,6 +92,18 @@ export async function checkStreamingAvailable(): Promise<boolean> {
   }
 }
 
+/**
+ * Re-probe the stream endpoint after a failed send. A single failed request
+ * (validation, permission, model error, dropped connection) says nothing about
+ * whether SSE works, so streaming is only switched off when the ping itself
+ * fails. Never throws.
+ */
+export async function refreshStreamingAvailability(): Promise<boolean> {
+  const ok = await checkStreamingAvailable();
+  streamingAvailable = ok;
+  return ok;
+}
+
 export interface StreamAgentFile {
   file_id: string;
   file_url: string;
@@ -104,6 +116,8 @@ export interface StreamAgentParams {
   message: string;
   conversationId?: string;
   skipUserMessage?: boolean;
+  /** Re-run the conversation's last user message; the server stores no new user message. */
+  regenerate?: boolean;
   files?: StreamAgentFile[];
   modelOverride?: string;
   /** HUF Project to associate a newly created conversation with, if any. */
@@ -115,6 +129,8 @@ export interface StreamAgentParams {
   signal?: AbortSignal;
   /** Sent as `client_idempotency_key`, so the run can be found if the response is lost. */
   clientKey?: string;
+  /** `false` creates the new conversation with tools off (ignored for existing conversations). */
+  toolsEnabled?: boolean;
 }
 
 /**
@@ -123,7 +139,7 @@ export interface StreamAgentParams {
 export async function* streamAgentResponse(
   params: StreamAgentParams
 ): AsyncGenerator<StreamChunk, StreamChunk | undefined, unknown> {
-  const { agentName, message, conversationId, skipUserMessage, files, modelOverride, project, signal, clientKey } = params;
+  const { agentName, message, conversationId, skipUserMessage, regenerate, files, modelOverride, project, signal, clientKey, toolsEnabled } = params;
   const url = `${frappeUrl}/huf/stream/${encodeURIComponent(agentName)}`;
 
   const body: Record<string, unknown> = {
@@ -138,6 +154,9 @@ export async function* streamAgentResponse(
   if (skipUserMessage) {
     body.skip_user_message = true;
   }
+  if (regenerate && conversationId) {
+    body.regenerate = true;
+  }
   if (files?.length) {
     body.files = files;
   }
@@ -146,6 +165,10 @@ export async function* streamAgentResponse(
   }
   if (project) {
     body.project = project;
+  }
+  // Honoured by the server only when it creates the conversation.
+  if (toolsEnabled === false && !conversationId) {
+    body.tools_enabled = 0;
   }
   if (clientKey) {
     body.client_idempotency_key = clientKey;
@@ -229,6 +252,23 @@ export interface SendMessageOptions {
 }
 
 /**
+ * A failed first send in a new chat: the server may already have created the
+ * conversation. Carry its id on the error so the UI adopts it instead of
+ * leaving the URL on /chat/new (which orphans it on the follow-up).
+ */
+export function withCreatedConversationId<E>(err: E, conversationId?: string): E {
+  if (conversationId && err && typeof err === 'object') {
+    (err as { conversationId?: string }).conversationId = conversationId;
+  }
+  return err;
+}
+
+export function createdConversationIdOf(err: unknown): string | undefined {
+  const id = err && typeof err === 'object' ? (err as { conversationId?: unknown }).conversationId : undefined;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
+/**
  * Unified sendMessage: same response shape for SSE and REST.
  */
 export async function sendMessage(
@@ -237,10 +277,14 @@ export async function sendMessage(
     message: string;
     conversationId?: string;
     skipUserMessage?: boolean;
+    /** Re-run the conversation's last user message (existing conversations only). */
+    regenerate?: boolean;
     files?: StreamAgentFile[];
     modelOverride?: string;
     /** HUF Project to associate a newly created conversation with, if any. */
     project?: string;
+    /** Per-conversation tools switch; `false` creates/keeps the conversation with tools off. */
+    toolsEnabled?: boolean;
   },
   options: SendMessageOptions
 ): Promise<ChatResult> {
@@ -248,7 +292,7 @@ export async function sendMessage(
   const streamSkip = params.skipUserMessage ?? skipUserMessage;
   const streamFiles = params.files ?? files;
 
-    if (useStreaming) {
+  if (useStreaming) {
     let lastComplete: StreamChunk | undefined;
     // Tracks the latest partial text so a user-initiated stop can still
     // return a well-formed "complete" result with whatever arrived so far,
@@ -256,6 +300,10 @@ export async function sendMessage(
     let lastPartialResponse = '';
     let lastPartialReasoning: string | undefined;
     let runId: string | null = null;
+    // The server announces the conversation in `run_started`. Keep it so a stop
+    // (or a dropped body) on the first message of a new chat still returns the
+    // conversation id instead of losing the conversation.
+    let streamConversationId: string | undefined = params.conversationId;
     const startedAt = Date.now();
     setStreamRunId(null);
     const clientKey = newStreamClientKey();
@@ -265,14 +313,17 @@ export async function sendMessage(
         message: params.message,
         conversationId: params.conversationId,
         skipUserMessage: streamSkip,
+        regenerate: params.regenerate,
         files: streamFiles,
         modelOverride: params.modelOverride,
         project: params.project,
+        toolsEnabled: params.toolsEnabled,
         signal,
         clientKey,
       })) {
         if (chunk.type === 'run_started') {
           runId = chunk.agent_run_id ?? null;
+          streamConversationId = chunk.conversation_id ?? streamConversationId;
           setStreamRunId(runId);
           onRunStarted?.({ runId: runId ?? undefined, conversationId: chunk.conversation_id });
           continue;
@@ -302,6 +353,7 @@ export async function sendMessage(
           break;
         }
         if (chunk.type === 'error') {
+          streamConversationId = chunk.conversation_id ?? streamConversationId;
           if (chunk.gateway_status) throw new GatewayError(chunk.gateway_status);
           throw new Error(chunk.error ?? 'Stream error');
         }
@@ -317,13 +369,15 @@ export async function sendMessage(
           full_response: lastPartialResponse,
           response: lastPartialResponse,
           full_reasoning: lastPartialReasoning,
+          conversation_id: streamConversationId,
+          agent_run_id: runId ?? undefined,
         };
       } else if (err instanceof GatewayError || (runId && err instanceof TypeError)) {
         // Gateway timeout (or the body dropped after the run started): the run may still
         // be going. Poll it for a bounded time; the message is never re-sent.
         const recovered = await recoverRunAfterGateway({
           runId,
-          conversationId: params.conversationId,
+          conversationId: streamConversationId,
           clientKey,
           startedAt,
           signal,
@@ -332,10 +386,17 @@ export async function sendMessage(
           throw recoveryError;
         });
         lastComplete = recovered
-          ? { type: 'complete', ...recovered }
-          : { type: 'complete', success: true, full_response: lastPartialResponse, response: lastPartialResponse };
+          ? { type: 'complete', ...recovered, conversation_id: recovered.conversation_id ?? streamConversationId }
+          : {
+              type: 'complete',
+              success: true,
+              full_response: lastPartialResponse,
+              response: lastPartialResponse,
+              conversation_id: streamConversationId,
+              agent_run_id: runId ?? undefined,
+            };
       } else {
-        throw err;
+        throw withCreatedConversationId(err, params.conversationId ? undefined : streamConversationId);
       }
     } finally {
       setStreamRunId(null);
@@ -395,6 +456,7 @@ export async function sendMessage(
       skip_user_message: streamSkip,
       files: streamFiles,
       modelOverride: params.modelOverride,
+      regenerate: params.regenerate,
     }) as Promise<SendMessageResponse>;
   }
 
@@ -405,5 +467,6 @@ export async function sendMessage(
     files: streamFiles,
     modelOverride: params.modelOverride,
     project: params.project,
+    tools_enabled: params.toolsEnabled,
   }) as Promise<NewConversationResponse>;
 }

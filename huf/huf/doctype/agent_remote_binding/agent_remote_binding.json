@@ -1,0 +1,100 @@
+{
+ "actions": [],
+ "creation": "2026-12-09 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "credential",
+  "site",
+  "tier",
+  "enabled",
+  "tool_mode",
+  "require_write_approval",
+  "allowed_doctypes",
+  "allow_code_reports",
+  "code_reports_ack"
+ ],
+ "fields": [
+  {
+   "fieldname": "credential",
+   "fieldtype": "Link",
+   "label": "Credential",
+   "options": "Remote Credential",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "site",
+   "fieldtype": "Data",
+   "label": "Site",
+   "fetch_from": "credential.site",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tier",
+   "fieldtype": "Data",
+   "label": "Tier",
+   "fetch_from": "credential.tier",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tool_mode",
+   "fieldtype": "Select",
+   "label": "Tool Mode",
+   "options": "read_only\nread_write",
+   "default": "read_only"
+  },
+  {
+   "fieldname": "require_write_approval",
+   "fieldtype": "Check",
+   "label": "Require Approval For Writes",
+   "default": "1",
+   "description": "Method calls always require approval."
+  },
+  {
+   "fieldname": "allowed_doctypes",
+   "fieldtype": "Small Text",
+   "label": "Allowed DocTypes",
+   "description": "Optional, one per line. Empty means whatever the remote user may access."
+  },
+  {
+   "fieldname": "allow_code_reports",
+   "fieldtype": "Check",
+   "label": "Allow Query And Script Reports",
+   "default": "0",
+   "description": "Admin only. Reports can run raw SQL or Python on the remote site and ignore User Permissions.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "code_reports_ack",
+   "fieldtype": "Check",
+   "label": "I understand code reports ignore User Permissions",
+   "default": "0",
+   "permlevel": 1,
+   "depends_on": "eval:doc.allow_code_reports",
+   "description": "Required when code reports are allowed."
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-09 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Huf",
+ "name": "Agent Remote Binding",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "track_changes": 1
+}
