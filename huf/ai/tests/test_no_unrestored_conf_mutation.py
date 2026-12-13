@@ -20,6 +20,8 @@ ALLOWLIST: dict[str, str] = {
 	"ai/channels/tests/test_embedded_signup.py::TestConfig": "DB test, rolled back",
 	"ai/evals/tests/test_dataset_io_bench.py::_set_flag": "DB test helper, rolled back",
 	"ai/graph/tests/test_flow_branches_bench.py::_set_flag": "DB test helper (bench run-tests), rolled back",
+	# `docker.frappe` is a per-test FakeFrappe swapped in by the fixture, not the site's frappe.conf.
+	"ai/tests/regression/exec/test_docker_argv.py::TestDestructiveAndValidation": "writes a fake conf, not site config",
 }
 
 MUTATING_METHODS = {"update", "pop", "setdefault", "clear", "popitem"}
