@@ -1356,8 +1356,23 @@ def _resolve_extra_headers(provider_doc) -> dict:
     return {str(k): str(v) for k, v in data.items() if str(k).strip() and v is not None}
 
 
-def _apply_provider_headers(completion_kwargs: dict, provider_doc) -> None:
+def _apply_provider_headers(completion_kwargs: dict, provider_doc, context=None, agent=None) -> None:
     headers = _resolve_extra_headers(provider_doc)
+    if context:
+        from huf.ai.huf_inference.headers import (
+            build_attribution_headers,
+            installation_version,
+            resolve_run_context,
+        )
+
+        brand = provider_doc.get("provider_brand") if provider_doc else None
+        if (brand or "").lower() == "huf-inference":
+            headers = {
+                **headers,
+                **build_attribution_headers(
+                    brand, resolve_run_context(context, agent=agent), version=installation_version()
+                ),
+            }
     if headers:
         completion_kwargs["extra_headers"] = {**(completion_kwargs.get("extra_headers") or {}), **headers}
 
@@ -1794,7 +1809,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             if api_base:
                 completion_kwargs["api_base"] = api_base
 
-            _apply_provider_headers(completion_kwargs, provider_doc)
+            _apply_provider_headers(completion_kwargs, provider_doc, context, getattr(agent, "name", None))
 
             # Trim messages to fit context window, then sanitize tool-call pairs.
             # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
@@ -2649,7 +2664,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         if api_base:
             completion_kwargs["api_base"] = api_base
 
-        _apply_provider_headers(completion_kwargs, provider_doc)
+        _apply_provider_headers(completion_kwargs, provider_doc, context, getattr(agent, "name", None))
 
         # Trim messages to fit context window, then sanitize tool-call pairs.
         # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
