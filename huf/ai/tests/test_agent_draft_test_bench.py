@@ -90,7 +90,8 @@ class TestAgentDraftTestBench(IntegrationTestCase):
 
 		with patch.object(integration, "_execute_agent_run", side_effect=spy):
 			res = agent_form_api.run_agent_draft_test(
-				self.agent.name, "hello", overrides, [{"tool": "t", "grant_key": "h"}]
+				self.agent.name, "hello", overrides,
+				[{"tool": "t", "grant_key": "h", "nonce": draft_approvals.issue_nonce("h", self.agent.name)}],
 			)
 		sent = seen["draft_overrides"]
 		self.assertEqual([r["knowledge_source"] for r in sent["agent_knowledge"]], [ks.name])

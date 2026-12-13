@@ -565,7 +565,7 @@ class TestSyncAnnotationsAndLookup(unittest.TestCase):
 
 class TestConnectionUsesInitialize(unittest.TestCase):
     def test_connection_test_opens_session_via_initialize_path(self):
-        server = SimpleNamespace(server_url="https://x/mcp", auth_type="none", timeout_seconds=30)
+        server = SimpleNamespace(server_url="https://x/mcp", auth_type="none", timeout_seconds=30, enabled=1)
         frappe = MagicMock()
         frappe.get_doc.return_value = server
         opened = []
@@ -579,6 +579,53 @@ class TestConnectionUsesInitialize(unittest.TestCase):
         ):
             self.assertTrue(mcp_client.test_mcp_connection("S")["success"])
         self.assertEqual(opened, [False])
+
+
+class TestConnectionTestGuards(unittest.TestCase):
+    def _run(self, perm=True, managed=None, refusal=None, enabled=1):
+        server = SimpleNamespace(
+            server_url="https://x/mcp", auth_type="none", timeout_seconds=30, managed_by_credential=managed,
+            enabled=enabled,
+        )
+        frappe = MagicMock()
+        frappe.has_permission.return_value = perm
+        frappe.PermissionError = PermissionError
+        frappe.throw.side_effect = PermissionError("no")
+        frappe.get_doc.return_value = server
+        opened = []
+
+        async def fake_execute(mcp_server, operation, idempotent=True):
+            opened.append(1)
+            return await operation(object())
+
+        from huf.ai.remote_site import binding
+
+        with patch.object(mcp_client, "frappe", frappe), patch.object(
+            mcp_client, "execute_with_mcp_session", fake_execute
+        ), patch.object(binding, "managed_credential_refusal", return_value=refusal):
+            try:
+                return mcp_client.test_mcp_connection("S"), opened
+            except PermissionError:
+                return "denied", opened
+
+    def test_requires_read_permission(self):
+        self.assertEqual(self._run(perm=False), ("denied", []))
+
+    def test_refuses_revoked_or_disabled_managed_server(self):
+        result, opened = self._run(managed="C", refusal="This remote key cannot be used.")
+        self.assertFalse(result["success"])
+        self.assertEqual(opened, [])
+
+    def test_refuses_disabled_ordinary_server(self):
+        result, opened = self._run(enabled=0)
+        self.assertFalse(result["success"])
+        self.assertIn("disabled", result["error"])
+        self.assertEqual(opened, [])
+
+    def test_allows_usable_managed_server(self):
+        result, opened = self._run(managed="C")
+        self.assertTrue(result["success"])
+        self.assertEqual(opened, [1])
 
 
 class TestSyncReadsMcpV2Shapes(unittest.TestCase):

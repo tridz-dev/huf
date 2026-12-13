@@ -13,7 +13,7 @@ const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 const click = async (name: string | RegExp) => { fireEvent.click(screen.getByRole('button', { name })); await flush(); };
 const parkedCall = (tool: string, grant?: string) => ({
   tool, status: 'Pending', tool_args: '{}',
-  tool_result: JSON.stringify({ type: 'confirmation_request', state: 'pending', ...(grant ? { grant_key: grant } : {}) }),
+  tool_result: JSON.stringify({ type: 'confirmation_request', state: 'pending', ...(grant ? { grant_key: grant, grant_nonce: 'n-' + grant } : {}) }),
 });
 const ok = (tool_calls: unknown[], response = 'R') => ({ success: true, response, agent_run_id: null, tool_calls, latency_ms: 1, tokens: {} });
 const mount = (starters = ['Go']) => render(<AgentTryPanel agentName="A" getDraftOverrides={() => ({})} starters={starters} />);
@@ -31,8 +31,8 @@ describe('AgentTryPanel approval edges', () => {
     await click('Approve and run');
     await click('Approve and run');
     expect(run).toHaveBeenCalledTimes(3);
-    expect(run.mock.calls[1][3]).toEqual([{ tool: 't1', grant_key: 'g1' }]);
-    expect(run.mock.calls[2][3]).toEqual([{ tool: 't1', grant_key: 'g1' }, { tool: 't2', grant_key: 'g2' }]);
+    expect(run.mock.calls[1][3]).toEqual([{ tool: 't1', grant_key: 'g1', nonce: 'n-g1' }]);
+    expect(run.mock.calls[2][3]).toEqual([{ tool: 't1', grant_key: 'g1', nonce: 'n-g1' }, { tool: 't2', grant_key: 'g2', nonce: 'n-g2' }]);
     expect(screen.getByText('Done')).toBeInTheDocument();
   });
 
@@ -43,7 +43,7 @@ describe('AgentTryPanel approval edges', () => {
     expect(screen.getAllByTestId('draft-approval')).toHaveLength(2);
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve and run' })[1]);
     await flush();
-    expect(run.mock.calls[1][3]).toEqual([{ tool: 'b', grant_key: 'gb' }]);
+    expect(run.mock.calls[1][3]).toEqual([{ tool: 'b', grant_key: 'gb', nonce: 'n-gb' }]);
   });
 
   it('a parked call without a grant_key shows the cannot-approve note and no button', async () => {

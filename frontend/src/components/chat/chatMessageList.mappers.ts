@@ -1,5 +1,7 @@
 import type { NewAgentMessageEvent} from '@/hooks/useChatSocket';
 import type { AgentRunStatusResponse, ChatMessage, PendingConversationRun } from '@/services/chatApi';
+import type { ToolUIPart } from 'ai';
+import { reconcileLiveTools } from './realtime/toolDedupe';
 import { mapToolStatusToState } from './utils';
 import type { MessageType } from './types';
 import { getFileTypeInfo } from '@/utils/fileTypeUtils';
@@ -615,5 +617,5 @@ export function mergeConversationItemsIntoMessages(
     return reconciled ? [reconciled] : [];
   });
 
-  return [...mergeToolCallGroups(collapseAttachmentMessages(mapped)), ...remainingTempMessages];
+  return reconcileLiveTools(mergeToolCallGroups(collapseAttachmentMessages(mapped)), remainingTempMessages, isPendingRunMessage, messageContent);
 }
