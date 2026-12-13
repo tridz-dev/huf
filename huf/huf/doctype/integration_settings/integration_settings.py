@@ -65,6 +65,10 @@ class IntegrationSettings(Document):
 		self.credentials = pruned
 
 	def _validate_required_credentials(self):
+		if self.service == "whatsapp":
+			# validate_credential (credential_sync) owns the WhatsApp check; it enforces the same
+			# required fields and is the one place unit-test fixtures are exempted.
+			return
 		present = {cred.key for cred in self.credentials if self._credential_has_value(cred)}
 		missing = [
 			item.get("label") or item["key"]
