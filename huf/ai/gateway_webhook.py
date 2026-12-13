@@ -74,6 +74,21 @@ def _event_context(event) -> dict[str, Any]:
 		"is_room": event.is_room,
 		"mentioned": event.mentioned,
 		"display_name": getattr(event, "display_name", "") or "",
+		# GW-30: surface any media/file references the adapter's
+		# normalize_inbound extracted, so ingest_gateway_event can make their
+		# presence visible in the prompt even before full download/vision
+		# wiring exists for every provider.
+		"attachments": [
+			{
+				"kind": attachment.kind,
+				"url": attachment.url,
+				"file_id": attachment.file_id,
+				"mime_type": attachment.mime_type,
+				"filename": attachment.filename,
+				"frappe_file": attachment.frappe_file,
+			}
+			for attachment in (getattr(event, "attachments", None) or ())
+		],
 	}
 
 

@@ -11,6 +11,7 @@ import frappe
 
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -96,6 +97,17 @@ class SMSGatewayAdapter(GatewayAdapter):
 		message_text = get_val("Body") or get_val("text") or get_val("message")
 		message_sid = get_val("MessageSid") or get_val("SmsSid") or f"sms-{hash(body_str)}"
 
+		# Twilio MMS: NumMedia + MediaUrl0..N / MediaContentType0..N.
+		try:
+			num_media = int(get_val("NumMedia") or "0")
+		except ValueError:
+			num_media = 0
+		attachments = tuple(
+			GatewayAttachment(kind="media", url=get_val(f"MediaUrl{i}"), mime_type=get_val(f"MediaContentType{i}"))
+			for i in range(num_media)
+			if get_val(f"MediaUrl{i}")
+		)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=message_sid,
 			sender_id=sender_id,
@@ -104,6 +116,7 @@ class SMSGatewayAdapter(GatewayAdapter):
 			thread_id=None,
 			is_room=False,
 			raw_payload=dict(params),
+			attachments=attachments,
 		)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:

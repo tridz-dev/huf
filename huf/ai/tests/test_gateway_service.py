@@ -152,6 +152,45 @@ class TestGatewayIngress(unittest.TestCase):
         mock_frappe.get_doc.assert_not_called()
         mock_frappe.enqueue.assert_not_called()
 
+    def test_attachment_note_renders_kind_and_file_id(self):
+        """GW-30: attachment presence must reach the prompt via message_text
+        (Gateway Event has no dedicated attachments column)."""
+        note = gateway_service._attachment_note(
+            {"attachments": [{"kind": "photo", "file_id": "AgACAgIA123"}]}
+        )
+        assert "photo" in note
+        assert "AgACAgIA123" in note
+
+    def test_attachment_note_is_empty_without_attachments(self):
+        assert gateway_service._attachment_note({}) == ""
+        assert gateway_service._attachment_note({"attachments": []}) == ""
+
+    @patch("huf.ai.gateway_service.frappe")
+    def test_ingest_appends_attachment_note_to_message_text(self, mock_frappe):
+        """GW-30 acceptance: a synthetic Telegram photo update's file_id
+        reaches the persisted Gateway Event's message_text, and therefore
+        the agent prompt built from it in process_gateway_event."""
+        mock_frappe.db.get_value.return_value = None
+        event = MagicMock()
+        event.name = "GATEWAY-EVENT-ATT-1"
+        mock_frappe.get_doc.return_value = event
+
+        gateway_service.ingest_gateway_event(
+            "Support Telegram",
+            "update:900",
+            {
+                "sender_id": "1",
+                "conversation_id": "1",
+                "message_text": "",
+                "attachments": [{"kind": "photo", "file_id": "AgACAgIA123", "mime_type": "image/jpeg"}],
+            },
+            verified_sender=False,
+        )
+
+        created_doc = mock_frappe.get_doc.call_args.args[0]
+        assert "photo" in created_doc["message_text"]
+        assert "AgACAgIA123" in created_doc["message_text"]
+
     @patch("huf.ai.gateway_service.frappe")
     def test_unverified_event_is_persisted_but_never_dispatched(self, mock_frappe):
         mock_frappe.db.get_value.return_value = None

@@ -17,6 +17,7 @@ from typing import Any
 import frappe
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -51,7 +52,11 @@ class MessengerGatewayAdapter(GatewayAdapter):
 		frozenset({"webhook"}),
 		supports_text_reply=True,
 		supports_thread_reply=True,
-		supports_media_reply=True,
+		# GW-32: send_reply only ever sends a text message today -- no media
+		# send implementation exists yet (Instagram inherits this unchanged).
+		# Do not flip this back to True without also implementing real media
+		# sending in send_reply.
+		supports_media_reply=False,
 		max_outbound_messages_per_second=50,
 	)
 
@@ -134,8 +139,18 @@ class MessengerGatewayAdapter(GatewayAdapter):
 		provider_event_id = str(message.get("mid") or f"{sender_id}:{event.get('timestamp')}")
 		message_text = str(message.get("text") or "")
 
-		if not message_text and "attachments" in message:
-			att_type = message["attachments"][0].get("type", "attachment")
+		raw_attachments = message.get("attachments") or []
+		attachments = tuple(
+			GatewayAttachment(
+				kind=str(att.get("type") or "attachment"),
+				url=str(url),
+				mime_type=str(att.get("mime_type") or ""),
+			)
+			for att in raw_attachments
+			if isinstance(att, Mapping) and (url := (att.get("payload") or {}).get("url"))
+		)
+		if not message_text and raw_attachments:
+			att_type = raw_attachments[0].get("type", "attachment")
 			message_text = f"[{att_type} attachment]"
 
 		return NormalizedGatewayEvent(
@@ -146,6 +161,7 @@ class MessengerGatewayAdapter(GatewayAdapter):
 			thread_id=str(message["reply_to"]["mid"]) if message.get("reply_to") else None,
 			is_room=False,
 			raw_payload=payload,
+			attachments=attachments,
 		)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:

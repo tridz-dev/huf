@@ -11,10 +11,12 @@ persistence and no knowledge of routing or admission policy.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any, Callable, Mapping
 
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -22,6 +24,20 @@ from huf.ai.gateway_adapters.types import (
 	GatewayReply,
 	NormalizedGatewayEvent,
 	OutboundDelivery,
+)
+
+# Telegram update fields that carry a downloadable file, mapped to the
+# GatewayAttachment.kind label and the mime type Telegram itself doesn't
+# always report (voice/video_note are always ogg/mp4 per the Bot API).
+_ATTACHMENT_FIELDS: tuple[tuple[str, str], ...] = (
+	("photo", "photo"),
+	("document", "document"),
+	("voice", "voice"),
+	("audio", "audio"),
+	("video", "video"),
+	("video_note", "video_note"),
+	("sticker", "sticker"),
+	("animation", "animation"),
 )
 
 
@@ -34,6 +50,13 @@ def _requests_post(url: str, *, json_data: Mapping[str, Any], timeout: int) -> A
 	import requests
 
 	return requests.post(url, json=json_data, timeout=timeout)
+
+
+def _requests_get(url: str, *, params: Mapping[str, Any] | None = None, timeout: int) -> Any:
+	"""Lazily import requests so the SDK itself has no import-time dependency."""
+	import requests
+
+	return requests.get(url, params=params, timeout=timeout)
 
 
 class TelegramGatewayAdapter(GatewayAdapter):
@@ -65,6 +88,8 @@ class TelegramGatewayAdapter(GatewayAdapter):
 		credentials: Mapping[str, str],
 		*,
 		http_post: Callable[..., Any] = _requests_post,
+		http_get: Callable[..., Any] = _requests_get,
+		download_attachments: bool = True,
 	) -> None:
 		missing = self.credential_schema.missing_required(credentials)
 		if missing:
@@ -72,6 +97,11 @@ class TelegramGatewayAdapter(GatewayAdapter):
 		self._token = credentials["token"]
 		self._webhook_secret = credentials.get("webhook_secret", "")
 		self._http_post = http_post
+		self._http_get = http_get
+		# Real file downloads (GW-31) hit the network and Frappe's File
+		# doctype; tests that only care about event normalization can disable
+		# this and assert on the bare file_id instead.
+		self._download_attachments = download_attachments
 
 	def verify_inbound(self, request: GatewayInboundRequest) -> bool:
 		"""Verify webhook secret token using constant-time comparison.
@@ -129,6 +159,10 @@ class TelegramGatewayAdapter(GatewayAdapter):
 		first_name = str(sender.get("first_name") or "").strip()
 		display_name = f"@{username}" if username else first_name
 
+		attachments = self._extract_attachments(message)
+		if self._download_attachments and attachments:
+			attachments = tuple(self._download_attachment(attachment) for attachment in attachments)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=provider_event_id,
 			sender_id=sender_id,
@@ -139,7 +173,90 @@ class TelegramGatewayAdapter(GatewayAdapter):
 			mentioned=mentioned,
 			raw_payload=update,
 			display_name=display_name,
+			attachments=attachments,
 		)
+
+	@staticmethod
+	def _extract_attachments(message: Mapping[str, Any]) -> tuple[GatewayAttachment, ...]:
+		"""Build GatewayAttachment entries for any media fields on the message.
+
+		Telegram's ``photo`` field is a list of ``PhotoSize`` objects at
+		increasing resolution; the largest (last) entry is used. Every other
+		media field is a single object carrying ``file_id`` directly.
+		"""
+		attachments: list[GatewayAttachment] = []
+		for field_name, kind in _ATTACHMENT_FIELDS:
+			value = message.get(field_name)
+			if not value:
+				continue
+			entry = value[-1] if isinstance(value, list) else value
+			if not isinstance(entry, Mapping):
+				continue
+			file_id = entry.get("file_id")
+			if not file_id:
+				continue
+			attachments.append(
+				GatewayAttachment(
+					kind=kind,
+					file_id=str(file_id),
+					mime_type=str(entry.get("mime_type") or ""),
+					filename=str(entry.get("file_name") or ""),
+				)
+			)
+		return tuple(attachments)
+
+	def _download_attachment(self, attachment: GatewayAttachment) -> GatewayAttachment:
+		"""Resolve a Telegram ``file_id`` to real content and save it as a Frappe File (GW-31).
+
+		Best-effort: Telegram's ``getFile``/file-download calls, and the Frappe
+		``File`` doctype save, can each fail independently (network blip,
+		expired file_id, no Frappe request context). On any failure this
+		returns the original attachment unchanged -- the bare ``file_id`` still
+		reaches the Gateway Event and the prompt, so a transient failure here
+		degrades to "caption/type only", never to a lost event.
+		"""
+		try:
+			get_file_resp = self._http_get(
+				f"{TELEGRAM_API_BASE}/bot{self._token}/getFile",
+				params={"file_id": attachment.file_id},
+				timeout=15,
+			)
+			if hasattr(get_file_resp, "raise_for_status"):
+				get_file_resp.raise_for_status()
+			get_file_body = get_file_resp.json() if hasattr(get_file_resp, "json") else get_file_resp
+			if not isinstance(get_file_body, Mapping) or not get_file_body.get("ok"):
+				return attachment
+
+			file_path = (get_file_body.get("result") or {}).get("file_path")
+			if not file_path:
+				return attachment
+
+			download_resp = self._http_get(
+				f"{TELEGRAM_API_BASE}/file/bot{self._token}/{file_path}",
+				timeout=30,
+			)
+			if hasattr(download_resp, "raise_for_status"):
+				download_resp.raise_for_status()
+			content = download_resp.content if hasattr(download_resp, "content") else download_resp
+			if content is None:
+				return attachment
+
+			filename = attachment.filename or file_path.rsplit("/", 1)[-1]
+
+			import frappe
+
+			file_doc = frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": filename,
+					"content": content,
+					"is_private": 1,
+				}
+			)
+			file_doc.insert(ignore_permissions=True)
+			return replace(attachment, filename=filename, frappe_file=file_doc.file_url)
+		except Exception:
+			return attachment
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
 		"""Send a Telegram ``sendMessage`` text reply using the bot token."""

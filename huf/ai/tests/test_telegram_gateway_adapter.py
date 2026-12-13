@@ -149,3 +149,104 @@ class TestTelegramGatewayAdapter(unittest.TestCase):
 		)
 		with self.assertRaisesRegex(ValueError, "blocked"):
 			self.adapter.send_reply(GatewayReply("999", "hi there"))
+
+	def test_normalize_extracts_photo_attachment_with_file_id(self):
+		"""GW-30 acceptance: a synthetic Telegram photo update produces a
+		NormalizedGatewayEvent whose attachments field carries the file_id."""
+		adapter = TelegramGatewayAdapter(
+			{"token": "123:ABC", "webhook_secret": "shh"},
+			http_post=self._post,
+			download_attachments=False,
+		)
+		payload = self.message_payload(
+			message={
+				"message_id": 20,
+				"chat": {"id": 999, "type": "private"},
+				"from": {"id": 111},
+				"caption": "look at this",
+				"photo": [
+					{"file_id": "small123", "file_size": 100},
+					{"file_id": "large456", "file_size": 5000},
+				],
+			}
+		)
+		event = adapter.normalize_inbound(self.request(payload))
+		self.assertEqual(len(event.attachments), 1)
+		attachment = event.attachments[0]
+		self.assertEqual(attachment.kind, "photo")
+		self.assertEqual(attachment.file_id, "large456")
+		self.assertIsNone(attachment.frappe_file)
+
+	def test_normalize_without_media_has_no_attachments(self):
+		event = self.adapter.normalize_inbound(self.request(self.message_payload()))
+		self.assertEqual(event.attachments, ())
+
+	def test_download_attachment_saves_to_frappe_file_and_references_it(self):
+		"""GW-31 acceptance: a mocked Telegram file-download response results
+		in a File doctype record referenced from the attachment."""
+		import sys
+		import types
+		from unittest.mock import MagicMock
+
+		fake_file_doc = MagicMock()
+		fake_file_doc.file_url = "/private/files/photo.jpg"
+
+		fake_frappe = types.ModuleType("frappe")
+		fake_frappe.get_doc = MagicMock(return_value=fake_file_doc)
+		sys.modules["frappe"] = fake_frappe
+
+		responses = {
+			"getFile": FakeGetFileResponse({"ok": True, "result": {"file_path": "photos/file_1.jpg"}}),
+			"download": FakeDownloadResponse(b"binary-jpeg-bytes"),
+		}
+
+		def fake_get(url, **kwargs):
+			if "getFile" in url:
+				return responses["getFile"]
+			return responses["download"]
+
+		adapter = TelegramGatewayAdapter(
+			{"token": "123:ABC", "webhook_secret": "shh"},
+			http_post=self._post,
+			http_get=fake_get,
+		)
+		payload = self.message_payload(
+			message={
+				"message_id": 21,
+				"chat": {"id": 999, "type": "private"},
+				"from": {"id": 111},
+				"photo": [{"file_id": "large456", "file_size": 5000}],
+			}
+		)
+		try:
+			event = adapter.normalize_inbound(self.request(payload))
+		finally:
+			sys.modules.pop("frappe", None)
+
+		self.assertEqual(len(event.attachments), 1)
+		attachment = event.attachments[0]
+		self.assertEqual(attachment.file_id, "large456")
+		self.assertEqual(attachment.frappe_file, "/private/files/photo.jpg")
+		fake_frappe.get_doc.assert_called_once()
+		saved_doc_dict = fake_frappe.get_doc.call_args.args[0]
+		self.assertEqual(saved_doc_dict["doctype"], "File")
+		self.assertEqual(saved_doc_dict["content"], b"binary-jpeg-bytes")
+
+
+class FakeGetFileResponse:
+	def __init__(self, body):
+		self._body = body
+
+	def raise_for_status(self):
+		pass
+
+	def json(self):
+		return self._body
+
+
+class FakeDownloadResponse:
+	def __init__(self, content: bytes):
+		self.content = content
+
+	def raise_for_status(self):
+		pass

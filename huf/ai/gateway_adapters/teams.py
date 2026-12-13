@@ -7,6 +7,7 @@ from typing import Any, Callable, Mapping
 
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -119,6 +120,18 @@ class TeamsGatewayAdapter(GatewayAdapter):
 
 		text = str(activity.get("text") or "").strip()
 
+		raw_attachments = activity.get("attachments") or []
+		attachments = tuple(
+			GatewayAttachment(
+				kind=str(att.get("contentType") or "attachment"),
+				url=str(att.get("contentUrl")),
+				mime_type=str(att.get("contentType") or ""),
+				filename=str(att.get("name") or ""),
+			)
+			for att in raw_attachments
+			if isinstance(att, Mapping) and att.get("contentUrl")
+		)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=activity_id,
 			sender_id=sender_id,
@@ -127,6 +140,7 @@ class TeamsGatewayAdapter(GatewayAdapter):
 			thread_id=activity.get("replyToId"),
 			is_room=bool(conversation.get("isGroup")),
 			raw_payload=activity,
+			attachments=attachments,
 		)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:

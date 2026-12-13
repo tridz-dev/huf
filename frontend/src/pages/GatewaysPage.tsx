@@ -36,6 +36,7 @@ import {
   type GatewayAccessEntry,
 } from '@/services/gatewayAccessApi';
 import { db } from '@/lib/frappe-sdk';
+import { WhatsAppTemplateComposer } from '@/components/integrations/WhatsAppTemplateComposer';
 import { doctype } from '@/data/doctypes';
 import { useUser } from '@/contexts/UserContext';
 import { Button } from '@/components/ui/button';
@@ -795,6 +796,21 @@ export default function GatewaysPage() {
                   </label>
                 );
               })()}
+
+              {/* WhatsApp template send (GW-36: UI-only — no verification against a
+                  real WhatsApp Business Account credential/template exists yet) */}
+              {editingGateway.provider === 'WhatsApp' && (
+                <div className="grid gap-2 rounded-lg border border-line bg-paper p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-ink">Message templates</p>
+                    <WhatsAppTemplateComposer integrationSettings={editingGateway.integration_settings} />
+                  </div>
+                  <span className="text-[11px] font-normal text-steel">
+                    Send a WhatsApp-approved template with structured parameters — no hand-written
+                    JSON required.
+                  </span>
+                </div>
+              )}
 
               {/* Description */}
               <label className="grid gap-1 text-xs font-medium text-ink">

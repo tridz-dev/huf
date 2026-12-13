@@ -18,6 +18,7 @@ from typing import Any
 
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -26,6 +27,19 @@ from huf.ai.gateway_adapters.types import (
 	NormalizedGatewayEvent,
 	OutboundDelivery,
 )
+
+
+def _attachment_url(attachment: Mapping[str, Any]) -> str | None:
+	"""Best-effort extraction of a fetchable URL from one VK attachment object."""
+	kind = attachment.get("type") or ""
+	inner = attachment.get(kind)
+	if not isinstance(inner, Mapping):
+		return None
+	if inner.get("url"):
+		return inner["url"]
+	# Photos carry a `sizes` array instead of a single `url`; use the largest.
+	sizes = inner.get("sizes") or []
+	return sizes[-1].get("url") if sizes else None
 
 
 VK_MESSAGES_SEND_URL = "https://api.vk.ru/method/messages.send"
@@ -102,6 +116,17 @@ class VKGatewayAdapter(GatewayAdapter):
 		conversation_id = str(message.get("peer_id") or "")
 		if not provider_event_id or not sender_id or not conversation_id:
 			raise ValueError("VK message event is missing event, sender, or peer identifiers")
+
+		raw_attachments = message.get("attachments") or []
+		attachments = tuple(
+			GatewayAttachment(
+				kind=str(att.get("type") or "attachment"),
+				url=str(url),
+			)
+			for att in raw_attachments
+			if isinstance(att, Mapping) and (url := _attachment_url(att))
+		)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=provider_event_id,
 			sender_id=sender_id,
@@ -110,6 +135,7 @@ class VKGatewayAdapter(GatewayAdapter):
 			thread_id=str(message["conversation_message_id"]) if message.get("conversation_message_id") else None,
 			is_room=int(conversation_id) >= 2_000_000_000,
 			raw_payload=payload,
+			attachments=attachments,
 		)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:

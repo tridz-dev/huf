@@ -62,6 +62,31 @@ class GatewayCapabilities:
 
 
 @dataclass(frozen=True, slots=True)
+class GatewayAttachment:
+	"""A single media/file reference carried by an inbound event or outbound reply.
+
+	At least one of ``url`` or ``file_id`` must identify the content: ``url`` for
+	adapters that receive a directly-fetchable link, ``file_id`` for adapters
+	(e.g. Telegram) whose provider API requires a separate authenticated
+	download call to resolve the id into content. ``frappe_file`` is populated
+	once inbound content has actually been downloaded and saved to Frappe's
+	``File`` doctype (see GW-31); it is ``None`` for adapters that only carry a
+	provider-side reference without downloading it yet.
+	"""
+
+	kind: str = "file"
+	url: str | None = None
+	file_id: str | None = None
+	mime_type: str = ""
+	filename: str = ""
+	frappe_file: str | None = None
+
+	def __post_init__(self) -> None:
+		if not self.url and not self.file_id:
+			raise ValueError("GatewayAttachment requires a url or a file_id")
+
+
+@dataclass(frozen=True, slots=True)
 class GatewayInboundRequest:
 	"""Transport-neutral request data received from a provider."""
 
@@ -88,6 +113,10 @@ class NormalizedGatewayEvent:
 	# adapter but Telegram today -- need no changes; a pending pairing entry
 	# then falls back to the bare "Sender <id>" label.
 	display_name: str = ""
+	# Media/file references carried by the inbound provider payload (photos,
+	# documents, voice notes, etc). Defaults to an empty tuple so adapters that
+	# don't yet populate it need no changes.
+	attachments: tuple[GatewayAttachment, ...] = field(default_factory=tuple)
 
 	def __post_init__(self) -> None:
 		for name in ("provider_event_id", "sender_id", "conversation_id"):
@@ -103,6 +132,7 @@ class GatewayReply:
 	text: str
 	thread_id: str | None = None
 	reply_to_provider_message_id: str | None = None
+	attachments: tuple[GatewayAttachment, ...] = field(default_factory=tuple)
 
 	def __post_init__(self) -> None:
 		if not self.conversation_id.strip():

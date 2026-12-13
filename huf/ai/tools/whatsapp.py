@@ -127,26 +127,42 @@ def _send_template(kwargs: dict) -> str:
 	recipient = (kwargs.get("to") or kwargs.get("recipient") or "").strip()
 	template_name = (kwargs.get("template_name") or "").strip()
 	language_code = (kwargs.get("language_code") or "en").strip()
+	# GW-36: structured template parameters (header/body/button variables),
+	# matching WhatsApp Cloud API's `template.components` shape exactly --
+	# either already a list (agent tool call) or a JSON string (UI form
+	# submission), so callers never have to hand-construct the outer
+	# `template` envelope themselves, only the `components` array.
+	components = kwargs.get("components")
+	if isinstance(components, str) and components.strip():
+		try:
+			components = json.loads(components)
+		except (TypeError, ValueError):
+			return _error("'components' must be a JSON array of WhatsApp template component objects")
 
 	if not recipient or not template_name:
 		return _error("Recipient ('to') and 'template_name' are required")
 	if not phone_number_id or not access_token:
 		return _error("WhatsApp credentials not found")
+	if components is not None and not isinstance(components, list):
+		return _error("'components' must be a JSON array of WhatsApp template component objects")
 
 	url = f"{META_GRAPH_URL}/{phone_number_id}/messages"
 	headers = {
 		"Authorization": f"Bearer {access_token}",
 		"Content-Type": "application/json",
 	}
+	template: dict[str, Any] = {
+		"name": template_name,
+		"language": {"code": language_code},
+	}
+	if components:
+		template["components"] = components
 	payload = {
 		"messaging_product": "whatsapp",
 		"recipient_type": "individual",
 		"to": recipient,
 		"type": "template",
-		"template": {
-			"name": template_name,
-			"language": {"code": language_code},
-		},
+		"template": template,
 	}
 
 	try:
@@ -197,3 +213,38 @@ def _get_account_info(kwargs: dict) -> str:
 		return _success(res.json())
 	except Exception as e:
 		return _error(f"Failed to fetch WhatsApp account info: {str(e)}")
+
+
+@frappe.whitelist()
+def send_template_preview(
+	to: str,
+	template_name: str,
+	language_code: str = "en",
+	components: Optional[str] = None,
+	phone_number_id: Optional[str] = None,
+	access_token: Optional[str] = None,
+) -> str:
+	"""Whitelisted entry point for the WhatsApp template-composer UI (GW-36).
+
+	Lets the frontend send a real template call without requiring an agent
+	tool attachment first (WhatsApp/Messenger tools are not yet registered
+	into the tool catalog -- see GW-34). ``components`` is the JSON-encoded
+	array the UI's structured parameter rows build, in WhatsApp Cloud API's
+	own `template.components` shape.
+
+	NOTE (GW-36): this has not been exercised against a real WhatsApp
+	Business Account credential and a real approved template -- none is
+	available in this environment. It reuses the same `_send_template` path
+	the agent tool action uses, so once a real credential is available this
+	is the only code path that needs live verification.
+	"""
+	return _send_template(
+		{
+			"to": to,
+			"template_name": template_name,
+			"language_code": language_code,
+			"components": components,
+			"phone_number_id": phone_number_id,
+			"access_token": access_token,
+		}
+	)

@@ -70,6 +70,36 @@ def _redact_payload(value: Any) -> Any:
     return value
 
 
+def _attachment_note(context: dict[str, Any]) -> str:
+    """Render a human-readable note for any attachments carried by an inbound event.
+
+    GW-30: NormalizedGatewayEvent/GatewayReply gained a structured
+    ``attachments`` field, but Gateway Event has no dedicated column for it
+    (adding one is a doctype/migration change out of this fix's scope). This
+    note is appended to the persisted ``message_text`` instead, so attachment
+    presence -- and enough detail to identify it later (kind, file_id/url) --
+    reaches the agent's prompt in ``process_gateway_event`` without a schema
+    change, even before full download/vision-model wiring exists for every
+    provider.
+    """
+    attachments = context.get("attachments") or []
+    if not attachments:
+        return ""
+    lines = []
+    for attachment in attachments:
+        if not isinstance(attachment, dict):
+            continue
+        kind = attachment.get("kind") or "file"
+        ref = attachment.get("file_id") or attachment.get("url") or ""
+        detail = f"kind={kind}"
+        if ref:
+            detail += f", ref={ref}"
+        if attachment.get("frappe_file"):
+            detail += f", file={attachment['frappe_file']}"
+        lines.append(f"[Attachment: {detail}]")
+    return "\n".join(lines)
+
+
 def _binding_matches(binding: dict, context: dict[str, Any]) -> bool:
     if binding.match_type == "Any conversation":
         return True
@@ -403,6 +433,11 @@ def ingest_gateway_event(
     if existing:
         return {"duplicate": True, "event_name": existing}
 
+    message_text = context.get("message_text") or ""
+    attachment_note = _attachment_note(context)
+    if attachment_note:
+        message_text = f"{message_text}\n\n{attachment_note}" if message_text else attachment_note
+
     event = frappe.get_doc(
         {
             "doctype": "Gateway Event",
@@ -415,7 +450,7 @@ def ingest_gateway_event(
             "sender_id": str(context.get("sender_id") or ""),
             "conversation_id": str(context.get("conversation_id") or ""),
             "thread_id": str(context.get("thread_id") or ""),
-            "message_text": context.get("message_text") or "",
+            "message_text": message_text,
             "raw_payload": _redact_payload(raw_payload or {}),
         }
     )

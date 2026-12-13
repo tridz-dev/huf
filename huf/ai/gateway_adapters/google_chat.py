@@ -7,6 +7,7 @@ from typing import Any, Callable, Mapping
 
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -99,6 +100,19 @@ class GoogleChatGatewayAdapter(GatewayAdapter):
 		thread = message.get("thread") or {}
 		thread_id = str(thread.get("name") or "") if thread else None
 
+		raw_attachments = message.get("attachment") or []
+		attachments = tuple(
+			GatewayAttachment(
+				kind=str(att.get("contentType") or "attachment"),
+				file_id=str(att.get("attachmentDataRef", {}).get("resourceName") or att.get("name") or ""),
+				mime_type=str(att.get("contentType") or ""),
+				filename=str(att.get("contentName") or ""),
+			)
+			for att in raw_attachments
+			if isinstance(att, Mapping)
+			and (att.get("attachmentDataRef", {}).get("resourceName") or att.get("name"))
+		)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=event_id,
 			sender_id=sender_id,
@@ -107,6 +121,7 @@ class GoogleChatGatewayAdapter(GatewayAdapter):
 			thread_id=thread_id,
 			is_room=True,
 			raw_payload=payload,
+			attachments=attachments,
 		)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:

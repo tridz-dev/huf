@@ -17,6 +17,7 @@ from typing import Any
 import frappe
 from huf.ai.gateway_adapters.adapter import GatewayAdapter
 from huf.ai.gateway_adapters.types import (
+	GatewayAttachment,
 	GatewayCapabilities,
 	GatewayCredentialField,
 	GatewayCredentialSchema,
@@ -25,6 +26,11 @@ from huf.ai.gateway_adapters.types import (
 	NormalizedGatewayEvent,
 	OutboundDelivery,
 )
+
+# WhatsApp media message types that carry a Meta media object with an "id"
+# resolvable via a separate authenticated Graph API call -- no direct URL is
+# ever included in the webhook payload itself.
+_MEDIA_MSG_TYPES = frozenset({"image", "video", "audio", "document", "sticker"})
 
 META_GRAPH_URL = "https://graph.facebook.com/v18.0"
 
@@ -51,7 +57,10 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		frozenset({"webhook"}),
 		supports_text_reply=True,
 		supports_thread_reply=True,
-		supports_media_reply=True,
+		# GW-32: send_reply only ever sends a text message today -- no media
+		# send implementation exists yet. Do not flip this back to True
+		# without also implementing real media sending in send_reply.
+		supports_media_reply=False,
 		max_outbound_messages_per_second=80,
 	)
 
@@ -150,6 +159,20 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		context = msg.get("context") or {}
 		reply_to_id = str(context.get("id") or "") if context else None
 
+		attachments: tuple[GatewayAttachment, ...] = ()
+		if msg_type in _MEDIA_MSG_TYPES:
+			media = msg.get(msg_type) or {}
+			media_id = media.get("id")
+			if media_id:
+				attachments = (
+					GatewayAttachment(
+						kind=msg_type,
+						file_id=str(media_id),
+						mime_type=str(media.get("mime_type") or ""),
+						filename=str(media.get("filename") or ""),
+					),
+				)
+
 		return NormalizedGatewayEvent(
 			provider_event_id=provider_event_id,
 			sender_id=sender_id,
@@ -158,6 +181,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			thread_id=reply_to_id,
 			is_room=False,
 			raw_payload=payload,
+			attachments=attachments,
 		)
 
 	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
