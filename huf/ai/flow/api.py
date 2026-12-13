@@ -1257,7 +1257,7 @@ def get_pending_approvals(limit: int = 50, flow_id: str | None = None) -> list:
 
 from huf.ai.flow.conversion.api import analyze_flow_conversion, convert_flow_to_procedure  # noqa: E402,F401  (whitelisted endpoints; live in conversion/ to keep this file small)
 from huf.ai.flow.debug.api import (  # noqa: E402,F401  (whitelisted endpoints; live in debug/ to keep this file small)
-	continue_from_breakpoint, get_breakpoints, get_debug_snapshot, get_debug_steps, rewind_run, set_breakpoint,
+	continue_from_breakpoint, fork_run_with_overrides, get_breakpoints, get_debug_snapshot, get_debug_steps, rewind_run, set_breakpoint,
 )
 from huf.ai.flow.comments.api import (  # noqa: E402,F401  (whitelisted endpoints + helpers; live in comments/ to keep this file small)
 	NODE_COMMENT_MAX_LENGTH, _live_node_ids, add_node_comment, list_node_comments,

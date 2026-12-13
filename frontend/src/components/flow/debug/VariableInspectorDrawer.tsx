@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../../ui/sheet';
 import { Button } from '../../ui/button';
+import { Textarea } from '../../ui/textarea';
 import {
   continueFromBreakpoint,
+  forkRunWithOverrides,
   getBreakpoints,
   getDebugSnapshot,
   getDebugSteps,
@@ -38,6 +40,8 @@ export function VariableInspectorDrawer({ open, onOpenChange, flowId, flowRunId 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
+  const [overridesText, setOverridesText] = useState('');
+  const [forkedId, setForkedId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!flowRunId) return;
@@ -95,6 +99,20 @@ export function VariableInspectorDrawer({ open, onOpenChange, flowId, flowRunId 
     }
   };
 
+  const fork = () => {
+    if (!flowRunId || !selected) return;
+    let parsed: object = {};
+    if (overridesText.trim()) {
+      try {
+        parsed = JSON.parse(overridesText);
+      } catch {
+        setError('Changes must be valid JSON, like {"vars": {"name": "x"}}.');
+        return;
+      }
+    }
+    void act(async () => setForkedId((await forkRunWithOverrides(flowRunId, selected.node_id, parsed, selected.seq)).flow_run_id));
+  };
+
   const toggle = (nodeId: string) => {
     if (!flowId) return;
     const on = breakpoints.includes(nodeId);
@@ -145,6 +163,17 @@ export function VariableInspectorDrawer({ open, onOpenChange, flowId, flowRunId 
               <pre className="max-h-96 overflow-auto rounded border border-line bg-muted/40 p-2 text-xs" data-testid="inspector-variables">
                 {snapshot ? JSON.stringify(snapshot.variables, null, 2) : 'Loading...'}
               </pre>
+              <Textarea
+                className="font-mono text-xs"
+                placeholder='Changes as JSON, e.g. {"vars": {"name": "x"}, "steps": {"step_id": {"output": 1}}}'
+                value={overridesText}
+                onChange={(e) => setOverridesText(e.target.value)}
+                data-testid="inspector-overrides"
+              />
+              <Button type="button" size="sm" variant="outline" disabled={busy || !flowRunId} onClick={fork} data-testid="inspector-fork">
+                Run again from here with these changes
+              </Button>
+              {forkedId && <p className="text-meta text-muted-foreground" data-testid="inspector-forked">Started a new test run: {forkedId}</p>}
               <div className="flex gap-2">
                 <Button type="button" size="sm" disabled={busy || !flowRunId} onClick={() => flowRunId && void act(() => continueFromBreakpoint(flowRunId))} data-testid="inspector-continue">
                   Continue
