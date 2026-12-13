@@ -64,6 +64,8 @@ interface ChatMessageProps {
     showToolExecutionDetails?: boolean;
     status: 'submitted' | 'streaming' | 'ready' | 'error';
     loadingType?: LoadingType;
+    /** Saved feedback for this answer, restored from the server. */
+    initialFeedback?: 'Thumbs Up' | 'Thumbs Down';
     onFeedback: (feedback: 'Thumbs Up' | 'Thumbs Down', options?: { agentMessageId?: string; comments?: string }) => void | boolean | Promise<boolean | void>;
     scrollToBottomAfterPaint: (instant?: boolean) => void;
     /** Content of the user turn that produced this assistant message, if known. */
@@ -92,6 +94,7 @@ export function ChatMessage({
     status,
     loadingType = 'default',
     onFeedback,
+    initialFeedback,
     scrollToBottomAfterPaint,
     precedingUserMessage,
     onRegenerate,
@@ -456,6 +459,7 @@ export function ChatMessage({
                                 <MessageActions
                                     content={message.versions[0].content}
                                     onFeedback={onFeedback}
+                                    initialFeedback={initialFeedback}
                                     agentMessageId={message.versions[0].id}
                                     agentRunId={runId}
                                     model={agentModel}
