@@ -78,7 +78,7 @@ export function ChatShellFrame({
               aria-label="Conversations"
               className="h-full w-[85%] max-w-[22rem] bg-sidebar shadow-xl"
             >
-              <ChatRail onToggleRail={toggleSidebar} />
+              <ChatRail onToggleRail={toggleSidebar} className="w-full" />
             </div>
             <button
               type="button"

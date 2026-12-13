@@ -26,6 +26,8 @@ import {
 } from "@/components/chat/shell/shellPrefs";
 import { ProviderKeyNotice } from "@/components/chat/shell/ProviderKeyNotice";
 import { useProviderKeyState } from "@/components/chat/shell/useProviderKeyState";
+import { useExecutionsAccess } from "@/hooks/permissions/useExecutionsAccess";
+import { useRailAutoCollapse } from "@/components/chat/shell/useRailAutoCollapse";
 import { useDialogFocus } from "@/hooks/dialog/useDialogFocus";
 import { RightPaneTabStrip, type RightPaneTab } from "@/components/chat/analytics/RightPaneTabStrip";
 
@@ -52,6 +54,8 @@ function ChatPage() {
         });
     }, []);
     const artifactPane = useArtifactPane();
+    // Analytics is for users who can see all agents (same check as the Executions analytics tab).
+    const { canSeeAnalytics } = useExecutionsAccess();
     const [phoneView, setPhoneView] = useState<PhoneCanvasView>("chat");
     const openedName = artifactPane.currentArtifact?.name;
     // Opening an item (click or agent) shows it; chat stays one tap away.
@@ -144,10 +148,10 @@ function ChatPage() {
         if (!chatId) return;
 
         const hasAnalyticsPaneParam = searchParams.get('pane') === 'analytics';
-        if (hasAnalyticsPaneParam && !analyticsPane.isOpen) {
+        if (canSeeAnalytics && hasAnalyticsPaneParam && !analyticsPane.isOpen) {
             analyticsPane.open();
         }
-    }, [chatId, analyticsPane]);
+    }, [chatId, analyticsPane, canSeeAnalytics]);
 
     // The rail, transcript, and artifact pane now coexist as three columns
     // (see design spec section 28.2) — the pane no longer forces the rail
@@ -218,6 +222,7 @@ function ChatPage() {
                 ? "artifact"
                 : "analytics";
     const rightPaneVisible = artifactAvailable || analyticsAvailable;
+    useRailAutoCollapse({ enabled: !isMobile, paneOpen: rightPaneVisible, railOpen: sidebarOpen, setRailOpen: setSidebarOpen });
     // On phones the artifact lives in PhoneCanvasLayout; the fixed sheet only
     // carries the analytics pane (?pane=analytics).
     const sheetPaneVisible = rightPaneVisible && !(isMobile && effectiveVisiblePane === "artifact");
@@ -283,7 +288,7 @@ function ChatPage() {
                 onOpenArtifact={artifactPane.open}
                 activeArtifactName={artifactPane.currentArtifact?.name}
                 analyticsPaneOpen={analyticsAvailable}
-                onToggleAnalyticsPane={!isMobile && chatId ? handleToggleAnalyticsPane : undefined}
+                onToggleAnalyticsPane={canSeeAnalytics && !isMobile && chatId ? handleToggleAnalyticsPane : undefined}
             />
     );
 
