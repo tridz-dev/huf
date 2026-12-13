@@ -31,3 +31,9 @@ class ConversationPin(Document):
 				frappe._("{0} has already pinned this conversation.").format(self.user),
 				frappe.ValidationError,
 			)
+
+
+def on_doctype_update():
+	from huf.db_indexes import ensure_index
+
+	ensure_index("Conversation Pin", ["user", "pinned_at"], "idx_conversation_pin_user_pinned_at")
