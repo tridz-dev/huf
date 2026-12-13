@@ -178,7 +178,7 @@ def resolve_public_ips(url, resolver=None):
         return None, "Requests to private/internal addresses are not allowed"
 
     if used_private:
-        _log.warning("huf_remote_allow_private_hosts: allowing %s -> %s (developer mode)", parsed.hostname, ips)
+        _log.warning("huf_remote_allow_private_hosts: allowing %d private address(es) (developer mode)", len(ips))
     return ips, None
 
 

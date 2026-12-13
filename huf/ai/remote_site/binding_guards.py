@@ -48,17 +48,24 @@ def current_binding_fingerprint(agent_doc, server_name):
 
 
 def _key_digests(api_key, api_secret):
-	"""sha256 digests of the forms a key shows up in as an auth header value (never stored or logged)."""
-	import hashlib
-
+	"""Keyed digests (policy.secret_digest) of the forms a key shows up in as an auth header value."""
 	pair = f"{api_key}:{api_secret}"
-	return {hashlib.sha256(v.encode()).hexdigest() for v in (pair, f"token {pair}", f"Bearer {pair}")}
+	return {policy.secret_digest(v) for v in (pair, f"token {pair}", f"Bearer {pair}")}
 
 
 def _header_digest(value):
-	import hashlib
+	return policy.secret_digest((value or "").strip())
 
-	return hashlib.sha256((value or "").strip().encode()).hexdigest()
+
+def _any_match(left, right):
+	"""True when any digest in left equals one in right, compared in constant time."""
+	import hmac
+
+	found = False
+	for a in left:
+		for b in right:
+			found |= hmac.compare_digest(a, b)
+	return found
 
 
 def _plain_secret(doc, fieldname):
@@ -88,7 +95,7 @@ def assert_no_non_bindable_key(server_doc):
 		cred = frappe.get_doc("Remote Credential", row.name)
 		key = cred.get_password("api_key", raise_exception=False)
 		secret = cred.get_password("api_secret", raise_exception=False)
-		if key and secret and digests & _key_digests(key, secret):
+		if key and secret and _any_match(digests, _key_digests(key, secret)):
 			frappe.throw(
 				_("This server uses the key of a Remote Credential that cannot be used by agents."),
 				title=_("Credential cannot be used by agents"),
