@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { AttentionBanner, DangerZone } from '@/components/patterns';
 import { usePermissions } from '@/contexts/PermissionsContext';
 import { createAgent, duplicateAgent } from '@/services/agentApi';
+import { getConnectionStatus } from '@/services/hufInferenceApi';
+import { isChatModel } from '@/lib/chatModel';
 import { getWorkspaceDefaultModel } from '@/services/agentForm/agentFormApi';
 import type { DraftOverrides } from '@/services/agentForm/agentFormApi';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
@@ -103,7 +105,12 @@ export function AgentFormPage() {
   // Workspace default model (recommended); tolerate a backend that does not have the endpoint yet.
   const [defaultModel, setDefaultModel] = useState<{ provider: string | null; model: string | null }>({ provider: null, model: null });
   useEffect(() => { getWorkspaceDefaultModel().then(setDefaultModel).catch(() => undefined); }, []);
-  const workspaceDefaultModel: WorkspaceDefaultModel | undefined = defaultModel.provider && defaultModel.model
+  const [hufConnected, setHufConnected] = useState(false);
+  useEffect(() => { getConnectionStatus().then((s) => setHufConnected(s.connected)); }, []);
+  const hufModel = hufConnected ? options.allModels.find((m) => m.provider === 'HUF Inference' && isChatModel(m)) : undefined;
+  const workspaceDefaultModel: WorkspaceDefaultModel | undefined = hufModel
+    ? { provider: 'HUF Inference', model: hufModel.name, label: hufModel.model_name || hufModel.name }
+    : defaultModel.provider && defaultModel.model
     ? { provider: defaultModel.provider, model: defaultModel.model, label: options.allModels.find((m) => m.name === defaultModel.model)?.model_name || defaultModel.model }
     : undefined;
 

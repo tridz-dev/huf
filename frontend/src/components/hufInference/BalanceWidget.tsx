@@ -5,7 +5,7 @@ import {
   getHufRechargeLink,
   microsToUsd,
   type HufBalance,
-} from '@/services/hufInferenceAccountApi';
+} from '@/services/hufInferenceApi';
 import { DEFAULT_RECHARGE_USD, RechargePresets } from './RechargePresets';
 
 const LOW_BALANCE_USD = 2;

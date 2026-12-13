@@ -352,7 +352,8 @@ def _huf_inference_status(connected: bool) -> dict:
         from huf.ai.huf_inference.client import HufInferenceError
 
         try:
-            balance = _client().get_balance().get("balance_usd")
+            micros = _client().get_balance().get("balance_usd_micros")
+            balance = micros / 1e6 if micros is not None else None
         except HufInferenceError:
             pass
     return {"connected": connected, "balance_usd": balance}

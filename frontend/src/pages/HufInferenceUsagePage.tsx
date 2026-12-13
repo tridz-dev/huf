@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BalanceWidget } from '@/components/hufInference/BalanceWidget';
-import { getHufUsage, microsToUsd, type UsageGroupBy, type UsageRow } from '@/services/hufInferenceAccountApi';
+import { getHufUsage, microsToUsd, type UsageGroupBy, type UsageRow } from '@/services/hufInferenceApi';
 
 const GROUPS: { id: UsageGroupBy; label: string }[] = [
   { id: 'model', label: 'Model' },

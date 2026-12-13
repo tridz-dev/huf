@@ -52,6 +52,19 @@ describe('SetupTab', () => {
     expect(f().getValues('model')).toBe('flash');
   });
 
+  it('lists HUF Inference first as Recommended, BYOK providers after', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    mount({ provider: 'gem', model: 'flash' }, {
+      providers: [...providers, { name: 'HUF Inference', provider_name: 'HUF Inference' }] as never,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await userEvent.click(screen.getAllByRole('combobox')[0]);
+    const labels = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(labels[0]).toContain('HUF Inference');
+    expect(labels[0]).toContain('Recommended');
+    expect(labels[1]).toContain('Your own key');
+  });
+
   it('hides the Model section for voice-only agents and the starters', () => {
     mount({ agent_modality: 'Voice' });
     expect(screen.queryByText('The AI that writes the replies.')).not.toBeInTheDocument();

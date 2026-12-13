@@ -36,6 +36,8 @@ import { PromptTemplateSection, type AgentPromptOption } from '../PromptTemplate
 import { AllowedModelsRoutingEditor, type AllowedModelRow } from '@/components/decision/policy/AllowedModelsRoutingEditor';
 import { useFormBinding, type AgentForm } from './fields';
 
+const HUF_INFERENCE = 'HUF Inference';
+
 export interface WorkspaceDefaultModel {
   provider: string;
   model: string;
@@ -114,7 +116,13 @@ export function SetupTab({
   };
 
   const providerOptions: ComboboxOption[] = [
-    ...providers.map((p) => ({ value: p.name, label: p.provider_name || p.name })),
+    ...[...providers]
+      .sort((a, b) => Number(b.name === HUF_INFERENCE) - Number(a.name === HUF_INFERENCE))
+      .map((p) => ({
+        value: p.name,
+        label: p.provider_name || p.name,
+        subtitle: p.name === HUF_INFERENCE ? 'Recommended' : 'Your own key',
+      })),
     ...(onAddProvider ? [{ value: '__add_provider__', label: '+ Add provider', action: onAddProvider }] : []),
   ];
   const modelOptions: ComboboxOption[] = [

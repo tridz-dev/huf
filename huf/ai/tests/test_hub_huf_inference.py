@@ -28,7 +28,7 @@ class TestProviderStatusHufInference(unittest.TestCase):
 
     def test_connected_reports_balance(self):
         client = MagicMock()
-        client.get_balance.return_value = {"balance_usd": 7.5}
+        client.get_balance.return_value = {"balance_usd_micros": 7_500_000}
         out = self._run({"HUF Inference", "OpenAI"}, client)
         self.assertEqual(out["HUF Inference"]["huf_inference"], {"connected": True, "balance_usd": 7.5})
         self.assertNotIn("huf_inference", out["OpenAI"])

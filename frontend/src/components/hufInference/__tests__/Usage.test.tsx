@@ -8,8 +8,8 @@ const api = vi.hoisted(() => ({
   getHufRechargeLink: vi.fn(),
   getHufUsage: vi.fn(),
 }));
-vi.mock('@/services/hufInferenceAccountApi', async (orig) => ({
-  ...(await orig<typeof import('@/services/hufInferenceAccountApi')>()),
+vi.mock('@/services/hufInferenceApi', async (orig) => ({
+  ...(await orig<typeof import('@/services/hufInferenceApi')>()),
   ...api,
 }));
 

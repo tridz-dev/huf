@@ -27,6 +27,7 @@ import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions'
 import { ProviderBillingPanel } from '@/components/billing/ProviderBillingPanel';
 import { ProviderPriceSourceCard } from '@/components/settings/ProviderPriceSourceCard';
 import { ConnectCard } from '@/components/hufInference/ConnectCard';
+import { BalanceWidget } from '@/components/hufInference/BalanceWidget';
 import { AdvancedByokDisclosure } from '@/components/hufInference/AdvancedByokDisclosure';
 import { getConnectionStatus } from '@/services/hufInferenceApi';
 
@@ -540,6 +541,9 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
               metadata={[
                 { label: 'Models', value: `${modelCount}`, icon: undefined },
                 { label: 'Brand', value: resolveProviderBrand(provider.provider_brand, provider.provider_name) || 'other', icon: undefined },
+                ...(hufConnected && provider.name === 'HUF Inference'
+                  ? [{ label: 'Balance', value: <BalanceWidget compact />, icon: undefined }]
+                  : []),
               ]}
               badges={[
                 ...providerModels.slice(0, 3).map(model => ({
