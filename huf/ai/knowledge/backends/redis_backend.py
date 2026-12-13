@@ -27,7 +27,6 @@ from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .support.redis_config_schema import advanced_config_schema
 from .support.redis_filters import _TAG_FILTER_FIELDS, REDIS_FILTER_CAPABILITIES, RedisFilterMixin  # noqa: F401
 from .support.redis_index import RedisIndexMixin
-from .support.redis_index import RedisIndexMixin
 from .scoped_destroy import redis_delete_scoped, redis_drop_if_empty
 
 try:
@@ -140,7 +139,8 @@ class RedisBackend(RedisIndexMixin, RedisFilterMixin, KnowledgeBackend):
 
 	def _create_index(self) -> Any:
 		"""Build the IndexSchema and SearchIndex, creating the index if needed."""
-		self.index_name = self._resolve_index_name()
+		# Legacy name kept so existing indexes stay valid; site isolation comes from the site tag filter.
+		self.index_name = f"{self.index_prefix}_{frappe.scrub(self.knowledge_source)}"
 		schema = IndexSchema.from_dict(
 			{
 				"index": {
