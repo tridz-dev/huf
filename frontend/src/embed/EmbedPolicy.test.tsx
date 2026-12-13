@@ -117,7 +117,7 @@ describe('embed policy for an app-owned flow', () => {
     await open();
     expect(screen.getByTestId('embed-toolbar')).toBeTruthy();
     expect(screen.getByTestId('flow-save')).toBeTruthy();
-    expect(screen.getByTestId('flow-run').textContent).toContain('Test (no messages sent)');
+    expect(screen.getByTestId('flow-run').textContent).toContain('Rehearsal (no messages sent)');
     expect(screen.getByTestId('embed-approvals-open')).toBeTruthy();
     for (const id of ['flow-publish', 'flow-unpublish', 'flow-settings']) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByText(/publish|settings/i)).toBeNull();

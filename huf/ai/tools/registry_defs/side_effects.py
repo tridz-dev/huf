@@ -23,6 +23,21 @@ SIDE_EFFECT_OVERRIDES = {
 	# Flow Builder write tools create or change Flow documents (eval mode must deny them).
 	"create_flow_draft": "write", "update_flow_draft": "write", "fork_flow_to_draft": "write",
 	"preview_flow_publish": "read", "publish_flow_draft": "write",
+	# Project, CRM, support and scheduling integrations: lookups read, creates and updates write.
+	# Booking and meeting creation notify attendees, so those are external.
+	"run_python": "write",
+	"jira_list_projects": "read", "jira_search_issues": "read", "jira_get_issue": "read",
+	"jira_create_issue": "write", "jira_add_comment": "write",
+	"linear_list_issues": "read", "linear_get_issue": "read", "linear_create_issue": "write",
+	"clickup_list_tasks": "read", "clickup_get_task": "read", "clickup_create_task": "write",
+	"trello_list_boards": "read", "trello_list_cards": "read", "trello_create_card": "write",
+	"notion_search": "read", "notion_list_databases": "read", "notion_get_database": "read",
+	"notion_query_database": "read", "notion_get_page": "read", "notion_get_page_content": "read",
+	"notion_create_page": "write", "notion_update_page": "write", "notion_archive_page": "write",
+	"zendesk_list_tickets": "read", "zendesk_get_ticket": "read", "zendesk_create_ticket": "write",
+	"calcom_list_event_types": "read", "calcom_list_bookings": "read", "calcom_get_booking": "read",
+	"calcom_create_booking": "external",
+	"zoom_list_meetings": "read", "zoom_get_meeting": "read", "zoom_create_meeting": "external",
 }
 
 

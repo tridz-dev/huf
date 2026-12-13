@@ -5,8 +5,11 @@
 
 THREADING MODEL
 ---------------
-Worker threads run only steps that never touch ``frappe.db`` (:data:`~huf.ai.flow.parallel.safety.THREAD_SAFE_TYPES`),
-each over a private copy of the run context. The *orchestrating* thread (the caller of :func:`exec_parallel`) is the only
+By default worker threads run only steps that never touch ``frappe.db``
+(:data:`~huf.ai.flow.parallel.safety.THREAD_SAFE_TYPES`); with ``worker_steps`` (off unless
+``Agent Settings.flow_parallel_worker_steps_enabled``) they may also run
+:data:`~huf.ai.flow.parallel.safety.WORKER_STEP_TYPES`, each in its own connection
+(:mod:`~huf.ai.flow.parallel.worker_context`). Each runs over a private copy of the run context. The *orchestrating* thread (the caller of :func:`exec_parallel`) is the only
 one that reads or writes the database: it checks for a cancel, writes the node's own result (the engine records the
 step), and merges branch outputs into the run context -- always in branch order, never completion order.
 
@@ -70,6 +73,8 @@ def walk_chain(
 	ctx: GraphContext,
 	run_node: RunNode,
 	cancel: threading.Event,
+	*,
+	worker_steps: bool = False,
 ) -> tuple[bool, dict, str | None, Any]:
 	"""Run one branch / loop body to its end on this (worker) thread.
 
@@ -93,7 +98,7 @@ def walk_chain(
 		if cancel.is_set():
 			return False, outputs, "The run was cancelled.", last
 		node = by_id.get(cursor)
-		reason = safety.unsafe_reason(node)
+		reason = safety.unsafe_reason(node, worker_steps=worker_steps)
 		if reason:
 			return False, outputs, f"This branch {reason}.", last
 		try:
@@ -177,6 +182,7 @@ def exec_parallel(
 	is_cancelled: Callable[[], bool] = lambda: False,
 	enabled: Callable[[], bool] = safety.parallel_enabled,
 	limits: Mapping | None = None,
+	worker_steps: bool = False,
 	poll_s: float = CANCEL_POLL_S,
 	grace_s: float = CANCEL_GRACE_S,
 ) -> dict | Outcome:
@@ -194,7 +200,12 @@ def exec_parallel(
 	if not branches:
 		return {"status": "success", "result": [], "output": [], "branches": []}
 
-	bad = [reason for chain in branches for m in chain if (reason := safety.unsafe_reason(by_id.get(m)))]
+	bad = [
+		reason
+		for chain in branches
+		for m in chain
+		if (reason := safety.unsafe_reason(by_id.get(m), worker_steps=worker_steps))
+	]
 	if bad:  # fail closed: validation should have refused this
 		return {"status": "failed", "error": f"This parallel step {bad[0]}."}
 
@@ -212,7 +223,9 @@ def exec_parallel(
 	def make(index: int, chain: list[str]) -> Callable[[], BranchResult]:
 		def run() -> BranchResult:
 			private = branch_context.fork_context(ctx)
-			ok, outputs, error, last = walk_chain(chain, by_id, private, run_node, cancel)
+			ok, outputs, error, last = walk_chain(
+				chain, by_id, private, run_node, cancel, worker_steps=worker_steps
+			)
 			return BranchResult(
 				index=index, ok=ok, node_outputs=outputs, error=error, visits=[("last", last)]
 			)
@@ -280,6 +293,7 @@ def exec_parallel_foreach(
 	run_node: RunNode,
 	is_cancelled: Callable[[], bool] = lambda: False,
 	enabled: Callable[[], bool] = safety.parallel_enabled,
+	worker_steps: bool = False,
 	poll_s: float = CANCEL_POLL_S,
 	grace_s: float = CANCEL_GRACE_S,
 ) -> dict | Outcome:
@@ -291,7 +305,7 @@ def exec_parallel_foreach(
 	if not enabled():
 		return {"status": "failed", "error": _OFF_MESSAGE}
 	body = [m for m in (config.get("body") or []) if isinstance(m, str)]
-	bad = [reason for m in body if (reason := safety.unsafe_reason(by_id.get(m)))]
+	bad = [reason for m in body if (reason := safety.unsafe_reason(by_id.get(m), worker_steps=worker_steps))]
 	if bad:
 		return {"status": "failed", "error": f"This loop {bad[0]}."}
 	if not items:
@@ -314,7 +328,9 @@ def exec_parallel_foreach(
 			private.push_foreach(item, index)
 			private.data[item_var] = item
 			private.data[index_var] = index
-			ok, outputs, error, _last = walk_chain(body, by_id, private, run_node, cancel)
+			ok, outputs, error, _last = walk_chain(
+				body, by_id, private, run_node, cancel, worker_steps=worker_steps
+			)
 			collected = private.resolve(collect_ref) if ok and collect_ref is not None else None
 			return BranchResult(
 				index=index, ok=ok, node_outputs=outputs, error=error, visits=[("collect", collected)]

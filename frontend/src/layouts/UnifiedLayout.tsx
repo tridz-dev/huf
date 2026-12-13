@@ -78,7 +78,6 @@ export function usePageChrome() {
 
 export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, breadcrumbs, leftContent, compact, showCurrentCrumb }: UnifiedLayoutProps) {
   const location = useLocation();
-  const defaultOpen = location.pathname !== '/';
   const [framed, setFramed] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -105,7 +104,7 @@ export function UnifiedLayout({ children, hideHeader, hideRail, headerActions, b
   return (
     <ShortcutsHelpProvider>
       <SkipLink />
-      <SidebarProvider defaultOpen={defaultOpen} collapseBelow={NAV_COLLAPSE_AT}>
+      <SidebarProvider keyboardShortcut={!hideRail} collapseBelow={NAV_COLLAPSE_AT}>
         {!hideRail && <AppSidebar />}
         <SidebarInset className="h-svh max-h-svh overflow-hidden">
           {!hideHeader && !framed && (
