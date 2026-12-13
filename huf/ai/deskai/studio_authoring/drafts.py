@@ -1,0 +1,88 @@
+"""Create an unpublished, database-backed Studio draft as the current editor."""
+
+# ruff: noqa: TRY003
+
+from __future__ import annotations
+
+import frappe
+
+from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring.component_packaging import (
+	package_lending_component,
+	preflight_lending_component,
+)
+from huf.ai.deskai.studio_authoring.plan import compile_page, compile_typed_plan, validate_plan
+
+
+def create_draft(plan: object) -> dict:
+	"""Create the reviewed outline inside the caller's approval transaction."""
+	review = validate_plan(plan)
+	compiled = _compile_draft_pages(review)
+	requires_resources = any(page["resources"] for page in compiled)
+	requires_lending_component = review.get("version") == 2 and any(
+		block["kind"] == "action_button"
+		for page in review.get("pages", [])
+		for block in page.get("layout", [])
+	)
+	doctypes = ["Studio App", "Studio Page"]
+	if requires_resources:
+		doctypes.append("Studio Page Resource")
+	if requires_lending_component:
+		doctypes.append("Studio Component")
+	for doctype in doctypes:
+		if not frappe.db.exists("DocType", doctype):
+			raise ContractError("Studio app authoring is unavailable on this site")
+		if doctype != "Studio Page Resource":
+			frappe.has_permission(doctype, "create", throw=True)
+	is_typed_plan = review.get("version") == 2
+	slug = review["app"]["slug"] if is_typed_plan else review["slug"]
+	title = review["app"]["title"] if is_typed_plan else review["title"]
+	if frappe.db.exists("Studio App", slug) or frappe.db.exists("Studio App", {"route": slug}):
+		raise ContractError("A Studio app already uses this name or route")
+	if requires_lending_component:
+		preflight_lending_component(slug)
+	for page in compiled:
+		for resource in page["resources"]:
+			if frappe.db.exists("Studio Page Resource", resource["name"]):
+				raise ContractError("A Studio data source ID is already in use")
+	app = frappe.get_doc(
+		{
+			"doctype": "Studio App",
+			"app_name": slug,
+			"app_title": title,
+			"route": slug,
+			"is_standard": 0,
+			"show_on_desktop": 0,
+		}
+	).insert()
+	if app.name != slug or app.app_name != slug or app.route != slug:
+		raise ContractError("Studio changed the reviewed app name or route")
+	if requires_lending_component:
+		package_lending_component(app.name)
+	pages = []
+	for item, page_spec in zip(review["pages"], compiled, strict=True):
+		page = frappe.get_doc(
+			{
+				"doctype": "Studio Page",
+				"studio_app": app.name,
+				"page_title": item["title"],
+				"route": item["route"],
+				"allow_guest": 0,
+				"blocks": [],
+				"draft_blocks": page_spec["blocks"],
+				"resources": page_spec["resources"],
+			}
+		).insert()
+		if page.route != item["route"]:
+			raise ContractError("Studio changed a reviewed page route")
+		pages.append({"name": page.name, "route": page.route, "revision": str(page.modified)})
+	return {"app": app.name, "preview_url": f"/dev/{app.route}", "pages": pages}
+
+
+def _compile_draft_pages(review: dict) -> list[dict]:
+	if review.get("version") != 2:
+		return [{"blocks": compile_page(page), "resources": []} for page in review["pages"]]
+	if any(page["guest_access"] for page in review["pages"]):
+		raise ContractError("Studio draft creation supports signed-in pages only")
+	compiled = compile_typed_plan(review)
+	return [{"blocks": page["blocks"], "resources": page["resources"]} for page in compiled]

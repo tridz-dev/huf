@@ -1,0 +1,118 @@
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import test from "node:test"
+
+const source = await readFile(new URL("./lending_controls.js", import.meta.url), "utf8")
+const componentSource = source
+	.replace(/^import \{ computed, ref \} from "vue"\s*/m, "")
+	.replace("export default {", "const component = {")
+
+function makeComponent(fetch, window = {}) {
+	const factory = new Function(
+		"computed",
+		"ref",
+		"fetch",
+		"window",
+		`${componentSource}\nreturn component;`,
+	)
+	return factory((get) => ({ get value() { return get() } }), (value) => ({ value }), fetch, window)
+}
+
+function response(message) {
+	return { ok: true, json: async () => ({ message }) }
+}
+
+test("picker queries use the Frappe JSON-string list contract", async () => {
+	const requests = []
+	const component = makeComponent(async (url, options) => {
+		requests.push({ url, args: JSON.parse(options.body) })
+		return response([])
+	})
+	await component.setup({ actions: ["issue_book"] })
+
+	assert.deepEqual(requests.map(({ args }) => [args.doctype, args.fields, args.filters]), [
+		["Book", '["name","title"]', '{"active":1}'],
+		["Borrower", '["name","full_name"]', '{"active":1}'],
+		["Loan", '["name","book","borrower","due_date"]', '{"status":"On Loan"}'],
+	])
+	assert.ok(requests.every(({ url }) => url === "/api/method/frappe.client.get_list"))
+})
+
+test("authenticated requests use the Studio page's bootstrapped CSRF token", async () => {
+	const requests = []
+	const component = makeComponent(async (_url, options) => {
+		requests.push(options)
+		return response([])
+	}, { csrf_token: "boot-token" })
+	await component.setup({ actions: ["issue_book"] })
+
+	assert.ok(requests.every(({ headers }) => headers["X-Frappe-CSRF-Token"] === "boot-token"))
+	assert.ok(requests.every(({ credentials }) => credentials === "same-origin"))
+})
+
+test("Issue and Return keep their endpoint payloads as ordinary JSON values", async () => {
+	const requests = []
+	const component = makeComponent(async (url, options) => {
+		requests.push({ url, args: JSON.parse(options.body) })
+		return response([])
+	})
+	const setup = await component.setup({ actions: ["issue_book", "return_book"] })
+	await setup.issueBook("BOOK-1", "BORROWER-1", "2026-12-08", "2026-12-15")
+	await setup.returnBook("LOAN-1", "2026-12-09")
+
+	assert.deepEqual(requests[3], {
+		url: "/api/method/huf.ai.deskai.studio_authoring.lending.issue_book",
+		args: { book: "BOOK-1", borrower: "BORROWER-1", issued_on: "2026-12-08", due_date: "2026-12-15" },
+	})
+	assert.deepEqual(requests[7], {
+		url: "/api/method/huf.ai.deskai.studio_authoring.lending.return_book",
+		args: { loan: "LOAN-1", returned_on: "2026-12-09" },
+	})
+})
+
+test("Frappe validation messages are shown as plain text without tracebacks", async () => {
+	const message = JSON.stringify([JSON.stringify({ message: "<b>This book already has an active loan</b>" })])
+	const component = makeComponent(async (url) =>
+		url.endsWith("get_list")
+			? response([])
+			: { ok: false, status: 417, json: async () => ({ exc_type: "ValidationError", _server_messages: message }) },
+	)
+	const setup = await component.setup({ actions: ["issue_book"] })
+	await setup.issueBook("BOOK-1", "BORROWER-1", "2026-12-08", "2026-12-15")
+
+	assert.equal(setup.statusMessage.value, "This book already has an active loan")
+})
+
+test("traceback-only failures use the generic request status", async () => {
+	const component = makeComponent(async (url) =>
+		url.endsWith("get_list")
+			? response([])
+			: { ok: false, status: 417, json: async () => ({ message: "Traceback (most recent call last)\nFile 'secret.py'" }) },
+	)
+	const setup = await component.setup({ actions: ["issue_book"] })
+	await setup.issueBook("BOOK-1", "BORROWER-1", "2026-12-08", "2026-12-15")
+
+	assert.equal(setup.statusMessage.value, "Request failed (417)")
+})
+
+test("unexpected server failures never expose database or stack details", async () => {
+	for (const [status, message] of [
+		[500, "Unknown column tabLoan.internal_key"],
+		[417, 'File "/private/site/app.py", line 42'],
+	]) {
+		const serverMessages = JSON.stringify([JSON.stringify({ message })])
+		const component = makeComponent(async (url) =>
+			url.endsWith("get_list")
+				? response([])
+				: {
+					ok: false,
+					status,
+					json: async () => ({ exc_type: "ValidationError", _server_messages: serverMessages }),
+				},
+		)
+		const setup = await component.setup({ actions: ["issue_book"] })
+		await setup.issueBook("BOOK-1", "BORROWER-1", "2026-12-08", "2026-12-15")
+
+		assert.equal(setup.statusMessage.value, `Request failed (${status})`)
+	}
+})

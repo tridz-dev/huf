@@ -196,11 +196,8 @@ after_app_uninstall = [
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
 # Permission maps live in huf/hooks_permissions.py; re-exported here because Frappe reads module attributes.
-from huf.hooks_permissions import has_permission, permission_query_conditions  # noqa: F401
+from huf.hooks_permissions import has_permission, permission_query_conditions
 
 # DocType Class
 # ---------------
@@ -218,6 +215,10 @@ override_doctype_class = {
 # Hook on document methods and events
 
 doc_events = {
+	"Loan": {
+		"validate": "huf.ai.deskai.studio_authoring.lending_lifecycle.validate_loan",
+		"on_trash": "huf.ai.deskai.studio_authoring.lending_lifecycle.guard_loan_deletion",
+	},
     "*": {
         "validate": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],
         "before_insert": ["huf.ai.agent.hooks.run_hooked_agents", "huf.ai.automation.hooks.run_hooked_automations"],

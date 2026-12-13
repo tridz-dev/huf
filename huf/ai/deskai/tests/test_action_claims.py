@@ -45,12 +45,14 @@ def setup_frappe(monkeypatch):
 		policy_generation=3,
 		expires_at=2000,
 		status="Pending",
+		renewed_at=None,
 	)
 	frappe = SimpleNamespace(
 		session=SimpleNamespace(user="user@example.test"),
 		local=SimpleNamespace(site="huf.example.test"),
 		db=SimpleNamespace(sql=MagicMock(return_value=[record])),
 		get_doc=MagicMock(),
+		utils=SimpleNamespace(now=lambda: "2026-12-08 00:00:00"),
 	)
 	monkeypatch.setattr(claims, "frappe", frappe)
 	return frappe, record
@@ -78,6 +80,30 @@ def test_claim_marks_pending_row_claimed_and_returns_binding(setup_frappe):
 	statements = [call.args[0] for call in frappe.db.sql.call_args_list]
 	assert "for update" in statements[0].lower()
 	assert "where name=%s and status='Pending'" in statements[1]
+
+
+def test_delayed_old_confirmation_cannot_claim_the_renewed_window(setup_frappe):
+	frappe, record = setup_frappe
+	with pytest.raises(ContractError, match="expired"):
+		claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=2001, expected_expires_at=2000)
+	record.expires_at = 2300  # renewal has updated the locked approval row
+	with pytest.raises(ContractError, match="review has expired"):
+		claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=2200, expected_expires_at=2000)
+	claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=2200, expected_expires_at=2300)
+	assert "for update" in frappe.db.sql.call_args_list[-2].args[0].lower()
+
+
+def test_confirmation_that_wins_the_lock_prevents_renewal(setup_frappe):
+	_, record = setup_frappe
+	claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=1999, expected_expires_at=2000)
+	record.status = "Claimed"  # renewal's SELECT observes the committed claim
+	with pytest.raises(ContractError, match="already been claimed"):
+		claims.renew_approval("opaque" * 8, action(), policy_generation=4, now=2000, expected_expires_at=2000)
+
+
+def test_claim_rejects_legacy_blueprint_confirmation_without_reviewed_deadline(setup_frappe):
+	with pytest.raises(ContractError, match="expired"):
+		claims.claim_approval("opaque" * 8, action(), policy_generation=3, now=1999, expected_expires_at=0)
 
 
 @pytest.mark.parametrize(
@@ -157,8 +183,71 @@ def test_expire_pending_sweeps_only_pending_past_expiry(setup_frappe):
 	frappe.db.sql.reset_mock()
 	claims.expire_pending(now=5000)
 	query, params = frappe.db.sql.call_args.args
-	assert "status='Expired'" in query and "where status='Pending' and expires_at < %s" in query
+	assert "status='Expired'" in query and "where status='Pending' and expires_at <= %s" in query
 	assert params[1] == 5000
+
+
+def test_renewal_rebinds_same_action_once_with_current_policy_and_fake_clock(setup_frappe):
+	frappe, record = setup_frappe
+	record.expires_at = 2000
+	record.status = "Expired"
+	expires_at = claims.renew_approval("opaque" * 8, action(), policy_generation=4, now=2000, expected_expires_at=2000)
+	assert expires_at == 2300
+	select, update = frappe.db.sql.call_args_list
+	assert "for update" in select.args[0].lower()
+	query, params = update.args
+	assert "set status='Pending', policy_generation=%s" in query
+	assert params == (4, 2300, "2026-12-08 00:00:00", "2026-12-08 00:00:00", "opaque" * 8)
+
+
+@pytest.mark.parametrize(
+	"changes,actor,site,generation,message",
+	[
+		(
+			{"args": {"status": "Closed"}},
+			"user@example.test",
+			"huf.example.test",
+			4,
+			"binding does not match",
+		),
+		({}, "other@example.test", "huf.example.test", 4, "binding does not match"),
+		({}, "user@example.test", "other.example.test", 4, "binding does not match"),
+		({}, "user@example.test", "huf.example.test", -1, "non-negative"),
+	],
+)
+def test_renewal_refuses_changed_binding_or_invalid_policy(
+	setup_frappe, changes, actor, site, generation, message
+):
+	frappe, record = setup_frappe
+	record.expires_at = 2000
+	frappe.session.user, frappe.local.site = actor, site
+	with pytest.raises(ContractError, match=message):
+		claims.renew_approval("opaque" * 8, action(**changes), policy_generation=generation, now=2000)
+
+
+def test_renewal_refuses_replay_and_nonexpired_approval(setup_frappe):
+	frappe, record = setup_frappe
+	with pytest.raises(ContractError, match="not expired"):
+		claims.renew_approval("opaque" * 8, action(), policy_generation=3, now=1999)
+	record.expires_at = 2000
+	record.renewed_at = "2026-12-08 00:00:00"
+	with pytest.raises(ContractError, match="already been claimed"):
+		claims.renew_approval("opaque" * 8, action(), policy_generation=3, now=2000)
+
+
+def test_old_renewal_review_cannot_renew_again(setup_frappe):
+	_, record = setup_frappe
+	record.expires_at = 2300
+	with pytest.raises(ContractError, match="stale"):
+		claims.renew_approval("opaque" * 8, action(), policy_generation=4, now=3000, expected_expires_at=2000)
+
+
+def test_reviewed_renewal_recovers_unclaimed_legacy_row_without_deadline(setup_frappe):
+	_, record = setup_frappe
+	record.expires_at = None
+	record.status = "Expired"
+	expires_at = claims.renew_approval("opaque" * 8, action(), policy_generation=4, now=2000, expected_expires_at=2000)
+	assert expires_at == 2300
 
 
 def test_mark_unverified_only_downgrades_a_durable_applied_row_and_never_fails_it(setup_frappe):
@@ -169,3 +258,20 @@ def test_mark_unverified_only_downgrades_a_durable_applied_row_and_never_fails_i
 	assert "status='Applied'" in sql.split("where")[1]
 	assert "Failed" not in sql
 	assert params == ("build_or_verify_failed", "id1")
+
+
+def test_claim_checks_expiry_after_waiting_for_row_lock(setup_frappe, monkeypatch):
+	frappe, record = setup_frappe
+	clock = SimpleNamespace(now=1999)
+
+	def read_after_lock(*args, **kwargs):
+		clock.now = 2000
+		return [record]
+
+	monkeypatch.setattr(claims.time, "time", lambda: clock.now)
+	frappe.db.sql.side_effect = read_after_lock
+
+	with pytest.raises(ContractError, match="expired"):
+		claims.claim_approval("opaque" * 8, action(), policy_generation=3, expected_expires_at=2000)
+
+	frappe.db.sql.assert_called_once()

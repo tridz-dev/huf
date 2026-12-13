@@ -286,6 +286,18 @@
 	async function start(force = false) {
 		const context = currentContext();
 		if (force !== true && sameContext(context, requestedContext)) return;
+		if (chat.busy && chat.turnContext
+			&& (chat.turnContext.route !== (frappe.get_route?.() || []).map(String).join('/')
+				|| (chat.turnContext.context && !sameContext(chat.turnContext.context, context)))) {
+			chat.token += 1;
+			chat.busy = false;
+			chat.turnContext = null;
+			chat.view?.sync();
+			chat.log?.querySelectorAll('.huf-deskai-working, .huf-deskai-chat-resume').forEach((node) => {
+				if (node.classList.contains('huf-deskai-working')) stopWorking(node);
+				else node.remove();
+			});
+		}
 		const previous = document.getElementById(ROOT_ID);
 		const stayOpen = previous?.querySelector('[aria-expanded="true"]')
 			&& (requestedContext?.route === context?.route || chat.conversationId);
@@ -1664,9 +1676,10 @@
 
 	const CHAT_RUN = 'huf.ai.chat_api.run_agent_sync_chat';
 	const CHAT_STAMP = 'huf.ai.deskai.tools.session.set_conversation_context';
+	const CHAT_SOFT_TIMEOUT_MS = 120000;
 	const chat = {
 		conversationId: null, busy: false, log: null, seen: new Set(), history: [],
-		lastNavigation: null, token: 0,
+		lastNavigation: null, token: 0, turnContext: null, pollMs: 700,
 	};
 
 	function chatContext() {
@@ -1692,16 +1705,119 @@
 	}
 
 	const KIND_HEADING = {
+		studio_app_draft_create: 'Create Studio draft',
+		app_blueprint_create: 'Create a Desk app',
 		studio_draft_text: 'Change Studio text', studio_publish_page: 'Publish Studio page',
 		web_page_create: 'Create Web Page', report_builder_save: 'Save report',
 		desk_page_register: 'Register Desk page',
 	};
 	const KIND_CONFIRM = {
+		studio_app_draft_create: 'Create draft',
+		app_blueprint_create: 'Create app',
 		studio_draft_text: 'Apply text change', studio_publish_page: 'Publish page',
 		web_page_create: (review) => (review.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
 		report_builder_save: 'Save report', desk_page_register: 'Register Desk page',
 	};
+	const REPORT_OPERATOR_LABELS = {
+		'=': 'is', '!=': 'is not', '>': 'is greater than', '<': 'is less than',
+		'>=': 'is at least', '<=': 'is at most', like: 'contains', 'not like': 'does not contain',
+		in: 'is one of', 'not in': 'is not one of', before_today: 'is before today', timespan: 'is within',
+	};
+	function appBlueprintSections(blueprint) {
+		const doctypes = Array.isArray(blueprint.doctypes) ? blueprint.doctypes : [];
+		const labelsByDoctype = new Map(doctypes.map((doctype) => [doctype.name,
+			new Map((doctype.fields || []).map((field) => [field.fieldname, field.label || titleCase(field.fieldname)]))]));
+		const forms = doctypes.map((doctype) => {
+			const fields = Array.isArray(doctype.fields) ? doctype.fields : [];
+			const descriptions = fields.map((field) => {
+				const markers = [field.required ? 'required' : '', field.in_list_view ? 'shown in list' : ''].filter(Boolean);
+				return `${safeRecordText(field.label || titleCase(field.fieldname))}${markers.length ? ` (${markers.join(', ')})` : ''}`;
+			});
+			return [`${safeRecordText(doctype.name)} form`, `Fields: ${descriptions.join(', ') || 'None'}`];
+		});
+		const reports = (Array.isArray(blueprint.reports) ? blueprint.reports : []).map((report) => {
+			const labels = labelsByDoctype.get(report.doctype) || new Map();
+			const columns = (report.columns || []).map((field) => safeRecordText(labels.get(field) || titleCase(field)));
+			const filters = (report.filters || []).map((row) => {
+				if (!Array.isArray(row) || row.length !== 3) return 'A filter condition is present';
+				const [field, operator, value] = row;
+				const op = REPORT_OPERATOR_LABELS[operator];
+				if (!op) return `${labels.get(field) || titleCase(field)} has a filter with an unsupported operator`;
+				const operand = operator === 'before_today' ? ''
+					: operator === 'timespan' ? ` ${String(value ?? '')}`
+						: ` ${safeRecordText(Array.isArray(value) ? value.join(', ') : value)}`;
+				return `${safeRecordText(labels.get(field) || titleCase(field))} ${op}${safeRecordText(operand)}`;
+			});
+			return [safeRecordText(report.name || 'Report'), `${safeRecordText(report.doctype)} · Columns: ${columns.join(', ')}${filters.length ? ` · Filters: ${filters.join('; ')}` : ' · No filters'}`];
+		});
+		return [
+			['Forms', forms.length ? forms : [['Forms', 'No forms']]],
+			['Reports', reports.length ? reports : [['Reports', 'No reports']]],
+			['Access', [['Available to', `Staff with the ${safeRecordText(blueprint.role || 'Not specified')} role`],
+				['Workspace', safeRecordText(blueprint.title || 'Not specified')]]],
+		];
+	}
+	function appendDefinitionList(parent, rows) {
+		const list = element('dl', 'huf-deskai-diff');
+		for (const [label, value] of rows) list.append(element('dt', '', label), element('dd', '', String(value ?? '')));
+		parent.append(list);
+	}
+	function safeRecordText(value) {
+		return String(value ?? '')
+			.replace(/<(script|style|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' [redacted content] ')
+			.replace(/<[^>]*>/g, ' ')
+			.replace(/\bbearer\s+[a-z0-9._~+\/-]+/gi, '[redacted]')
+			.replace(/[\"']?(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret|authorization|webhook[_ -]?token)[\"']?\s*[:=]\s*[\"']?[^\s,;\"'}]+/gi, '[redacted]')
+			.slice(0, 1200);
+	}
+	function safeRecordRows(record) {
+		if (Array.isArray(record)) return record.slice(0, 12).map((row, index) => {
+			const label = row?.section || row?.heading || `Item ${index + 1}`;
+			return [safeRecordText(label), safeRecordText(row?.text || row?.body || '')];
+		}).filter(([, value]) => value);
+		if (!record || typeof record !== 'object') return [];
+		const fields = record.fields && typeof record.fields === 'object' && !Array.isArray(record.fields) ? record.fields : record;
+		return Object.entries(fields)
+			.filter(([key, value]) => !/(password|secret|token|credential|authorization|api.?key)/i.test(key)
+				&& ['string', 'number', 'boolean'].includes(typeof value) && value !== '')
+			.map(([key, value]) => [titleCase(key), safeRecordText(value)]).slice(0, 12);
+	}
 	const INLINE = {
+		studio_app_draft_create: {
+			rows: ({ blueprint = {} }) => [
+				['Studio app', (blueprint.app || blueprint).title],
+				['Preview route', `/dev/${(blueprint.app || blueprint).slug}`],
+				...(blueprint.pages || []).flatMap((page) => [
+					[`${page.title} · ${page.route}`, page.intro],
+					...(page.sections || []).map((section) => [section.heading, section.body]),
+					...(page.layout || []).map((block) => [block.text || block.label || block.binding, '']),
+				]),
+			],
+			confirmed: (result) => result.status === 'draft_created',
+			success: () => 'Studio draft saved. Nothing is published yet.',
+			link: (result) => ({ href: safeRoute(result.preview_url), label: 'Open Studio preview' }),
+		},
+		app_blueprint_create: {
+			sections: ({ blueprint = {} }) => appBlueprintSections(blueprint),
+			technicalRows: ({ blueprint = {} }) => [
+				...(blueprint.doctypes || []).flatMap((doctype) => (doctype.fields || []).map((field) => [
+					`${safeRecordText(doctype.name)} · ${safeRecordText(field.label || titleCase(field.fieldname))}`,
+					[`Field name: ${safeRecordText(field.fieldname)}`, `Type: ${safeRecordText(field.fieldtype)}`, field.required ? 'Required' : 'Optional',
+						field.in_list_view ? 'Shown in list' : '', field.options ? `Options: ${safeRecordText(field.options)}` : '',
+						field.default !== undefined ? `Default: ${safeRecordText(field.default)}` : ''].filter(Boolean).join(' · '),
+				])),
+				...(blueprint.reports || []).map((report) => [
+					`${safeRecordText(report.name || 'Report')} technical setup`,
+					[`Source: ${safeRecordText(report.doctype)}`, `Column field names: ${(report.columns || []).map(safeRecordText).join(', ')}`,
+						...(report.filters || []).map((row) => Array.isArray(row) && row.length === 3
+							? `Filter field ${safeRecordText(row[0])} · operator ${safeRecordText(row[1])} · value ${safeRecordText(Array.isArray(row[2]) ? row[2].join(', ') : row[2])}`
+							: 'Filter condition unavailable')].join(' · '),
+				]),
+			],
+			confirmed: (result) => result.status === 'created',
+			success: () => 'Forms, lists, reports and workspace created.',
+			link: (result) => ({ href: safeRoute(result.route), label: 'Open workspace' }),
+		},
 		studio_draft_text: {
 			rows: (review, result) => [['Page', result.artifact?.fields?.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],
 			confirmed: (r) => r.draft_only === true,
@@ -1751,15 +1867,55 @@
 		const spec = INLINE[result.kind];
 		const confirmation = result.confirm;
 		if (!spec || !result.approval_id || !confirmation?.method || !confirmation.payload) return null;
+		const reviewedForm = chat.turnContext?.form ?? window.cur_frm ?? null;
+		const reviewedContext = chat.turnContext?.context ?? currentContext();
+		const reviewedRoute = chat.turnContext?.route ?? (frappe.get_route?.() || []).map(String).join('/');
+		function formState() {
+			const form = window.cur_frm;
+			const route = (frappe.get_route?.() || []).map(String).join('/');
+			const context = currentContext();
+			const sameTarget = form === reviewedForm && route === reviewedRoute && context && reviewedContext
+				&& ['site', 'user', 'route', 'doctype', 'docname'].every((key) => context[key] === reviewedContext[key]);
+			const sameRevision = sameTarget && context.modified === reviewedContext.modified;
+			return { form, context, sameTarget, sameRevision, dirty: Boolean(form?.is_dirty?.()) };
+		}
+		function guardForm(requireRevision = true) {
+			const state = formState();
+			if (!state.sameTarget) return 'This form changed. Return to the reviewed record to continue.';
+			if (requireRevision && !state.sameRevision) return 'This record changed after the review. Use Review again to check the latest version.';
+			if (state.dirty) return 'Save or discard your form edits before continuing.';
+			return '';
+		}
 		const card = element('section', 'huf-deskai-publish huf-deskai-action huf-deskai-inline-card');
 		card.dataset.kind = result.kind;
 		const heading = element('h3', '', KIND_HEADING[result.kind] || 'Proposed change');
-		const details = element('dl', 'huf-deskai-diff');
-		for (const [label, value] of spec.rows(result.review || {}, result)) {
-			details.append(element('dt', '', label), element('dd', '', String(value ?? '')));
+		if (spec.sections) {
+			const details = element('div', 'huf-deskai-blueprint-sections');
+			for (const [title, rows] of spec.sections(result.review || {}, result)) {
+				const group = element('section', 'huf-deskai-review-group');
+				group.append(element('h4', '', title));
+				appendDefinitionList(group, rows);
+				details.append(group);
+			}
+			const technicalRows = spec.technicalRows?.(result.review || {}, result) || [];
+			if (technicalRows.length) {
+				const technical = element('details', 'huf-deskai-read');
+				technical.append(element('summary', '', 'Show technical details'));
+				appendDefinitionList(technical, technicalRows);
+				details.append(technical);
+			}
+			card.append(heading, details);
+		} else {
+			const details = element('dl', 'huf-deskai-diff');
+			for (const [label, value] of spec.rows(result.review || {}, result)) {
+				details.append(element('dt', '', label), element('dd', '', String(value ?? '')));
+			}
+			card.append(heading, details);
 		}
 		const note = element('p', 'huf-deskai-review-note');
 		note.hidden = true;
+		const expiry = element('p', 'huf-deskai-review-note');
+		expiry.setAttribute('role', 'status');
 		const apply = actionButton(typeof KIND_CONFIRM[result.kind] === 'function'
 			? KIND_CONFIRM[result.kind](result.review || {}) : KIND_CONFIRM[result.kind]);
 		apply.classList.add('huf-deskai-apply');
@@ -1772,11 +1928,51 @@
 		const linkSlot = element('div');
 		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');
 		actions.append(apply, again);
-		card.append(heading, details, note, error, actions, status, linkSlot);
+		card.append(note, expiry, error, actions, status, linkSlot);
 		let pending = false;
 		let used = false;
+		let reviewedExpiresAt = result.kind === 'app_blueprint_create'
+			? Number(result.review?.expires_at) || 0 : null;
+		if (reviewedExpiresAt !== null) confirmation.payload = {
+			...confirmation.payload, reviewed_expires_at: reviewedExpiresAt,
+		};
+		function remainingSeconds() {
+			return reviewedExpiresAt === null ? null
+				: Math.max(0, Math.ceil((reviewedExpiresAt * 1000 - Date.now()) / 1000));
+		}
+		function showExpiry() {
+			const remaining = remainingSeconds();
+			if (remaining === null) return;
+			if (remaining > 0) {
+				expiry.textContent = `Approval expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}.`;
+				return;
+			}
+			expiry.textContent = 'Approval has expired. Review again to renew it.';
+			apply.disabled = true;
+			again.hidden = false;
+		}
+		if (reviewedExpiresAt !== null) {
+			showExpiry();
+			const countdown = window.setInterval(() => {
+				if (!card.isConnected) return window.clearInterval(countdown);
+				showExpiry();
+			}, 1000);
+			card.addEventListener('deskai:applied', () => window.clearInterval(countdown), { once: true });
+		}
 		apply.addEventListener('click', async () => {
 			if (pending || used) return;
+			if (remainingSeconds() !== null && remainingSeconds() <= 0) {
+				error.textContent = 'approval has expired';
+				showExpiry();
+				return;
+			}
+			const guard = guardForm();
+			if (guard) {
+				error.textContent = guard;
+				const state = formState();
+				if (state.sameTarget && !state.sameRevision) again.hidden = false;
+				return;
+			}
 			pending = apply.disabled = true;
 			error.textContent = '';
 			status.textContent = 'Applying…';
@@ -1784,6 +1980,7 @@
 				const outcome = await call(confirmation.method, { payload: confirmation.payload });
 				if (outcome?.version !== 1 || !spec.confirmed(outcome)) throw new Error('Unexpected confirmation');
 				used = true;
+				card.dispatchEvent(new Event('deskai:applied'));
 				apply.hidden = again.hidden = actions.hidden = true;
 				status.className = 'huf-deskai-note huf-deskai-note--success';
 				status.replaceChildren(icon('check-circle'), element('div', '', ''));
@@ -1797,18 +1994,22 @@
 					anchor.rel = 'noopener';
 					linkSlot.replaceChildren(anchor);
 				}
-				try { await window.cur_frm?.reload_doc?.(); } catch { /* the form reports its own state */ }
 			} catch (failure) {
-				// The reviewed details stay beside the error; the approval is single-use, so review again.
+				// The reviewed details stay beside the error; renewal never applies the blueprint.
 				const stale = failure.exceptionType === 'TimestampMismatchError';
 				used = true;
 				apply.hidden = true;
 				again.hidden = actions.hidden = false;
 				note.hidden = false;
-				note.textContent = 'Not applied. The review above is kept.';
+				note.textContent = result.kind === 'app_blueprint_create'
+					? 'App creation did not complete. Check which records were created before trying again.'
+					: 'Not applied. The review above is kept.';
 				error.textContent = stale
-					? 'This document changed after the review. Use Review again to check the latest revision.'
+					? 'This document changed on the server. Save or discard any edits, then refresh the form before reviewing again.'
 					: failure.serverMessage || 'The change could not be applied. Use Review again to try once more.';
+				if (result.kind === 'app_blueprint_create' && /approval has expired/i.test(error.textContent)) {
+					expiry.textContent = 'Approval has expired. Review again to renew it.';
+				}
 				status.textContent = '';
 			} finally {
 				pending = false;
@@ -1817,8 +2018,34 @@
 		});
 		again.addEventListener('click', async () => {
 			if (chat.busy) return;
-			try { await window.cur_frm?.reload_doc?.(); } catch { /* current context is re-read on send */ }
-			again.disabled = true;
+			const guard = guardForm(false);
+			if (guard) { error.textContent = guard; return; }
+			if (result.kind === 'app_blueprint_create') {
+				if (pending) return;
+				pending = apply.disabled = again.disabled = true;
+				error.textContent = '';
+				status.textContent = 'Reviewing the same blueprint against current policy…';
+				try {
+					const method = confirmation.method.replace('.confirm_app_blueprint', '.renew_app_blueprint');
+					const renewed = await call(method, { payload: confirmation.payload });
+					if (renewed?.version !== 1 || renewed.approval_id !== result.approval_id) throw new Error('Unexpected renewal');
+					reviewedExpiresAt = Number(renewed.expires_at) || 0;
+					confirmation.payload = { ...confirmation.payload, approval_id: renewed.approval_id, reviewed_expires_at: reviewedExpiresAt };
+					used = false;
+					apply.hidden = false;
+					again.hidden = true;
+					status.textContent = 'Reviewed again. Nothing is changed until you press Create app.';
+					showExpiry();
+				} catch (failure) {
+					error.textContent = failure.serverMessage || 'The blueprint could not be renewed. It was not applied.';
+					status.textContent = '';
+				} finally {
+					pending = false;
+					apply.disabled = remainingSeconds() <= 0;
+					again.disabled = false;
+				}
+				return;
+			}
 			chatSend(prompt || 'Review the same change again against the latest version.');
 		});
 		return card;
@@ -1829,10 +2056,19 @@
 		const details = element('details', 'huf-deskai-read');
 		const doc = result.record?.docname || result.record?.name || result.context?.docname;
 		details.append(element('summary', '', names[tool] + (doc ? `: ${doc}` : '')));
-		const summary = result.templates
-			? result.templates.map((t) => `${t.name || t.template}: ${(t.fields || []).map((f) => f.fieldname).join(', ')}`).join('\n')
-			: JSON.stringify(result.record || result.outline || {}, null, 1).slice(0, 1200);
-		details.append(element('pre', 'huf-deskai-read-body', summary));
+		if (result.templates) {
+			const summary = result.templates.map((t) => `${safeRecordText(t.name || t.template)}: ${(t.fields || []).map((f) => safeRecordText(f.fieldname)).join(', ')}`).join('\n');
+			details.append(element('pre', 'huf-deskai-read-body', summary));
+		} else {
+			const record = result.record || result.outline;
+			const rows = safeRecordRows(record);
+			const body = element('div', 'huf-deskai-read-body');
+			if (record?.title) body.append(element('p', '', safeRecordText(record.title)));
+			if (rows.length) appendDefinitionList(body, rows);
+			else body.append(element('p', '', 'Record summary is unavailable.'));
+			if (record?.truncated) body.append(element('p', '', 'Some record fields were omitted from this summary.'));
+			details.append(body);
+		}
 		return details;
 	}
 
@@ -1897,35 +2133,97 @@
 		return null;
 	}
 
-	async function chatPoll(runId, token) {
-		for (let tick = 0; tick < 600 && token === chat.token; tick += 1) {
+	function chatTurnIsCurrent(token, turnContext) {
+		if (token !== chat.token || turnContext !== chat.turnContext) return false;
+		const route = (frappe.get_route?.() || []).map(String).join('/');
+		if (route !== turnContext.route) return false;
+		return !turnContext.context || sameContext(turnContext.context, currentContext());
+	}
+
+	function chatToolCallList(runId) {
+		return call('frappe.client.get_list', {
+			doctype: 'Agent Tool Call', fields: ['name', 'tool', 'tool_result', 'status', 'creation'],
+			filters: { agent_run: runId }, order_by: 'creation asc', limit_page_length: 50,
+		});
+	}
+
+	function renderChatToolCalls(calls) {
+		for (const row of calls || []) {
+			if (chat.seen.has(row.name) || !row.tool_result) continue;
+			chat.seen.add(row.name);
+			const node = renderToolCall(row);
+			if (node) {
+				addEntry(node);
+				if (node.classList.contains('huf-deskai-inline-card')) {
+					chat.cardThisTurn = true;
+					document.querySelectorAll(`#${ROOT_ID} [data-deskai-context]`).forEach((area) => { area.hidden = true; });
+				}
+			}
+		}
+	}
+
+	async function chatPoll(runId, token, turnContext, softTimeoutMs = CHAT_SOFT_TIMEOUT_MS) {
+		const started = Date.now();
+		while (chatTurnIsCurrent(token, turnContext)) {
 			const [calls, runs] = await Promise.all([
-				call('frappe.client.get_list', {
-					doctype: 'Agent Tool Call', fields: ['name', 'tool', 'tool_result', 'status', 'creation'],
-					filters: { agent_run: runId }, order_by: 'creation asc', limit_page_length: 50,
-				}),
+				chatToolCallList(runId),
 				call('frappe.client.get_list', {
 					doctype: 'Agent Run', fields: ['name', 'status', 'response', 'error_message'],
 					filters: { name: runId }, limit_page_length: 1,
 				}),
 			]);
-			for (const row of calls || []) {
-				if (chat.seen.has(row.name) || !row.tool_result) continue;
-				chat.seen.add(row.name);
-				const node = renderToolCall(row);
-				if (node) {
-					addEntry(node);
-					if (node.classList.contains('huf-deskai-inline-card')) {
-						chat.cardThisTurn = true;
-						document.querySelectorAll(`#${ROOT_ID} [data-deskai-context]`).forEach((area) => { area.hidden = true; });
-					}
-				}
-			}
+			if (!chatTurnIsCurrent(token, turnContext)) return { stale: true };
+			renderChatToolCalls(calls);
 			const run = runs?.[0];
-			if (run && ['Success', 'Failed'].includes(run.status)) return run;
-			await new Promise((resolve) => setTimeout(resolve, chat.pollMs ?? 700));
+			if (run?.name === runId && ['Success', 'Failed'].includes(run.status)) {
+				const finalCalls = await chatToolCallList(runId);
+				if (!chatTurnIsCurrent(token, turnContext)) return { stale: true };
+				renderChatToolCalls(finalCalls);
+				return { run };
+			}
+			if (Date.now() - started >= softTimeoutMs) return { timedOut: true };
+			await new Promise((resolve) => setTimeout(resolve, chat.pollMs));
+			if (!chatTurnIsCurrent(token, turnContext)) return { stale: true };
 		}
-		return null;
+		return { stale: true };
+	}
+
+	function chatResumeButton(runId, token, turnContext, message = 'This request is still running. You can keep waiting without sending it again.') {
+		const row = element('div', 'huf-deskai-chat-resume');
+		row.append(element('p', 'huf-deskai-status', message));
+		const resume = actionButton('Continue waiting');
+		resume.addEventListener('click', () => {
+			if (!chatTurnIsCurrent(token, turnContext) || chat.busy) return;
+			chat.busy = true;
+			chat.view?.sync();
+			row.remove();
+			const waiting = addEntry(workingStatus());
+			void chatFinishRun(runId, token, turnContext, waiting);
+		});
+		row.append(resume);
+		return row;
+	}
+
+	async function chatFinishRun(runId, token, turnContext, waiting, softTimeoutMs) {
+		try {
+			const outcome = await chatPoll(runId, token, turnContext, softTimeoutMs);
+			if (!chatTurnIsCurrent(token, turnContext)) return;
+			stopWorking(waiting);
+			if (outcome.timedOut) addEntry(chatResumeButton(runId, token, turnContext));
+			else if (outcome.run?.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
+			else if (outcome.run && chat.cardThisTurn) addEntry(element('p', 'huf-deskai-voice-turn assistant', 'Proposal ready: review and apply below.')).prepend(element('strong', '', 'Assistant: '));
+			else if (outcome.run?.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(outcome.run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
+		} catch {
+			if (chatTurnIsCurrent(token, turnContext)) {
+				stopWorking(waiting);
+				addEntry(chatResumeButton(runId, token, turnContext, 'Could not check this request. You can check again without sending it again.'));
+			}
+		} finally {
+			if (chatTurnIsCurrent(token, turnContext)) {
+				chat.busy = false;
+				chat.view?.sync();
+			}
+		}
 	}
 
 	// Visible, announced in-progress state for the wait between sending and the answer. The label is
@@ -1958,6 +2256,11 @@
 		if (chat.busy || !prompt.trim() || !settings?.default_agent) return;
 		chat.busy = true;
 		chat.view?.sync();
+		chat.turnContext = {
+			context: currentContext(), form: window.cur_frm || null,
+			route: (frappe.get_route?.() || []).map(String).join('/'),
+		};
+		const turnContext = chat.turnContext;
 		chat.history.push(prompt);
 		addEntry(element('p', 'huf-deskai-voice-turn you', prompt)).prepend(element('strong', '', 'You: '));
 		const token = (chat.token += 1);
@@ -1975,26 +2278,33 @@
 					doctype: 'Agent Conversation', title: 'Desk assistant', agent: settings.default_agent,
 					session_id: `deskai:${window.frappe?.session?.user}`, channel: 'deskai', is_active: 1,
 				} });
+				if (!chatTurnIsCurrent(token, turnContext)) return;
 				chat.conversationId = created.name;
 			}
-			if (context) await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
+			if (context) {
+				await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
+				if (!chatTurnIsCurrent(token, turnContext)) return;
+			}
 			const queued = await call(CHAT_RUN, {
 				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
 				conversation_id: chat.conversationId, now: false,
 			});
-			const run = await chatPoll(queued.agent_run_id, token);
-			stopWorking(waiting);
-			if (!run) addEntry(element('p', 'huf-deskai-publish-error', 'The assistant is taking too long. Try again.'));
-			else if (run.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', 'The assistant could not finish this request.'));
-			else if (chat.cardThisTurn) addEntry(element('p', 'huf-deskai-voice-turn assistant', 'Proposal ready: review and apply below.')).prepend(element('strong', '', 'Assistant: '));
-			else if (run.response) addEntry(element('p', 'huf-deskai-voice-turn assistant', String(run.response).replace(/\*\*/g, ''))).prepend(element('strong', '', 'Assistant: '));
+			if (!chatTurnIsCurrent(token, turnContext)) return;
+			void chatFinishRun(queued.agent_run_id, token, turnContext, waiting, CHAT_SOFT_TIMEOUT_MS);
 		} catch (failure) {
-			stopWorking(waiting);
-			addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
+			if (chatTurnIsCurrent(token, turnContext)) {
+				stopWorking(waiting);
+				addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
+			}
 		} finally {
-			earlier.forEach((card) => { card.classList.remove('is-stale'); card.removeAttribute('aria-hidden'); });
-			chat.busy = false;
-			chat.view?.sync();
+			if (chatTurnIsCurrent(token, turnContext)) {
+				earlier.forEach((card) => { card.classList.remove('is-stale'); card.removeAttribute('aria-hidden'); });
+				// Polling owns the busy state until terminal status or an explicit soft-timeout resume.
+				if (!document.querySelector(`#${ROOT_ID} .huf-deskai-working`)) {
+					chat.busy = false;
+					chat.view?.sync();
+				}
+			}
 		}
 	}
 
