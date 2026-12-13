@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageFrame } from '@/layouts/PageFrame';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
+import { linkRoutes } from '@/lib/link-routes';
 import {
   listRemoteSites,
   recheckCredential,
@@ -145,7 +146,7 @@ function CredentialRow({ site, cred, onChanged }: { site: RemoteSiteRow; cred: R
           <ul className="mt-1 space-y-1">
             {cred.agents.map((a) => (
               <li key={a.agent} className="flex flex-wrap items-center gap-2">
-                <Link className="underline" to={`/agents/${encodeURIComponent(a.agent)}`}>{a.agent_name}</Link>
+                <Link className="underline" to={linkRoutes.agent(a.agent)}>{a.agent_name}</Link>
                 <span className="text-steel">{a.tool_mode === 'read_write' ? 'read and write' : 'read only'}</span>
                 {confirmUnbind === a.agent ? (
                   <span className="flex flex-wrap items-center gap-2">
