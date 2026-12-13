@@ -249,8 +249,40 @@ class TestDebugOverrides(IntegrationTestCase):
 		from huf.ai.flow.debug import overrides
 
 		flow = _make_flow()
-		# Forking resolves the graph through the engine, which only loads a published definition.
-		flow.db_set("status", "Active")
+		# Forking starts a real test run, so the flow must be published and complete enough to run.
+		runnable = {
+			"schema_version": "1.0.0",
+			"profile": "flow",
+			"fingerprint": "0" * 64,
+			"entry": "start",
+			"nodes": [
+				{
+					"id": "start",
+					"type": "trigger.webhook",
+					"config": {"method": "POST", "secret": "test-webhook-secret-0123456789abcdef"},
+					"next": "n1",
+				},
+				{"id": "n1", "type": "output", "config": {"value": {"$from": "start"}}},
+			],
+			"contract": {
+				"input_schema": {"type": "object"},
+				"output_schema": {"type": "object"},
+				"applies_when": [],
+				"permission_envelope": {"read": [], "write": [], "http": "none", "code": "none"},
+				"limits": {
+					"max_nodes": 20,
+					"max_rows": 1000,
+					"max_output_bytes": 100_000,
+					"max_parallel_calls": 1,
+					"max_foreach_iterations": 1,
+					"max_external_calls": 5,
+					"max_writes": 0,
+					"max_wall_time_ms": 5000,
+					"fail_closed": True,
+				},
+			},
+		}
+		flow.db_set({"status": "Active", "definition_json": json.dumps(runnable)})
 		try:
 			src = _make_run(flow)
 			inspector.record_step(src, "n1", json.dumps({"vars": {"k": 1}}))
