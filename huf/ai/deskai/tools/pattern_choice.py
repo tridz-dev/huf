@@ -111,9 +111,12 @@ def _decide(digest: str, purpose: str):
 	from huf.ai.decision import service
 	from huf.ai.decision.types import CandidateSource, DecisionOrigin, Option
 
+	policy = ensure_policy()
+	if not policy:
+		return None
 	options = tuple(Option(id=n, description=_DESCRIPTIONS.get(n, n)) for n in pattern_names())
 	return service.run_policy(
-		POLICY_NAME,
+		policy,
 		state={"purpose": purpose[:300], "digest": digest},
 		candidates=options,
 		candidate_source=CandidateSource.POLICY_OPTIONS,

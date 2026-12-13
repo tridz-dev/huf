@@ -72,7 +72,16 @@ def test_logging_shape_and_summary(tmp_path):
 		with patch.object(pc, "_decide", side_effect=RuntimeError):
 			assert pc.shadow_compare("dg", "z", "board") is None
 		s = pc.summary()
-	assert {"llm_pick", "pick", "agree", "confidence", "latency_ms", "input_tokens", "output_tokens", "decision_call"} <= set(rec)
+	assert {
+		"llm_pick",
+		"pick",
+		"agree",
+		"confidence",
+		"latency_ms",
+		"input_tokens",
+		"output_tokens",
+		"decision_call",
+	} <= set(rec)
 	assert rec["agree"] is True and len(log.read_text().splitlines()) == 2
 	assert json.loads(log.read_text().splitlines()[1])["agree"] is False
 	assert s["compared"] == 2 and s["agreement_rate"] == 0.5 and s["input_tokens"] == 820
@@ -84,9 +93,26 @@ def test_summary_empty(tmp_path):
 
 
 def test_observe_enqueues_only_when_on():
-	with _on(), patch("huf.ai.deskai.tools.design_context.build_digest", return_value="dg"), patch.object(
-		frappe, "enqueue"
-	) as enq:
+	with (
+		_on(),
+		patch("huf.ai.deskai.tools.design_context.build_digest", return_value="dg"),
+		patch.object(frappe, "enqueue") as enq,
+	):
 		pc.observe_llm_pick("p", "t", "board")
 		pc.observe_llm_pick("p", "t", "carousel")
 	assert enq.call_count == 1
+
+
+def test_decide_provisions_policy_and_skips_when_unavailable():
+	with (
+		patch.object(pc, "ensure_policy", return_value=None),
+		patch("huf.ai.decision.service.run_policy") as run,
+	):
+		assert pc._decide("dg", "x") is None
+	run.assert_not_called()
+	with (
+		patch.object(pc, "ensure_policy", return_value="deskai-pattern-choice"),
+		patch("huf.ai.decision.service.run_policy", return_value="R") as run,
+	):
+		assert pc._decide("dg", "x") == "R"
+	assert run.call_args.args[0] == "deskai-pattern-choice"
