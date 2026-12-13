@@ -9,13 +9,13 @@ Canonical task list: `huf_gateway/docs/TODO.md`. Design: `huf_gateway/docs/plan.
 | Lever | Application | Guardrail |
 |---|---|---|
 | Default effect | Connect card is first, pre-selected, visually primary. BYOK is a collapsed disclosure. | BYOK is one click away, never removed or degraded. |
-| Effort contrast | "1 step: email + code" vs the BYOK reality, stated neutrally as a fact line: "Own keys: one account, key and bill per provider." | No negative words about BYOK. State what it involves, not that it is bad. |
-| Anchoring | Recharge presets $5 / **$10 Recommended** / $25 / $50; $10 pre-selected. Show "about N typical chats" under each. | Min recharge is $5 (plan). Estimates labeled "approx". |
-| Loss-free framing | "Unused balance stays in your wallet. Pay only for what you use. No subscription." | Plan: credit is non-withdrawable and expires after 12 months; show "valid 12 months" in small print, never hide it. |
-| Endowed progress | Checklist "Setup 2 of 4" counts Account created and Install ready as done on arrival: [x] HUF installed, [x] Workspace ready, [ ] Connect, [ ] First agent run. | Real steps only. |
-| Social proof | Placeholder slots `{{social_proof_count}}` ("Teams using HUF Inference: N") and `{{social_proof_quote}}`. Render only if the owner supplies real numbers; otherwise hidden. | No fabricated figures. |
-| Free trial credit | Slot `{{trial_credit_usd}}` in copy variants below. **Plan currently says no free credit at launch** (goal.md deferred list). Ship copy variant A (no credit); variant B is enabled only if the owner approves a trial and G-side supports it. | Needs owner decision, tracked as open question Q1. |
-| Reciprocity and clarity | Show the exact price per model with "no markup surprises: you see the cost of every call" linking to the usage page. | Prices come from `/v1/models` (U-04). |
+| Effort contrast | "Sign in with email, add credit from $5" vs the BYOK reality, stated neutrally as a fact line: "Own keys: one account, key and bill per provider." | No negative words about BYOK. State what it involves, not that it is bad. |
+| Anchoring | Recharge presets $5 / **$10 Recommended** / $25 / $50; $10 pre-selected. Show "approx. N typical chats" under each. | Min recharge is $5 (plan). Estimates labeled "approx., varies by model". "Recommended" means the default size, not a discount; no fake strike-through prices or countdowns. |
+| Loss-free framing | "Pay only for what you use. No subscription. Balance valid 12 months." | Plan: credit is non-withdrawable and expires after 12 months. Never say "stays in your wallet" without the 12-month limit; the recharge screen states "Credit is valid 12 months and is not withdrawable" in normal body text next to the pay button, not small print. |
+| Endowed progress | Deferred. A setup checklist is extra UI with little value at 1-50 customers; the connect card itself is the next step. | Revisit after v1 if activation data says users stall. |
+| Social proof | Deferred: no slots or placeholders in v1 code. At 1-50 customers there is no honest number worth showing. | Add later only with real, current figures. |
+| Free trial credit | None. plan.md and goal.md defer free credit; no trial variant or flag is built in v1. | If the owner later approves a trial, it is a new ticket with its own copy. |
+| Price clarity | Show the customer price per model up front and "See the cost of every call" linking to the usage page. | Prices come from `/v1/models` (U-04). Never claim "no markup": the gateway charges a per-model markup (plan.md pricing section). |
 
 ## 2. Information architecture
 
@@ -27,32 +27,29 @@ Shared components (new, all under `frontend/src/components/hufInference/`):
 - `AdvancedByokDisclosure.tsx` (U-07): wrapper `<details>` with label "Advanced: use your own API key".
 - `BalanceWidget.tsx` (U-08): balance, Recharge button, low-balance state.
 - `RechargePresets.tsx` (U-08): $5 / $10 (Recommended) / $25 / $50 chips.
-- `SetupProgress.tsx` (U-07): endowed-progress checklist.
 - `hufInferenceApi.ts` in `frontend/src/services/` (U-07).
 
 Rules shared by all surfaces:
-1. If not connected: show `ConnectCard` first; BYOK content below inside `AdvancedByokDisclosure` (collapsed by default, auto-expanded if the user already has a keyed provider).
+1. If not connected: show `ConnectCard` first; BYOK content below inside `AdvancedByokDisclosure` (collapsed by default, auto-expanded if the user already has a keyed provider). The disclosure label is neutral, not a warning; BYOK keeps every capability it has today.
 2. If connected: HUF Inference shown as the pre-selected provider and default model source, with balance chip.
-3. Users with existing BYOK providers are never forced to migrate; they get a single dismissible banner variant ("Try HUF Inference: one wallet for every model").
+3. Users with existing BYOK providers are never forced to migrate; they get a single dismissible banner variant ("Try HUF Inference: one wallet for every model"). Dismissal is remembered per user and the banner does not come back.
 
 ## 3. Surfaces
 
 ### 3.1 Onboarding / setup (Home empty state)
-Files: `frontend/src/pages/HomePage.tsx` (empty-state card currently links to `/providers`; entry point only), `frontend/src/components/hufInference/ConnectCard.tsx`, `SetupProgress.tsx`.
+Files: `frontend/src/pages/HomePage.tsx` (empty-state card currently links to `/providers`; entry point only), `frontend/src/components/hufInference/ConnectCard.tsx`.
 
 ```
 +----------------------------------------------------------+
-|  Get your first agent running                  Setup 2/4 |
-|  [x] HUF installed  [x] Workspace ready                  |
-|  [ ] Connect models [ ] Run your first agent             |
+|  Get your first agent running                            |
 |                                                          |
 |  +----------------------------------------------------+  |
 |  |  HUF Inference        (Recommended)                |  |
 |  |  One wallet, any provider.                         |  |
 |  |  Claude, GPT, Gemini and more. No API keys.        |  |
 |  |  [ you@company.com            ] [ Continue ]       |  |
-|  |  1 step: email + code.  Pay as you go, from $5.    |  |
-|  |  Unused balance stays in your wallet.              |  |
+|  |  Sign in with email, add credit from $5.           |  |
+|  |  Pay as you go. No subscription.                   |  |
 |  +----------------------------------------------------+  |
 |  > Advanced: use your own API key                        |
 +----------------------------------------------------------+
@@ -60,10 +57,9 @@ Files: `frontend/src/pages/HomePage.tsx` (empty-state card currently links to `/
 Copy:
 - Title: "One wallet, any provider"
 - Body: "Use Claude, GPT, Gemini and more with a single balance. No API keys to create."
-- Primary CTA: "Continue with email" (variant B with trial: "Start with ${{trial_credit_usd}} free credit")
-- Effort line: "1 step: email and a 6-digit code."
+- Primary CTA: "Continue with email"
+- Effort line: "Sign in with a 6-digit email code, then add credit from $5."
 - Disclosure: "Advanced: use your own API key" expands to existing provider form link: "Add a provider with your own key. One account, key and bill per provider."
-- Social proof (optional): "{{social_proof_count}} teams use HUF Inference"
 
 ### 3.2 AI Provider settings
 Files: `frontend/src/pages/AiProvidersPage.tsx`, `AiProvidersPageWrapper.tsx`, `contexts/AiProvidersContext.tsx`, `components/AiProvidersHeaderActions.tsx`, `components/providers/ProviderBrandSelect.tsx`, `utils/providerBrands.ts`, `data/provider-brands.json` (brand from U-01).
@@ -98,7 +94,7 @@ Model
   > Advanced: use your own API key
 ```
 Microcopy: "Billed from your HUF Inference wallet. See cost per call on the Usage page."
-Not connected: "Connect HUF Inference to pick a model. 1 step."
+Not connected: "Connect HUF Inference to pick a model, or use your own key below."
 
 ### 3.4 Hub (simple hub and conversation)
 Files: `pages/HubSimplePage.tsx`, `components/hub/HubConversationView.tsx`, `components/hub/hubSentinels.ts` (`HUB_PROVIDER_KEY_SENTINEL`), `components/chat/shell/providerKey.ts`, backend `huf/ai/hub_api.py::get_provider_status`, `huf/ai/app_seeding/hub_orchestrator.py`.
@@ -121,7 +117,7 @@ v1: no new per-message model picker (lean). Add only (a) a balance chip in the c
 Low balance copy (from U-06 error copy): "Your HUF Inference balance is used up. [Recharge $10] and continue where you left off." Frame as continuation, not failure.
 
 ### 3.6 Desktop
-No dedicated desktop component found in the HUF map; the desktop app reuses the React frontend. Plan: no separate work; verify the connect flow opens recharge in the system browser (external link) and OTP works offline-first-run. Open item Q2: confirm desktop shell location before U-09.
+No dedicated desktop component found in the HUF map; the desktop app reuses the React frontend. Plan: no separate work; verify in U-09 that recharge opens in the system browser (external link) and that the email-code sign-in works there. Open item Q2: confirm desktop shell location before U-09.
 
 ### 3.7 Balance, recharge, usage
 Files: `components/hufInference/BalanceWidget.tsx`, `RechargePresets.tsx`, `pages/HufInferenceUsagePage.tsx`, route registration file (U-08).
@@ -129,10 +125,11 @@ Files: `components/hufInference/BalanceWidget.tsx`, `RechargePresets.tsx`, `page
 ```
 Recharge
  ( ) $5   (*) $10 Recommended   ( ) $25   ( ) $50
- about 400 typical chats at $10. Valid 12 months.
+ approx. 400 typical chats at $10 (varies by model).
+ Credit is valid 12 months and is not withdrawable.
  [ Recharge $10 ]   opens secure checkout in a new tab
 ```
-Microcopy: "Unused balance stays in your wallet." Low-balance state (< $2): amber chip "Low balance" with one-click "Recharge $10". Usage page title "Usage": group by model, agent, run, day.
+Microcopy: "Pay only for what you use. Balance valid 12 months." Low-balance state (< $2): amber chip "Low balance" with one-click "Recharge $10". Usage page title "Usage": group by model, agent, run, day.
 
 ## 4. Copy bank
 
@@ -142,12 +139,12 @@ Microcopy: "Unused balance stays in your wallet." Low-balance state (< $2): ambe
 | sub | Claude, GPT, Gemini and more. One balance, no API keys. |
 | badge | Recommended |
 | cta_connect | Continue with email |
-| cta_connect_trial | Start with ${{trial_credit_usd}} free credit (only if approved) |
-| effort | 1 step: email and a 6-digit code |
-| lossfree | Pay as you go. Unused balance stays in your wallet. |
+| effort | Sign in with a 6-digit email code, then add credit from $5 |
+| lossfree | Pay only for what you use. Balance valid 12 months. |
 | min | From $5. No subscription. |
+| terms | Credit is valid 12 months and is not withdrawable. |
 | advanced | Advanced: use your own API key |
-| advanced_help | One account, key and bill per provider. Fully supported. |
+| advanced_help | Uses your own account, key and bill with each provider. Fully supported. |
 | connected | Connected. {{n}} models ready. |
 | otp_sent | We sent a 6-digit code to {{email}}. |
 | low_balance | Low balance: ${{x}} left |
@@ -157,20 +154,21 @@ Microcopy: "Unused balance stays in your wallet." Low-balance state (< $2): ambe
 
 | ID | UI work | Files |
 |---|---|---|
-| U-01 | Brand `huf-inference` listed first in brand select | `data/provider-brands.json`, `utils/providerBrands.ts`, `components/providers/ProviderBrandSelect.tsx` (ordering only, if allowed by U-01 scope; else escalate) |
-| U-03 | Backend data for UI: balance, connect state, `get_provider_status` extension | `huf/ai/huf_inference/api.py`, `huf/ai/hub_api.py` (escalate: outside current U-03 scope) |
+| U-01 | Brand `huf-inference` listed first via its position in the brand JSON (no component change) | `frontend/src/data/provider-brands.json`, `huf/ai/provider_brands.json` |
+| U-03 | Backend data for UI: balance, connect state | `huf/ai/huf_inference/api.py` |
 | U-06 | Low-balance error copy with Recharge hint | `huf/ai/providers/errors.py`, `huf/ai/graph/error_copy.py` |
-| U-07 | ConnectWizard, ConnectCard, AdvancedByokDisclosure, SetupProgress; entry points in Home, Hub, AiProviders | `components/hufInference/*`, `services/hufInferenceApi.ts`, `pages/HomePage.tsx`, `pages/HubSimplePage.tsx`, `pages/AiProvidersPage.tsx` |
-| U-08 | BalanceWidget, RechargePresets, usage page | `components/hufInference/BalanceWidget.tsx`, `pages/HufInferenceUsagePage.tsx` |
-| U-09 | End-to-end: default selection in agent form and hub, verify BYOK unaffected | verification only |
+| U-07 | ConnectWizard, ConnectCard, AdvancedByokDisclosure; entry points in Home, Hub, AiProviders | `components/hufInference/*`, `services/hufInferenceApi.ts`, `pages/HomePage.tsx`, `pages/HubSimplePage.tsx`, `pages/AiProvidersPage.tsx` |
+| U-08 | BalanceWidget, RechargePresets, usage page (components only; placing the chip in pages is U-10) | `components/hufInference/BalanceWidget.tsx`, `components/hufInference/RechargePresets.tsx`, `pages/HufInferenceUsagePage.tsx`, route file |
+| U-10 | Defaults: agent form default and grouped model dropdown, hub provider status and orchestrator preference, balance chip in AiProviders card and chat header | see TODO.md U-10 |
+| U-09 | End-to-end: default selection in agent form and hub, verify BYOK unaffected, desktop check | verification only |
 
-Gaps not covered by current U-xx file scopes (propose new tickets or widen scope via escalation): agent form defaulting and grouped model dropdown (`AgentFormPage.tsx`, `SetupTab`, `AgentCreateCard.tsx`, `ProviderModelDialogs.tsx`, `useAgentOptions`), chat header chip, `hub_api.py::get_provider_status`, `hub_orchestrator.py` preference. Suggested ticket **U-10 Defaults in agent form and hub** (Size M, depends U-07, U-08).
+U-10 was added to TODO.md (wave 5, after U-07 and U-08) to cover the agent form, hub backend and chip placement that no earlier task owned.
 
 ## 6. Measuring (cheap)
 Track via gateway data only: connect completions, first recharge amount distribution (does $10 anchor win), time from install to first call. No new analytics in HUF.
 
 ## 7. Open questions for the owner
-- Q1: Free trial credit? Plan says none at launch; copy is ready for either.
-- Q2: Where does the desktop shell live and does it need its own entry?
-- Q3: Real social-proof numbers or quotes available at launch? Otherwise hidden.
-- Q4: Approve the U-10 ticket and the `hub_api.py` / `hub_orchestrator.py` scope widening.
+- Q1: Where does the desktop shell live and does it need its own entry? (Checked in U-09.)
+- Q2: Confirm U-10 scope (touches `hub_api.py` and `hub_orchestrator.py`).
+
+Settled in review: no free trial credit and no social-proof slots in v1 (both deferred by plan.md); no setup checklist.
