@@ -26,6 +26,9 @@ import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions';
 import { ProviderBillingPanel } from '@/components/billing/ProviderBillingPanel';
 import { ProviderPriceSourceCard } from '@/components/settings/ProviderPriceSourceCard';
+import { ConnectCard } from '@/components/hufInference/ConnectCard';
+import { AdvancedByokDisclosure } from '@/components/hufInference/AdvancedByokDisclosure';
+import { getConnectionStatus } from '@/services/hufInferenceApi';
 
 interface AiProvidersPageProps {
   addProviderKey?: number;
@@ -78,6 +81,10 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [loadingProvider, setLoadingProvider] = useState(false);
+  const [hufConnected, setHufConnected] = useState<boolean | null>(null);
+  useEffect(() => {
+    getConnectionStatus().then((status) => setHufConnected(status.connected));
+  }, []);
   const [saving, setSaving] = useState(false);
   const [starterPath, setStarterPath] = useState<StarterPath | null>(null);
   const [completedStarter, setCompletedStarter] = useState<StarterPath | null>(null);
@@ -442,41 +449,49 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
       }
     >
       <ProviderModelTabs />
-      <div className="bg-[color-mix(in_srgb,var(--signal)_6%,white)] rounded-xl p-4 space-y-3">
-        <div className="flex items-start gap-3">
-          <Sparkles className="h-4 w-4 mt-0.5 text-signal shrink-0" />
-          <div>
-            <h3 className="text-[14px] font-semibold text-ink">Get started with AI</h3>
-            <p className="font-body text-[13px] text-steel mt-0.5">
-              Pick a free-friendly starter path, add its key, and Huf will prepare a model for your first agent.
-            </p>
+      {hufConnected === false && (
+        <ConnectCard
+          variant={initialLoading || providers.length === 0 ? 'hero' : 'banner'}
+          onConnected={() => setHufConnected(true)}
+        />
+      )}
+      <AdvancedByokDisclosure defaultOpen={providers.length > 0}>
+        <div className="bg-[color-mix(in_srgb,var(--signal)_6%,white)] rounded-xl p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <Sparkles className="h-4 w-4 mt-0.5 text-signal shrink-0" />
+            <div>
+              <h3 className="text-[14px] font-semibold text-ink">Get started with AI</h3>
+              <p className="font-body text-[13px] text-steel mt-0.5">
+                Pick a free-friendly starter path, add its key, and Huf will prepare a model for your first agent.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            {completedStarter ? (
+              <div className="flex w-full flex-col gap-3 border border-line bg-paper p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-good" />
+                  <div>
+                    <p className="font-body text-[13px] font-medium text-ink">Your {STARTER_PATHS[completedStarter].providerName} starter is ready</p>
+                    <p className="font-body text-xs text-steel">Next, create an agent and choose {STARTER_PATHS[completedStarter].modelName}.</p>
+                  </div>
+                </div>
+                <Button className="shrink-0" onClick={() => navigate('/agents/new')}>
+                  Create your first agent<ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+              </div>
+            ) : (Object.entries(STARTER_PATHS) as [StarterPath, typeof STARTER_PATHS[StarterPath]][]).map(([path, starter]) => (
+              <Button key={path} variant="ghost" className="h-auto flex-1 justify-between whitespace-normal text-left rounded-md bg-panel hover:bg-panel hover:shadow-md" onClick={() => setStarterPath(path)}>
+                <span>
+                  <span className="block font-body font-medium text-[13px] text-ink">{starter.title}</span>
+                  <span className="mt-1 block font-mono text-[11px] text-steel-soft">{starter.modelName}</span>
+                </span>
+                <ArrowRight className="ml-3 h-4 w-4 shrink-0 text-steel" />
+              </Button>
+            ))}
           </div>
         </div>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          {completedStarter ? (
-            <div className="flex w-full flex-col gap-3 border border-line bg-paper p-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-good" />
-                <div>
-                  <p className="font-body text-[13px] font-medium text-ink">Your {STARTER_PATHS[completedStarter].providerName} starter is ready</p>
-                  <p className="font-body text-xs text-steel">Next, create an agent and choose {STARTER_PATHS[completedStarter].modelName}.</p>
-                </div>
-              </div>
-              <Button className="shrink-0" onClick={() => navigate('/agents/new')}>
-                Create your first agent<ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            </div>
-          ) : (Object.entries(STARTER_PATHS) as [StarterPath, typeof STARTER_PATHS[StarterPath]][]).map(([path, starter]) => (
-            <Button key={path} variant="ghost" className="h-auto flex-1 justify-between whitespace-normal text-left rounded-md bg-panel hover:bg-panel hover:shadow-md" onClick={() => setStarterPath(path)}>
-              <span>
-                <span className="block font-body font-medium text-[13px] text-ink">{starter.title}</span>
-                <span className="mt-1 block font-mono text-[11px] text-steel-soft">{starter.modelName}</span>
-              </span>
-              <ArrowRight className="ml-3 h-4 w-4 shrink-0 text-steel" />
-            </Button>
-          ))}
-        </div>
-      </div>
+      </AdvancedByokDisclosure>
       {error && !initialLoading && (
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load providers</p>

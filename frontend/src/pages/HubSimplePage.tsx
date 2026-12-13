@@ -17,6 +17,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
 import { isMissingProviderKeyError, providerNameFromError } from '@/components/chat/shell/providerKey';
 import { HUB_PROVIDER_KEY_SENTINEL } from '@/components/hub/hubSentinels';
+import { ConnectCard } from '@/components/hufInference/ConnectCard';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { getRunToolResults, getStreamingToolResults } from '@/components/hub/runToolResults';
 import { describeSendFailure, finishHubTurn, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
@@ -387,6 +388,12 @@ export default function HubSimplePage() {
                     What can huf do for you today?
                   </h1>
                 </div>
+
+                {hasProvider === false && (
+                  <div className="mb-4 w-full max-w-2xl">
+                    <ConnectCard variant="hero" onConnected={() => setHasProvider(true)} />
+                  </div>
+                )}
 
                 {hubKnows.length > 0 && <div className="mb-3 w-full max-w-2xl"><KnowsChips sources={hubKnows} /></div>}
 
