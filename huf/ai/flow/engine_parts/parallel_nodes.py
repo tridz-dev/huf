@@ -58,6 +58,10 @@ def _run_worker_step(engine, worker, node: dict, base: dict, version, branch_ctx
 
 	def call() -> dict:
 		branch_settings = engine.FlowRunContext(base, flow_run=proxy, version=version, context=branch_ctx)
+		if engine.test_gate.is_test_run(proxy):  # same simulation as _execute_node: a test run never writes or sends
+			simulated = engine.test_gate.simulate_node(node, branch_ctx.resolve)
+			if simulated is not None:
+				return simulated
 		try:
 			return executor(proxy, node, node.get("config") or {}, branch_settings)
 		except engine.TemplateError as exc:

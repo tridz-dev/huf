@@ -245,6 +245,23 @@ class TestRunnerAndExecutor(unittest.TestCase):
 		self.assertIsNone(seen["flow_run"].conversation)
 		self.assertEqual(run.conversation, "CONV")  # the real run is untouched
 
+	def test_runner_simulates_side_effect_steps_in_a_test_run(self):
+		real = MagicMock(return_value={"status": "success", "output": "REAL"})
+		simulated = {"status": "success", "output": "SIMULATED"}
+		run = SimpleNamespace(name="FR-T", conversation=None, flow_id="F", mode="normal", run_mode="Test")
+		with (
+			patch.dict(flow_engine._NODE_EXECUTORS, {"doc.create": real}),
+			patch.object(flow_engine.test_gate, "is_test_run", return_value=True) as is_test,
+			patch.object(flow_engine.test_gate, "simulate_node", return_value=simulated) as simulate,
+			patch.object(wc.FlowWorkerContext, "call", lambda self, fn: fn()),
+		):
+			runner = flow_engine._pure_node_runner(self._settings(), run, True)
+			out = runner(_node("a", "doc.create", doctype="ToDo"), GraphContext({}))
+		self.assertEqual(out, simulated)
+		real.assert_not_called()
+		self.assertTrue(is_test.call_args.args[0]._is_parallel_worker)
+		self.assertEqual(simulate.call_args.args[0]["id"], "a")
+
 	def test_runner_still_refuses_unlisted_types_with_flag(self):
 		runner = flow_engine._pure_node_runner(self._settings(), None, True)
 		out = runner(_node("a", "send.message"), GraphContext({}))

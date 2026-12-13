@@ -111,7 +111,7 @@ class FlowWorkerContext:
 
 	def _run(self, fn: Callable[[], Any]) -> Any:
 		if not self.site:
-			raise RuntimeError("A parallel branch step needs a bound site.")
+			raise RuntimeError("A parallel branch step needs a bound site.")  # noqa: TRY003
 		kwargs = {"site": self.site}
 		if self.sites_path:
 			kwargs["sites_path"] = self.sites_path
@@ -138,13 +138,14 @@ class FlowWorkerContext:
 			else:
 				result = fn()
 			frappe.db.commit()
-			return result
 		except BaseException:
 			if connected:
 				try:
 					frappe.db.rollback()
-				except Exception:  # noqa: BLE001 -- keep the original error
+				except Exception:  # noqa: BLE001, S110 -- keep the original error
 					pass
 			raise
+		else:
+			return result
 		finally:
 			frappe.destroy()
