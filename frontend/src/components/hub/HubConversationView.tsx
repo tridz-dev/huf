@@ -9,6 +9,8 @@ import { AutoGrowTextarea } from './AutoGrowTextarea';
 import { Button } from '@/components/ui/button';
 import { MessageContentWithArtifacts } from '@/components/chat/MessageContentWithArtifacts';
 import type { HubRemediation } from '@/services/hubApi';
+import { ProviderKeyNotice } from '@/components/chat/shell/ProviderKeyNotice';
+import { HUB_PROVIDER_KEY_SENTINEL } from './hubSentinels';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { renderToolResultCard } from '@/components/chat/flow-builder-cards';
 import { collectResolutions, isConfirmationResult } from '@/components/chat/confirmation/confirmationResult';
@@ -122,10 +124,15 @@ export function HubConversationView({
                 {msg.role === 'assistant' && (
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="text-xs font-medium text-ink">Hub Orchestrator</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-paper-deep text-steel border border-line">System</span>
+                    <span className="text-chat-tag px-1.5 py-0.5 rounded-sm bg-paper-deep text-steel border border-line">System</span>
                   </div>
                 )}
-                {msg.content === '__NO_PROVIDER__' ? (
+                {msg.content.startsWith(HUB_PROVIDER_KEY_SENTINEL) ? (
+                  <ProviderKeyNotice
+                    className="max-w-[85%]"
+                    provider={msg.content.slice(HUB_PROVIDER_KEY_SENTINEL.length) || null}
+                  />
+                ) : msg.content === '__NO_PROVIDER__' ? (
                   <div className="inline-block max-w-[85%] px-4 py-3 rounded-sm bg-warning-tint border border-warning text-left">
                     <p className="text-sm font-medium text-warning mb-1">No AI Provider configured</p>
                     {remediation && remediation.length > 0 ? (
@@ -215,10 +222,10 @@ export function HubConversationView({
               className="w-full px-4 py-3 pr-24 text-sm resize-none outline-none bg-transparent text-ink placeholder:text-steel-soft min-h-[52px]"
             />
             <div className="absolute right-2 bottom-2 flex items-center gap-1">
-              <Button onClick={onNewChat} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm p-1.5 text-steel-soft hover:bg-paper-deep hover:text-signal-ink" title="New chat">
+              <Button onClick={onNewChat} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm p-1.5 text-steel-soft hover:bg-paper-deep hover:text-signal-ink" title="New chat" aria-label="New chat">
                 <Plus className="w-4 h-4" />
               </Button>
-              <Button onClick={onSend} disabled={!inputValue.trim()} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm bg-signal p-1.5 text-white hover:bg-signal-ink hover:text-white disabled:bg-paper-deep disabled:text-steel-soft">
+              <Button onClick={onSend} aria-label="Send message" disabled={!inputValue.trim()} variant="ghost" size="icon-sm" className="h-auto w-auto rounded-sm bg-signal p-1.5 text-white hover:bg-signal-ink hover:text-white disabled:bg-paper-deep disabled:text-steel-soft">
                 <Send className="w-4 h-4" />
               </Button>
             </div>

@@ -5,7 +5,7 @@
  * visualization based on its type (code, html, svg, mermaid, etc.)
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
 	Artifact,
 	ArtifactHeader,
@@ -17,7 +17,7 @@ import {
 	ArtifactClose,
 } from '@/components/ai-elements/artifact';
 import { CodeBlock } from '@/components/ai-elements/code-block';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -35,6 +35,7 @@ import {
 import type { ParsedArtifact, ArtifactType } from '@/types/artifact.types';
 import { cn } from '@/lib/utils';
 import { Mermaid } from '@/components/ui/mermaid';
+import { AutoHeightFrame, BoundedBlock } from './lifecycle/BoundedBlock';
 import { JSXPreview, JSXPreviewContent, JSXPreviewExport } from '@/components/ui/jsx-preview';
 import { Video } from '@/components/ai-elements/video';
 import { DocumentPreview } from '@/components/chat/DocumentPreview';
@@ -153,6 +154,8 @@ function renderFrappeView(type: 'frappe-list' | 'frappe-form' | 'frappe-report',
 	}
 }
 
+type ArtifactView = 'preview' | 'source';
+
 export function ArtifactRenderer({
 	artifact,
 	onClose,
@@ -161,7 +164,7 @@ export function ArtifactRenderer({
 }: ArtifactRendererProps) {
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [isCopied, setIsCopied] = useState(false);
-	const [view, setView] = useState<'preview' | 'source'>('preview');
+	const [view, setView] = useState<ArtifactView>('preview');
 
 	const handleCopy = useCallback(async () => {
 		try {
@@ -233,43 +236,54 @@ export function ArtifactRenderer({
 		setIsFullscreen((prev) => !prev);
 	}, []);
 
+	// Esc leaves fullscreen first (before the page closes the right pane). Capture
+	// phase + preventDefault so the page-level Esc handler sees it as taken;
+	// open menus/dialogs keep priority.
+	useEffect(() => {
+		if (!isFullscreen) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			if (document.querySelector('[role="dialog"]:not([data-pane-sheet]),[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
+			event.preventDefault();
+			setIsFullscreen(false);
+		};
+		window.addEventListener('keydown', onKeyDown, true);
+		return () => window.removeEventListener('keydown', onKeyDown, true);
+	}, [isFullscreen]);
+
 	const handleOpenPreview = useCallback(() => {
 		if (!messageId) return;
 		window.open(`/huf/view/${messageId}`, '_blank', 'noopener');
 	}, [messageId]);
 
 	const renderSource = () => (
-		<CodeBlock
-			code={artifact.content}
-			language={normalizeLanguage(artifact.language)}
-			showLineNumbers
-		/>
+		<BoundedBlock label={`${artifact.title || artifact.type} source`} unbounded={isFullscreen}>
+			<CodeBlock
+				code={artifact.content}
+				language={normalizeLanguage(artifact.language)}
+				showLineNumbers
+			/>
+		</BoundedBlock>
 	);
 
-	const renderContent = () => {
-		if (view === 'source') {
-			return renderSource();
-		}
+	const renderPreview = () => {
 		switch (artifact.type) {
 			case 'code':
 			case 'react-component':
 				return (
-					<CodeBlock
-						code={artifact.content}
-						language={normalizeLanguage(artifact.language)}
-						showLineNumbers
-					/>
+					<BoundedBlock label={`${artifact.title || artifact.type} code`} unbounded={isFullscreen}>
+						<CodeBlock
+							code={artifact.content}
+							language={normalizeLanguage(artifact.language)}
+							showLineNumbers
+						/>
+					</BoundedBlock>
 				);
 
 			case 'html':
 				return (
 					<div className="flex flex-col gap-2">
-						<iframe
-							srcDoc={artifact.content}
-							sandbox=""
-							className="w-full h-96 border rounded bg-panel"
-							title={artifact.title || 'HTML Preview'}
-						/>
+						<AutoHeightFrame srcDoc={artifact.content} title={artifact.title || 'HTML Preview'} />
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
 								View source
@@ -282,12 +296,7 @@ export function ArtifactRenderer({
 			case 'svg':
 				return (
 					<div className="flex flex-col gap-2">
-						<iframe
-							srcDoc={artifact.content}
-							sandbox=""
-							className="flex items-center justify-center p-4 bg-panel rounded border"
-							title={artifact.title || 'SVG Preview'}
-						/>
+						<AutoHeightFrame srcDoc={`<style>html,body{margin:0;background:transparent}</style>${artifact.content}`} title={artifact.title || 'SVG Preview'} />
 						<details className="text-xs">
 							<summary className="cursor-pointer text-muted-foreground hover:text-foreground">
 								View source
@@ -380,6 +389,11 @@ export function ArtifactRenderer({
 				className
 			)}
 		>
+			<Tabs
+				value={view}
+				onValueChange={(value) => setView(value as ArtifactView)}
+				className="contents"
+			>
 			<ArtifactHeader>
 				<div className="flex items-center gap-2 min-w-0 flex-1">
 					<Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -395,15 +409,10 @@ export function ArtifactRenderer({
 					</div>
 				</div>
 				<ArtifactActions>
-					<Tabs
-						value={view}
-						onValueChange={(value) => setView(value as 'preview' | 'source')}
-					>
-						<TabsList variant="pill" size="compact">
-							<TabsTrigger value="preview">Preview</TabsTrigger>
-							<TabsTrigger value="source">Source</TabsTrigger>
-						</TabsList>
-					</Tabs>
+					<TabsList variant="pill" size="compact" aria-label="Artifact view">
+						<TabsTrigger value="preview">Preview</TabsTrigger>
+						<TabsTrigger value="source">Source</TabsTrigger>
+					</TabsList>
 					{messageId && (artifact.type === 'jsx' || artifact.type === 'chart') && (
 						<ArtifactAction
 							icon={ExternalLinkIcon}
@@ -434,8 +443,16 @@ export function ArtifactRenderer({
 				</ArtifactActions>
 			</ArtifactHeader>
 			<ArtifactContent className={isFullscreen ? 'flex-1' : ''}>
-				{renderContent()}
+				{/* Both panels stay in the DOM so every tab's aria-controls resolves;
+				    only the active one renders its (potentially heavy) children. */}
+				<TabsContent value="preview" forceMount hidden={view !== 'preview'}>
+					{view === 'preview' && renderPreview()}
+				</TabsContent>
+				<TabsContent value="source" forceMount hidden={view !== 'source'}>
+					{view === 'source' && renderSource()}
+				</TabsContent>
 			</ArtifactContent>
+			</Tabs>
 		</Artifact>
 	);
 }

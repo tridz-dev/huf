@@ -13,6 +13,7 @@ import frappe
 from frappe.website.page_renderers.base_renderer import BaseRenderer
 from werkzeug.wrappers import Response
 
+from huf.ai.agent.chat_guards import stream_params as sp
 from huf.ai.agent.integration import (
 	_client_safe_error,
 	_has_queued_runs,
@@ -118,7 +119,7 @@ class AgentStreamRenderer(BaseRenderer):
 			return self._sse_error_response("Agent not found")
 
 		# Get prompt from query parameters or request body
-		prompt = _get_param("prompt") or _get_param("message", "")
+		regenerate, prompt, tools_enabled = sp.read_request(_get_param, body)
 
 		# Optional Overrides
 		provider = _get_param("provider")
@@ -142,6 +143,9 @@ class AgentStreamRenderer(BaseRenderer):
 				},
 			)
 
+		provider, model, override_denied = sp.checked_model_override(agent_doc, provider, model, _get_param)
+		if override_denied:
+			return self._sse_error_response("Model override not allowed for this agent")
 		if not model:
 			model = agent_doc.model
 		# If a model override was supplied but no explicit provider, resolve
@@ -178,9 +182,7 @@ class AgentStreamRenderer(BaseRenderer):
 		desktop_lease_secret = _get_param("desktop_lease_secret")
 		files = body.get("files")
 
-		create_new = bool(create_new)
-		skip_user_message = bool(skip_user_message)
-
+		skip_user_message = skip_user_message or regenerate
 		# Queue-ordering parity with run_agent_sync's direct path: a direct
 		# stream must not jump ahead of queued runs for the same conversation.
 		# If no conversation id is available here the stream starts a brand-new
@@ -191,7 +193,9 @@ class AgentStreamRenderer(BaseRenderer):
 				"This conversation has queued runs pending. "
 				"Wait for them to complete before using the direct-execution override."
 			)
-		
+		prompt, regen_error = sp.regenerate_turn(stream_conversation_id, _client_safe_error) if regenerate else (prompt, None)
+		if regen_error:
+			return self._sse_error_response(regen_error)
 		# Create async generator wrapper
 		def stream_generator() -> Generator[str, None, None]:
 			"""Wrapper to convert async generator to sync generator for Werkzeug Response."""
@@ -233,6 +237,7 @@ class AgentStreamRenderer(BaseRenderer):
 					client_idempotency_key=_get_param("client_idempotency_key"),
 					desktop_executor_id=desktop_executor_id,
 					desktop_lease_secret=desktop_lease_secret,
+					tools_enabled=tools_enabled,
 				)
 				
 				# Convert async generator to sync. While a chunk is pending (e.g. a Huf Desktop

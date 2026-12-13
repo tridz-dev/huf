@@ -19,7 +19,7 @@ const cnMerge = extendTailwindMerge({
       // these, tailwind-merge reads `text-micro` as a text COLOUR and drops it
       // when a real colour class (text-steel) follows, or vice versa.
       'font-size': [
-        { text: ['display', 'title', 'subtitle', 'micro', 'body-text', 'ui-text', 'meta', 'eyebrow'] },
+        { text: ['display', 'title', 'subtitle', 'micro', 'body-text', 'ui-text', 'meta', 'eyebrow', 'chat-ui', 'chat-title', 'chat-tag', 'chat-glyph'] },
       ],
       // Each classGroup entry must mirror tailwind-merge's own default-config
       // shape: `<groupId>: [{ <groupId>: [suffixes...] }]`. The inner object

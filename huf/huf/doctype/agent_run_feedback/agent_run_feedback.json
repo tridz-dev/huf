@@ -180,6 +180,19 @@
    "role": "Huf User"
   },
   {
+   "create": 1,
+   "if_owner": 1,
+   "read": 1,
+   "role": "Huf Manager"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "Huf Admin",
+   "write": 1
+  },
+  {
    "read": 1,
    "write": 1,
    "role": "Huf Reviewer"

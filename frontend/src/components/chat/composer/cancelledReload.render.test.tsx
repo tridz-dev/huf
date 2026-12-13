@@ -25,7 +25,7 @@ vi.mock('../useChatAgentIdentity', () => ({ useChatAgentIdentity: () => ({ agent
 vi.mock('../confirmation/useToolConfirmations', () => ({ useToolConfirmations: () => ({ confirmations: {} }) }));
 vi.mock('../confirmation/PendingConfirmationCards', () => ({ PendingConfirmationCards: () => null }));
 vi.mock('../realtime/useFrontendToolCall', () => ({ useFrontendToolCall: () => vi.fn() }));
-vi.mock('../useRunStatusPolling', () => ({ useRunStatusPolling: vi.fn() }));
+vi.mock('../useRunStatusPolling', () => ({ useRunStatusPolling: vi.fn(() => ({ stalledRuns: new Set<string>(), checkStatus: vi.fn() })) }));
 vi.mock('../useConversationTitleFallback', () => ({
   useConversationTitlePostSuccessFallback: vi.fn(),
   dispatchConversationTitleUpdated: vi.fn(),

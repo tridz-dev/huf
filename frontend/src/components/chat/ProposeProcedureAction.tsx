@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { Workflow } from 'lucide-react';
 import { ProposeProcedureDialog } from '@/components/ProposeProcedureDialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+
+/** A procedure is a repeatable sequence of steps: a single tool call is not worth proposing one. */
+export const MIN_TOOL_CALLS_FOR_PROCEDURE = 2;
 
 interface ProposeProcedureActionProps {
   agentRunName: string;
@@ -29,14 +33,27 @@ export function ProposeProcedureAction({ agentRunName }: ProposeProcedureActionP
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[11.5px] text-steel-soft transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
-      >
-        <Workflow className="size-[13px]" />
-        Check for a procedure
-      </button>
+      <TooltipProvider delayDuration={200}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-describedby="propose-procedure-hint"
+              className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-micro text-steel-soft transition-colors hover:bg-paper-deep hover:text-ink"
+            >
+              <Workflow className="size-[13px]" />
+              Check for a procedure
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-64">
+            Turn the steps this answer took into a reusable procedure. Huf checks whether they can be repeated safely.
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <span id="propose-procedure-hint" className="sr-only">
+        Turn the steps this answer took into a reusable procedure.
+      </span>
       {open && (
         <ProposeProcedureDialog agentRunName={agentRunName} open={open} onOpenChange={setOpen} />
       )}

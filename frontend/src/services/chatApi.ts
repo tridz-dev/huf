@@ -4,6 +4,8 @@ import { doctype } from '@/data/doctypes';
 import { handleFrappeError } from '@/lib/frappe-error';
 import { PaginationParams, PaginatedResponse } from '@/types/pagination';
 import { fetchDocCount } from './utilsApi';
+export * from './chat/chatUploadApi';
+import type { PrepareMessageWithFileFile } from './chat/chatUploadApi';
 
 /**
  * Agent Conversation document from Frappe
@@ -26,6 +28,8 @@ export interface AgentConversationDoc {
   /** Display label, "<device> - <workspace>" (or just one of the two). */
   host_label?: string | null;
   channel?: string | null;
+  /** Per-conversation tools switch; 0 = tools off, missing/1 = on. */
+  tools_enabled?: 0 | 1 | boolean | null;
 }
 
 /**
@@ -107,9 +111,65 @@ export interface ChatMessage {
   toolCallId?: string;
   toolArgs?: string | Record<string, unknown>;
   injectedMemories?: string[];
+  /** File the user attached to this message (a File row linked to the Agent Message). */
+  attachment?: ChatMessageAttachment;
+  /** Files attached to this message (from the server's attachment lookup). */
   attachments?: MessageAttachment[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ChatMessageAttachment {
+  name: string;
+  url: string;
+}
+
+interface AttachedFileRow {
+  file_name?: string;
+  file_url?: string;
+  attached_to_name?: string;
+}
+
+/** First linked File per message id. Pure so it can be unit tested. */
+export function indexAttachmentsByMessage(
+  rows: AttachedFileRow[],
+): Map<string, ChatMessageAttachment> {
+  const out = new Map<string, ChatMessageAttachment>();
+  for (const row of rows) {
+    if (!row.attached_to_name || !row.file_url || out.has(row.attached_to_name)) continue;
+    out.set(row.attached_to_name, {
+      name: row.file_name || row.file_url.split('/').pop() || 'Attachment',
+      url: row.file_url,
+    });
+  }
+  return out;
+}
+
+/**
+ * Attach uploaded files (File rows linked to user messages) so history shows
+ * them after a reload. Best effort: a failed lookup must never hide messages.
+ */
+async function withMessageAttachments(messages: ChatMessage[]): Promise<ChatMessage[]> {
+  const ids = messages.filter((m) => !m.isAgent && m.kind !== 'Audio' && !m.attachments?.length).map((m) => m.id);
+  if (!ids.length) return messages;
+  try {
+    const rows = (await db.getDocList(doctype.File, {
+      fields: ['file_name', 'file_url', 'attached_to_name'],
+      filters: [
+        ['attached_to_doctype', '=', doctype['Agent Message']],
+        ['attached_to_name', 'in', ids],
+      ],
+      limit: ids.length * 2,
+    })) as AttachedFileRow[];
+    const byMessage = indexAttachmentsByMessage(rows);
+    if (!byMessage.size) return messages;
+    return messages.map((m) => {
+      const attachment = byMessage.get(m.id);
+      return attachment ? { ...m, attachment } : m;
+    });
+  } catch {
+    return messages;
+  }
 }
 
 /** A file attached to a user message (thumbnail source for image attachments). */
@@ -141,6 +201,7 @@ const CONVERSATION_LIST_FIELDS = [
   'host_device_id',
   'host_label',
   'channel',
+  'tools_enabled',
 ];
 
 /**
@@ -391,7 +452,8 @@ export async function getConversationMessages(
   try {
     const messages = await db.getDocList(doctype['Agent Message'], {
       fields: ['name', 'conversation', 'content', 'is_agent_message', 'agent_run', 'kind', 'generated_image', 'generated_audio', 'generated_video', 'voice_message', 'stt_model', 'status', 'tool_name', 'tool_status', 'tool_call_id', 'tool_args', 'creation', 'modified'],
-      filters: [['conversation', '=', conversation]],
+      // `audit_only` rows are replies superseded by a regenerate.
+      filters: [['conversation', '=', conversation], ['visibility', '!=', 'audit_only']],
       orderBy: { field: 'creation', order: 'desc' },
       limit,
       limit_start: start,
@@ -404,7 +466,8 @@ export async function getConversationMessages(
     for (const m of mapped) {
       if (attachmentsByMessage[m.id]) m.attachments = attachmentsByMessage[m.id];
     }
-    const ordered = mapped.slice().reverse();
+    // Messages the server lookup did not cover fall back to the linked-File query (single file).
+    const ordered = await withMessageAttachments(mapped.slice().reverse());
 
     return {
       data: ordered,
@@ -443,162 +506,6 @@ export async function getMessageAttachments(
 }
 
 /**
- * Transcribe audio only (no agent run). Returns transcript for streaming flow.
- */
-export interface TranscribeAudioParams {
-  filename: string;
-  b64data: string;
-  agent: string;
-  conversation?: string;
-  modelOverride?: string;
-}
-
-export interface TranscribeAudioResponse {
-  success: boolean;
-  conversation_id?: string;
-  transcript?: string;
-  message_id?: string;
-  error?: string;
-  file_url?: string;
-}
-
-export async function transcribeAudio(
-  params: TranscribeAudioParams
-): Promise<TranscribeAudioResponse> {
-  try {
-    const result = await call.post('huf.ai.agent.chat.upload_audio_and_transcribe_web', {
-      filename: params.filename,
-      b64data: params.b64data,
-      agent: params.agent,
-      conversation: params.conversation ?? undefined,
-      transcribe_only: true,
-      model_override: params.modelOverride ?? undefined,
-    });
-    return (result?.message ?? result) as TranscribeAudioResponse;
-  } catch (error) {
-    handleFrappeError(error, 'Error transcribing audio');
-  }
-}
-
-export interface UploadFileParams {
-  filename: string;
-  b64data: string;
-  agent: string;
-  conversation?: string;
-  modelOverride?: string;
-}
-
-export interface UploadFileResponse {
-  success: boolean;
-  conversation_id?: string;
-  message_id?: string;
-  text?: string;
-  file_name?: string;
-  error?: string;
-}
-
-export async function uploadFileAndProcess(
-  params: UploadFileParams
-): Promise<UploadFileResponse> {
-  try {
-    const result = await call.post('huf.ai.agent.chat.upload_file_and_process_web', {
-      filename: params.filename,
-      b64data: params.b64data,
-      agent: params.agent,
-      conversation: params.conversation ?? undefined,
-      model_override: params.modelOverride ?? undefined,
-    });
-    return (result?.message ?? result) as UploadFileResponse;
-  } catch (error) {
-    handleFrappeError(error, 'Error uploading file');
-    return { success: false, error: 'Error uploading file' };
-  }
-}
-
-export interface UploadFileAttachmentParams {
-  filename: string;
-  b64data: string;
-  agent: string;
-  modelOverride?: string;
-}
-
-export interface UploadFileAttachmentResponse {
-  success: boolean;
-  file_id?: string;
-  file_url?: string;
-  filename?: string;
-  error?: string;
-}
-
-export async function uploadFileAttachment(
-  params: UploadFileAttachmentParams
-): Promise<UploadFileAttachmentResponse> {
-  try {
-    const result = await call.post('huf.ai.agent.chat.upload_file_attachment_web', {
-      filename: params.filename,
-      b64data: params.b64data,
-      agent: params.agent,
-      model_override: params.modelOverride ?? undefined,
-    });
-    return (result?.message ?? result) as UploadFileAttachmentResponse;
-  } catch (error) {
-    handleFrappeError(error, 'Error uploading file');
-    return { success: false, error: 'Error uploading file' };
-  }
-}
-
-export interface PrepareMessageWithFileParams {
-  file_id: string;
-  filename: string;
-  agent: string;
-  conversation?: string;
-  message?: string;
-  modelOverride?: string;
-  /** More staged images to attach to the same message. */
-  extraFileIds?: string[];
-}
-
-export interface PrepareMessageWithFileFile {
-  file_id: string;
-  file_url: string;
-  filename: string;
-  is_image: number;
-}
-
-export interface PrepareMessageWithFileResponse {
-  success: boolean;
-  conversation_id?: string;
-  message_id?: string;
-  agent_prompt?: string;
-  files?: PrepareMessageWithFileFile[];
-  error?: string;
-  is_audio?: boolean;
-  transcript?: string;
-  voice_message?: string;
-  stt_model?: string;
-}
-
-export async function prepareMessageWithFile(
-  params: PrepareMessageWithFileParams
-): Promise<PrepareMessageWithFileResponse> {
-  try {
-    const result = await call.post('huf.ai.agent.chat.prepare_message_with_file_web', {
-      file_id: params.file_id,
-      filename: params.filename,
-      agent: params.agent,
-      conversation: params.conversation ?? undefined,
-      message: params.message ?? '',
-      model_override: params.modelOverride ?? undefined,
-      extra_file_ids: params.extraFileIds?.length ? JSON.stringify(params.extraFileIds) : undefined,
-    });
-    return (result?.message ?? result) as PrepareMessageWithFileResponse;
-  } catch (error) {
-    handleFrappeError(error, 'Error preparing file attachment');
-    return { success: false, error: 'Error preparing file attachment' };
-  }
-}
-
-/**
  * A backend-initiated client-side ("frontend") tool call as it appears in
  * the `client_side_tool_calls` array on the send-message / new-conversation
  * HTTP response. Mirrors the same call the backend may also announce via the
@@ -630,6 +537,8 @@ export interface NewConversationParams {
   modelOverride?: string;
   /** HUF Project to associate the newly created conversation with, if any. */
   project?: string;
+  /** Create the conversation with tools switched off (default on). */
+  tools_enabled?: boolean;
 }
 
 export interface NewConversationResponse {
@@ -664,6 +573,8 @@ export interface SendMessageParams {
   skip_user_message?: boolean;
   files?: PrepareMessageWithFileFile[];
   modelOverride?: string;
+  /** Re-run the conversation's last user message; the server stores no new user message. */
+  regenerate?: boolean;
 }
 
 export interface SendMessageResponse {
@@ -697,6 +608,7 @@ export async function newConversation(
       files: params.files,
       model_override: params.modelOverride ?? undefined,
       project: params.project ?? undefined,
+      tools_enabled: params.tools_enabled === false ? 0 : undefined,
     });
     return result as NewConversationResponse;
   } catch (error) {
@@ -717,6 +629,7 @@ export async function sendMessageToConversation(
       skip_user_message: params.skip_user_message ? 1 : 0,
       files: params.files,
       model_override: params.modelOverride ?? undefined,
+      regenerate: params.regenerate ? 1 : undefined,
     });
     return result as SendMessageResponse;
   } catch (error) {
@@ -748,6 +661,35 @@ export async function setConversationModelOverride(
     handleFrappeError(error, 'Error setting conversation model');
     return { success: false };
   }
+}
+
+export interface SetConversationToolsEnabledResponse {
+  success: boolean;
+  conversation_id?: string;
+  tools_enabled?: 0 | 1;
+}
+
+/** Persist the per-conversation tools switch (server enforces it by building the run with no tools). */
+export async function setConversationToolsEnabled(
+  conversation: string,
+  enabled: boolean,
+): Promise<SetConversationToolsEnabledResponse> {
+  try {
+    const result = await call.post('huf.ai.agent.chat.set_conversation_tools_enabled', {
+      conversation,
+      enabled: enabled ? 1 : 0,
+    });
+    return (result?.message ?? result) as SetConversationToolsEnabledResponse;
+  } catch (error) {
+    handleFrappeError(error, 'Error updating tools setting');
+    return { success: false };
+  }
+}
+
+/** Read the stored tools switch of a conversation; missing/unknown means on. */
+export async function getConversationToolsEnabled(conversation: string): Promise<boolean> {
+  const doc = (await db.getDoc(doctype['Agent Conversation'], conversation)) as AgentConversationDoc;
+  return doc?.tools_enabled === 0 || doc?.tools_enabled === false ? false : true;
 }
 
 /**

@@ -33,7 +33,7 @@ export function MetricGauge({
     <div className="px-[18px] py-4 min-w-0" data-testid={testId}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="font-body text-[11px] font-medium text-steel-soft">
+          <div className="font-body text-meta font-medium text-steel-soft">
             {label}
           </div>
           {period && (
@@ -51,7 +51,7 @@ export function MetricGauge({
               />
             </TooltipTrigger>
             <TooltipContent>
-              <p className="max-w-xs font-mono text-[11px]">{info}</p>
+              <p className="max-w-xs font-mono text-meta">{info}</p>
             </TooltipContent>
           </Tooltip>
         )}

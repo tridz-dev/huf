@@ -1,0 +1,17 @@
+{
+  "name": "tool_failure",
+  "description": "Calls a tool that always raises, then explains the failure.",
+  "rounds": [
+    {
+      "tool_calls": [
+        {
+          "name": "test_deterministic_fail",
+          "arguments": {}
+        }
+      ]
+    },
+    {
+      "text": "The tool failed, so I could not complete that step. Please try again later."
+    }
+  ]
+}

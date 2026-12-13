@@ -1,0 +1,11 @@
+{
+  "name": "slow_stream",
+  "description": "Slow streamed reply (time to press Stop).",
+  "chunk_delay_ms": 150,
+  "chunk_chars": 30,
+  "rounds": [
+    {
+      "text": "Sentence 1 of a deliberately slow streamed reply. Sentence 2 of a deliberately slow streamed reply. Sentence 3 of a deliberately slow streamed reply. Sentence 4 of a deliberately slow streamed reply. Sentence 5 of a deliberately slow streamed reply. Sentence 6 of a deliberately slow streamed reply. Sentence 7 of a deliberately slow streamed reply. Sentence 8 of a deliberately slow streamed reply. Sentence 9 of a deliberately slow streamed reply. Sentence 10 of a deliberately slow streamed reply. Sentence 11 of a deliberately slow streamed reply. Sentence 12 of a deliberately slow streamed reply. Sentence 13 of a deliberately slow streamed reply. Sentence 14 of a deliberately slow streamed reply. Sentence 15 of a deliberately slow streamed reply. Sentence 16 of a deliberately slow streamed reply. Sentence 17 of a deliberately slow streamed reply. Sentence 18 of a deliberately slow streamed reply. Sentence 19 of a deliberately slow streamed reply. Sentence 20 of a deliberately slow streamed reply. Sentence 21 of a deliberately slow streamed reply. Sentence 22 of a deliberately slow streamed reply. Sentence 23 of a deliberately slow streamed reply. Sentence 24 of a deliberately slow streamed reply. Sentence 25 of a deliberately slow streamed reply. Sentence 26 of a deliberately slow streamed reply. Sentence 27 of a deliberately slow streamed reply. Sentence 28 of a deliberately slow streamed reply. Sentence 29 of a deliberately slow streamed reply. Sentence 30 of a deliberately slow streamed reply."
+    }
+  ]
+}

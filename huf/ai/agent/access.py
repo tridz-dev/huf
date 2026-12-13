@@ -81,6 +81,45 @@ def assert_agent_access(agent_doc, user=None, *, for_execution=True) -> None:
 		frappe.throw(_("You do not have access to run this agent."), frappe.PermissionError)
 
 
+def agent_allows_chat(agent_doc) -> bool:
+	"""True when the agent is enabled for interactive chat (``allow_chat``)."""
+	return bool(agent_doc.get("allow_chat") if hasattr(agent_doc, "get") else getattr(agent_doc, "allow_chat", 0))
+
+
+def assert_agent_allows_chat(agent_doc) -> None:
+	"""Throw if the agent is not enabled for chat.
+
+	The streaming (SSE) path has always enforced this; the REST chat endpoints
+	call it too so the two transports behave the same. ``run_agent_sync``
+	is gated only for a direct HTTP call by a user (``assert_http_run_allows_chat``):
+	headless agents (flows, gateways, automation) run through it in-process
+	with ``allow_chat`` off.
+	"""
+	if not agent_allows_chat(agent_doc):
+		frappe.throw(
+			_("Agent '{0}' does not allow chat/streaming. Enable 'Allow Chat' in agent settings.").format(
+				agent_doc.name
+			),
+			frappe.ValidationError,
+		)
+
+
+def has_agent_run_capability(user, agent_doc) -> bool:
+	"""Whether ``user`` holds the capability needed to run ``agent_doc``.
+
+	``agent.use`` runs any agent the user can access. ``chat.use`` alone is enough
+	for an agent that is enabled for chat (``allow_chat``), which is what a chat-only
+	role needs. This is only the capability half: callers still apply
+	``assert_agent_access`` (agent permission/sharing rules) and, on the chat
+	endpoints, ``assert_agent_allows_chat``. Guests are decided by the caller.
+	"""
+	from huf.permissions import has_capability
+
+	if has_capability(user, "agent.use"):
+		return True
+	return agent_allows_chat(agent_doc) and has_capability(user, "chat.use")
+
+
 @dataclass
 class RunIdentityResult:
 	"""Outcome of resolving "who runs this, and are they allowed to".
@@ -173,9 +212,7 @@ def resolve_run_identity_and_authorize(
 			)
 			return RunIdentityResult(run_as_user=user, authorized=False, reason=reason)
 
-		from huf.permissions import has_capability
-
-		if user != "Guest" and not has_capability(user, "agent.use"):
+		if user != "Guest" and not has_agent_run_capability(user, agent_doc):
 			return RunIdentityResult(
 				run_as_user=user,
 				authorized=False,
@@ -244,6 +281,38 @@ def resolve_run_identity_and_authorize(
 		fallback_reason=fallback_reason,
 	)
 
+
+_WHITELISTED_RUN_CMDS = {"huf.ai.agent.integration.run_agent_sync"}
+
+
+def is_direct_http_call(*cmds: str) -> bool:
+	"""True when the current request is an HTTP call straight to one of ``cmds``.
+
+	Internal Python callers (flows, gateways, schedulers, other endpoints that
+	call the function in-process) are not direct calls: ``form_dict.cmd`` then
+	names the outer endpoint or is absent.
+	"""
+	if not getattr(frappe.local, "request", None):
+		return False
+	cmd = (frappe.form_dict or {}).get("cmd") or ""
+	if not cmd:
+		path = getattr(frappe.local.request, "path", "") or ""
+		for marker in ("/api/v2/method/", "/api/method/"):
+			if marker in path:
+				cmd = path.rsplit(marker, 1)[-1].strip("/")
+				break
+	return cmd in (cmds or _WHITELISTED_RUN_CMDS)
+
+
+def assert_http_run_allows_chat(agent_doc) -> None:
+	"""Gate ``allow_chat`` for the whitelisted ``run_agent_sync`` HTTP endpoint (B-10b).
+
+	Only applies to a direct HTTP call by a non-system user; headless in-process
+	callers stay ungated.
+	"""
+	if frappe.session.user == "Administrator" or not is_direct_http_call():
+		return
+	assert_agent_allows_chat(agent_doc)
 
 NATIVE_MODE = "Native"
 NATIVE_ONLY_MESSAGE = "This agent uses external intelligence and cannot be run by the built-in runner."

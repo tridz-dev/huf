@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyPolledRunStatus,
+  extractToolPayload,
+  groupTurnRows,
   mergeConversationItemsIntoMessages,
   mergePendingRunsIntoMessages,
   upsertAgentRunStatusFromSocket,
@@ -75,6 +77,38 @@ describe('upsertAgentRunStatusFromSocket', () => {
     });
     expect(next[0].runStatus).toBe('Failed');
     expect(next[0].error).toBe('provider exploded');
+  });
+
+  it('clears an earlier failure when the run later succeeds (B-09)', () => {
+    const failed = upsertAgentRunStatusFromSocket([pendingRun('AR-1')], {
+      type: 'agent_run_status',
+      agent_run_id: 'AR-1',
+      conversation_id: 'CONV-1',
+      status: 'Failed',
+      error: 'transient',
+    });
+    expect(failed[0].error).toBe('transient');
+    const next = upsertAgentRunStatusFromSocket(failed, {
+      type: 'agent_run_status',
+      agent_run_id: 'AR-1',
+      conversation_id: 'CONV-1',
+      status: 'Success',
+      response: 'recovered',
+    });
+    expect(next[0].runStatus).toBe('Success');
+    expect(next[0].error).toBeUndefined();
+  });
+
+  it('clears an earlier failure when the run is pending again (B-09)', () => {
+    const failed: MessageType[] = [{ ...pendingRun('AR-1'), runStatus: 'Failed', error: 'old' }];
+    const next = upsertAgentRunStatusFromSocket(failed, {
+      type: 'agent_run_status',
+      agent_run_id: 'AR-1',
+      conversation_id: 'CONV-1',
+      status: 'Started',
+    });
+    expect(next[0].runStatus).toBe('Started');
+    expect(next[0].error).toBeUndefined();
   });
 
   it('does not duplicate an already reconciled message on success', () => {
@@ -564,6 +598,141 @@ describe('applyPolledRunStatus', () => {
       'CONV-1'
     );
     expect(next).toBe(prev);
+  });
+});
+
+describe('extractToolPayload (U-21)', () => {
+  it('keeps only the payload after the Tool Result marker', () => {
+    expect(
+      extractToolPayload('Requesting Tool: test_echo\nArguments: {"topic": "alpha"}\n\n**Tool Result:**\n{"echo": "alpha"}')
+    ).toBe('{"echo": "alpha"}');
+  });
+
+  it('leaves content without the marker untouched', () => {
+    expect(extractToolPayload('plain result')).toBe('plain result');
+    expect(extractToolPayload(undefined)).toBeUndefined();
+  });
+
+  it('never leaves a literal ** marker in a mapped tool result', () => {
+    const items: ChatMessage[] = [
+      {
+        id: 'AM-1',
+        conversation: 'CONV-1',
+        content: 'Requesting Tool: test_echo\n\n**Tool Result:**\n{"echo": "alpha"}',
+        isAgent: true,
+        kind: 'Tool Result',
+        toolName: 'test_echo',
+        toolStatus: 'Completed',
+        toolArgs: '{"topic":"alpha"}',
+      },
+    ];
+    const [message] = mergeConversationItemsIntoMessages([], items);
+    expect(message.tools?.[0].result).toBe('{"echo": "alpha"}');
+    expect(message.tools?.[0].parameters).toEqual({ topic: 'alpha' });
+  });
+});
+
+describe('groupTurnRows (U-03)', () => {
+  const user = (key: string): MessageType => ({ key, from: 'user', versions: [{ id: key, content: 'q' }] });
+  const toolRow = (key: string): MessageType => ({
+    key,
+    from: 'assistant',
+    kind: 'Tool Result',
+    versions: [{ id: key, content: 'narrative' }],
+    tools: [{ tool_call_id: key, name: 't', description: 't', status: 'output-available', parameters: {}, result: '{}', error: undefined }],
+  });
+  const answer = (key: string): MessageType => ({ key, from: 'assistant', versions: [{ id: key, content: 'a' }] });
+
+  it('keeps tool rows together with the answer that follows them', () => {
+    expect(groupTurnRows([user('u1'), toolRow('t1'), toolRow('t2'), answer('a1'), user('u2'), answer('a2')])).toEqual([
+      [0],
+      [1, 2, 3],
+      [4],
+      [5],
+    ]);
+  });
+
+  it('leaves tool rows alone when the run has no answer yet', () => {
+    expect(groupTurnRows([user('u1'), toolRow('t1')])).toEqual([[0], [1]]);
+  });
+});
+
+describe('message attachments (V3-08)', () => {
+  const userItem = (over: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: 'MSG-1',
+    conversation: 'C1',
+    content: 'look at this',
+    isAgent: false,
+    ...over,
+  });
+
+  it('maps a linked image File to a thumbnail attachment after reload', () => {
+    const [msg] = mergeConversationItemsIntoMessages(
+      [],
+      [userItem({ attachment: { name: 'cat.png', url: '/private/files/cat.png' } })],
+    );
+    expect(msg.attachment).toEqual({
+      name: 'cat.png',
+      label: 'Image',
+      previewUrl: '/private/files/cat.png',
+    });
+  });
+
+  it('maps a non-image File to a chip without a preview url', () => {
+    const [msg] = mergeConversationItemsIntoMessages(
+      [],
+      [userItem({ attachment: { name: 'report.pdf', url: '/private/files/report.pdf' } })],
+    );
+    expect(msg.attachment?.label).toBe('PDF');
+    expect(msg.attachment?.previewUrl).toBeUndefined();
+  });
+
+  it('keeps the optimistic attachment when the server row has no linked file yet', () => {
+    const optimistic: MessageType = {
+      key: 'user-123',
+      from: 'user',
+      versions: [{ id: 'user-123', content: 'look at this' }],
+      attachment: { name: 'cat.png', label: 'Image', previewUrl: 'blob:local' },
+    };
+    const merged = mergeConversationItemsIntoMessages([optimistic], [userItem()]);
+    expect(merged.find((m) => m.key === 'MSG-1')?.attachment?.previewUrl).toBe('blob:local');
+  });
+
+  it('does not copy an attachment onto an unrelated later message', () => {
+    const earlier: MessageType = {
+      key: 'MSG-0',
+      from: 'user',
+      versions: [{ id: 'MSG-0', content: 'look at this' }],
+      attachment: { name: 'cat.png', label: 'Image' },
+    };
+    const merged = mergeConversationItemsIntoMessages([earlier], [userItem()]);
+    expect(merged.find((m) => m.key === 'MSG-1')?.attachment).toBeUndefined();
+  });
+});
+
+describe('multi-file send renders one bubble (T-319)', () => {
+  const item = (id: string, content: string, att?: string): ChatMessage => ({
+    id,
+    conversation: 'C1',
+    content,
+    isAgent: false,
+    ...(att ? { attachment: { name: att, url: `/private/files/${att}` } } : {}),
+  });
+  it('folds file-only follow-up messages into the first user bubble', () => {
+    const out = mergeConversationItemsIntoMessages(
+      [],
+      [item('M1', 'compare these', 'a.png'), item('M2', '📎 b.png', 'b.png'), item('M3', '📎 c.pdf', 'c.pdf')],
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0].attachment?.name).toBe('a.png');
+    expect(out[0].moreAttachments?.map((a) => a.name)).toEqual(['b.png', 'c.pdf']);
+  });
+  it('keeps a separate user turn that has its own text', () => {
+    const out = mergeConversationItemsIntoMessages(
+      [],
+      [item('M1', 'one', 'a.png'), item('M2', 'two', 'b.png')],
+    );
+    expect(out).toHaveLength(2);
   });
 });
 

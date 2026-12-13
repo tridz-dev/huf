@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { goto, waitForContent, mockOfflineApis } from './helpers';
+import { goto, waitForContent, mockOfflineApis, mockChatAgents, HUB_AGENT } from './helpers';
 
 const CHAT_AGENT = {
   name: 'AGT-0001',
@@ -30,6 +30,7 @@ test.describe('Chat', () => {
     // built-in "Hub Orchestrator" agent (see useChatAgentIdentity.ts
     // DEFAULT_COLD_START_AGENT) — there is no "no agent" / empty-composer
     // state to render any more.
+    await mockChatAgents(page);
     await goto(page, '/chat');
     await waitForContent(page);
 
@@ -49,7 +50,7 @@ test.describe('Chat', () => {
       }),
     );
     await page.route('**/api/resource/Agent?**', (route) =>
-      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: [CHAT_AGENT] }) }),
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: [HUB_AGENT, CHAT_AGENT] }) }),
     );
     await page.route('**/api/resource/Agent/AGT-0001**', (route) =>
       route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: CHAT_AGENT }) }),

@@ -1,0 +1,23 @@
+{
+  "name": "tool_single",
+  "description": "One real tool call (test_deterministic_add), then a final answer.",
+  "rounds": [
+    {
+      "tool_calls": [
+        {
+          "name": "test_deterministic_add",
+          "arguments": {
+            "numbers": [
+              2,
+              3,
+              4
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "I added the numbers with the tool. The total is 9."
+    }
+  ]
+}

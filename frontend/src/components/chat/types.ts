@@ -8,6 +8,8 @@ export type MessageType = {
     content: string;
   }[];
   kind?: string;
+  /** When the persisted message was created (Frappe datetime), shown in the action row. */
+  createdAt?: string;
   /** The model's call id this persisted row answers (set on rows like a `confirmation_result` follow-up). */
   toolCallId?: string;
   generatedImage?: string;
@@ -37,6 +39,12 @@ export type MessageType = {
     label: string;
     previewUrl?: string;
   };
+  /** Further files sent in the same turn (one bubble, all attachments). */
+  moreAttachments?: {
+    name: string;
+    label: string;
+    previewUrl?: string;
+  }[];
   tools?: {
     tool_call_id: string;
     name: string;

@@ -15,6 +15,8 @@ import { useAttachableSources } from '@/components/agent/knowledge/useAttachable
 import { isAttachable } from '@/components/agent/knowledge/sourceHealth';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getHubReadiness, HubReadiness } from '@/services/hubApi';
+import { isMissingProviderKeyError, providerNameFromError } from '@/components/chat/shell/providerKey';
+import { HUB_PROVIDER_KEY_SENTINEL } from '@/components/hub/hubSentinels';
 import type { ToolConfirmation } from '@/services/toolConfirmation/toolConfirmationApi';
 import { getRunToolResults, getStreamingToolResults } from '@/components/hub/runToolResults';
 import { describeSendFailure, finishHubTurn, hubMessagesFromRows, type HubMessage } from '@/components/hub/hubTurn';
@@ -61,6 +63,25 @@ const STARTER_PROMPTS: Record<string, StarterPrompt[]> = {
     { label: 'Generate cost report', route: '/dashboard' },
   ],
 };
+
+const LAST_HUB_CONVERSATION_KEY = 'huf-hub-last-conversation';
+
+function readLastHubConversation(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_HUB_CONVERSATION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastHubConversation(id: string | undefined) {
+  try {
+    if (id) window.localStorage.setItem(LAST_HUB_CONVERSATION_KEY, id);
+    else window.localStorage.removeItem(LAST_HUB_CONVERSATION_KEY);
+  } catch {
+    // storage unavailable: the transcript just won't survive a reload
+  }
+}
 
 /** "Ask your documents" replaces the last generic suggestion once at least one source is ready (mockup c14). */
 function withDocumentsChip(prompts: StarterPrompt[], readySources: number): StarterPrompt[] {
@@ -126,6 +147,19 @@ export default function HubSimplePage() {
     return () => window.removeEventListener('storage', update);
   }, []);
 
+  // Keep the open Hub conversation across reloads; restore it on mount.
+  const restoreIdRef = useRef<string | null>(readLastHubConversation());
+  useEffect(() => {
+    if (conversationId) writeLastHubConversation(conversationId);
+  }, [conversationId]);
+
+  useEffect(() => {
+    const last = restoreIdRef.current;
+    if (!last) return;
+    handleLoadConversation(last).catch(() => writeLastHubConversation(undefined));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Detect slash commands
   useEffect(() => {
     const lastSlash = inputValue.lastIndexOf('/');
@@ -183,9 +217,14 @@ export default function HubSimplePage() {
     live.startTurn();
     setIsStreaming(true);
 
+    // A missing provider key can arrive as streamed/returned text or as a thrown error;
+    // either way it becomes the actionable key notice, never the raw credential message.
     const updateAssistantContent = (content: string) => {
+      const next = isMissingProviderKeyError(content)
+        ? `${HUB_PROVIDER_KEY_SENTINEL}${providerNameFromError(content) ?? ''}`
+        : content;
       setMessages(prev => prev.map((m) =>
-        m._key === assistantKey ? { ...m, content } : m
+        m._key === assistantKey ? { ...m, content: next } : m
       ));
     };
 
@@ -218,7 +257,9 @@ export default function HubSimplePage() {
         showToolResults: (toolResults) => setMessages(prev => prev.map((m) => (m._key === assistantKey ? { ...m, toolResults: mergeToolResults(m.toolResults, toolResults) } : m))),
       });
     } catch (error) {
-      updateAssistantContent(describeSendFailure(error, readiness));
+      updateAssistantContent(
+        isMissingProviderKeyError(error) ? (error as Error).message : describeSendFailure(error, readiness),
+      );
     } finally {
       setIsStreaming(false);
     }
@@ -278,6 +319,7 @@ export default function HubSimplePage() {
   };
 
   const handleNewChat = () => {
+    writeLastHubConversation(undefined);
     setMessages([]);
     setInputValue('');
     setShowSlashMenu(false);
@@ -288,6 +330,7 @@ export default function HubSimplePage() {
   // the conversation — conversationId is preserved so the chat stays
   // resumable via the HubRecentChats flyout.
   const handleGoHome = () => {
+    writeLastHubConversation(undefined);
     setMessages([]);
     setInputValue('');
     setShowSlashMenu(false);
@@ -367,6 +410,7 @@ export default function HubSimplePage() {
                       disabled={!inputValue.trim()}
                       variant="ghost"
                       size="icon-sm"
+                      aria-label="Send message"
                       className="absolute right-3 bottom-3 rounded-md bg-ink text-paper disabled:bg-paper-deep disabled:text-steel-soft hover:bg-signal hover:text-paper"
                     >
                       <Send className="w-3.5 h-3.5" />
