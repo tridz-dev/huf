@@ -26,6 +26,7 @@ from huf.ai.knowledge.filters import (
 from . import BackendNotInitializedError, ChunkResult, KnowledgeBackend
 from .support.redis_config_schema import advanced_config_schema
 from .support.redis_filters import _TAG_FILTER_FIELDS, REDIS_FILTER_CAPABILITIES, RedisFilterMixin  # noqa: F401
+from .support.redis_index import RedisIndexMixin
 from .scoped_destroy import redis_delete_scoped, redis_drop_if_empty
 
 try:
@@ -69,7 +70,7 @@ def _to_float32_bytes(embedding: list[float]) -> bytes:
 	return array.array("f", embedding).tobytes()
 
 
-class RedisBackend(RedisFilterMixin, KnowledgeBackend):
+class RedisBackend(RedisIndexMixin, RedisFilterMixin, KnowledgeBackend):
 	"""Redis (RediSearch) vector backend for HUF knowledge storage.
 
 	Uses redisvl's ``SearchIndex`` with an explicit ``IndexSchema`` so tag
@@ -398,26 +399,7 @@ class RedisBackend(RedisFilterMixin, KnowledgeBackend):
 		try:
 			# A changed vector_dimension needs a new index: FT.CREATE is skipped when it exists.
 			# Decide before any delete: a refusal must leave this source's documents intact.
-			live_dim = self._index_dimension()
-			recreate = live_dim is not None and live_dim != self.dimension
-			if recreate:
-				# The index is shared by every site using this name: only replace it when no
-				# document of another site/source remains, and never delete documents with it.
-				total = int(self.redis_client.ft(self.index_name).info().get("num_docs", 1) or 0)
-				from redis.commands.search.query import Query
-
-				own_query = (
-					f"@site_name:{{{_escape_tag(frappe.local.site)}}} "
-					f"@knowledge_source:{{{_escape_tag(self.knowledge_source)}}}"
-				)
-				own = int(self.redis_client.ft(self.index_name).search(Query(own_query).paging(0, 0)).total or 0)
-				if total - own > 0:
-					frappe.throw(
-						_(
-							"The Redis index {0} stores {1}-dimension vectors and still holds documents of other "
-							"sources or sites, so it cannot change to {2}. Use a different index name for this source."
-						).format(self.index_name, live_dim, self.dimension)
-					)
+			recreate = self._refuse_shared_dimension_change()
 			redis_delete_scoped(
 				self.redis_client, self.index_name, frappe.local.site, self.knowledge_source, _escape_tag
 			)

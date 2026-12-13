@@ -166,3 +166,133 @@ class TestFlowDebugInspector(IntegrationTestCase):
 			self.assertEqual(inspector.list_steps(real.name), [])
 		finally:
 			frappe.delete_doc("Agent Flow Run", real.name, ignore_permissions=True, force=True)
+
+
+class TestDebugOverrides(IntegrationTestCase):
+	GRAPH = {"nodes": [{"id": "n1", "type": "output"}, {"id": "n2", "type": "output"}]}
+
+	def test_valid_overrides_are_cleaned(self):
+		from huf.ai.flow.debug import overrides
+
+		clean = overrides.validate(
+			json.dumps({"input": {"a": 1, "_huf_x": 2}, "vars": {"v": 1}, "steps": {"n1": {"out": 1}}}), self.GRAPH
+		)
+		self.assertEqual(clean["input"], {"a": 1})
+		self.assertEqual(clean["steps"], {"n1": {"out": 1}})
+
+	def test_rejections(self):
+		from huf.ai.flow.debug import overrides
+
+		for bad in (
+			{"input": {"a": "[redacted]"}},
+			{"vars": {"__node_outputs__": {}}},
+			{"steps": {"nope": {}}},
+			{"bogus": {}},
+			{"input": {"blob": "x" * (65 * 1024)}},
+			"{not json",
+			[],
+		):
+			with self.assertRaises(frappe.ValidationError, msg=str(bad)[:40]):
+				overrides.validate(bad, self.GRAPH)
+
+	def test_apply_pins_steps_and_does_not_mutate(self):
+		from huf.ai.flow.debug import overrides
+
+		ctx = {"input": {"a": 0}, "vars": {"k": 1}, "__node_outputs__": {"n1": {"x": 1}}, "_huf_steps": {"open": {}}}
+		out = overrides.apply(ctx, {"vars": {"k": 2}, "steps": {"n1": {"x": 9}}})
+		self.assertEqual(out["vars"], {"k": 2})
+		self.assertEqual(out["__node_outputs__"]["n1"], {"x": 9})
+		self.assertNotIn("_huf_steps", out)
+		self.assertEqual(ctx["vars"], {"k": 1})
+
+	def test_fork_refuses_live_and_real_runs(self):
+		from huf.ai.flow.debug import overrides
+
+		flow = _make_flow()
+		try:
+			live = _make_run(flow, status="Running")
+			real = _make_run(flow, run_mode="Real")
+			for run in (live, real):
+				with self.assertRaises(frappe.ValidationError):
+					overrides.fork(run.name, "n1", {"vars": {"a": 1}})
+			self.assertEqual(frappe.db.get_value("Agent Flow Run", live.name, "status"), "Running")
+		finally:
+			frappe.db.rollback()
+
+	def test_type_validation(self):
+		from huf.ai.flow.debug import overrides
+
+		for bad in ({"vars": []}, {"input": "x"}, {"steps": 3}, {"vars": {"_huf_steps": 1}}, {"vars": {"error": 1}}):
+			with self.assertRaises(frappe.ValidationError, msg=str(bad)):
+				overrides.validate(bad, self.GRAPH)
+		self.assertEqual(overrides.validate(None, self.GRAPH), {})
+
+	def test_api_refuses_outside_a_debug_run(self):
+		flow = _make_flow()
+		try:
+			real = _make_run(flow, run_mode="Real")
+			with self.assertRaises(frappe.PermissionError):
+				debug_api.fork_run_with_overrides(real.name, "n1", {"vars": {"a": 1}})
+			test_run = _make_run(flow)
+			with patch.object(debug_api, "enabled", return_value=False):
+				with self.assertRaises(frappe.PermissionError):
+					debug_api.fork_run_with_overrides(test_run.name, "n1", {"vars": {"a": 1}})
+			other = make_user()
+			frappe.set_user(other if isinstance(other, str) else other.name)
+			with self.assertRaises(frappe.PermissionError):
+				debug_api.fork_run_with_overrides(test_run.name, "n1", {"vars": {"a": 1}})
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.rollback()
+
+	def test_apply_and_fork_leave_source_unchanged(self):
+		from huf.ai.flow.debug import overrides
+
+		flow = _make_flow()
+		# Forking starts a real test run, so the flow must be published and complete enough to run.
+		runnable = {
+			"schema_version": "1.0.0",
+			"profile": "flow",
+			"fingerprint": "0" * 64,
+			"entry": "start",
+			"nodes": [
+				{
+					"id": "start",
+					"type": "trigger.webhook",
+					"config": {"method": "POST", "secret": "test-webhook-secret-0123456789abcdef"},
+					"next": "n1",
+				},
+				{"id": "n1", "type": "output", "config": {"value": {"$from": "start"}}},
+			],
+			"contract": {
+				"input_schema": {"type": "object"},
+				"output_schema": {"type": "object"},
+				"applies_when": [],
+				"permission_envelope": {"read": [], "write": [], "http": "none", "code": "none"},
+				"limits": {
+					"max_nodes": 20,
+					"max_rows": 1000,
+					"max_output_bytes": 100_000,
+					"max_parallel_calls": 1,
+					"max_foreach_iterations": 1,
+					"max_external_calls": 5,
+					"max_writes": 0,
+					"max_wall_time_ms": 5000,
+					"fail_closed": True,
+				},
+			},
+		}
+		flow.db_set({"status": "Active", "definition_json": json.dumps(runnable)})
+		try:
+			src = _make_run(flow)
+			inspector.record_step(src, "n1", json.dumps({"vars": {"k": 1}}))
+			before = frappe.db.get_value("Agent Flow Run", src.name, ["context_json", "status", "current_node_id"])
+			with patch("frappe.enqueue"):
+				out = overrides.fork(src.name, "n1", {"vars": {"k": 2}})
+			self.assertNotEqual(out["flow_run_id"], src.name)
+			self.assertEqual(frappe.db.get_value("Agent Flow Run", src.name, ["context_json", "status", "current_node_id"]), before)
+			forked = frappe.db.get_value("Agent Flow Run", out["flow_run_id"], ["run_mode", "context_json"], as_dict=True)
+			self.assertEqual(forked.run_mode, "Test")
+			self.assertEqual(json.loads(forked.context_json)["vars"], {"k": 2})
+		finally:
+			frappe.db.rollback()

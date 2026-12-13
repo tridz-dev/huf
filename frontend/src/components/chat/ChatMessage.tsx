@@ -174,6 +174,8 @@ export function ChatMessage({
         }
     }
 
+    const canProposeProcedure = isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && !!runId &&
+        (message.tools ?? []).filter((t) => !isInternalKnowledgeTool(t.name)).length >= MIN_TOOL_CALLS_FOR_PROCEDURE;
     const hasTools = showToolExecutionDetails && !!message.tools && message.tools.length > 0;
     // A persisted `Tool Result` record's content is the call narrative, which the
     // tool rows already show; any other message that carries tools (live answer
@@ -208,6 +210,7 @@ export function ChatMessage({
                             calls={looseTools.map(toToolGroupCall)}
                             runStatus={message.runStatus}
                             isHistorical={!message.runStatus}
+                            actions={canProposeProcedure ? <ProposeProcedureAction agentRunName={runId!} /> : undefined}
                         />
                     ) : looseTools.length === 1 ? (
                         <Tool key={`${message.key}-tool-0`}>
@@ -231,11 +234,6 @@ export function ChatMessage({
                         <RunningLine />
                     )}
                     {toolCards.length > 0 && <div className="mt-1.5 flex w-full flex-col gap-2">{toolCards}</div>}
-                    {isAssistant && message.runStatus !== 'Started' && message.runStatus !== 'Queued' && runId && (message.tools ?? []).filter((t) => !isInternalKnowledgeTool(t.name)).length >= MIN_TOOL_CALLS_FOR_PROCEDURE && (
-                        <div className="mt-1.5 flex items-center">
-                            <ProposeProcedureAction agentRunName={runId} />
-                        </div>
-                    )}
                 </div>
             )}
             {showBody && (

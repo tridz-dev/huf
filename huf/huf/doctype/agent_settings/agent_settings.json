@@ -12,6 +12,7 @@
   "allow_self_approval",
   "allow_code_in_flows",
   "flow_parallel_enabled",
+  "flow_parallel_worker_steps_enabled",
   "run_budget_section",
   "max_turns_ceiling",
   "max_depth",
@@ -90,6 +91,15 @@
    "fieldname": "flow_parallel_enabled",
    "fieldtype": "Check",
    "label": "Allow Parallel Steps In Flows",
+   "permlevel": 1
+  },
+  {
+   "default": "0",
+   "depends_on": "flow_parallel_enabled",
+   "description": "Lets agent, tool and document steps run inside a parallel branch, each in its own database connection. Off by default; needs Allow Parallel Steps In Flows. Branches that change the same record (for example one Sales Order or one stock item) are not serialized: keep each branch on different records.",
+   "fieldname": "flow_parallel_worker_steps_enabled",
+   "fieldtype": "Check",
+   "label": "Allow Agent, Tool And Document Steps In Parallel",
    "permlevel": 1
   },
   {

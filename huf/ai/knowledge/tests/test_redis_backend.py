@@ -549,6 +549,14 @@ class TestRedisDimensionAndDrops(TestRedisBackend):
 		delete.assert_not_called()
 		create.assert_not_called()
 
+	def test_check_rebuild_safe_refuses_shared_index_without_touching_it(self):
+		self._shared_index(total=10, own=3)
+		with patch.object(rb, "redis_delete_scoped") as delete:
+			with self.assertRaises(frappe.ValidationError):
+				self.backend.check_rebuild_safe()
+		delete.assert_not_called()
+		self.backend.index.delete.assert_not_called()
+
 	def test_clear_dimension_change_with_only_own_documents_deletes_then_recreates(self):
 		self._shared_index(total=3, own=3)
 		order = []

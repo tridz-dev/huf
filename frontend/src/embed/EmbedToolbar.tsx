@@ -13,7 +13,7 @@ import { toast } from '@/lib/toast';
 import type { EmbedPolicy } from './bridge';
 import { EmbedApprovalsDrawer } from './EmbedApprovalsDrawer';
 
-export const EMBED_TEST_LABEL = 'Test (no messages sent)';
+export const EMBED_TEST_LABEL = 'Rehearsal (no messages sent)';
 
 /**
  * The toolbar of an app-owned flow in the frame: Save, a dry-run Test and this flow's Runs, approvals and People.
