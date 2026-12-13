@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, MessageSquare, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getConversation, hostFromConversation, type ChatListItem } from '@/services/chatApi';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useLocalStorageBoolean } from '@/hooks/useLocalStorageBoolean';
 import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
@@ -62,6 +63,10 @@ interface ConversationRowProps {
   isPinned: boolean;
   /** Shown beside the title when another listed conversation has the same one. */
   hint?: string;
+  /** Agent label policy: false when the list is a single agent (label would be redundant). */
+  showAgent: boolean;
+  /** Touch layout: no hover, so the agent sits permanently under the title. */
+  isMobile: boolean;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -76,6 +81,8 @@ function ConversationRow({
   isSelected,
   isPinned,
   hint,
+  showAgent,
+  isMobile,
   onRename,
   onFork,
   titleRefs,
@@ -88,6 +95,8 @@ function ConversationRow({
   const snippet = usePlaceholderSnippet(chat.id, chat.title);
   const placeholder = isPlaceholderTitle(chat.title);
   const label = placeholder ? snippet ?? 'New chat' : chat.title;
+  const hasAgent = showAgent && !!chat.agent;
+  const agentBelow = hasAgent && isMobile;
   return (
     <ConversationMenu
       conversationId={chat.id}
@@ -137,7 +146,8 @@ function ConversationRow({
           }
         }}
         className={cn(
-          'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
+          'group relative flex items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
+          agentBelow ? 'min-h-chat-row py-1' : 'h-chat-row',
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'
         )}
       >
@@ -145,23 +155,33 @@ function ConversationRow({
           aria-label={chat.isVoice ? 'Voice call' : undefined}
           className={cn('h-[15px] w-[15px] shrink-0', isSelected ? 'text-steel' : 'text-steel-soft')}
         />
-        <ConversationTitle
-          ref={(el) => {
-            if (el) titleRefs.current.set(chat.id, el);
-            else titleRefs.current.delete(chat.id);
-          }}
-          variant="recents_list"
-          value={label}
-          tabStop={false}
-          conversationId={chat.id}
-          animate={animatingConversationId === chat.id}
-          className={cn('min-w-0 flex-1 truncate', placeholder && !snippet && 'italic text-steel-soft')}
-        />
-        {chat.agent && (
-          <span className="max-w-[72px] flex-none truncate text-micro text-steel-soft" title={chat.agent}>
-            {chat.agent}
-          </span>
-        )}
+        <div className="min-w-0 flex-1">
+          <ConversationTitle
+            ref={(el) => {
+              if (el) titleRefs.current.set(chat.id, el);
+              else titleRefs.current.delete(chat.id);
+            }}
+            variant="recents_list"
+            value={label}
+            tabStop={false}
+            conversationId={chat.id}
+            animate={animatingConversationId === chat.id}
+            className={cn('min-w-0 flex-1 truncate', placeholder && !snippet && 'italic text-steel-soft')}
+          />
+          {hasAgent && (
+            <span
+              data-testid={`chat-row-agent-${chat.id}`}
+              className={cn(
+                'block truncate text-micro text-steel-soft',
+                !isMobile &&
+                  // Desktop: overlay under the row (no layout shift); revealed on hover / keyboard focus.
+                  'pointer-events-none absolute left-[32px] right-2 top-full z-10 hidden rounded-chat-row bg-chat-row-hover px-1 shadow-sm group-hover:block group-focus-visible:block group-focus-within:block'
+              )}
+            >
+              {chat.agent}
+            </span>
+          )}
+        </div>
         {hint ? (
           <span className="flex-none text-meta text-steel-soft" data-testid={`chat-row-hint-${chat.id}`}>{hint}</span>
         ) : null}
@@ -330,6 +350,13 @@ export function ChatRailHistory({
   const hasPinned = visiblePinned.length > 0;
 
   const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
+  const isMobile = useIsMobile();
+  // The rail has no agent filter/search/sort (only the project scope), so "filtered to one agent"
+  // is derived: every listed row shares the same agent, making the label redundant.
+  const showAgent = useMemo(
+    () => new Set([...visiblePinned, ...recentChats].map((c) => c.agent).filter(Boolean)).size > 1,
+    [visiblePinned, recentChats],
+  );
   const hintFor = (chat: ChatListItem) => (duplicates.has(chat.title) ? disambiguator(chat) : undefined);
 
   return (
@@ -363,6 +390,8 @@ export function ChatRailHistory({
                 isSelected={selectedChatId === chat.id}
                 isPinned
                 hint={hintFor(chat)}
+                showAgent={showAgent}
+                isMobile={isMobile}
                 onRename={onRename}
                 onFork={onFork}
                 titleRefs={titleRefs}
@@ -412,6 +441,8 @@ export function ChatRailHistory({
                   isSelected={selectedChatId === chat.id}
                   isPinned={false}
                   hint={hintFor(chat)}
+                  showAgent={showAgent}
+                  isMobile={isMobile}
                   onRename={onRename}
                   onFork={onFork}
                   titleRefs={titleRefs}
