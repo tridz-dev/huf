@@ -326,13 +326,13 @@
    "fieldname": "runtime_mode",
    "fieldtype": "Select",
    "label": "Runtime Mode",
-   "options": "subscription_passthrough"
+   "options": "\nsubscription_passthrough"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-21 12:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent Conversation",
