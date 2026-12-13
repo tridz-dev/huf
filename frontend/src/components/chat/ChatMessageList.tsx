@@ -15,7 +15,7 @@ import { extractConfirmationOutcomes, resolveConfirmations } from './confirmatio
 import { MessagesSkeleton } from './message/MessagesSkeleton';
 import { useConversationMeta } from './message/useConversationMeta';
 import { useChatSocketBindings } from './message/useChatSocketBindings';
-import { useChatFeedback } from './message/useChatFeedback';
+import { useChatFeedback, useSavedFeedback } from './message/useChatFeedback';
 import { ChatInput, type ChatInputHandle } from './ChatInput';
 import { ColdStartHero, StarterPromptGrid } from './EmptyChatState';
 import { OutputsCard } from './OutputsCard';
@@ -308,6 +308,7 @@ export function ChatMessageList({
     });
 
     const handleFeedback = useChatFeedback(agentName, chatId);
+    const savedFeedback = useSavedFeedback(chatId);
 
     // Regenerate/retry of the latest turn re-runs the stored user message on the server (no new
     // user message). An older turn cannot be re-run that way, so it is sent again as a new turn
@@ -421,6 +422,7 @@ export function ChatMessageList({
                                         status={status}
                                         loadingType={loadingType}
                                         onFeedback={handleFeedback}
+                                        initialFeedback={savedFeedback[message.versions[0]?.id]}
                                         scrollToBottomAfterPaint={scrollToBottomAfterPaint}
                                         precedingUserMessage={precedingUserMessage}
                                         onRegenerate={handleRegenerate}

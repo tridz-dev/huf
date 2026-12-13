@@ -103,8 +103,8 @@ def run_prompt_sync(
 	provider: str,
 	model: str,
 	prompt: str,
-	temperature: float | None = None,
-	max_tokens: int | None = None,
+	temperature: float | str | None = None,
+	max_tokens: int | str | None = None,
 	system_prompt: str | None = None,
 ):
 	"""Run a prompt directly against a provider+model, without an Agent wrapper.
@@ -250,7 +250,7 @@ def generate_prompt(
 
 @frappe.whitelist()
 def improve_prompt(
-	prompt_body: str,
+	prompt_body: str | None,
 	instruction: str | None = None,
 	provider: str | None = None,
 	model: str | None = None,

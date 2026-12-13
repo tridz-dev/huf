@@ -180,6 +180,8 @@ class TestStreamSalvageOnDisconnect(unittest.TestCase):
 			patch.object(agent_integration.frappe.db, "get_single_value", lambda *a, **k: None, create=True),
 			patch.object(agent_integration.frappe, "log_error", lambda *a, **k: None, create=True),
 			patch.object(agent_integration.frappe, "logger", lambda *a, **k: MagicMock(), create=True),
+			# The Subscription CLI check reads the (fake) provider's row; "test-provider" has none.
+			patch("huf.ai.subscription.executor.is_subscription_cli_provider", lambda *a, **k: False),
 			patch.object(agent_integration, "assert_agent_access", lambda *a, **k: None),
 			patch.object(agent_integration, "has_capability", lambda *a, **k: True),
 			patch.object(agent_integration, "safe_commit", lambda *a, **k: None),

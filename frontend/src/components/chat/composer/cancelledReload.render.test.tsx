@@ -17,6 +17,7 @@ vi.mock('@/services/chatApi', () => ({
   getPendingConversationRuns: vi.fn().mockResolvedValue([]),
   getAgentRunStatus: vi.fn(),
   createAgentRunFeedback: vi.fn(),
+  getConversationFeedback: () => Promise.resolve({}),
   hostFromConversation: () => null,
 }));
 vi.mock('@/hooks/useChatSocket', () => ({ useChatSocket: vi.fn() }));
