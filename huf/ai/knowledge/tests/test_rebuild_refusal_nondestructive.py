@@ -72,6 +72,27 @@ class TestRebuildRefusal(unittest.TestCase):
 				self.assertTrue(result["refused"])
 				backend.clear.assert_not_called()
 
+	def test_shared_table_refused_before_status_change_and_clear(self):
+		src = _source("pgvector")
+		backend = MagicMock()
+		backend.check_rebuild_safe.side_effect = frappe.ValidationError("table is shared")
+		with patch.object(frappe, "get_doc", return_value=src), \
+				patch.object(frappe, "cache") as cache, \
+				patch.object(frappe.db, "commit"), patch.object(frappe.db, "rollback"), \
+				patch.object(frappe.db, "set_value") as set_value, \
+				patch.object(indexer, "get_backend", return_value=lambda: backend), \
+				patch.object(indexer, "_build_backend_config", return_value={}), \
+				patch("huf.ai.knowledge.embedding.resolve_embedding_config", return_value=CFG), \
+				patch("huf.ai.knowledge.embedding.get_embedding", return_value=[0.0] * 768):
+			cache.return_value.set.return_value = True
+			result = indexer.rebuild_knowledge_index(src.name)
+		self.assertTrue(result["refused"])
+		self.assertIn("table is shared", result["error"])
+		backend.clear.assert_not_called()
+		src.save.assert_not_called()
+		self.assertNotEqual(src.status, "Rebuilding")
+		self.assertEqual(set_value.call_args.args[2], "error_message")
+
 	def test_matching_dimension_proceeds_and_clears(self):
 		for kind in BACKENDS:
 			with self.subTest(backend=kind):

@@ -4,7 +4,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import now_datetime, strip_html
 
 from .backends import get_backend
 from .ingestion.backend_config import _build_backend_config  # noqa: F401
@@ -209,14 +209,22 @@ def rebuild_knowledge_index(knowledge_source: str) -> dict:
 				record_refusal(source.name, refusal)
 				return {"status": "error", "error": refusal, "refused": True}
 
+			# Initialize the backend and let it refuse (shared table or index) while the
+			# existing index is still untouched and the source status is unchanged.
+			backend_class = get_backend(source.knowledge_type)
+			backend = backend_class()
+			backend.initialize(source.name, _build_backend_config(source))
+			try:
+				backend.check_rebuild_safe()
+			except frappe.ValidationError as exc:
+				message = f"Rebuild not started, the existing index was kept: {strip_html(str(exc))}"
+				record_refusal(source.name, message)
+				return {"status": "error", "error": message, "refused": True}
+
 			source.status = "Rebuilding"
 			source.save(ignore_permissions=True)
 			frappe.db.commit()
 
-			# Initialize backend and clear
-			backend_class = get_backend(source.knowledge_type)
-			backend = backend_class()
-			backend.initialize(source.name, _build_backend_config(source))
 			backend.clear()
 			from .parent_store import delete_parents_for_source
 
