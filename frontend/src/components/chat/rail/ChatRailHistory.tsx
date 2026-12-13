@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, MessageSquare, Mic } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getConversation, hostFromConversation, type ChatListItem } from '@/services/chatApi';
+import { useCoarsePointer } from './useCoarsePointer';
+import { Portal as TooltipPortal } from '@radix-ui/react-tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui/tooltip';
 import { useLocalStorageBoolean } from '@/hooks/useLocalStorageBoolean';
 import { Skeleton } from '../../ui/skeleton';
 import { useChatList } from '../useChatList';
@@ -44,6 +47,11 @@ export interface ChatRailHistoryProps {
    * project-scoped variant. Omit for the global/unscoped rail.
    */
   project?: string;
+  /** Debounced title search and agent filter (both applied server-side to Recents). */
+  search?: string;
+  agent?: string;
+  /** Reports agents seen in loaded rows, to populate the agent filter. */
+  onAgentsSeen?: (agents: string[]) => void;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -62,6 +70,10 @@ interface ConversationRowProps {
   isPinned: boolean;
   /** Shown beside the title when another listed conversation has the same one. */
   hint?: string;
+  /** Agent label policy: false when the list is a single agent (label would be redundant). */
+  showAgent: boolean;
+  /** Touch layout (no hover): the agent sits permanently under the title, 44px rows. */
+  isMobile: boolean;
   onRename: (conversationId: string) => void;
   onFork: (conversationId: string, title: string, agentName: string) => void;
   titleRefs: React.MutableRefObject<Map<string, ConversationTitleRef>>;
@@ -76,6 +88,8 @@ function ConversationRow({
   isSelected,
   isPinned,
   hint,
+  showAgent,
+  isMobile,
   onRename,
   onFork,
   titleRefs,
@@ -88,6 +102,9 @@ function ConversationRow({
   const snippet = usePlaceholderSnippet(chat.id, chat.title);
   const placeholder = isPlaceholderTitle(chat.title);
   const label = placeholder ? snippet ?? 'New chat' : chat.title;
+  const hasAgent = showAgent && !!chat.agent;
+  const [tipOpen, setTipOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   return (
     <ConversationMenu
       conversationId={chat.id}
@@ -99,12 +116,15 @@ function ConversationRow({
       onPinChange={onPinChange}
       onStatusChange={onStatusChange}
     >
+      <Tooltip open={tipOpen && !renaming && !isMobile} onOpenChange={setTipOpen}>
+       <TooltipTrigger asChild>
       <Link
         to={`/chat/${chat.id}`}
+        onFocusCapture={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') setRenaming(true); }}
+        onBlurCapture={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') setRenaming(false); }}
         data-rail-row=""
         onClick={(e) => {
-          // Only prevent navigation if the click is directly on a menu item
-          // Check if the event originated from within the context menu portal
+          // Ignore clicks that originate inside the context menu portal.
           const target = e.target as HTMLElement;
           const isFromMenu = target.closest('[data-radix-portal]') ||
                             target.closest('[role="menuitem"]') ||
@@ -137,7 +157,8 @@ function ConversationRow({
           }
         }}
         className={cn(
-          'group flex h-chat-row items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
+          'group flex items-center gap-[9px] rounded-chat-row px-2 text-chat-ui transition-colors',
+          isMobile ? 'min-h-[44px] py-1' : 'h-chat-row',
           isSelected ? 'bg-chat-row-selected' : 'hover:bg-chat-row-hover'
         )}
       >
@@ -145,28 +166,48 @@ function ConversationRow({
           aria-label={chat.isVoice ? 'Voice call' : undefined}
           className={cn('h-[15px] w-[15px] shrink-0', isSelected ? 'text-steel' : 'text-steel-soft')}
         />
-        <ConversationTitle
-          ref={(el) => {
-            if (el) titleRefs.current.set(chat.id, el);
-            else titleRefs.current.delete(chat.id);
-          }}
-          variant="recents_list"
-          value={label}
-          tabStop={false}
-          conversationId={chat.id}
-          animate={animatingConversationId === chat.id}
-          className={cn('min-w-0 flex-1 truncate', placeholder && !snippet && 'italic text-steel-soft')}
-        />
-        {chat.agent && (
-          <span className="max-w-[72px] flex-none truncate text-micro text-steel-soft" title={chat.agent}>
-            {chat.agent}
-          </span>
-        )}
+        <div className="min-w-0 flex-1">
+          <ConversationTitle
+            ref={(el) => {
+              if (el) titleRefs.current.set(chat.id, el);
+              else titleRefs.current.delete(chat.id);
+            }}
+            variant="recents_list"
+            value={label}
+            tabStop={false}
+            conversationId={chat.id}
+            animate={animatingConversationId === chat.id}
+            className={cn('min-w-0 flex-1 truncate', placeholder && !snippet && 'italic text-steel-soft')}
+          />
+          {hasAgent && (
+            <span
+              data-testid={`chat-row-agent-${chat.id}`}
+              className={cn('block truncate text-micro text-steel-soft', !isMobile && 'sr-only')}
+            >
+              {chat.agent}
+            </span>
+          )}
+        </div>
         {hint ? (
           <span className="flex-none text-meta text-steel-soft" data-testid={`chat-row-hint-${chat.id}`}>{hint}</span>
         ) : null}
         {chat.host && <DesktopHostBadge host={chat.host} compact className="flex-none" />}
       </Link>
+       </TooltipTrigger>
+       <TooltipPortal>
+       <TooltipContent
+         side="bottom"
+         align="start"
+         alignOffset={24}
+         collisionPadding={8}
+         data-testid={`chat-row-tip-${chat.id}`}
+         className="pointer-events-none max-w-[16rem] bg-chat-row-hover px-2 py-1 text-chat-ui text-ink shadow-sm"
+       >
+         <div className="line-clamp-2 break-words">{label}</div>
+         {hasAgent && <div className="truncate text-micro text-steel-soft">{chat.agent}</div>}
+       </TooltipContent>
+       </TooltipPortal>
+      </Tooltip>
     </ConversationMenu>
   );
 }
@@ -202,6 +243,9 @@ export function ChatRailHistory({
   selectedChatId,
   pinnedChats = [],
   project,
+  search,
+  agent,
+  onAgentsSeen,
   onRename,
   onFork,
   titleRefs,
@@ -220,7 +264,7 @@ export function ChatRailHistory({
     scrollRef,
     addItem,
     refresh,
-  } = useChatList({ refreshOnRouteChange: false, project });
+  } = useChatList({ refreshOnRouteChange: false, project, search, agent });
 
   // A12: a conversation moved in/out of a Project (via ConversationMenu)
   // may enter or leave this list's scope - re-fetch from the first page
@@ -259,17 +303,16 @@ export function ChatRailHistory({
       scrollRef.current = scrollContainerRef.current;
     }
   }, [scrollRef]);
-
   useEffect(() => {
     if (addItem && onAddItemReady) {
       onAddItemReady(addItem);
     }
   }, [addItem, onAddItemReady]);
 
-
   // The list only asks for chat/voice channels, so a conversation opened by link or created by an
   // API/agent run (no channel) would be open yet missing from Recents. Add the open conversation
   // once the list has loaded, if it belongs in this rail's scope.
+  const filtered = !!(search || agent);
   const checkedSelectedRef = useRef<string | null>(null);
   const selectedIdRef = useRef(selectedChatId);
   selectedIdRef.current = selectedChatId;
@@ -281,7 +324,7 @@ export function ChatRailHistory({
     };
   }, []);
   useEffect(() => {
-    if (!selectedChatId || initialLoading || error) return;
+    if (!selectedChatId || initialLoading || error || filtered) return;
     if (chats.some((chat) => chat.id === selectedChatId) || pinnedChats.some((chat) => chat.id === selectedChatId)) {
       checkedSelectedRef.current = null; // listed: look again if a refresh later drops it
       return;
@@ -324,15 +367,33 @@ export function ChatRailHistory({
 
   // A conversation shown under Pinned must not also appear under Recents.
   const { pinned: visiblePinned, recents: recentChats } = useMemo(
-    () => partitionRailChats(chats, pinnedChats),
-    [chats, pinnedChats]
+    () => {
+      const q = search?.toLowerCase();
+      const pins = filtered
+        ? pinnedChats.filter((c) => (!agent || c.agent === agent) && (!q || c.title.toLowerCase().includes(q)))
+        : pinnedChats;
+      return partitionRailChats(chats, pins);
+    },
+    [chats, pinnedChats, filtered, agent, search]
   );
+  useEffect(() => {
+    if (!onAgentsSeen) return;
+    const seen = [...chats, ...pinnedChats].map((c) => c.agent).filter(Boolean);
+    if (seen.length) onAgentsSeen(Array.from(new Set(seen)));
+  }, [chats, pinnedChats, onAgentsSeen]);
   const hasPinned = visiblePinned.length > 0;
 
   const duplicates = useMemo(() => duplicateTitles([...visiblePinned, ...recentChats]), [visiblePinned, recentChats]);
+  const isMobile = useCoarsePointer();
+  // Label is redundant when an agent filter is active or every listed row shares one agent.
+  const showAgent = useMemo(
+    () => !agent && new Set([...visiblePinned, ...recentChats].map((c) => c.agent).filter(Boolean)).size > 1,
+    [visiblePinned, recentChats, agent],
+  );
   const hintFor = (chat: ChatListItem) => (duplicates.has(chat.title) ? disambiguator(chat) : undefined);
 
   return (
+    <TooltipProvider delayDuration={350} skipDelayDuration={150}>
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden px-2"
       onKeyDown={(event) => {
@@ -363,6 +424,8 @@ export function ChatRailHistory({
                 isSelected={selectedChatId === chat.id}
                 isPinned
                 hint={hintFor(chat)}
+                showAgent={showAgent}
+                isMobile={isMobile}
                 onRename={onRename}
                 onFork={onFork}
                 titleRefs={titleRefs}
@@ -402,7 +465,7 @@ export function ChatRailHistory({
               </div>
             ))
           ) : recentChats.length === 0 ? (
-            <div className="px-2 text-chat-ui text-steel-soft">No conversations yet</div>
+            <div className="px-2 text-chat-ui text-steel-soft">{filtered ? 'No matching conversations' : 'No conversations yet'}</div>
           ) : (
             <>
               {recentChats.map((chat) => (
@@ -412,6 +475,8 @@ export function ChatRailHistory({
                   isSelected={selectedChatId === chat.id}
                   isPinned={false}
                   hint={hintFor(chat)}
+                  showAgent={showAgent}
+                  isMobile={isMobile}
                   onRename={onRename}
                   onFork={onFork}
                   titleRefs={titleRefs}
@@ -430,5 +495,6 @@ export function ChatRailHistory({
         </div>
       )}
     </div>
+    </TooltipProvider>
   );
 }

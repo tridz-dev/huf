@@ -189,6 +189,26 @@ describe('ChatMessage — live answer after tool calls', () => {
 		expect(screen.getByText(/Refunds take 5 to 10 business days/)).toBeInTheDocument();
 	});
 
+	it('moves the procedure check into the tool-group action menu', async () => {
+		const user = userEvent.setup();
+		const t2 = { ...tool, tool_call_id: 'tc-2', name: 'other_tool' };
+		renderMessage(
+			baseMessage({
+				key: 'AR-0020',
+				from: 'assistant',
+				runStatus: 'Success',
+				agentRunId: 'RUN-1',
+				versions: [{ id: 'v-20', content: 'Done.' }],
+				tools: [{ ...tool, tool_call_id: 'tc-1', name: 'first_tool' }, t2],
+			} as never)
+		);
+		expect(screen.queryByText('Check for a procedure')).not.toBeInTheDocument();
+		const trigger = screen.getByRole('button', { name: 'Tool call actions' });
+		trigger.focus();
+		await user.keyboard('{Enter}');
+		expect(await screen.findByText('Check for a procedure')).toBeInTheDocument();
+	});
+
 	it('does not print the narrative of a persisted Tool Result row', () => {
 		renderMessage(
 			baseMessage({
