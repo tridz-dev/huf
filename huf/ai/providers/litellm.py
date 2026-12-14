@@ -1322,6 +1322,12 @@ def _resolve_api_base(provider_doc) -> str | None:
 
     api_base = (provider_doc.get("api_base_url") or "").strip()
     if api_base:
+        # The gateway serves its OpenAI-compatible API under /v1, but the connect flow
+        # stores the bare gateway URL (it is also the base of the account endpoints).
+        if (provider_doc.get("provider_brand") or "").lower() == "huf-inference":
+            api_base = api_base.rstrip("/")
+            if not api_base.endswith("/v1"):
+                api_base += "/v1"
         return api_base
 
     if not provider_doc.get("is_local_llm", 0):
