@@ -1,29 +1,30 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { DEFAULT_RECHARGE_USD } from './RechargePresets';
-import { openRecharge } from './rechargeAction';
+import { DEFAULT_RECHARGE_USD, fmt, formatUsd } from './walletCopy';
+import { WalletSetupDialog } from './WalletSetupDialog';
+import type { CheckoutResult } from './useWalletCheckout';
 
-/** One-click "Recharge $10" that opens checkout in a new tab; the same action the balance chip uses. */
-export function RechargeButton({ className }: { className?: string }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const onClick = async () => {
-    setBusy(true);
-    setError(false);
-    try {
-      await openRecharge(DEFAULT_RECHARGE_USD);
-    } catch {
-      setError(true);
-    } finally {
-      setBusy(false);
-    }
-  };
+interface Props {
+  className?: string;
+  /** Called after a successful top-up, e.g. so the caller can retry. */
+  onComplete?: (result: CheckoutResult) => void;
+}
+
+/** One-click "Add $10 credit" that opens the centered wallet dialog in top-up mode. */
+export function RechargeButton({ className, onComplete }: Props) {
+  const [open, setOpen] = useState(false);
   return (
     <div className={className}>
-      <Button type="button" size="sm" disabled={busy} onClick={onClick}>
-        Recharge ${DEFAULT_RECHARGE_USD}
+      <Button type="button" size="sm" onClick={() => setOpen(true)}>
+        {fmt('empty_cta', { amount: formatUsd(DEFAULT_RECHARGE_USD).replace('.00', '') })}
       </Button>
-      {error && <span className="ml-2 text-xs text-destructive">Could not open checkout. Try again.</span>}
+      <WalletSetupDialog
+        open={open}
+        onOpenChange={setOpen}
+        mode="topup"
+        initialAmount={DEFAULT_RECHARGE_USD}
+        onComplete={onComplete}
+      />
     </div>
   );
 }

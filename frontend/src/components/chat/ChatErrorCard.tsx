@@ -53,7 +53,7 @@ export function ChatErrorCard({ error, onRetry, retryDisabled }: ChatErrorCardPr
                 <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-destructive">{title}</p>
                     <p className="text-sm text-destructive/90 whitespace-pre-wrap break-words">{message}</p>
-                    {isEmptyWalletError(error) && <RechargeButton className="mt-2" />}
+                    {isEmptyWalletError(error) && <RechargeButton className="mt-2" onComplete={onRetry} />}
                     {onRetry && (
                         <Button
                             type="button"

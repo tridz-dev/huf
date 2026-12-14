@@ -1,85 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import {
-  getHufBalance,
-  microsToUsd,
-  type HufBalance,
-} from '@/services/hufInferenceApi';
-import { DEFAULT_RECHARGE_USD, RechargePresets } from './RechargePresets';
-import { openRecharge } from './rechargeAction';
-
-const LOW_BALANCE_USD = 2;
+import { useHufWallet } from './walletStore';
+import { DEFAULT_RECHARGE_USD, LOW_BALANCE_USD, WALLET_COPY, formatUsd } from './walletCopy';
+import { WalletSetupDialog } from './WalletSetupDialog';
 
 interface Props {
   compact?: boolean;
 }
 
 export function BalanceWidget({ compact = false }: Props) {
-  const [balance, setBalance] = useState<HufBalance | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { balanceUsd } = useHufWallet();
   const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState(DEFAULT_RECHARGE_USD);
-  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    getHufBalance()
-      .then((b) => live && setBalance(b))
-      .catch(() => live && setError('Balance unavailable'));
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  const recharge = async (usd: number) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await openRecharge(usd);
-    } catch {
-      setError('Could not open checkout. Try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!balance) return error ? <span className="text-sm text-muted-foreground">{error}</span> : null;
-
-  const usd = microsToUsd(balance.balance_usd_micros);
-  const low = usd < LOW_BALANCE_USD;
+  if (balanceUsd === null) return null;
+  const low = balanceUsd < LOW_BALANCE_USD;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <span className={compact ? 'text-sm font-medium' : 'text-2xl font-semibold'}>${usd.toFixed(2)}</span>
-        {low && (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Low balance</span>
-        )}
-        {low ? (
-          <Button size="sm" disabled={busy} onClick={() => recharge(DEFAULT_RECHARGE_USD)}>
-            Recharge ${DEFAULT_RECHARGE_USD}
-          </Button>
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => setOpen((o) => !o)}>
-            Recharge
-          </Button>
-        )}
-      </div>
-      {open && !low && (
-        <div className="flex flex-col gap-2">
-          <RechargePresets value={amount} onChange={setAmount} />
-          <p className="text-xs text-muted-foreground">
-            Pay only for what you use. Balance valid 12 months. Credit is not withdrawable.
-          </p>
-          <div>
-            <Button size="sm" disabled={busy} onClick={() => recharge(amount)}>
-              Recharge ${amount}
-            </Button>
-            <span className="ml-2 text-xs text-muted-foreground">opens secure checkout in a new tab</span>
-          </div>
-        </div>
+    <div className="flex items-center gap-2">
+      <span className={compact ? 'text-sm font-medium' : 'text-2xl font-semibold'}>{formatUsd(balanceUsd)}</span>
+      {low && (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">{WALLET_COPY.low_balance}</span>
       )}
-      {error && <span className="text-xs text-destructive">{error}</span>}
+      <Button size="sm" variant={low ? 'default' : 'outline'} onClick={() => setOpen(true)}>
+        Recharge
+      </Button>
+      <WalletSetupDialog
+        open={open}
+        onOpenChange={setOpen}
+        mode="topup"
+        initialAmount={DEFAULT_RECHARGE_USD}
+      />
     </div>
   );
 }

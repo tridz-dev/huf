@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event';
 
 const api = vi.hoisted(() => ({
   getHufBalance: vi.fn(),
-  getHufRechargeLink: vi.fn(),
   getHufUsage: vi.fn(),
 }));
 vi.mock('@/services/hufInferenceApi', async (orig) => ({
@@ -13,8 +12,18 @@ vi.mock('@/services/hufInferenceApi', async (orig) => ({
   ...api,
 }));
 
+vi.mock('../WalletSetupDialog', () => ({
+  WalletSetupDialog: (p: { open: boolean; mode: string; initialAmount?: number }) =>
+    p.open ? <div role="dialog">wallet dialog {p.mode} {p.initialAmount}</div> : null,
+}));
+vi.mock('../walletStore', () => ({
+  useHufWallet: () => ({ status: 'connected', balanceUsd: wallet.usd, loading: false, refresh: vi.fn() }),
+}));
+
 import { BalanceWidget } from '../BalanceWidget';
 import HufInferenceUsagePage from '@/pages/HufInferenceUsagePage';
+
+const wallet = vi.hoisted(() => ({ usd: 12.5 }));
 
 const bal = (usd: number) => ({
   balance_usd_micros: usd * 1_000_000,
@@ -24,42 +33,27 @@ const bal = (usd: number) => ({
 });
 
 describe('BalanceWidget', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    api.getHufRechargeLink.mockResolvedValue({ url: 'https://pay.example/r' });
-  });
-
-  it('shows the balance without a low-balance flag', async () => {
-    api.getHufBalance.mockResolvedValue(bal(12.5));
+  it('shows the balance without a low-balance flag', () => {
+    wallet.usd = 12.5;
     render(<BalanceWidget />);
-    expect(await screen.findByText('$12.50')).toBeInTheDocument();
+    expect(screen.getByText('$12.50')).toBeInTheDocument();
     expect(screen.queryByText('Low balance')).not.toBeInTheDocument();
   });
 
-  it('shows the low-balance state under $2 with a one-click Recharge $10', async () => {
-    api.getHufBalance.mockResolvedValue(bal(1.2));
-    render(<BalanceWidget />);
-    expect(await screen.findByText('Low balance')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Recharge $10' })).toBeInTheDocument();
+  it('shows the low-balance state under $2', () => {
+    wallet.usd = 1.2;
+    render(<BalanceWidget compact />);
+    expect(screen.getByText('Low balance')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Recharge' })).toBeInTheDocument();
   });
 
-  it('opens the recharge link in a new tab', async () => {
-    api.getHufBalance.mockResolvedValue(bal(1.2));
+  it('opens the top-up dialog instead of a new tab', async () => {
+    wallet.usd = 1.2;
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(<BalanceWidget />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Recharge $10' }));
-    await waitFor(() => expect(api.getHufRechargeLink).toHaveBeenCalledWith(10));
-    expect(open).toHaveBeenCalledWith('https://pay.example/r', '_blank', 'noopener,noreferrer');
-  });
-
-  it('recharges the chosen preset amount', async () => {
-    api.getHufBalance.mockResolvedValue(bal(20));
-    vi.spyOn(window, 'open').mockReturnValue(null);
-    render(<BalanceWidget />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Recharge' }));
-    await userEvent.click(screen.getByRole('radio', { name: /\$25/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Recharge $25' }));
-    await waitFor(() => expect(api.getHufRechargeLink).toHaveBeenCalledWith(25));
+    await userEvent.click(screen.getByRole('button', { name: 'Recharge' }));
+    expect(screen.getByRole('dialog').textContent).toContain('wallet dialog topup 10');
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
