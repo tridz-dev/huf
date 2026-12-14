@@ -12,7 +12,7 @@ import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../co
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { createModel, getModels, getProvider, getProviders, updateProvider, createProvider, deleteProvider, testProviderConnection } from '../services/providerApi';
 import type { ProviderConnectionTestResult } from '../services/providerApi';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AIProvider, AIModel, ProviderPriceSource } from '../types/agent.types';
@@ -71,6 +71,9 @@ const STARTER_PATHS: Record<StarterPath, {
     freePricing: false,
   },
 };
+
+const isHufInferenceProvider = (p: AIProvider) =>
+  p.provider_brand === 'huf-inference' || p.provider_name === 'HUF Inference';
 
 export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const navigate = useNavigate();
@@ -151,6 +154,12 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     debounceMs: 300,
     autoLoad: true,
   });
+
+  // HUF Inference is pinned first (not alphabetical); the rest keep their order.
+  const pinnedProviders = useMemo(
+    () => [...providers].sort((a, b) => Number(isHufInferenceProvider(b)) - Number(isHufInferenceProvider(a))),
+    [providers],
+  );
 
   // Show error toast when there's an error
   useEffect(() => {
@@ -500,7 +509,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         </div>
       )}
       <GridView
-        items={providers}
+        items={pinnedProviders}
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
@@ -523,11 +532,13 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
           )
         }
         renderItem={(provider) => {
+          const isHuf = isHufInferenceProvider(provider);
           const providerModels = models.filter(m => m.provider === provider.name);
           const modelCount = getModelCountForProvider(provider.name);
           return (
             <ItemCard
               key={provider.name}
+              className={isHuf ? 'border-signal/40 bg-signal/5' : undefined}
               title={provider.provider_name}
               description={provider.is_local_llm ? 'Self-hosted endpoint' : 'Cloud API provider'}
               icon={() => (
@@ -541,11 +552,12 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
               metadata={[
                 { label: 'Models', value: `${modelCount}`, icon: undefined },
                 { label: 'Brand', value: resolveProviderBrand(provider.provider_brand, provider.provider_name) || 'other', icon: undefined },
-                ...(hufConnected && provider.name === 'HUF Inference'
+                ...(hufConnected && isHuf
                   ? [{ label: 'Balance', value: <BalanceWidget compact />, icon: undefined }]
                   : []),
               ]}
               badges={[
+                ...(isHuf ? [{ label: 'Recommended', variant: 'default' as const }] : []),
                 ...providerModels.slice(0, 3).map(model => ({
                   label: model.model_name,
                   variant: 'secondary' as const,
