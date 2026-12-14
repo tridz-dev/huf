@@ -457,7 +457,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
 
   return (
     <PageFrame
-      title={WALLET_COPY.own_keys_heading}
+      title={WALLET_COPY.own_keys_title}
       actions={<AiProvidersHeaderActions />}
       filters={
         <FilterBar

@@ -5,12 +5,12 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { OneCardCreate, ErrorSummary, focusFirstError, TemplateChips, TemplateGallery, type FormError } from '@/components/builder';
-import { AttentionBanner } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Combobox } from '@/components/ui/combobox';
+import { WalletPromoCard } from '@/components/hufInference/WalletPromoCard';
 import { ProviderModelDialogs } from '@/components/agent/form/ProviderModelDialogs';
 import { AGENT_EXAMPLES, type AgentExample } from './agentExamples';
 import { getWorkspaceDefaultModel } from '@/services/agentForm/agentFormApi';
@@ -63,6 +63,14 @@ export function AgentCreateCard({ onCreate, busy, onCancel, error }: Props) {
       .catch(() => { if (live) setModelState('unavailable'); });
     return () => { live = false; };
   }, []);
+
+  const refreshDefaultModel = async () => {
+    try {
+      const d = await getWorkspaceDefaultModel();
+      setModel(d);
+      setModelState(d.model ? 'ready' : 'none');
+    } catch { setModelState('unavailable'); }
+  };
 
   const startChange = async () => {
     setChanging(true);
@@ -128,7 +136,7 @@ export function AgentCreateCard({ onCreate, busy, onCancel, error }: Props) {
         <TemplateGallery open={gallery} onOpenChange={setGallery} items={AGENT_EXAMPLES.map(toChip)} onPick={pick}
           activeId={template} title="Example agents" description="Each one fills in a name and instructions. Edit them, then connect knowledge, tables and channels after you create it." />
         {modelState === 'none' && (
-          <AttentionBanner message="No chat model is set up yet. Add a provider before you try this agent." />
+          <WalletPromoCard variant="inline" onComplete={() => void refreshDefaultModel()} />
         )}
         {modelState !== 'none' && (
           <div data-testid="model-line" className="flex flex-wrap items-center gap-2 text-ui-text text-steel">
