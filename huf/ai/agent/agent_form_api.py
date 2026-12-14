@@ -277,6 +277,7 @@ def _log_discard_failure(run_name, conversation_name):
 
 
 MISSING_KEY_MESSAGE = "This agent's model has no API key. Add a key in Providers."
+HUF_INFERENCE_DISCONNECTED_MESSAGE = "HUF Inference is disconnected. Reconnect it in Providers to continue."
 _MISSING_KEY_MARKERS = (
     "password not found",
     "api key",
@@ -295,6 +296,8 @@ def friendly_run_error(error):
         return error, None
     low = str(error).lower()
     if any(m in low for m in _MISSING_KEY_MARKERS):
+        if "huf inference" in low:
+            return HUF_INFERENCE_DISCONNECTED_MESSAGE, "huf_inference_disconnected"
         return MISSING_KEY_MESSAGE, "missing_api_key"
     return error, None
 

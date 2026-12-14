@@ -93,3 +93,11 @@ class TestFriendlyRunError(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestHufInferenceDisconnectedError(unittest.TestCase):
+	def test_missing_huf_inference_key_asks_for_reconnect(self):
+		msg, code = M.friendly_run_error("Password not found for AI Provider HUF Inference api_key")
+		self.assertEqual(code, "huf_inference_disconnected")
+		self.assertEqual(msg, M.HUF_INFERENCE_DISCONNECTED_MESSAGE)
+		self.assertIn("Reconnect", msg)
