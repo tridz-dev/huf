@@ -1,5 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
-import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, Unplug, XCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
@@ -29,7 +29,7 @@ import { ProviderPriceSourceCard } from '@/components/settings/ProviderPriceSour
 import { ConnectCard } from '@/components/hufInference/ConnectCard';
 import { BalanceWidget } from '@/components/hufInference/BalanceWidget';
 import { AdvancedByokDisclosure } from '@/components/hufInference/AdvancedByokDisclosure';
-import { getConnectionStatus } from '@/services/hufInferenceApi';
+import { disconnect as disconnectHufInference, getConnectionStatus } from '@/services/hufInferenceApi';
 
 interface AiProvidersPageProps {
   addProviderKey?: number;
@@ -86,6 +86,15 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [loadingProvider, setLoadingProvider] = useState(false);
   const [hufConnected, setHufConnected] = useState<boolean | null>(null);
+  const handleDisconnectHuf = async () => {
+    try {
+      await disconnectHufInference();
+      setHufConnected(false);
+      toast.success('HUF Inference disconnected', { description: 'Agents on HUF Inference need a reconnect to run.' });
+    } catch {
+      toast.error('Could not disconnect HUF Inference');
+    }
+  };
   useEffect(() => {
     getConnectionStatus().then((status) => setHufConnected(status.connected));
   }, []);
@@ -574,14 +583,19 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   variant: 'ghost',
                 },
               ]}
-              menuActions={access.canDelete ? [
-                {
-                  icon: Trash2,
-                  label: 'Delete',
-                  onClick: () => setDeleteTarget(provider),
-                  variant: 'destructive',
-                },
-              ] : []}
+              menuActions={[
+                ...(isHuf && hufConnected
+                  ? [{ icon: Unplug, label: 'Disconnect', onClick: handleDisconnectHuf }]
+                  : []),
+                ...(access.canDelete
+                  ? [{
+                      icon: Trash2,
+                      label: 'Delete',
+                      onClick: () => setDeleteTarget(provider),
+                      variant: 'destructive' as const,
+                    }]
+                  : []),
+              ]}
               onClick={() => handleConfigure(provider)}
             />
           );
