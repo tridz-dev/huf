@@ -1,0 +1,33 @@
+import { describe, it, expect } from 'vitest';
+import {
+  WALLET_COPY, fmt, creditFor, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
+  DEFAULT_RECHARGE_USD, MODEL_HINTS,
+} from '../walletCopy';
+
+describe('walletCopy', () => {
+  it('creditFor applies the fee', () => {
+    expect(creditFor(10)).toBe(9);
+    expect(creditFor(25)).toBe(22.5);
+    expect(creditFor(5)).toBe(4.5);
+  });
+  it('formatUsd', () => {
+    expect(formatUsd(9)).toBe('$9.00');
+    expect(formatUsd(22.5)).toBe('$22.50');
+  });
+  it('fmt fills templates and keeps unknown vars', () => {
+    expect(fmt('landing_hint', { recommended: '$10', min: '$5' })).toBe(
+      '$10 recommended · add credit from $5 · pay only for what you use',
+    );
+    expect(fmt('step_of', { n: 1, total: 2 })).toBe('Step 1 of 2');
+    expect(fmt('toast_topup')).toBe('Added {credit} credit');
+  });
+  it('constants and keys', () => {
+    expect(WALLET_COPY.gst_note).toBe('');
+    expect(WALLET_COPY.landing_title).toBe('One wallet.\nEvery leading model.');
+    expect(WALLET_COPY.feature_models_title).toBe('One wallet, many models');
+    expect(RECHARGE_PRESETS).toEqual([5, 10, 25]);
+    expect(MIN_RECHARGE_USD).toBe(5);
+    expect(DEFAULT_RECHARGE_USD).toBe(10);
+    expect(MODEL_HINTS['deepseek-v4']).toBe('Low cost');
+  });
+});

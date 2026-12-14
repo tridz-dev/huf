@@ -114,3 +114,51 @@ export async function getConnectionStatus(): Promise<HufInferenceStatus> {
 export async function disconnect(): Promise<void> {
   await call.post(`${API}.disconnect`);
 }
+
+export interface RechargeOrder {
+  order_id: string;
+  key_id: string;
+  amount: number;
+  currency: string;
+  base_paise: number;
+  gst_paise: number;
+  credit_usd_micros: number;
+  fee_usd_micros: number;
+  mock?: boolean;
+}
+
+export interface HufPayment {
+  [key: string]: unknown;
+}
+
+/** Throws an Error with code='not_supported' when the gateway lacks the order endpoint. */
+export async function createRechargeOrder(amountUsd: number): Promise<RechargeOrder> {
+  try {
+    const res = await call.post(`${API}.create_recharge_order`, { amount_usd: amountUsd });
+    return res.message as RechargeOrder;
+  } catch (error) {
+    const e = error as { httpStatus?: number; status?: number; response?: { status?: number } };
+    const status = e?.httpStatus ?? e?.status ?? e?.response?.status;
+    const text = `${hufInferenceErrorMessage(error)} ${(error as { exception?: string })?.exception ?? ''}`;
+    if (status === 404 || /not_supported|\b404\b/i.test(text)) {
+      const err = new Error('Recharge orders are not supported by the gateway.') as Error & { code: string };
+      err.code = 'not_supported';
+      throw err;
+    }
+    throw error;
+  }
+}
+
+export async function completeMockPayment(orderId: string): Promise<void> {
+  await call.post(`${API}.complete_mock_payment`, { order_id: orderId });
+}
+
+export async function getHufPayments(): Promise<HufPayment[]> {
+  try {
+    const res = await call.get(`${API}.get_payments`);
+    const m = res.message as { data?: HufPayment[] } | HufPayment[] | undefined;
+    return Array.isArray(m) ? m : (m?.data ?? []);
+  } catch (error) {
+    handleFrappeError(error, 'Error fetching HUF Inference payments');
+  }
+}
