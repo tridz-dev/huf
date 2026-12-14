@@ -132,9 +132,19 @@ def get_workspace_default_model() -> dict:
         limit=200,
     )
     for row in rows or []:
-        if row.get("provider") and _is_chat_model(row):
+        if row.get("provider") and _is_chat_model(row) and _provider_is_configured(row["provider"]):
             return {"provider": row["provider"], "model": row["name"]}
     return {"provider": None, "model": None}
+
+
+def _provider_is_configured(provider: str) -> bool:
+    """True when the provider has a stored key or is a local endpoint (so a model on it can actually run)."""
+    if frappe.db.get_value("AI Provider", provider, "is_local_llm"):
+        return True
+    try:
+        return bool(frappe.get_doc("AI Provider", provider).get_password("api_key", raise_exception=False))
+    except Exception:
+        return False  # "Password not found": a key was never stored
 
 
 def _connected_huf_inference_default() -> dict | None:

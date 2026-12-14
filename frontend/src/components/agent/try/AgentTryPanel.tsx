@@ -5,6 +5,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { TryPanel, TemplateChips, type InspectorItem, type TryMessage } from '@/components/builder';
 import { Button } from '@/components/ui/button';
+import { RechargeButton } from '@/components/hufInference/RechargeButton';
+import { isEmptyWalletError } from '@/components/chat/ChatErrorCard';
 import { isEndpointUnavailable, runAgentDraftTest, type DraftApprovedCall, type DraftOverrides, type DraftToolCall } from '@/services/agentForm/agentFormApi';
 
 export interface AgentTryPanelProps {
@@ -166,6 +168,11 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
       const cards = parked.map((c, i) => (
         <DraftApprovalCard key={`${id}-${i}`} call={c} onApprove={(g) => void send(prompt, [...grants, g])} />
       ));
+      const walletText = [r.error, r.response].find((t) => !!t && isEmptyWalletError(t));
+      if (walletText) {
+        settle({ content: <div><span>{walletText}</span><RechargeButton className="mt-2" onComplete={() => void send(prompt, grants)} /></div>, inspector });
+        return;
+      }
       settle({ content: r.success ? <>{`${r.response ?? ''}${note}`}{cards}</> : failure, inspector });
     } catch (e) {
       settle({

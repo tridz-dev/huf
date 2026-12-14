@@ -12,6 +12,7 @@ import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../co
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { createModel, getModels, getProvider, getProviders, updateProvider, createProvider, deleteProvider, testProviderConnection } from '../services/providerApi';
 import type { ProviderConnectionTestResult } from '../services/providerApi';
+import { getProviderStatus } from '../services/hubApi';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -109,6 +110,15 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [connectionTest, setConnectionTest] = useState<ProviderConnectionTestResult | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AIProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Which providers actually hold a key (the list endpoint never returns it), so the card label is truthful.
+  const [configuredByName, setConfiguredByName] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getProviderStatus()
+      .then((rows) => { if (!cancelled && Array.isArray(rows)) setConfiguredByName(Object.fromEntries(rows.map((r) => [r.name, r.configured]))); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
 
   const {
@@ -579,7 +589,13 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   showFallback
                 />
               )}
-              status={{ label: provider.is_local_llm ? 'Local' : 'Configured', variant: 'success' }}
+              status={
+                provider.is_local_llm
+                  ? { label: 'Local', variant: 'success' }
+                  : configuredByName && configuredByName[provider.name] === false
+                  ? { label: 'Needs API key', variant: 'secondary' }
+                  : { label: 'Configured', variant: 'success' }
+              }
               metadata={[
                 { label: 'Models', value: `${modelCount}`, icon: undefined },
                 { label: 'Brand', value: resolveProviderBrand(provider.provider_brand, provider.provider_name) || 'other', icon: undefined },
