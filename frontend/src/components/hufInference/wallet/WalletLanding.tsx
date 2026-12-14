@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Coins, KeyRound, Layers, Plug, Wallet } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ProviderLogoRow } from '../ProviderLogos';
 import { WalletSetupDialog } from '../WalletSetupDialog';
-import { DEFAULT_RECHARGE_USD, MIN_RECHARGE_USD, WALLET_COPY, fmt } from '../walletCopy';
+import { DEFAULT_RECHARGE_USD, MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, fmt } from '../walletCopy';
 
 const FEATURES = [
   { icon: Layers, title: 'feature_models_title', body: 'feature_models_body' },
@@ -27,16 +28,17 @@ export function WalletLanding({ onComplete }: { onComplete?: () => void }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 py-8">
       <section className="flex flex-col items-center gap-4 text-center">
-        <span className="flex size-12 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--signal)_14%,transparent)] text-signal">
-          <Wallet className="size-6" aria-hidden />
-        </span>
+        <Badge variant="pill-info" className="gap-1">
+          <Wallet className="h-3.5 w-3.5" aria-hidden />
+          {WALLET_COPY.brand}
+        </Badge>
         <h2 className="whitespace-pre-line font-display text-3xl font-semibold text-ink sm:text-4xl">
           {WALLET_COPY.landing_title}
         </h2>
         <p className="max-w-lg font-body text-[15px] text-ink-soft">{WALLET_COPY.landing_sub}</p>
         <Button size="lg" onClick={() => setOpen(true)}>{WALLET_COPY.landing_cta}</Button>
         <p className="font-body text-[13px] text-ink-soft">{fmt('landing_hint', vars)}</p>
-        <ProviderLogoRow decorative />
+        <ProviderLogoRow showNames />
       </section>
 
       <section className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -69,6 +71,9 @@ export function WalletLanding({ onComplete }: { onComplete?: () => void }) {
       <p className="text-center font-body text-[13px] text-ink-soft">
         {WALLET_COPY.own_keys_prompt}{' '}
         <Link to="/providers" className="text-signal-ink underline underline-offset-2">{WALLET_COPY.own_keys_link}</Link>
+        <br />
+        {WALLET_COPY.terms_prefix}{' '}
+        <a href={WALLET_TERMS_URL} target="_blank" rel="noopener noreferrer" className="text-signal-ink underline underline-offset-2">{WALLET_COPY.terms_link}</a>.
       </p>
 
       <WalletSetupDialog

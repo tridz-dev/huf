@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WALLET_COPY, fmt, creditFor, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
+  WALLET_COPY, gstNote, fmt, creditFor, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
   DEFAULT_RECHARGE_USD, MODEL_HINTS,
 } from '../walletCopy';
 
@@ -22,7 +22,7 @@ describe('walletCopy', () => {
     expect(fmt('toast_topup')).toBe('Added {credit} credit');
   });
   it('constants and keys', () => {
-    expect(WALLET_COPY.gst_note).toBe('');
+    expect(gstNote(10)).toBe('$10 + 18% GST, charged as about \u20b91,010 in INR');
     expect(WALLET_COPY.landing_title).toBe('One wallet.\nEvery leading model.');
     expect(WALLET_COPY.feature_models_title).toBe('One wallet, many models');
     expect(RECHARGE_PRESETS).toEqual([5, 10, 25]);

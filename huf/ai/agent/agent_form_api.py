@@ -102,6 +102,9 @@ def _is_chat_model(row) -> bool:
     return bool(modalities & _CHAT_MODALITIES) or modalities == {""}
 
 
+WALLET_DEFAULT_MODEL = "claude-sonnet-5-5"
+
+
 @frappe.whitelist()
 def get_workspace_default_model() -> dict:
     """Return ``{provider, model}``: the saved default, else the first chat-capable model."""
@@ -164,9 +167,13 @@ def _connected_huf_inference_default() -> dict | None:
         order_by="creation asc",
         limit=200,
     )
-    for row in rows or []:
-        if _is_chat_model(row):
+    chat_rows = [row for row in rows or [] if _is_chat_model(row)]
+    # Prefer the wallet default; catalogue ids carry a vendor prefix ("anthropic/claude-sonnet-5-5").
+    for row in chat_rows:
+        if row["name"].rsplit("/", 1)[-1] == WALLET_DEFAULT_MODEL:
             return {"provider": row["provider"], "model": row["name"]}
+    if chat_rows:
+        return {"provider": chat_rows[0]["provider"], "model": chat_rows[0]["name"]}
     return None
 
 

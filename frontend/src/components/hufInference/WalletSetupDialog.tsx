@@ -14,7 +14,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp
 import { Label } from '@/components/ui/label';
 import { toast } from '@/lib/toast';
 import { RechargePresets } from './RechargePresets';
-import { MIN_RECHARGE_USD, WALLET_COPY, creditFor, fmt, formatUsd } from './walletCopy';
+import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, approxInr, creditFor, fmt, formatUsd, gstNote } from './walletCopy';
 import { useWalletCheckout, type CheckoutMode, type CheckoutResult } from './useWalletCheckout';
 
 interface Props {
@@ -81,6 +81,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
     if (paying || busy) e.preventDefault();
   };
 
+  const gst = gstNote(amount);
   const presets = (
     <>
       <RechargePresets value={amount} onChange={co.setAmount} disabled={busy} />
@@ -91,7 +92,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
           </p>
         )}
       </div>
-      {WALLET_COPY.gst_note && <p className="text-xs text-steel">{WALLET_COPY.gst_note}</p>}
+      {amountValid && <p className="text-xs text-steel">{gst}</p>}
     </>
   );
 
@@ -112,20 +113,20 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
         {busy && (
           <span title="Finishing payment" aria-hidden className="absolute right-3 top-3 z-10 h-7 w-7 cursor-not-allowed" />
         )}
-        <DialogScrollHeader className="space-y-3">
+        <DialogScrollHeader className="space-y-3 text-left">
           <Badge variant="pill-info" className="w-fit gap-1">
             <Wallet className="h-3.5 w-3.5" aria-hidden />
             {WALLET_COPY.brand}
           </Badge>
           {mode === 'setup' && (
             <div className="space-y-1">
-              <div className="flex gap-2 text-xs">
+              <div className="grid grid-cols-2 gap-1 text-xs">
                 <span aria-current={stepNo === 1 ? 'step' : undefined} className={stepNo === 1 ? 'font-medium text-ink' : 'text-steel'}>{WALLET_COPY.step_account}</span>
                 <span aria-current={stepNo === 2 ? 'step' : undefined} className={stepNo === 2 ? 'font-medium text-ink' : 'text-steel'}>{WALLET_COPY.step_payment}</span>
               </div>
-              <div className="flex gap-1">
-                <div className="h-1 flex-1 rounded bg-signal" />
-                <div className={`h-1 flex-1 rounded ${stepNo === 2 ? 'bg-signal' : 'bg-line'}`} />
+              <div className="grid grid-cols-2 gap-1" aria-hidden>
+                <div className="h-1 rounded bg-signal" />
+                <div className={`h-1 rounded ${stepNo === 2 ? 'bg-signal' : 'bg-line'}`} />
               </div>
               <p className="text-xs text-steel">{fmt('step_of', { n: stepNo, total: 2 })}</p>
             </div>
@@ -184,8 +185,11 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
 
           {mode === 'setup' && onCodeStep && (
             <>
-              <div role="group" aria-label={WALLET_COPY.verification_code}>
+              <div role="group" aria-labelledby="wallet-code-label" className="space-y-2">
+              <Label id="wallet-code-label" htmlFor="wallet-code">{WALLET_COPY.verification_code}</Label>
               <InputOTP
+                id="wallet-code"
+                containerClassName="w-full"
                 maxLength={6}
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -196,19 +200,19 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
                 onComplete={submitCode}
                 aria-label={WALLET_COPY.verification_code}
               >
-                <InputOTPGroup className="gap-2">
+                <InputOTPGroup className="w-full justify-between gap-2">
                   {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <InputOTPSlot key={i} index={i} className="h-11 w-11 rounded-md border" />
+                    <InputOTPSlot key={i} index={i} className="h-11 min-w-0 flex-1 rounded-md border" />
                   ))}
                 </InputOTPGroup>
               </InputOTP>
               </div>
               <p className="text-xs text-steel">{WALLET_COPY.code_expiry}</p>
-              <p aria-live="polite" className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(amount).replace('.00', '') })}</p>
+              <p aria-live="polite" className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(amount).replace('.00', ''), inr: approxInr(amount) })}</p>
               <Button
                 type="button"
                 variant="link"
-                className="h-auto p-0"
+                className="h-auto p-0 disabled:text-steel disabled:no-underline disabled:opacity-100"
                 disabled={co.cooldown > 0 || phase !== 'code'}
                 onClick={() => void co.resend()}
               >
@@ -258,7 +262,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
               {WALLET_COPY.payment_retry_cta}
             </Button>
           )}
-          {mode === 'setup' && <p className="text-xs text-steel">{WALLET_COPY.terms}</p>}
+          {mode === 'setup' && <p className="text-xs text-steel">{WALLET_COPY.terms_prefix} <a href={WALLET_TERMS_URL} target="_blank" rel="noopener noreferrer" className="text-signal-ink underline">{WALLET_COPY.terms_link}</a>.</p>}
         </DialogScrollFooter>
       </DialogScrollContent>
     </Dialog>

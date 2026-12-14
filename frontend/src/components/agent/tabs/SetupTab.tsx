@@ -21,8 +21,7 @@ import { useEffect, useState } from 'react';
 import { useFieldArray } from 'react-hook-form';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
+import { Combobox } from '@/components/ui/combobox';
 import { Form } from '@/components/ui/form';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -35,12 +34,11 @@ import type { AIModel, AIProvider } from '@/types/agent.types';
 import { InstructionsTextarea } from '../InstructionsTextarea';
 import { PromptTemplateSection, type AgentPromptOption } from '../PromptTemplateSection';
 import { AllowedModelsRoutingEditor, type AllowedModelRow } from '@/components/decision/policy/AllowedModelsRoutingEditor';
-import { WALLET_COPY, MODEL_HINTS, fmt, formatUsd } from '@/components/hufInference/walletCopy';
+import { WALLET_COPY } from '@/components/hufInference/walletCopy';
+import { friendlyModelName } from '@/lib/display/modelName';
+import { HUF_INFERENCE, useConfiguredProviders, useModelSource } from '@/components/hufInference/modelSource';
 import { useHufWallet } from '@/components/hufInference/walletStore';
-import { ProviderLogo, brandForModel } from '@/components/hufInference/ProviderLogos';
 import { useFormBinding, type AgentForm } from './fields';
-
-const HUF_INFERENCE = 'HUF Inference';
 
 export interface WorkspaceDefaultModel {
   provider: string;
@@ -95,8 +93,6 @@ export function SetupTab({
   const { fields: starters, append, remove } = useFieldArray({ control: form.control, name: 'starter_prompts' });
   const starterErrors = form.formState.errors.starter_prompts;
 
-  const chatModels = models.filter(isChatModel);
-  const providerModels = chatModels.filter((m) => m.provider === provider);
   const selectedModel = models.find((m) => m.name === model);
   const selectedProvider = providers.find((p) => p.name === provider);
   const isDefault = !!workspaceDefaultModel && workspaceDefaultModel.provider === provider && workspaceDefaultModel.model === model;
@@ -120,47 +116,21 @@ export function SetupTab({
     setChanging(false);
   };
 
-  const walletGroupMeta = (
-    <>
-      <Badge variant="pill-info">{WALLET_COPY.picker_default}</Badge>
-      {wallet.status === 'connected' && wallet.balanceUsd != null ? <span className="text-muted-foreground">{fmt('picker_left', { balance: formatUsd(wallet.balanceUsd) })}</span> : null}
-    </>
-  );
-  const providerOptions: ComboboxOption[] = [...providers]
-    .sort((a, b) => Number(b.name === HUF_INFERENCE) - Number(a.name === HUF_INFERENCE))
-    .map((p) => {
-      if (p.name === HUF_INFERENCE) {
-        return { value: p.name, label: WALLET_COPY.brand, group: WALLET_COPY.picker_group_wallet, groupMeta: walletGroupMeta };
-      }
-      const n = chatModels.filter((m) => m.provider === p.name).length;
-      return {
-        value: p.name,
-        label: p.provider_name || p.name,
-        group: WALLET_COPY.picker_group_byok,
-        meta: fmt('picker_models_count', { n }),
-      };
-    });
+  const configured = useConfiguredProviders();
+  const { sourceOptions, sourceValue, resolveSource, modelOptions } = useModelSource({
+    providers, models, configured, provider, model, balanceUsd: wallet.status === 'connected' ? wallet.balanceUsd : null, onAddModel: onAddModel && provider ? onAddModel : undefined,
+  });
   const providerFooter = onAddProvider ? (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground">{WALLET_COPY.picker_add_key_prompt}</span>
       <Button type="button" variant="link" size="sm" onClick={onAddProvider}>{WALLET_COPY.picker_add_key}</Button>
     </div>
   ) : undefined;
-  const modelOptions: ComboboxOption[] = [
-    ...providerModels.map((m) => {
-      const brand = brandForModel(m.name);
-      return {
-        value: m.name,
-        label: m.model_name || m.name,
-        icon: brand ? <ProviderLogo brand={brand} size={16} /> : undefined,
-        meta: MODEL_HINTS[m.name],
-      };
-    }),
-    ...(onAddModel && provider ? [{ value: '__add_model__', label: '+ Add model', action: onAddModel }] : []),
-  ];
 
+  const rawLabel = selectedModel?.model_name;
+  const modelLabel = rawLabel && !rawLabel.includes('/') ? rawLabel : friendlyModelName(rawLabel || model);
   const currentLine = model
-    ? `${selectedProvider?.provider_name || provider} · ${selectedModel?.model_name || model}`
+    ? `${provider === HUF_INFERENCE ? WALLET_COPY.brand : selectedProvider?.provider_name || provider} · ${modelLabel}`
     : 'No model chosen yet';
 
   return (
@@ -257,9 +227,9 @@ export function SetupTab({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={WALLET_COPY.model_source} required error={error('provider')}>
                 {(p) => (
-                  <Combobox id={p.id} options={providerOptions} value={provider} disabled={locked}
-                    onValueChange={(v) => { set('provider', v); set('model', ''); }}
-                    footer={providerFooter} placeholder="Choose a provider" searchPlaceholder="Search providers..." emptyText="No providers found" />
+                  <Combobox id={p.id} options={sourceOptions} value={sourceValue} disabled={locked}
+                    onValueChange={(v) => { const r = resolveSource(v); if (r) { set('provider', r.provider); set('model', r.model); } }}
+                    footer={providerFooter} placeholder="Choose a model source" searchPlaceholder={WALLET_COPY.picker_search_models} emptyText="No models found" />
                 )}
               </Field>
               <Field label={WALLET_COPY.model} required error={error('model')}>

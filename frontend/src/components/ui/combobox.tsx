@@ -30,6 +30,10 @@ export interface ComboboxOption {
   meta?: React.ReactNode;
   /** Leading icon, shown before the label. */
   icon?: React.ReactNode;
+  /** What the closed trigger shows when this option is selected (defaults to the label). */
+  triggerLabel?: React.ReactNode;
+  /** Icon on the closed trigger when selected (defaults to `icon`). */
+  triggerIcon?: React.ReactNode;
 }
 
 export interface ComboboxProps {
@@ -118,7 +122,12 @@ export function Combobox({
           disabled={disabled}
         >
           {selectedOption ? (
-            <span className="min-w-0 flex-1 truncate text-left">{selectedOption.label}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+              {(selectedOption.triggerIcon ?? selectedOption.icon) ? (
+                <span className="flex shrink-0 items-center">{selectedOption.triggerIcon ?? selectedOption.icon}</span>
+              ) : null}
+              <span className="truncate">{selectedOption.triggerLabel ?? selectedOption.label}</span>
+            </span>
           ) : (
             <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{placeholder}</span>
           )}

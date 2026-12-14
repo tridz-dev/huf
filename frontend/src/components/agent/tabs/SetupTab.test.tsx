@@ -14,6 +14,7 @@ const models = [
   { name: 'flash', model_name: 'Gemini Flash', provider: 'gem', modalities: 'Text,Vision' },
   { name: 'imagen', model_name: 'Imagen', provider: 'gem', modalities: 'Image' },
   { name: 'gpt', model_name: 'GPT', provider: 'oa' },
+  { name: 'anthropic/claude-sonnet-5-5', model_name: 'anthropic/claude-sonnet-5-5', provider: 'HUF Inference', modalities: 'Text' },
 ];
 const base: Omit<SetupTabProps, 'form'> = { providers, models, promptOptions: [], workspaceDefaultModel: { provider: 'gem', model: 'flash', label: 'Gemini Flash' } };
 
@@ -60,7 +61,8 @@ describe('SetupTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.click(screen.getAllByRole('combobox')[0]);
     const labels = screen.getAllByRole('option').map((o) => o.textContent ?? '');
-    expect(labels[0]).toContain('HUF Wallet');
+    expect(labels[0]).toContain('claude-sonnet-5-5');
+    expect(labels[0]).not.toContain('anthropic/');
     expect(labels[1]).toContain('Gemini');
   });
 
@@ -114,7 +116,8 @@ describe('SetupTab model source picker', () => {
     expect(headings[0]).toContain('HUF Wallet');
     expect(headings[0]).toContain('Default');
     expect(headings[1]).toContain('Your own API keys');
-    expect(screen.getAllByText('1 models')).toHaveLength(2);
+    expect(screen.getByText('1 model')).toBeInTheDocument();
+    expect(screen.getByText('2 models')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add your own key' }));
     expect(onAddProvider).toHaveBeenCalled();
   });

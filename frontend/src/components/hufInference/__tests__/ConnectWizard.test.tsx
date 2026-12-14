@@ -88,10 +88,10 @@ describe('ConnectCard', () => {
     localStorage.clear();
     const { unmount } = render(<ConnectCard variant="banner" />);
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(/Try HUF Inference/)).toBeNull();
+    expect(screen.queryByText(/Try HUF Wallet/)).toBeNull();
     unmount();
     render(<ConnectCard variant="banner" />);
-    expect(screen.queryByText(/Try HUF Inference/)).toBeNull();
+    expect(screen.queryByText(/Try HUF Wallet/)).toBeNull();
   });
 
   it('renders nothing once connected via onConnected', async () => {

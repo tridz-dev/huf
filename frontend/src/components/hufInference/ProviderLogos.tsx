@@ -46,7 +46,36 @@ export function ProviderLogo({ brand, size = 20, className, decorative }: Provid
   );
 }
 
-export function ProviderLogoRow({ size = 22, className, decorative }: { size?: number; className?: string; decorative?: boolean }): ReactElement {
+export const PROVIDER_SHORT_LABELS: Record<ProviderBrand, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  zdotai: 'GLM',
+  moonshotai: 'Kimi',
+};
+
+interface ProviderLogoRowProps {
+  size?: number;
+  className?: string;
+  decorative?: boolean;
+  /** Print each provider's name next to its mark, with a trailing "+ more". */
+  showNames?: boolean;
+}
+
+export function ProviderLogoRow({ size = 22, className, decorative, showNames }: ProviderLogoRowProps): ReactElement {
+  if (showNames) {
+    return (
+      <ul aria-label="Providers" className={`flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-steel ${className ?? ''}`.trim()}>
+        {PROVIDER_BRANDS.map((b) => (
+          <li key={b} title={PROVIDER_LABELS[b]} className="flex items-center gap-1.5">
+            <ProviderLogo brand={b} size={size} decorative />
+            <span className="font-body text-[13px] text-ink-soft">{PROVIDER_SHORT_LABELS[b]}</span>
+          </li>
+        ))}
+        <li className="font-body text-[13px] text-ink-soft">+ more</li>
+      </ul>
+    );
+  }
   return (
     <div className={`flex items-center gap-3 text-steel ${className ?? ''}`.trim()}>
       {PROVIDER_BRANDS.map((b) => (

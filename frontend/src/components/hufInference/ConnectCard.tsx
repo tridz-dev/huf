@@ -30,7 +30,7 @@ export function ConnectCard({ variant, onConnected }: ConnectCardProps) {
       <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
         <div className="flex items-start justify-between gap-2">
           <p className="font-body text-[13px] font-medium text-ink">
-            Try HUF Inference: one wallet for every model
+            Try HUF Wallet: one wallet for every model
           </p>
           <Button
             variant="ghost"

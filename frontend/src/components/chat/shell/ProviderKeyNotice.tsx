@@ -28,7 +28,7 @@ export function ProviderKeyNotice({ provider, className }: Props) {
       >
         <KeyRound className="mt-0.5 size-4 flex-none text-steel" aria-hidden="true" />
         <p className="min-w-0 flex-1 text-chat-ui text-ink">
-          HUF Inference is disconnected.{' '}
+          HUF Wallet is disconnected.{' '}
           {canManage ? (
             <>
               Reconnect it in <Link className="underline" to={PROVIDER_SETTINGS_ROUTE}>Providers</Link>.

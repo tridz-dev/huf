@@ -17,7 +17,7 @@ describe('ProviderKeyNotice', () => {
   it('asks admins to reconnect a disconnected HUF Inference, with a Providers link', () => {
     perms.manage = true;
     show('HUF Inference');
-    expect(screen.getByTestId('provider-key-notice').textContent).toContain('HUF Inference is disconnected. Reconnect it in Providers.');
+    expect(screen.getByTestId('provider-key-notice').textContent).toContain('HUF Wallet is disconnected. Reconnect it in Providers.');
     expect(screen.getByRole('link', { name: 'Providers' }).getAttribute('href')).toBe('/providers');
     expect(screen.queryByText(/no API key saved/)).toBeNull();
   });
@@ -25,7 +25,7 @@ describe('ProviderKeyNotice', () => {
   it('tells non-admins to ask their admin to reconnect', () => {
     perms.manage = false;
     show('HUF Inference');
-    expect(screen.getByText(/HUF Inference is disconnected/)).toBeTruthy();
+    expect(screen.getByText(/HUF Wallet is disconnected/)).toBeTruthy();
     expect(screen.getByText(/Ask your admin to reconnect it/)).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });

@@ -159,11 +159,11 @@ describe('AgentTryPanel HUF Inference disconnected', () => {
   it('asks for a reconnect with a Providers link instead of the generic missing-key text', async () => {
     run.mockResolvedValueOnce({
       success: false, response: null, agent_run_id: null, tool_calls: [], latency_ms: 1, tokens: {},
-      error: 'HUF Inference is disconnected. Reconnect it in Providers to continue.', error_code: 'huf_inference_disconnected',
+      error: 'HUF Wallet is disconnected. Reconnect it in Providers to continue.', error_code: 'huf_inference_disconnected',
     });
     mount();
     await click('Go');
-    expect(screen.getAllByText(/HUF Inference is disconnected/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/HUF Wallet is disconnected/).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Providers' })[0].getAttribute('href')).toBe('/huf/providers');
     expect(screen.queryByText(/has no API key/)).toBeNull();
   });

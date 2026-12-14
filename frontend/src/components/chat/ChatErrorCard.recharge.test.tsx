@@ -13,7 +13,7 @@ vi.mock('@/components/hufInference/WalletSetupDialog', () => ({
 
 import { ChatErrorCard } from './ChatErrorCard';
 
-const WALLET = 'Your HUF Inference balance is used up. Recharge $10 and continue where you left off.';
+const WALLET = 'Your HUF Wallet is empty. Add credit and continue where you left off.';
 
 describe('ChatErrorCard empty wallet', () => {
   beforeEach(() => {
@@ -22,7 +22,7 @@ describe('ChatErrorCard empty wallet', () => {
 
   it('shows a Recharge button that opens the top-up dialog', async () => {
     render(<ChatErrorCard error={WALLET} />);
-    expect(screen.getByText(WALLET)).toBeTruthy();
+    expect(screen.getByText('Add credit to continue')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Add $10 credit' }));
     expect(screen.getByRole('dialog').textContent).toContain('wallet dialog topup 10');

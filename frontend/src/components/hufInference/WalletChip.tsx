@@ -10,25 +10,27 @@ export function WalletChip() {
   if (status !== 'connected' || balanceUsd === null) return null;
 
   const amount = formatUsd(balanceUsd);
-  const low = balanceUsd < LOW_BALANCE_USD;
+  const empty = balanceUsd <= 0;
+  const low = !empty && balanceUsd < LOW_BALANCE_USD;
+  const statusText = empty ? WALLET_COPY.chip_empty : low ? WALLET_COPY.low_balance : '';
 
   return (
     <Link
       to="/ai"
-      aria-label={`${WALLET_COPY.balance_label} ${amount}${low ? `, ${WALLET_COPY.low_balance}` : ''}`}
+      aria-label={`${WALLET_COPY.balance_label} ${amount}${statusText ? `, ${statusText}` : ''}`}
       className={cn(
-        'hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-        low
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+        empty || low
           ? 'border-warning bg-warning-tint text-warning'
           : 'border-line text-ink hover:bg-panel',
       )}
     >
       <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-      <span>{amount}</span>
+      {empty ? <span>{statusText}</span> : <span>{amount}</span>}
       {low && (
         <>
-          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{WALLET_COPY.low_balance}</span>
+          <AlertTriangle className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
+          <span className="hidden sm:inline">{statusText}</span>
         </>
       )}
     </Link>

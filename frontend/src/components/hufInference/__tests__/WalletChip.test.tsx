@@ -39,4 +39,16 @@ describe('WalletChip', () => {
     show();
     expect(screen.getByText('Low balance')).toBeTruthy();
   });
+
+  it('says Add credit, not Low balance, at zero', () => {
+    wallet.value = { status: 'connected', balanceUsd: 0 };
+    show();
+    expect(screen.getByText('Add credit')).toBeTruthy();
+    expect(screen.queryByText('Low balance')).toBeNull();
+  });
+
+  it('is visible below the sm breakpoint', () => {
+    show();
+    expect(screen.getByRole('link').className).not.toMatch(/(^|\s)hidden(\s|$)/);
+  });
 });

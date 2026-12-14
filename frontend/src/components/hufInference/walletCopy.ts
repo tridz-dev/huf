@@ -45,7 +45,7 @@ export const WALLET_COPY = {
   amount_recommended: "Recommended",
   amount_min_error: "Minimum is {min}.",
   receive_credit: "You will receive {credit} in credit",
-  gst_note: "",
+  gst_note: "{amount} + 18% GST, charged as about {inr} in INR",
   continue: "Continue",
   setup_footnote: "Prepaid, no subscription. Pay only for what your agents use.",
   code_title: "Check your email",
@@ -53,7 +53,7 @@ export const WALLET_COPY = {
   code_change: "Change",
   verification_code: "Verification code",
   code_expiry: "The code expires in 10 minutes.",
-  code_payment_note: "After you confirm, payment opens for {amount}.",
+  code_payment_note: "After you confirm, payment opens for {amount} + 18% GST, about {inr} in INR.",
   resend: "Resend code",
   resend_in: "Resend in {time}",
   verified: "Verified",
@@ -70,6 +70,15 @@ export const WALLET_COPY = {
   topup_cta: "Continue to payment",
   balance_label: "HUF Wallet balance",
   recharge: "Recharge",
+  usage_view_all: "View all usage",
+  chip_empty: "Add credit",
+  terms_link: "Terms",
+  terms_prefix: "By continuing you agree to the HUF Wallet",
+  recent_usage_empty: "No usage yet. Spend shows up here once an agent uses your wallet.",
+  spend_empty_note: "No spend yet this month.",
+  own_keys_crumb: "Own API keys",
+  picker_model_count_one: "1 model",
+  picker_search_models: "Search models...",
   receipts: "Receipts",
   active: "Active",
   spend_month: "Spend this month",
@@ -122,9 +131,42 @@ export const DEFAULT_WALLET_MODEL = 'claude-sonnet-5-5';
 
 export const MODEL_HINTS: Record<string, string> = {
   'claude-opus-5-5': 'Most capable',
+  'claude-haiku-5-5': 'Fastest',
   'claude-haiku-4-5': 'Fastest',
+  'deepseek-flash': 'Low cost',
   'deepseek-v4': 'Low cost',
 };
 
+/** `anthropic/claude-haiku-5-5` -> `claude-haiku-5-5`. */
+export const bareModelId = (id: string): string => id.split('/').pop() ?? id;
+
+export const modelHint = (id: string): string | undefined => MODEL_HINTS[bareModelId(id)];
+
+/**
+ * The wallet default: DEFAULT_WALLET_MODEL when the catalogue has it (matched on the bare id,
+ * the catalogue prefixes ids with the vendor), else the first model.
+ */
+export function pickWalletDefault<T extends { name: string }>(models: T[]): T | undefined {
+  return models.find((m) => bareModelId(m.name) === DEFAULT_WALLET_MODEL) ?? models[0];
+}
+
+/** "1 model", "5 models". */
+export const modelsCount = (n: number): string =>
+  n === 1 ? WALLET_COPY.picker_model_count_one : fmt('picker_models_count', { n });
+
+export const GST_RATE = 0.18;
+/** Display-only rate behind the "about Rs" hint; the real charge is fixed by the order at checkout. */
+export const APPROX_INR_PER_USD = 85.59;
+
+export const approxInr = (usd: number): string =>
+  `\u20b9${Math.round(usd * APPROX_INR_PER_USD * (1 + GST_RATE)).toLocaleString('en-IN')}`;
+
+/** Price disclosure shown before payment opens: base price, GST and the INR amount that will be charged. */
+export const gstNote = (usd: number): string =>
+  fmt('gst_note', { amount: formatUsd(usd).replace('.00', ''), inr: approxInr(usd) });
+
 export const HUF_PROVIDER_NAME = 'HUF Inference';
 export const LOW_BALANCE_USD = 2;
+
+/** Placeholder target for the Terms link; the owner must confirm the real URL. */
+export const WALLET_TERMS_URL = 'https://huf.ai/terms';

@@ -1,3 +1,4 @@
+import { pickWalletDefault } from '@/components/hufInference/walletCopy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { friendlyModelName } from '@/lib/display/modelName';
 import { useBlocker, useLocation, useNavigate, useParams, type Location } from 'react-router-dom';
@@ -107,7 +108,7 @@ export function AgentFormPage() {
   useEffect(() => { getWorkspaceDefaultModel().then(setDefaultModel).catch(() => undefined); }, []);
   const [hufConnected, setHufConnected] = useState(false);
   useEffect(() => { getConnectionStatus().then((s) => setHufConnected(s.connected)); }, []);
-  const hufModel = hufConnected ? options.allModels.find((m) => m.provider === 'HUF Inference' && isChatModel(m)) : undefined;
+  const hufModel = hufConnected ? pickWalletDefault(options.allModels.filter((m) => m.provider === 'HUF Inference' && isChatModel(m))) : undefined;
   const workspaceDefaultModel: WorkspaceDefaultModel | undefined = hufModel
     ? { provider: 'HUF Inference', model: hufModel.name, label: hufModel.model_name || hufModel.name }
     : defaultModel.provider && defaultModel.model

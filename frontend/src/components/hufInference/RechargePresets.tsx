@@ -28,7 +28,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
 
   const optionClass = (selected: boolean) =>
     cn(
-      'flex min-w-[72px] flex-1 flex-col items-center rounded-md border px-3 py-2 text-sm text-ink transition-colors disabled:opacity-50',
+      'relative flex min-w-[64px] flex-1 flex-col items-center rounded-md border px-3 py-2 text-sm text-ink transition-colors disabled:opacity-50',
       selected ? 'border-signal bg-[color-mix(in_srgb,var(--signal)_12%,transparent)] font-medium' : 'border-line hover:border-steel',
     );
 
@@ -37,7 +37,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
       <div
         role="radiogroup"
         aria-label={WALLET_COPY.amount_label}
-        className="flex flex-wrap gap-2"
+        className="flex flex-wrap gap-2 pt-2"
         onKeyDown={(e) => {
           const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
           if (!keys.includes(e.key)) return;
@@ -67,7 +67,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
           >
             <span>{formatUsd(amount).replace('.00', '')}</span>
             {amount === DEFAULT_RECHARGE_USD && (
-              <span className="text-xs text-steel">{WALLET_COPY.amount_recommended}</span>
+              <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-signal px-1.5 text-[10px] font-medium leading-4 text-white">{WALLET_COPY.amount_recommended}</span>
             )}
           </button>
         ))}

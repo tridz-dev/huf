@@ -176,7 +176,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
 
   // The HUF Wallet lives on /ai; once connected it is hidden from the own-keys list.
   const visibleProviders = useMemo(
-    () => (hufConnected ? providers.filter((p) => !isHufInferenceProvider(p)) : providers),
+    () => providers.filter((p) => !(p.provider_name || p.name).startsWith('_') && !(hufConnected && isHufInferenceProvider(p))),
     [providers, hufConnected],
   );
 
@@ -477,7 +477,6 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         />
       }
     >
-      <ProviderModelTabs />
       <Breadcrumb className="mb-3">
         <BreadcrumbList>
           <BreadcrumbItem>
@@ -490,7 +489,10 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         </BreadcrumbList>
       </Breadcrumb>
       <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <p className="font-body text-[13px] text-steel">{WALLET_COPY.own_keys_sub}</p>
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-semibold text-ink">{WALLET_COPY.own_keys_heading}</h2>
+          <p className="font-body text-[13px] text-steel">{WALLET_COPY.own_keys_sub}</p>
+        </div>
         {hufConnected === false && (
           <div className="flex items-start gap-3 rounded-xl border border-signal/30 bg-signal/5 p-4 lg:max-w-sm">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-signal/10 text-signal">
@@ -508,7 +510,8 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
           HUF Wallet is connected. <Link to="/ai" className="text-signal hover:underline">Manage it in AI.</Link>
         </p>
       )}
-      <div>
+      <ProviderModelTabs />
+      {hufConnected === false && (<div className="mt-4">
         <div className="bg-[color-mix(in_srgb,var(--signal)_6%,white)] rounded-xl p-4 space-y-3">
           <div className="flex items-start gap-3">
             <Sparkles className="h-4 w-4 mt-0.5 text-signal shrink-0" />
@@ -544,7 +547,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
             ))}
           </div>
         </div>
-      </div>
+      </div>)}
       {error && !initialLoading && (
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load providers</p>

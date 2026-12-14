@@ -90,6 +90,7 @@ export async function openRazorpayCheckout(opts: OpenRazorpayCheckoutOptions): P
 			currency: opts.currency,
 			name: opts.name ?? 'HUF Wallet',
 			description: opts.description,
+			// Email only: never prefill a phone number we do not have; Razorpay may show its own saved contact.
 			prefill: opts.prefillEmail ? { email: opts.prefillEmail } : undefined,
 			handler: (response) =>
 				settle({

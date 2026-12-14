@@ -158,7 +158,7 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
       setRunId(r.agent_run_id);
       setLast({ toolNames: (r.tool_calls ?? []).map((c) => c.tool), response: r.response, errored: !r.success });
       const failure = r.error_code === 'huf_inference_disconnected'
-        ? <span>HUF Inference is disconnected. Reconnect it in <a className="underline" href="/huf/providers">Providers</a> to continue.</span>
+        ? <span>HUF Wallet is disconnected. Reconnect it in <a className="underline" href="/huf/providers">Providers</a> to continue.</span>
         : isMissingKeyError(r)
         ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/huf/providers">Providers</a>.</span>
         : (r.error || 'That run did not finish. Check the details.');

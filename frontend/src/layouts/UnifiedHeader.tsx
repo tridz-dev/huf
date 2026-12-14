@@ -84,7 +84,7 @@ export function AncestryCrumb({
                     <span className="font-mono text-[11px] uppercase tracking-widest text-steel">{crumb.label}</span>
                   )}
                 </BreadcrumbItem>
-                {(!showCurrentCrumb || index < items.length - 1) && (
+                {index < items.length - 1 && (
                   <BreadcrumbSeparator className="hidden md:block mt-0.5" />
                 )}
               </Fragment>
