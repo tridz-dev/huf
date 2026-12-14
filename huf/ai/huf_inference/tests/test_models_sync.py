@@ -51,6 +51,9 @@ class FakeDb:
 		doc.update.side_effect = db.rows[name].update
 		return doc
 
+	def exists(self, doctype, name):
+		return name in self.rows
+
 	def set_value(self, doctype, name, field, value):
 		self.rows[name][field] = value
 
@@ -64,6 +67,7 @@ class TestModelsSync(unittest.TestCase):
 			patch.object(frappe, "new_doc", self.db.new_doc),
 			patch.object(frappe, "get_doc", self.db.get_doc),
 			patch.object(frappe.db, "set_value", self.db.set_value),
+			patch.object(frappe.db, "exists", self.db.exists),
 		]
 		for p in patches:
 			p.start()
@@ -89,7 +93,7 @@ class TestModelsSync(unittest.TestCase):
 	def test_idempotent(self):
 		self._sync([_item("gpt-5")])
 		result = self._sync([_item("gpt-5")])
-		self.assertEqual(result, {"created": [], "updated": [], "disabled": [], "enabled": []})
+		self.assertEqual(result, {"created": [], "updated": [], "disabled": [], "enabled": [], "skipped": []})
 
 	def test_price_change_updates(self):
 		self._sync([_item("gpt-5")])
@@ -113,3 +117,10 @@ class TestModelsSync(unittest.TestCase):
 		self._sync([_item("a")])
 		result = self._sync([_item("a", status="disabled")])
 		self.assertEqual(result["disabled"], ["a"])
+
+	def test_id_owned_by_another_provider_is_skipped_not_fatal(self):
+		self.db.rows["openai/gpt-5"] = {"name": "openai/gpt-5", "model_name": "openai/gpt-5", "provider": "OpenRouter"}
+		result = self._sync([_item("openai/gpt-5"), _item("gpt-4.1-mini")])
+		self.assertEqual(result["skipped"], ["openai/gpt-5"])
+		self.assertEqual(result["created"], ["gpt-4.1-mini"])
+		self.assertEqual(self.db.rows["openai/gpt-5"]["provider"], "OpenRouter")

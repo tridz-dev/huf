@@ -32,7 +32,7 @@ def _values(item: dict) -> dict:
 def sync_models(client, provider: str = PROVIDER) -> dict:
 	"""Upsert one AI Model per active upstream model; disable ones gone upstream; never delete.
 
-	A model that reappears upstream is re-enabled. Idempotent.
+	A model that reappears upstream is re-enabled. Ids that clash with another provider's model are skipped. Idempotent.
 	"""
 	upstream = {
 		m["id"]: m for m in client.list_models() if m.get("id") and m.get("status", "active") != "disabled"
@@ -46,12 +46,17 @@ def sync_models(client, provider: str = PROVIDER) -> dict:
 			limit_page_length=0,
 		)
 	}
-	result = {"created": [], "updated": [], "disabled": [], "enabled": []}
+	result = {"created": [], "updated": [], "disabled": [], "enabled": [], "skipped": []}
 
 	for model_id, item in upstream.items():
 		values = _values(item)
 		row = existing.get(model_id)
 		if row is None:
+			# AI Model is named by model_name, so an id already owned by another provider
+			# (for example "openai/gpt-5" under OpenRouter) cannot be created again.
+			if frappe.db.exists("AI Model", model_id):
+				result["skipped"].append(model_id)
+				continue
 			doc = frappe.new_doc("AI Model")
 			doc.update({"model_name": model_id, "provider": provider, "disabled": 0, **values})
 			doc.insert(ignore_permissions=True)
