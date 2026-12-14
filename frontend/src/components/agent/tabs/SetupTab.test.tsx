@@ -28,7 +28,7 @@ describe('SetupTab', () => {
     mount({ provider: 'gem', model: 'flash' });
     expect(screen.getByTestId('model-line')).toHaveTextContent('Gemini · Gemini Flash');
     expect(screen.getByTestId('model-line')).toHaveTextContent('Recommended');
-    expect(screen.queryByText('Provider')).not.toBeInTheDocument();
+    expect(screen.queryByText('Model source')).not.toBeInTheDocument();
   });
 
   it('fills the workspace default for a new agent', () => {
@@ -40,7 +40,7 @@ describe('SetupTab', () => {
   it('Change reveals provider and model fields with required markers', async () => {
     mount({ provider: 'gem', model: 'flash' });
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
-    expect(screen.getByText('Provider')).toBeInTheDocument();
+    expect(screen.getByText('Model source')).toBeInTheDocument();
     expect(screen.getByText('Model', { selector: 'label' })).toBeInTheDocument();
     expect(document.querySelectorAll('[aria-hidden="true"].text-destructive').length).toBeGreaterThanOrEqual(2);
   });
@@ -52,7 +52,7 @@ describe('SetupTab', () => {
     expect(f().getValues('model')).toBe('flash');
   });
 
-  it('lists HUF Inference first as Recommended, BYOK providers after', async () => {
+  it('lists the HUF Wallet source first, BYOK providers after', async () => {
     Element.prototype.scrollIntoView = vi.fn();
     mount({ provider: 'gem', model: 'flash' }, {
       providers: [...providers, { name: 'HUF Inference', provider_name: 'HUF Inference' }] as never,
@@ -60,9 +60,8 @@ describe('SetupTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.click(screen.getAllByRole('combobox')[0]);
     const labels = screen.getAllByRole('option').map((o) => o.textContent ?? '');
-    expect(labels[0]).toContain('HUF Inference');
-    expect(labels[0]).toContain('Recommended');
-    expect(labels[1]).toContain('Your own key');
+    expect(labels[0]).toContain('HUF Wallet');
+    expect(labels[1]).toContain('Gemini');
   });
 
   it('hides the Model section for voice-only agents and the starters', () => {
@@ -100,5 +99,23 @@ describe('SetupTab', () => {
     const f = mount();
     await userEvent.click(screen.getByRole('radio', { name: /Use a template/ }));
     expect(f().getValues('prompt_mode')).toBe('Template');
+  });
+});
+
+describe('SetupTab model source picker', () => {
+  it('groups HUF Wallet first and own keys second, with add-key footer', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const onAddProvider = vi.fn();
+    const withHuf = [{ name: 'HUF Inference', provider_name: 'HUF Inference' }, ...providers];
+    mount({ provider: 'gem', model: 'flash' }, { providers: withHuf as never, onAddProvider });
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await userEvent.click(screen.getAllByRole('combobox')[0]);
+    const headings = Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((h) => h.textContent ?? '');
+    expect(headings[0]).toContain('HUF Wallet');
+    expect(headings[0]).toContain('Default');
+    expect(headings[1]).toContain('Your own API keys');
+    expect(screen.getAllByText('1 models')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Add your own key' }));
+    expect(onAddProvider).toHaveBeenCalled();
   });
 });

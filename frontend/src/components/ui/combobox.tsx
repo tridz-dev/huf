@@ -22,6 +22,14 @@ export interface ComboboxOption {
   label: string;
   subtitle?: string;
   action?: () => void;
+  /** Heading of the group this option belongs to; groups render in insertion order. */
+  group?: string;
+  /** Rendered right of the group heading; the first option of the group wins. */
+  groupMeta?: React.ReactNode;
+  /** Right-side hint on the option row. */
+  meta?: React.ReactNode;
+  /** Leading icon, shown before the label. */
+  icon?: React.ReactNode;
 }
 
 export interface ComboboxProps {
@@ -50,6 +58,8 @@ export interface ComboboxProps {
   /** Optional controlled open state. Uncontrolled when omitted. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Rendered below the list. */
+  footer?: React.ReactNode;
 }
 
 export function Combobox({
@@ -70,6 +80,7 @@ export function Combobox({
   size = 'default',
   open: openProp,
   onOpenChange,
+  footer,
 }: ComboboxProps) {
   const [internalOpen, setInternalOpen] = React.useState(false);
   const isControlled = openProp !== undefined;
@@ -82,6 +93,16 @@ export function Combobox({
   const selectedOption = options.find((option) => option.value === value);
   const href = value && linkTo ? linkTo(value) : undefined;
   const showLink = Boolean(href) && !disabled;
+
+  const segments: { group?: string; groupMeta?: React.ReactNode; options: ComboboxOption[] }[] = [];
+  for (const option of options) {
+    let seg = segments.find((x) => x.group === option.group);
+    if (!seg) {
+      seg = { group: option.group, groupMeta: option.groupMeta, options: [] };
+      segments.push(seg);
+    }
+    seg.options.push(option);
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -112,39 +133,54 @@ export function Combobox({
           <CommandInput placeholder={searchPlaceholder} onValueChange={onSearchChange} />
           <CommandList>
             <CommandEmpty>{emptyText}</CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => (
-                <CommandItem
-                  key={option.value}
-                  value={option.value}
-                  keywords={[option.label, ...(option.subtitle ? [option.subtitle] : [])]}
-                  data-testid={testId ? `${testId}-option-${option.value}` : undefined}
-                  onSelect={() => {
-                   if (option.action) {
-                     option.action();
+            {segments.map((seg) => (
+              <CommandGroup
+                key={seg.group ?? '__ungrouped__'}
+                heading={
+                  seg.group ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{seg.group}</span>
+                      {seg.groupMeta ? <span className="flex items-center gap-1.5 normal-case">{seg.groupMeta}</span> : null}
+                    </div>
+                  ) : undefined
+                }
+              >
+                {seg.options.map((option) => (
+                  <CommandItem
+                    key={option.value}
+                    value={option.value}
+                    keywords={[option.label, ...(option.subtitle ? [option.subtitle] : [])]}
+                    data-testid={testId ? `${testId}-option-${option.value}` : undefined}
+                    onSelect={() => {
+                     if (option.action) {
+                       option.action();
 		     setOpen(false);
 		     return;
-                    }
-                    onValueChange?.(option.value === value ? '' : option.value);
-                    setOpen(false);
-                  }}
-                >
-                  <Check
-                    className={cn(
-                      'mr-2 h-4 w-4',
-                      value === option.value ? 'opacity-100' : 'opacity-0'
-                    )}
-                  />
-                  <div className="flex min-w-0 flex-col">
-                    <span className="truncate">{option.label}</span>
-                    {option.subtitle ? (
-                      <span className="truncate text-xs text-muted-foreground">{option.subtitle}</span>
-                    ) : null}
-                  </div>
-                </CommandItem>
-              ))}
-            </CommandGroup>
+                      }
+                      onValueChange?.(option.value === value ? '' : option.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <Check
+                      className={cn(
+                        'mr-2 h-4 w-4',
+                        value === option.value ? 'opacity-100' : 'opacity-0'
+                      )}
+                    />
+                    {option.icon ? <span className="mr-2 flex shrink-0 items-center">{option.icon}</span> : null}
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{option.label}</span>
+                      {option.subtitle ? (
+                        <span className="truncate text-xs text-muted-foreground">{option.subtitle}</span>
+                      ) : null}
+                    </div>
+                    {option.meta ? <span className="ml-2 shrink-0 text-xs text-muted-foreground">{option.meta}</span> : null}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
           </CommandList>
+          {footer ? <div className="border-t px-3 py-2 text-sm">{footer}</div> : null}
         </Command>
       </PopoverContent>
     </Popover>

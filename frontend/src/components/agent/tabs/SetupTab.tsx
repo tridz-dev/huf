@@ -21,6 +21,7 @@ import { useEffect, useState } from 'react';
 import { useFieldArray } from 'react-hook-form';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { Form } from '@/components/ui/form';
 import { Field } from '@/components/ui/field';
@@ -34,6 +35,9 @@ import type { AIModel, AIProvider } from '@/types/agent.types';
 import { InstructionsTextarea } from '../InstructionsTextarea';
 import { PromptTemplateSection, type AgentPromptOption } from '../PromptTemplateSection';
 import { AllowedModelsRoutingEditor, type AllowedModelRow } from '@/components/decision/policy/AllowedModelsRoutingEditor';
+import { WALLET_COPY, MODEL_HINTS, fmt, formatUsd } from '@/components/hufInference/walletCopy';
+import { useHufWallet } from '@/components/hufInference/walletStore';
+import { ProviderLogo, brandForModel } from '@/components/hufInference/ProviderLogos';
 import { useFormBinding, type AgentForm } from './fields';
 
 const HUF_INFERENCE = 'HUF Inference';
@@ -80,6 +84,7 @@ export function SetupTab({
   optimizingPrompt = false, onOptimizePrompt, onAddProvider, onAddModel, locked = false,
 }: SetupTabProps) {
   const { get, set, error } = useFormBinding(form);
+  const wallet = useHufWallet();
   const modality = get('agent_modality') ?? 'Both';
   const isVoiceOnly = modality === 'Voice';
   const promptMode = get('prompt_mode') ?? 'Local';
@@ -115,18 +120,42 @@ export function SetupTab({
     setChanging(false);
   };
 
-  const providerOptions: ComboboxOption[] = [
-    ...[...providers]
-      .sort((a, b) => Number(b.name === HUF_INFERENCE) - Number(a.name === HUF_INFERENCE))
-      .map((p) => ({
+  const walletGroupMeta = (
+    <>
+      <Badge variant="pill-info">{WALLET_COPY.picker_default}</Badge>
+      {wallet.status === 'connected' && wallet.balanceUsd != null ? <span className="text-muted-foreground">{fmt('picker_left', { balance: formatUsd(wallet.balanceUsd) })}</span> : null}
+    </>
+  );
+  const providerOptions: ComboboxOption[] = [...providers]
+    .sort((a, b) => Number(b.name === HUF_INFERENCE) - Number(a.name === HUF_INFERENCE))
+    .map((p) => {
+      if (p.name === HUF_INFERENCE) {
+        return { value: p.name, label: WALLET_COPY.brand, group: WALLET_COPY.picker_group_wallet, groupMeta: walletGroupMeta };
+      }
+      const n = chatModels.filter((m) => m.provider === p.name).length;
+      return {
         value: p.name,
         label: p.provider_name || p.name,
-        subtitle: p.name === HUF_INFERENCE ? 'Recommended' : 'Your own key',
-      })),
-    ...(onAddProvider ? [{ value: '__add_provider__', label: '+ Add provider', action: onAddProvider }] : []),
-  ];
+        group: WALLET_COPY.picker_group_byok,
+        meta: fmt('picker_models_count', { n }),
+      };
+    });
+  const providerFooter = onAddProvider ? (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-muted-foreground">{WALLET_COPY.picker_add_key_prompt}</span>
+      <Button type="button" variant="link" size="sm" onClick={onAddProvider}>{WALLET_COPY.picker_add_key}</Button>
+    </div>
+  ) : undefined;
   const modelOptions: ComboboxOption[] = [
-    ...providerModels.map((m) => ({ value: m.name, label: m.model_name || m.name })),
+    ...providerModels.map((m) => {
+      const brand = brandForModel(m.name);
+      return {
+        value: m.name,
+        label: m.model_name || m.name,
+        icon: brand ? <ProviderLogo brand={brand} size={16} /> : undefined,
+        meta: MODEL_HINTS[m.name],
+      };
+    }),
     ...(onAddModel && provider ? [{ value: '__add_model__', label: '+ Add model', action: onAddModel }] : []),
   ];
 
@@ -226,14 +255,14 @@ export function SetupTab({
           {!model && !changing && (error('model') || error('provider')) && <FieldError>{error('model') || error('provider')}</FieldError>}
           {changing && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Provider" required error={error('provider')}>
+              <Field label={WALLET_COPY.model_source} required error={error('provider')}>
                 {(p) => (
                   <Combobox id={p.id} options={providerOptions} value={provider} disabled={locked}
                     onValueChange={(v) => { set('provider', v); set('model', ''); }}
-                    placeholder="Choose a provider" searchPlaceholder="Search providers..." emptyText="No providers found" />
+                    footer={providerFooter} placeholder="Choose a provider" searchPlaceholder="Search providers..." emptyText="No providers found" />
                 )}
               </Field>
-              <Field label="Model" required error={error('model')}>
+              <Field label={WALLET_COPY.model} required error={error('model')}>
                 {(p) => (
                   <Combobox id={p.id} options={modelOptions} value={model} disabled={!provider || locked}
                     onValueChange={(v) => set('model', v)}
