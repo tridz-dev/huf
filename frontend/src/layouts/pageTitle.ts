@@ -7,7 +7,8 @@ export function getPageTitle(path: string): string {
   if (path.startsWith('/flows')) return 'Flows';
   if (path.startsWith('/procedures')) return 'Procedures';
   if (path.startsWith('/data')) return 'Data';
-  if (path.startsWith('/providers')) return 'AI providers & models';
+  if (path === '/ai' || path.startsWith('/ai/')) return 'AI';
+  if (path.startsWith('/providers')) return 'Own API keys';
   if (path.startsWith('/integration-services')) return 'Integration catalog';
   if (path.startsWith('/integrations')) return 'Integrations';
   if (path.startsWith('/solutions')) return SOLUTIONS_WORD;
