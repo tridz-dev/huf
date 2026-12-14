@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   getHufBalance,
-  getHufRechargeLink,
   microsToUsd,
   type HufBalance,
 } from '@/services/hufInferenceApi';
 import { DEFAULT_RECHARGE_USD, RechargePresets } from './RechargePresets';
+import { openRecharge } from './rechargeAction';
 
 const LOW_BALANCE_USD = 2;
 
@@ -35,8 +35,7 @@ export function BalanceWidget({ compact = false }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const { url } = await getHufRechargeLink(usd);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await openRecharge(usd);
     } catch {
       setError('Could not open checkout. Try again.');
     } finally {

@@ -4,6 +4,7 @@ import { dispatchProviderKeyMissing, isMissingProviderKeyError, providerNameFrom
 import { CANCELLED_BY_USER } from "./composer/runControl";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "./CopyButton";
+import { RechargeButton } from "@/components/hufInference/RechargeButton";
 
 interface ChatErrorCardProps {
     error: string;
@@ -12,6 +13,9 @@ interface ChatErrorCardProps {
     /** True while a turn is already in flight, to prevent overlapping runs. */
     retryDisabled?: boolean;
 }
+
+/** The gateway's empty-wallet (402) copy. */
+export const isEmptyWalletError = (error: string) => /HUF Inference balance is used up/i.test(error);
 
 const NETWORK_ERROR = /failed to fetch|networkerror|network request failed|load failed|network error|err_internet_disconnected/i;
 
@@ -49,6 +53,7 @@ export function ChatErrorCard({ error, onRetry, retryDisabled }: ChatErrorCardPr
                 <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-destructive">{title}</p>
                     <p className="text-sm text-destructive/90 whitespace-pre-wrap break-words">{message}</p>
+                    {isEmptyWalletError(error) && <RechargeButton className="mt-2" />}
                     {onRetry && (
                         <Button
                             type="button"
