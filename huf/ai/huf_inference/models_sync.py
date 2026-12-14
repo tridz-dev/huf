@@ -5,6 +5,14 @@ from __future__ import annotations
 import frappe
 
 PROVIDER = "HUF Inference"
+# AI Model is named by model_name, so a gateway id that another provider already owns (for example
+# OpenRouter's "openai/gpt-6-luna") is stored as CLASH_PREFIX + id. The prefix never reaches the gateway.
+CLASH_PREFIX = "huf-inference/"
+
+
+def gateway_id(model_name: str) -> str:
+	"""The id the gateway knows a stored model_name by."""
+	return model_name[len(CLASH_PREFIX) :] if model_name.startswith(CLASH_PREFIX) else model_name
 _PRICE_FIELDS = {
 	"input": "input_cost_per_1m_tokens",
 	"output": "output_cost_per_1m_tokens",
@@ -38,7 +46,7 @@ def sync_models(client, provider: str = PROVIDER) -> dict:
 		m["id"]: m for m in client.list_models() if m.get("id") and m.get("status", "active") != "disabled"
 	}
 	existing = {
-		r.model_name: r
+		gateway_id(r.model_name): r
 		for r in frappe.get_all(
 			"AI Model",
 			filters={"provider": provider},
@@ -54,11 +62,12 @@ def sync_models(client, provider: str = PROVIDER) -> dict:
 		if row is None:
 			# AI Model is named by model_name, so an id already owned by another provider
 			# (for example "openai/gpt-5" under OpenRouter) cannot be created again.
-			if frappe.db.exists("AI Model", model_id):
+			stored = CLASH_PREFIX + model_id if frappe.db.exists("AI Model", model_id) else model_id
+			if stored != model_id and frappe.db.exists("AI Model", stored):
 				result["skipped"].append(model_id)
 				continue
 			doc = frappe.new_doc("AI Model")
-			doc.update({"model_name": model_id, "provider": provider, "disabled": 0, **values})
+			doc.update({"model_name": stored, "provider": provider, "disabled": 0, **values})
 			doc.insert(ignore_permissions=True)
 			result["created"].append(model_id)
 		elif row.disabled:

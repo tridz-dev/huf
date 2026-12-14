@@ -118,9 +118,36 @@ class TestModelsSync(unittest.TestCase):
 		result = self._sync([_item("a", status="disabled")])
 		self.assertEqual(result["disabled"], ["a"])
 
-	def test_id_owned_by_another_provider_is_skipped_not_fatal(self):
+	def test_id_owned_by_another_provider_is_stored_with_a_prefix(self):
 		self.db.rows["openai/gpt-5"] = {"name": "openai/gpt-5", "model_name": "openai/gpt-5", "provider": "OpenRouter"}
 		result = self._sync([_item("openai/gpt-5"), _item("gpt-4.1-mini")])
-		self.assertEqual(result["skipped"], ["openai/gpt-5"])
-		self.assertEqual(result["created"], ["gpt-4.1-mini"])
+		self.assertEqual(result["skipped"], [])
+		self.assertEqual(result["created"], ["openai/gpt-5", "gpt-4.1-mini"])
 		self.assertEqual(self.db.rows["openai/gpt-5"]["provider"], "OpenRouter")
+		self.assertEqual(self.db.rows["huf-inference/openai/gpt-5"]["provider"], PROVIDER)
+		# idempotent: the prefixed row is matched back to its gateway id, not recreated
+		again = self._sync([_item("openai/gpt-5"), _item("gpt-4.1-mini")])
+		self.assertEqual(again, {"created": [], "updated": [], "disabled": [], "enabled": [], "skipped": []})
+		# and disabled when the gateway drops it
+		self.assertEqual(self._sync([_item("gpt-4.1-mini")])["disabled"], ["openai/gpt-5"])
+		self.assertEqual(self.db.rows["huf-inference/openai/gpt-5"]["disabled"], 1)
+
+	def test_gateway_id_strips_only_the_clash_prefix(self):
+		from huf.ai.huf_inference.models_sync import gateway_id
+
+		self.assertEqual(gateway_id("huf-inference/openai/gpt-6-luna"), "openai/gpt-6-luna")
+		self.assertEqual(gateway_id("openai/gpt-6-luna"), "openai/gpt-6-luna")
+
+
+class TestClashPrefixRouting(unittest.TestCase):
+	def test_prefix_never_reaches_the_gateway(self):
+		from huf.ai.providers.litellm import _normalize_model_name
+
+		self.assertEqual(
+			_normalize_model_name("huf-inference/openai/gpt-6-luna", PROVIDER, brand="huf-inference"),
+			"openai/openai/gpt-6-luna",
+		)
+		self.assertEqual(
+			_normalize_model_name("anthropic/claude-opus-5-5", PROVIDER, brand="huf-inference"),
+			"openai/anthropic/claude-opus-5-5",
+		)

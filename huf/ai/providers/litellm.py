@@ -1131,7 +1131,8 @@ def _normalize_model_name(model: str, provider: str, brand: str = None) -> str:
     # HUF Inference is an OpenAI-compatible gateway: the whole model id (which may
     # itself be "anthropic/claude-...") rides behind the "openai/" prefix.
     if (brand or "").lower() == "huf-inference":
-        return f"openai/{model}"
+        # A gateway id that clashed with another provider's AI Model is stored as "huf-inference/<id>".
+        return f"openai/{model.removeprefix('huf-inference/')}"
 
     # An OpenRouter provider routes via the "openrouter/" prefix whatever the record is
     # named: model ids look like "mistralai/mistral-small", which LiteLLM would otherwise
