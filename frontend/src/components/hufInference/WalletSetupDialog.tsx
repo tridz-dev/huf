@@ -12,7 +12,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Label } from '@/components/ui/label';
-import { toast } from '@/lib/toast';
 import { RechargePresets } from './RechargePresets';
 import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, approxInr, creditFor, fmt, formatUsd, gstNote } from './walletCopy';
 import { useWalletCheckout, type CheckoutMode, type CheckoutResult } from './useWalletCheckout';
@@ -51,12 +50,9 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
   useEffect(() => {
     if (phase !== 'done' || !co.result || completed.current) return;
     completed.current = true;
-    const credit$ = formatUsd(co.result.creditUsd);
-    if (co.result.delayed) toast.success(WALLET_COPY.credit_delayed);
-    else toast.success(fmt(mode === 'setup' ? 'toast_ready' : 'toast_topup', { credit: credit$ }));
     onOpenChange(false);
     onComplete?.(co.result);
-  }, [phase, co.result, mode, onOpenChange, onComplete]);
+  }, [phase, co.result, onOpenChange, onComplete]);
 
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;

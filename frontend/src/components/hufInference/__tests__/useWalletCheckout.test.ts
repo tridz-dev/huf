@@ -11,7 +11,9 @@ const m = vi.hoisted(() => ({
   open: vi.fn(),
   wait: vi.fn(),
   refresh: vi.fn(),
+  toast: vi.fn(),
 }));
+vi.mock('@/lib/toast', () => ({ toast: { success: m.toast } }));
 vi.mock('@/services/hufInferenceApi', () => ({
   requestOtp: m.requestOtp,
   verifyAndConnect: m.verifyAndConnect,
@@ -29,6 +31,7 @@ vi.mock('../walletStore', () => ({
 }));
 
 import { useWalletCheckout } from '../useWalletCheckout';
+import { fmt } from '../walletCopy';
 
 const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 9_000_000 };
 
@@ -57,6 +60,18 @@ describe('useWalletCheckout', () => {
     expect(result.current.phase).toBe('done');
     expect(result.current.result).toEqual({ creditUsd: 9, delayed: false });
     expect(m.refresh).toHaveBeenCalled();
+  });
+
+  it('shows the ready toast even when the view unmounts during the wallet refresh', async () => {
+    m.createRechargeOrder.mockResolvedValue(order);
+    m.open.mockResolvedValue({ status: 'paid', paymentId: 'p', orderId: 'o1' });
+    const { result, unmount } = renderHook(() => useWalletCheckout('setup'));
+    // refreshing the wallet swaps the parent view, which unmounts the dialog
+    m.refresh.mockImplementation(async () => unmount());
+    await act(() => result.current.sendCode('a@b.co'));
+    await act(() => result.current.verify('123456'));
+    expect(m.toast).toHaveBeenCalledTimes(1);
+    expect(m.toast).toHaveBeenCalledWith(fmt('toast_ready', { credit: '$9.00' }));
   });
 
   it('dismissed goes to retry; second attempt succeeds', async () => {

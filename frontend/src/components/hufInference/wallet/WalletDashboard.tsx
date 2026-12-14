@@ -9,7 +9,7 @@ import { PROVIDER_BRANDS, PROVIDER_SHORT_LABELS, ProviderLogo, brandForModel, ty
 import { WalletSetupDialog } from '../WalletSetupDialog';
 import { useHufWallet } from '../walletStore';
 import { HUF_INFERENCE } from '../modelSource';
-import { LOW_BALANCE_USD, WALLET_COPY, bareModelId, fmt, formatUsd } from '../walletCopy';
+import { LOW_BALANCE_USD, agentUsageRows, WALLET_COPY, bareModelId, fmt, formatUsd } from '../walletCopy';
 import { ReceiptsDialog } from './ReceiptsDialog';
 
 const linkClass = 'text-signal-ink underline underline-offset-2 hover:text-ink';
@@ -54,7 +54,7 @@ export function WalletDashboard() {
     [payments],
   );
   const topAgents = useMemo(
-    () => [...(usage ?? [])].sort((a, b) => b.charge_usd_micros - a.charge_usd_micros).slice(0, 5),
+    () => agentUsageRows(usage ?? []).sort((a, b) => b.charge_usd_micros - a.charge_usd_micros).slice(0, 5),
     [usage],
   );
   const maxCharge = Math.max(1, ...topAgents.map((r) => r.charge_usd_micros));

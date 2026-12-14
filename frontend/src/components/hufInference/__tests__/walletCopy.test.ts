@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   WALLET_COPY, gstNote, fmt, creditFor, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
-  DEFAULT_RECHARGE_USD, MODEL_HINTS,
+  DEFAULT_RECHARGE_USD, MODEL_HINTS, agentUsageRows,
 } from '../walletCopy';
 
 describe('walletCopy', () => {
@@ -29,5 +29,13 @@ describe('walletCopy', () => {
     expect(MIN_RECHARGE_USD).toBe(5);
     expect(DEFAULT_RECHARGE_USD).toBe(10);
     expect(MODEL_HINTS['deepseek-v4']).toBe('Low cost');
+  });
+});
+
+describe('agentUsageRows', () => {
+  const r = (key: string, charge_usd_micros: number) => ({ key, charge_usd_micros });
+  it('merges unnamed rows under a label and drops zero-cost ones', () => {
+    expect(agentUsageRows([r('A', 5), r('', 2), r('  ', 3)])).toEqual([r('A', 5), r(WALLET_COPY.usage_other_agent, 5)]);
+    expect(agentUsageRows([r('A', 5), r('', 0)])).toEqual([r('A', 5)]);
   });
 });

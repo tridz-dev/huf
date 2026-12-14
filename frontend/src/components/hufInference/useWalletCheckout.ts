@@ -10,7 +10,8 @@ import {
   type RechargeOrder,
 } from '@/services/hufInferenceApi';
 import { openRazorpayCheckout } from '@/lib/payments/razorpayCheckout';
-import { creditFor, DEFAULT_RECHARGE_USD } from './walletCopy';
+import { toast } from '@/lib/toast';
+import { creditFor, DEFAULT_RECHARGE_USD, WALLET_COPY, fmt, formatUsd } from './walletCopy';
 import { getWalletState, refreshWallet, waitForBalanceAbove } from './walletStore';
 
 export type CheckoutMode = 'setup' | 'topup';
@@ -59,12 +60,16 @@ export function useWalletCheckout(mode: CheckoutMode, opts: { initialAmount?: nu
       const { risen } = await waitForBalanceAbove(prev);
       const amt = amountRef.current;
       const creditUsd = order?.credit_usd_micros ? microsToUsd(order.credit_usd_micros) : creditFor(amt);
+      // Toast here, not in the dialog: refreshing the wallet flips the parent view (promo to dashboard)
+      // and unmounts the dialog, so an effect inside it would never see the "done" phase.
+      if (!risen) toast.success(WALLET_COPY.credit_delayed);
+      else toast.success(fmt(mode === 'setup' ? 'toast_ready' : 'toast_topup', { credit: formatUsd(creditUsd) }));
       await refreshWallet();
       if (!alive.current) return;
       setResult({ creditUsd, delayed: !risen });
       setPhase('done');
     },
-    [set],
+    [set, mode],
   );
 
   const startPayment = useCallback(async () => {

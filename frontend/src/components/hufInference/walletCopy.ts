@@ -86,6 +86,7 @@ export const WALLET_COPY = {
   models_included: "Models included",
   models_meta: "{n} models · all billed from your wallet",
   recent_usage: "Recent usage by agent",
+  usage_other_agent: "Other / direct API",
   last_7_days: "Last 7 days",
   manage_wallet: "Manage wallet & receipts",
   own_keys_title: "Own API keys",
@@ -170,3 +171,12 @@ export const LOW_BALANCE_USD = 2;
 
 /** Placeholder target for the Terms link; the owner must confirm the real URL. */
 export const WALLET_TERMS_URL = 'https://huf.ai/terms';
+
+/** Usage grouped by agent: unnamed requests (direct API calls) share one labelled row; zero-cost unnamed rows are dropped. */
+export function agentUsageRows<T extends { key: string; charge_usd_micros: number }>(rows: T[]): T[] {
+  const named = rows.filter((r) => r.key && r.key.trim());
+  const unnamed = rows.filter((r) => !(r.key && r.key.trim()));
+  const total = unnamed.reduce((sum, r) => sum + r.charge_usd_micros, 0);
+  if (unnamed.length === 0 || total <= 0) return named;
+  return [...named, { ...unnamed[0], key: WALLET_COPY.usage_other_agent, charge_usd_micros: total }];
+}
