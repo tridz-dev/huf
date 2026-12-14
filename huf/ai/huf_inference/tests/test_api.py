@@ -46,7 +46,7 @@ class TestConnectApi(unittest.TestCase):
 			f"{M}.frappe.new_doc", return_value=doc
 		), patch(f"{M}._client", return_value=client), patch(f"{M}.sync_models", return_value=SYNC) as sync, patch(
 			f"{M}.frappe.utils.get_url", return_value="https://s"
-		):
+		), patch(f"{M}._provision_hub") as hub:
 			out = api.verify_and_connect("a@b.c", "123456")
 		values = doc.update.call_args.args[0]
 		self.assertEqual(values["provider_brand"], "huf-inference")
@@ -56,6 +56,7 @@ class TestConnectApi(unittest.TestCase):
 		self.assertEqual(values["api_base_url"], "https://inference.huf.ai")
 		doc.insert.assert_called_once()
 		sync.assert_called_once()
+		hub.assert_called_once_with()
 		self.assertEqual(out, {"connected": True, "models": 3})
 
 	def test_verify_updates_existing_provider(self):
@@ -65,10 +66,19 @@ class TestConnectApi(unittest.TestCase):
 		client.verify_otp.return_value = {"key": "k2"}
 		with patch(f"{M}.frappe.only_for"), patch(f"{M}._provider_doc", return_value=doc), patch(
 			f"{M}._client", return_value=client
-		), patch(f"{M}.sync_models", return_value=SYNC), patch(f"{M}.frappe.utils.get_url", return_value="u"):
+		), patch(f"{M}.sync_models", return_value=SYNC), patch(f"{M}.frappe.utils.get_url", return_value="u"), patch(
+			f"{M}._provision_hub"
+		):
 			api.verify_and_connect("a@b.c", "1")
 		doc.save.assert_called_once()
 		doc.insert.assert_not_called()
+
+	def test_hub_provisioning_failure_does_not_break_connect(self):
+		with patch("huf.ai.app_seeding.hub_orchestrator.provision_hub_orchestrator", side_effect=RuntimeError), patch(
+			f"{M}.frappe.log_error"
+		) as log:
+			api._provision_hub()
+		log.assert_called_once()
 
 	def test_bad_code_surfaces_gateway_error(self):
 		client = MagicMock(base_url="x")

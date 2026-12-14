@@ -42,6 +42,20 @@ def request_otp(email: str) -> dict:
 	return {"sent": True}
 
 
+def _provision_hub() -> None:
+	"""Point an unconfigured Hub Orchestrator at the new models.
+
+	The AI Provider on_update hook fires on insert, before the models are synced, so it finds
+	no model to assign; run the same provisioning once the catalogue is in.
+	"""
+	try:
+		from huf.ai.app_seeding.hub_orchestrator import provision_hub_orchestrator
+
+		provision_hub_orchestrator()
+	except Exception:
+		frappe.log_error(title="HUF Inference", message=frappe.get_traceback())
+
+
 @frappe.whitelist(methods=["POST"])
 def verify_and_connect(email: str, code: str) -> dict:
 	_check_permission()
@@ -72,6 +86,7 @@ def verify_and_connect(email: str, code: str) -> dict:
 		synced = sync_models(HufInferenceClient(key=key, base_url=client.base_url))
 	except HufInferenceError as exc:
 		_fail(exc)
+	_provision_hub()
 	return {"connected": True, "models": len(synced["created"]) + len(synced["updated"]) + len(synced["enabled"])}
 
 
