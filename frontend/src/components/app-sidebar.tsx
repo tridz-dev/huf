@@ -281,7 +281,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     }))
     .filter((group) => group.items.length > 0)
   const settingsItems = settingsGroups.flatMap((group) => group.items)
-  const settingsActive = isPathInItems(settingsItems)
+  // /providers is owned by the main-rail "AI" item (spec D5); the Settings rail only
+  // stays open there when the user already came from Settings.
+  const settingsActive = isPathInItems(settingsItems.filter((item) => item.url !== "/providers"))
   const [settingsMode, setSettingsMode] = React.useState(settingsActive)
 
   React.useEffect(() => {

@@ -45,13 +45,13 @@ describe('WalletPromoCard', () => {
     expect(screen.getByText(WALLET_COPY.empty_title)).toBeTruthy();
   });
 
-  it('use own key callback, hidden when absent', () => {
+  it('use own key callback, falls back to a new-tab link when absent', () => {
     const cb = vi.fn();
     const { unmount } = render(<WalletPromoCard variant="inline" onUseOwnKey={cb} />);
     fireEvent.click(screen.getByRole('button', { name: WALLET_COPY.use_own_key }));
     expect(cb).toHaveBeenCalledTimes(1);
     unmount();
     render(<WalletPromoCard variant="inline" />);
-    expect(screen.queryByText(WALLET_COPY.use_own_key)).toBeNull();
+    expect(screen.getByText(WALLET_COPY.use_own_key).closest('a')?.getAttribute('href')).toBe('/providers?starter=');
   });
 });

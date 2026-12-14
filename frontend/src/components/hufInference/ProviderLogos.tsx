@@ -25,31 +25,32 @@ interface ProviderLogoProps {
   brand: ProviderBrand;
   size?: number;
   className?: string;
+  /** Next to a visible name: hide from assistive tech. Alone: keep the aria-label. */
+  decorative?: boolean;
 }
 
-export function ProviderLogo({ brand, size = 20, className }: ProviderLogoProps): ReactElement {
+export function ProviderLogo({ brand, size = 20, className, decorative }: ProviderLogoProps): ReactElement {
   const label = PROVIDER_LABELS[brand];
   return (
     <svg
-      role="img"
+      {...(decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label })}
       viewBox="0 0 24 24"
       fill="currentColor"
       width={size}
       height={size}
-      aria-label={label}
       className={className}
     >
-      <title>{label}</title>
+      {decorative ? null : <title>{label}</title>}
       <path d={PATHS[brand]} />
     </svg>
   );
 }
 
-export function ProviderLogoRow({ size = 22, className }: { size?: number; className?: string }): ReactElement {
+export function ProviderLogoRow({ size = 22, className, decorative }: { size?: number; className?: string; decorative?: boolean }): ReactElement {
   return (
     <div className={`flex items-center gap-3 text-steel ${className ?? ''}`.trim()}>
       {PROVIDER_BRANDS.map((b) => (
-        <ProviderLogo key={b} brand={b} size={size} />
+        <ProviderLogo key={b} brand={b} size={size} decorative={decorative} />
       ))}
     </div>
   );

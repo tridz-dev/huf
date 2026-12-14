@@ -66,10 +66,16 @@ export async function verifyAndConnect(
   return { connected: true, models: result.models ?? 0 };
 }
 
+type BalanceReply = HufBalance | { connected: false };
+
 export async function getHufBalance(): Promise<HufBalance> {
   try {
     const res = await call.get(`${API}.get_balance`);
-    return res.message as HufBalance;
+    const message = res.message as BalanceReply;
+    if ('connected' in message && message.connected === false) {
+      throw new Error('HUF Wallet is not connected');
+    }
+    return message as HufBalance;
   } catch (error) {
     handleFrappeError(error, 'Error fetching HUF Inference balance');
   }
@@ -104,8 +110,12 @@ export async function getHufUsage(params: {
 /** Connected means the stored key can read a balance; any failure reads as not connected. */
 export async function getConnectionStatus(): Promise<HufInferenceStatus> {
   try {
-    const balance = await getHufBalance();
-    return { connected: true, balance_usd: microsToUsd(balance.balance_usd_micros) };
+    const res = await call.get(`${API}.get_balance`);
+    const message = res.message as BalanceReply;
+    if ('connected' in message && message.connected === false) {
+      return { connected: false, balance_usd: null };
+    }
+    return { connected: true, balance_usd: microsToUsd((message as HufBalance).balance_usd_micros) };
   } catch {
     return { connected: false, balance_usd: null };
   }

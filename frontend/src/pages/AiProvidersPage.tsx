@@ -127,12 +127,20 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     AIProvider
   >({
     fetchFn: async (params) => {
-      const response = await getProviders({
-        page: params.page,
-        limit: params.limit,
-        start: params.start,
-        search: params.search,
+      // Never leave the skeletons up forever: a hung call settles into the error state.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Loading providers timed out. Please refresh.')), 15000);
       });
+      const response = await Promise.race([
+        getProviders({
+          page: params.page,
+          limit: params.limit,
+          start: params.start,
+          search: params.search,
+        }),
+        timeout,
+      ]).finally(() => clearTimeout(timer));
 
       // Handle both old (array) and new (paginated) response formats
       if (Array.isArray(response)) {

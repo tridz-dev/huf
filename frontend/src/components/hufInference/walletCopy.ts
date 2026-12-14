@@ -51,6 +51,8 @@ export const WALLET_COPY = {
   code_title: "Check your email",
   code_sub: "Enter the 6-digit code sent to {email}.",
   code_change: "Change",
+  verification_code: "Verification code",
+  code_expiry: "The code expires in 10 minutes.",
   code_payment_note: "After you confirm, payment opens for {amount}.",
   resend: "Resend code",
   resend_in: "Resend in {time}",

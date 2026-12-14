@@ -93,6 +93,13 @@ class TestConnectApi(unittest.TestCase):
 				api.verify_and_connect("a@b.c", "000000")
 		throw.assert_called_once_with("Invalid code", title="invalid_code")
 
+	def test_balance_when_not_connected_is_not_an_error(self):
+		client = MagicMock()
+		client.key = None
+		with patch(f"{M}.frappe.only_for"), patch(f"{M}._client", return_value=client):
+			self.assertEqual(api.get_balance(), {"connected": False})
+		client.get_balance.assert_not_called()
+
 	def test_balance_usage_recharge_delegate(self):
 		client = MagicMock()
 		client.get_balance.return_value = {"balance_usd_micros": 5}

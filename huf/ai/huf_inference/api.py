@@ -93,8 +93,12 @@ def verify_and_connect(email: str, code: str) -> dict:
 @frappe.whitelist()
 def get_balance() -> dict:
 	_check_permission()
+	client = _client()
+	if not client.key:
+		# Not set up yet is a routine state, not an error.
+		return {"connected": False}
 	try:
-		return _client().get_balance()
+		return client.get_balance()
 	except HufInferenceError as exc:
 		_fail(exc)
 

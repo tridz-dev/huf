@@ -29,17 +29,34 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
   const optionClass = (selected: boolean) =>
     cn(
       'flex min-w-[72px] flex-1 flex-col items-center rounded-md border px-3 py-2 text-sm text-ink transition-colors disabled:opacity-50',
-      selected ? 'border-signal bg-signal/10 font-medium' : 'border-line hover:border-steel',
+      selected ? 'border-signal bg-[color-mix(in_srgb,var(--signal)_12%,transparent)] font-medium' : 'border-line hover:border-steel',
     );
 
   return (
     <div className="space-y-2">
-      <div role="radiogroup" aria-label={WALLET_COPY.amount_label} className="flex flex-wrap gap-2">
+      <div
+        role="radiogroup"
+        aria-label={WALLET_COPY.amount_label}
+        className="flex flex-wrap gap-2"
+        onKeyDown={(e) => {
+          const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
+          if (!keys.includes(e.key)) return;
+          const radios = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'));
+          const i = radios.indexOf(document.activeElement as HTMLButtonElement);
+          if (i < 0) return;
+          e.preventDefault();
+          const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+          const next = radios[(i + step + radios.length) % radios.length];
+          next.focus();
+          next.click();
+        }}
+      >
         {RECHARGE_PRESETS.map((amount) => (
           <button
             key={amount}
             type="button"
             role="radio"
+            tabIndex={!other && amount === value ? 0 : -1}
             aria-checked={!other && amount === value}
             disabled={disabled}
             onClick={() => {
@@ -57,6 +74,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
         <button
           type="button"
           role="radio"
+          tabIndex={other ? 0 : -1}
           aria-checked={other}
           disabled={disabled}
           onClick={() => {
@@ -87,7 +105,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
             }}
           />
           {tooLow && (
-            <p role="alert" className="mt-1 text-xs text-destructive">
+            <p aria-live="polite" className="mt-1 text-xs text-destructive">
               {fmt('amount_min_error', { min: formatUsd(MIN_RECHARGE_USD).replace('.00', '') })}
             </p>
           )}

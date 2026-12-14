@@ -33,6 +33,13 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
   const [emailText, setEmailText] = useState('');
   const [code, setCode] = useState('');
   const completed = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) {
+      completed.current = false;
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+  }, [open]);
 
   const busy = BUSY.includes(phase);
   const paying = phase === 'paying';
@@ -77,11 +84,13 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
   const presets = (
     <>
       <RechargePresets value={amount} onChange={co.setAmount} disabled={busy} />
-      {amountValid && (
-        <p className="rounded-md bg-good-tint px-3 py-2 text-sm text-good">
-          {fmt('receive_credit', { credit })}
-        </p>
-      )}
+      <div aria-live="polite">
+        {amountValid && (
+          <p className="rounded-md bg-good-tint px-3 py-2 text-sm text-good">
+            {fmt('receive_credit', { credit })}
+          </p>
+        )}
+      </div>
       {WALLET_COPY.gst_note && <p className="text-xs text-steel">{WALLET_COPY.gst_note}</p>}
     </>
   );
@@ -93,17 +102,26 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
         onInteractOutside={preventWhilePaying}
         onPointerDownOutside={preventWhilePaying}
         onEscapeKeyDown={preventWhilePaying}
+        onCloseAutoFocus={(e) => {
+          // Success hands focus to the caller (model row / create button); otherwise return it to the opener.
+          if (completed.current) return;
+          e.preventDefault();
+          opener.current?.focus();
+        }}
       >
+        {busy && (
+          <span title="Finishing payment" aria-hidden className="absolute right-3 top-3 z-10 h-7 w-7 cursor-not-allowed" />
+        )}
         <DialogScrollHeader className="space-y-3">
           <Badge variant="pill-info" className="w-fit gap-1">
             <Wallet className="h-3.5 w-3.5" aria-hidden />
             {WALLET_COPY.brand}
           </Badge>
           {mode === 'setup' && (
-            <div className="space-y-1" aria-label={WALLET_COPY.step_of}>
+            <div className="space-y-1">
               <div className="flex gap-2 text-xs">
-                <span className={stepNo === 1 ? 'font-medium text-ink' : 'text-steel'}>{WALLET_COPY.step_account}</span>
-                <span className={stepNo === 2 ? 'font-medium text-ink' : 'text-steel'}>{WALLET_COPY.step_payment}</span>
+                <span aria-current={stepNo === 1 ? 'step' : undefined} className={stepNo === 1 ? 'font-medium text-ink' : 'text-steel'}>{WALLET_COPY.step_account}</span>
+                <span aria-current={stepNo === 2 ? 'step' : undefined} className={stepNo === 2 ? 'font-medium text-ink' : 'text-steel'}>{WALLET_COPY.step_payment}</span>
               </div>
               <div className="flex gap-1">
                 <div className="h-1 flex-1 rounded bg-signal" />
@@ -139,7 +157,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
           </DialogDescription>
         </DialogScrollHeader>
 
-        <DialogScrollBody className="space-y-4 py-4">
+        <DialogScrollBody className={`space-y-4 py-4 ${mode === 'setup' ? 'sm:min-h-[340px]' : ''}`}>
           {mode === 'topup' && presets}
 
           {mode === 'setup' && !onCodeStep && (
@@ -166,21 +184,27 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
 
           {mode === 'setup' && onCodeStep && (
             <>
+              <div role="group" aria-label={WALLET_COPY.verification_code}>
               <InputOTP
                 maxLength={6}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="^[0-9]*$"
                 value={code}
                 disabled={phase !== 'code'}
                 onChange={setCode}
                 onComplete={submitCode}
-                aria-label={WALLET_COPY.code_title}
+                aria-label={WALLET_COPY.verification_code}
               >
-                <InputOTPGroup>
+                <InputOTPGroup className="gap-2">
                   {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <InputOTPSlot key={i} index={i} />
+                    <InputOTPSlot key={i} index={i} className="h-11 w-11 rounded-md border" />
                   ))}
                 </InputOTPGroup>
               </InputOTP>
-              <p className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(amount).replace('.00', '') })}</p>
+              </div>
+              <p className="text-xs text-steel">{WALLET_COPY.code_expiry}</p>
+              <p aria-live="polite" className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(amount).replace('.00', '') })}</p>
               <Button
                 type="button"
                 variant="link"
@@ -209,7 +233,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
           </div>
         </DialogScrollBody>
 
-        <DialogScrollFooter className="flex-col sm:flex-col sm:space-x-0">
+        <DialogScrollFooter className="flex-col pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-col sm:space-x-0">
           {mode === 'topup' && (phase === 'idle' || phase === 'error') && (
             <Button type="button" disabled={!amountValid} onClick={() => void co.startPayment()}>
               {WALLET_COPY.topup_cta}

@@ -55,10 +55,25 @@ export function WalletPromoCard({ variant, onComplete, onUseOwnKey, forceState }
       </Button>
       <p className="font-body text-[12px] text-ink-soft">{WALLET_COPY.change_amount}</p>
       {onUseOwnKey ? (
-        <Button variant="ghost" size="sm" onClick={onUseOwnKey}>
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto p-0 text-[13px] text-signal-ink underline underline-offset-2"
+          onClick={onUseOwnKey}
+        >
           {WALLET_COPY.use_own_key}
         </Button>
-      ) : null}
+      ) : (
+        // New tab keeps the agent draft in this tab untouched.
+        <a
+          href="/providers?starter="
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[13px] text-signal-ink underline underline-offset-2 hover:text-ink"
+        >
+          {WALLET_COPY.use_own_key}
+        </a>
+      )}
       <WalletSetupDialog
         open={open}
         onOpenChange={setOpen}
