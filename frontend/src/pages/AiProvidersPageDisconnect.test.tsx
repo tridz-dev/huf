@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -44,6 +44,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.f
 import { PermissionsContext } from '@/contexts/PermissionsContext';
 import { AiProvidersProvider } from '@/contexts/AiProvidersContext';
 import { AiProvidersPage } from './AiProvidersPage';
+import { WALLET_COPY } from '@/components/hufInference/walletCopy';
 
 function ProviderSettingsHarness() {
   const [addProviderKey, setAddProviderKey] = useState(0);
@@ -70,7 +71,7 @@ function ProviderSettingsHarness() {
   );
 }
 
-describe('HUF Inference disconnect', () => {
+describe('Own keys page and HUF Wallet', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     frappeState.providers = [{ name: 'HUF Inference', provider_name: 'HUF Inference', provider_brand: 'huf-inference' }];
@@ -79,24 +80,26 @@ describe('HUF Inference disconnect', () => {
     hufApi.disconnect.mockResolvedValue(undefined);
   });
 
-  it('disconnects from the provider card menu and drops the balance chip', async () => {
-    const user = userEvent.setup();
+  it('hides the HUF provider and links to /ai when the wallet is connected', async () => {
+    frappeState.providers.push({ name: 'OpenAI', provider_name: 'OpenAI', provider_brand: 'openai' });
     render(<ProviderSettingsHarness />);
 
-    expect(await screen.findByText('Balance widget')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'More actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: /Disconnect/ }));
-
-    await waitFor(() => expect(hufApi.disconnect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByText('Balance widget')).not.toBeInTheDocument());
+    expect(await screen.findByText('OpenAI')).toBeInTheDocument();
+    expect(screen.queryByText('HUF Inference')).not.toBeInTheDocument();
+    expect(screen.queryByText('Balance widget')).not.toBeInTheDocument();
+    expect(await screen.findByText(/HUF Wallet is connected/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Manage it in AI.' })).toHaveAttribute('href', '/ai');
+    expect(screen.queryByText(WALLET_COPY.own_keys_callout)).not.toBeInTheDocument();
   });
 
-  it('offers no disconnect when HUF Inference is not connected', async () => {
+  it('shows the wallet callout and opens setup when not connected', async () => {
     hufApi.getConnectionStatus.mockResolvedValue({ connected: false, balance_usd: null });
     const user = userEvent.setup();
     render(<ProviderSettingsHarness />);
 
-    await user.click(await screen.findByRole('button', { name: 'More actions' }));
-    expect(screen.queryByRole('menuitem', { name: /Disconnect/ })).not.toBeInTheDocument();
+    expect(await screen.findByText(WALLET_COPY.own_keys_callout)).toBeInTheDocument();
+    expect(screen.queryByText(/HUF Wallet is connected/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: WALLET_COPY.own_keys_try }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 });

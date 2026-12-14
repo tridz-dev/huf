@@ -1,5 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
-import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, Unplug, XCircle } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, Wallet, XCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
@@ -13,7 +13,7 @@ import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { createModel, getModels, getProvider, getProviders, updateProvider, createProvider, deleteProvider, testProviderConnection } from '../services/providerApi';
 import type { ProviderConnectionTestResult } from '../services/providerApi';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AIProvider, AIModel, ProviderPriceSource } from '../types/agent.types';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
@@ -26,10 +26,10 @@ import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions';
 import { ProviderBillingPanel } from '@/components/billing/ProviderBillingPanel';
 import { ProviderPriceSourceCard } from '@/components/settings/ProviderPriceSourceCard';
-import { ConnectCard } from '@/components/hufInference/ConnectCard';
-import { BalanceWidget } from '@/components/hufInference/BalanceWidget';
-import { AdvancedByokDisclosure } from '@/components/hufInference/AdvancedByokDisclosure';
-import { disconnect as disconnectHufInference, getConnectionStatus } from '@/services/hufInferenceApi';
+import { WalletSetupDialog } from '@/components/hufInference/WalletSetupDialog';
+import { WALLET_COPY } from '@/components/hufInference/walletCopy';
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
+import { getConnectionStatus } from '@/services/hufInferenceApi';
 
 interface AiProvidersPageProps {
   addProviderKey?: number;
@@ -86,15 +86,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [loadingProvider, setLoadingProvider] = useState(false);
   const [hufConnected, setHufConnected] = useState<boolean | null>(null);
-  const handleDisconnectHuf = async () => {
-    try {
-      await disconnectHufInference();
-      setHufConnected(false);
-      toast.success('HUF Inference disconnected', { description: 'Agents on HUF Inference need a reconnect to run.' });
-    } catch {
-      toast.error('Could not disconnect HUF Inference');
-    }
-  };
+  const [walletDialogOpen, setWalletDialogOpen] = useState(false);
   useEffect(() => {
     getConnectionStatus().then((status) => setHufConnected(status.connected));
   }, []);
@@ -164,10 +156,10 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     autoLoad: true,
   });
 
-  // HUF Inference is pinned first (not alphabetical); the rest keep their order.
-  const pinnedProviders = useMemo(
-    () => [...providers].sort((a, b) => Number(isHufInferenceProvider(b)) - Number(isHufInferenceProvider(a))),
-    [providers],
+  // The HUF Wallet lives on /ai; once connected it is hidden from the own-keys list.
+  const visibleProviders = useMemo(
+    () => (hufConnected ? providers.filter((p) => !isHufInferenceProvider(p)) : providers),
+    [providers, hufConnected],
   );
 
   // Show error toast when there's an error
@@ -457,7 +449,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
 
   return (
     <PageFrame
-      title="AI providers"
+      title={WALLET_COPY.own_keys_heading}
       actions={<AiProvidersHeaderActions />}
       filters={
         <FilterBar
@@ -468,13 +460,37 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
       }
     >
       <ProviderModelTabs />
-      {hufConnected === false && (
-        <ConnectCard
-          variant={initialLoading || providers.length === 0 ? 'hero' : 'banner'}
-          onConnected={() => setHufConnected(true)}
-        />
+      <Breadcrumb className="mb-3">
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild><Link to="/ai">AI</Link></BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>Own API keys</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <p className="font-body text-[13px] text-steel">{WALLET_COPY.own_keys_sub}</p>
+        {hufConnected === false && (
+          <div className="flex items-start gap-3 rounded-xl border border-signal/30 bg-signal/5 p-4 lg:max-w-sm">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-signal/10 text-signal">
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="space-y-2">
+              <p className="font-body text-[13px] text-ink">{WALLET_COPY.own_keys_callout}</p>
+              <Button size="sm" onClick={() => setWalletDialogOpen(true)}>{WALLET_COPY.own_keys_try}</Button>
+            </div>
+          </div>
+        )}
+      </div>
+      {hufConnected && (
+        <p className="mb-4 font-body text-[13px] text-steel">
+          HUF Wallet is connected. <Link to="/ai" className="text-signal hover:underline">Manage it in AI.</Link>
+        </p>
       )}
-      <AdvancedByokDisclosure defaultOpen={providers.length > 0}>
+      <div>
         <div className="bg-[color-mix(in_srgb,var(--signal)_6%,white)] rounded-xl p-4 space-y-3">
           <div className="flex items-start gap-3">
             <Sparkles className="h-4 w-4 mt-0.5 text-signal shrink-0" />
@@ -510,7 +526,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
             ))}
           </div>
         </div>
-      </AdvancedByokDisclosure>
+      </div>
       {error && !initialLoading && (
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load providers</p>
@@ -518,7 +534,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         </div>
       )}
       <GridView
-        items={pinnedProviders}
+        items={visibleProviders}
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
@@ -541,13 +557,11 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
           )
         }
         renderItem={(provider) => {
-          const isHuf = isHufInferenceProvider(provider);
           const providerModels = models.filter(m => m.provider === provider.name);
           const modelCount = getModelCountForProvider(provider.name);
           return (
             <ItemCard
               key={provider.name}
-              className={isHuf ? 'border-signal/40 bg-signal/5' : undefined}
               title={provider.provider_name}
               description={provider.is_local_llm ? 'Self-hosted endpoint' : 'Cloud API provider'}
               icon={() => (
@@ -561,12 +575,8 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
               metadata={[
                 { label: 'Models', value: `${modelCount}`, icon: undefined },
                 { label: 'Brand', value: resolveProviderBrand(provider.provider_brand, provider.provider_name) || 'other', icon: undefined },
-                ...(hufConnected && isHuf
-                  ? [{ label: 'Balance', value: <BalanceWidget compact />, icon: undefined }]
-                  : []),
               ]}
               badges={[
-                ...(isHuf ? [{ label: 'Recommended', variant: 'default' as const }] : []),
                 ...providerModels.slice(0, 3).map(model => ({
                   label: model.model_name,
                   variant: 'secondary' as const,
@@ -584,9 +594,6 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                 },
               ]}
               menuActions={[
-                ...(isHuf && hufConnected
-                  ? [{ icon: Unplug, label: 'Disconnect', onClick: handleDisconnectHuf }]
-                  : []),
                 ...(access.canDelete
                   ? [{
                       icon: Trash2,
@@ -615,6 +622,12 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
       )}
 
       {/* Configure Provider Modal */}
+      <WalletSetupDialog
+        open={walletDialogOpen}
+        onOpenChange={setWalletDialogOpen}
+        mode="setup"
+        onComplete={() => setHufConnected(true)}
+      />
       <Dialog open={configureModalOpen} onOpenChange={setConfigureModalOpen}>
         <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto min-h-[500px]">
           <DialogHeader>
