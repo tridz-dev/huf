@@ -21,6 +21,9 @@ class TestConnectApi(unittest.TestCase):
 			"verify_and_connect": ("a@b.c", "123456"),
 			"get_balance": (),
 			"get_recharge_link": (10,),
+			"create_recharge_order": (10,),
+			"complete_mock_payment": ("order_1",),
+			"get_payments": (),
 			"get_usage": (),
 			"disconnect": (),
 		}
@@ -101,6 +104,29 @@ class TestConnectApi(unittest.TestCase):
 			self.assertEqual(api.get_recharge_link(25), {"url": "https://pay"})
 		client.get_usage.assert_called_once_with("2026-12-01", "2026-12-13", "model")
 		client.create_recharge_link.assert_called_once_with(25)
+
+	def test_order_mock_pay_payments_delegate(self):
+		client = MagicMock()
+		order = {"order_id": "order_1", "amount": 1180, "mock": True}
+		client.create_recharge_order.return_value = order
+		client.complete_mock_payment.return_value = {"status": "paid"}
+		client.get_payments.return_value = {"data": [{"order_id": "order_1"}]}
+		with patch(f"{M}.frappe.only_for"), patch(f"{M}._client", return_value=client):
+			self.assertEqual(api.create_recharge_order(10), order)
+			self.assertEqual(api.complete_mock_payment("order_1"), {"status": "paid"})
+			self.assertEqual(api.get_payments(), {"data": [{"order_id": "order_1"}]})
+		client.create_recharge_order.assert_called_once_with(10)
+		client.complete_mock_payment.assert_called_once_with("order_1")
+
+	def test_order_not_supported_surfaces_code(self):
+		client = MagicMock()
+		client.create_recharge_order.side_effect = HufInferenceError("nope", "not_supported", 404)
+		with patch(f"{M}.frappe.only_for"), patch(f"{M}._client", return_value=client), patch(
+			f"{M}.frappe.throw", side_effect=frappe.ValidationError
+		) as throw:
+			with self.assertRaises(frappe.ValidationError):
+				api.create_recharge_order(10)
+		throw.assert_called_once_with("nope", title="not_supported")
 
 	def test_balance_error_becomes_frappe_error(self):
 		client = MagicMock()

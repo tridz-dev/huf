@@ -84,6 +84,28 @@ class TestHufInferenceClient(unittest.TestCase):
 		self.assertEqual(result, body)
 		self.assertEqual(m.call_args.kwargs["json"], {"amount_usd": 25})
 
+	def test_recharge_order(self):
+		body = {"order_id": "order_1", "key_id": "k", "amount": 1180, "currency": "INR"}
+		result, m = self._call(_resp(200, body), lambda: self.client.create_recharge_order(10))
+		self.assertEqual(result, body)
+		self.assertEqual(m.call_args.args[1], f"{DEFAULT_BASE_URL}/account/recharge/order")
+		self.assertEqual(m.call_args.kwargs["json"], {"amount_usd": 10})
+
+	def test_recharge_order_404_is_not_supported(self):
+		with patch(_PATCH, return_value=_resp(404, {})):
+			with self.assertRaises(HufInferenceError) as ctx:
+				self.client.create_recharge_order(10)
+		self.assertEqual(ctx.exception.code, "not_supported")
+
+	def test_mock_payment_and_payments(self):
+		result, m = self._call(_resp(200, {"status": "paid"}), lambda: HufInferenceClient().complete_mock_payment("o1"))
+		self.assertEqual(m.call_args.args[1], f"{DEFAULT_BASE_URL}/mock/razorpay/pay")
+		self.assertEqual(m.call_args.kwargs["json"], {"order_id": "o1"})
+		self.assertNotIn("Authorization", m.call_args.kwargs["headers"])
+		result, m = self._call(_resp(200, {"data": []}), lambda: self.client.get_payments())
+		self.assertEqual(result, {"data": []})
+		self.assertEqual(m.call_args.args[:2], ("GET", f"{DEFAULT_BASE_URL}/account/payments"))
+
 	def test_error_codes_map_to_one_exception(self):
 		cases = [
 			(401, "invalid_key"),

@@ -98,3 +98,17 @@ class HufInferenceClient:
 
 	def create_recharge_link(self, amount_usd) -> dict:
 		return self._request("POST", "/account/recharge/link", json={"amount_usd": amount_usd})
+
+	def create_recharge_order(self, amount_usd) -> dict:
+		try:
+			return self._request("POST", "/account/recharge/order", json={"amount_usd": amount_usd})
+		except HufInferenceError as exc:
+			if exc.status == 404:
+				raise HufInferenceError("Recharge orders are not supported by this gateway", "not_supported", 404) from exc
+			raise
+
+	def complete_mock_payment(self, order_id) -> dict:
+		return self._request("POST", "/mock/razorpay/pay", auth=False, json={"order_id": order_id})
+
+	def get_payments(self) -> dict:
+		return self._request("GET", "/account/payments")

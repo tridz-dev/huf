@@ -108,6 +108,33 @@ def get_recharge_link(amount_usd) -> dict:
 		_fail(exc)
 
 
+@frappe.whitelist(methods=["POST"])
+def create_recharge_order(amount_usd) -> dict:
+	_check_permission()
+	try:
+		return _client().create_recharge_order(amount_usd)
+	except HufInferenceError as exc:
+		_fail(exc)
+
+
+@frappe.whitelist(methods=["POST"])
+def complete_mock_payment(order_id) -> dict:
+	_check_permission()
+	try:
+		return _client().complete_mock_payment(order_id)
+	except HufInferenceError as exc:
+		_fail(exc)
+
+
+@frappe.whitelist()
+def get_payments() -> dict:
+	_check_permission()
+	try:
+		return _client().get_payments()
+	except HufInferenceError as exc:
+		_fail(exc)
+
+
 @frappe.whitelist()
 def get_usage(from_: str | None = None, to: str | None = None, group_by: str | None = None) -> dict:
 	_check_permission()
