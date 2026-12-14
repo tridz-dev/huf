@@ -30,3 +30,20 @@ class TestHufInferenceErrors(IntegrationTestCase):
 		err = ProviderError.from_gateway_code("weird", 500)
 		self.assertEqual(err.kind, "unknown")
 		self.assertIsNone(describe_gateway_error("weird"))
+
+
+class TestHufInferenceSanitizedChatError(IntegrationTestCase):
+	def test_402_from_gateway_shows_recharge_copy_not_provider_billing(self):
+		from huf.ai.providers.unavailable import _sanitize_provider_error_message
+
+		raw = "API error for model 'x': litellm.APIError: APIError: OpenAIException - Insufficient balance. Recharge to continue."
+		for provider, status in (("HUF Inference", 402), (None, None)):
+			msg = _sanitize_provider_error_message(raw, "anthropic/claude-haiku-4-5", provider, status)
+			self.assertEqual(msg, describe_gateway_error("insufficient_balance"))
+			self.assertNotIn("check billing at the provider", msg)
+
+	def test_other_provider_402_keeps_provider_billing_copy(self):
+		from huf.ai.providers.unavailable import _sanitize_provider_error_message
+
+		msg = _sanitize_provider_error_message("payment required", "gpt-4o", "OpenAI", 402)
+		self.assertIn("check billing at the provider", msg)
