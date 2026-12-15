@@ -271,6 +271,8 @@ body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-c
 /* Approval mode chip, by the composer. Panel tokens only: the help text is .huf-deskai-help. */
 .huf-deskai-composer { flex-wrap: wrap; }
 .huf-deskai-composer > .huf-deskai-mode { flex: 1 0 100%; }
+/* Keep Send beside the textarea once the composer wraps for the mode row. */
+.huf-deskai-composer > textarea { flex: 1 1 0; min-width: 0; }
 .huf-deskai-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; }
 #huf-deskai-root .huf-deskai-mode-chip {
 	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); border-radius: 999px; color: var(--deskai-ink);
