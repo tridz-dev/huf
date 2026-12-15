@@ -205,7 +205,11 @@ def _read_studio_page(context, page=None, component_id=None, depth=None, full=Fa
 				raise ToolError("subtree is larger than 8 KB; ask for a smaller component_id or the compact tree")
 			result["subtree"] = block
 			return result
-	result.update(studio_patch.compact_tree(root, depth=depth))
+	# The 4 KB budget covers the whole reply, so the tree gets what the page facts above leave over.
+	used = len(json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str))
+	result.update(
+		studio_patch.compact_tree(root, depth=depth, budget=max(1024, studio_patch.TREE_BUDGET - used - 64))
+	)
 	return result
 
 

@@ -299,3 +299,17 @@ class TestHardening:
 		assert not am._is_dedicated_confirm("huf.ai.deskai.studio_patch_api.propose_studio_patch")
 		assert not am._is_dedicated_confirm("huf.ai.deskai.nope.confirm_x")
 		assert not am._is_dedicated_confirm(None)
+
+
+def test_confirmation_scope_keeps_session_cookie_for_publish_verification():
+	previous = SimpleNamespace(method="POST", path="/api/method/x", cookies={"sid": "abc"}, host_url="http://site.test:8000/")
+	frappe.local.request = previous
+	try:
+		with am._confirmation_scope("huf.ai.deskai.studio_publish_api.confirm_studio_publish"):
+			inner = frappe.local.request
+			assert inner.path == "/api/method/huf.ai.deskai.studio_publish_api.confirm_studio_publish"
+			assert inner.cookies.get("sid") == "abc"
+			assert inner.host_url == "http://site.test:8000/"
+		assert frappe.local.request is previous
+	finally:
+		frappe.local.request = None

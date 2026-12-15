@@ -242,10 +242,15 @@ def _verify_served(
 ) -> dict[str, Any]:
 	"""Fetch the live site over HTTP and require the reviewed blocks and route to be served."""
 	expected = expected_sha256 or review["draft_sha256"]
-	base = (frappe.conf.get("deskai_verify_base_url") or frappe.local.request.host_url).rstrip("/")
+	request = getattr(frappe.local, "request", None)
+	base = (
+		frappe.conf.get("deskai_verify_base_url")
+		or getattr(request, "host_url", None)
+		or frappe.utils.get_url()
+	).rstrip("/")
 	cookies = {}
 	if not page.allow_guest:
-		sid = frappe.local.request.cookies.get("sid")
+		sid = (getattr(request, "cookies", None) or {}).get("sid")
 		cookies = {"sid": sid} if sid else {}
 	failure = "The page is published in the database but the live route could not be verified"
 	try:

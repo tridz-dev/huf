@@ -160,7 +160,15 @@ def _confirmation_scope(confirm_method: str) -> Iterator[None]:
 	after a mode decision, enters the scope, and it restores the previous request on exit.
 	"""
 	previous = getattr(frappe.local, "request", None)
-	frappe.local.request = SimpleNamespace(method="POST", path=f"/api/method/{confirm_method}")
+	# Keep what the publish verification reads from the real request (session cookie, host), or a
+	# signed-in-only page could never be verified after an automatic publish.
+	frappe.local.request = SimpleNamespace(
+		method="POST",
+		path=f"/api/method/{confirm_method}",
+		cookies=getattr(previous, "cookies", None) or {},
+		host_url=getattr(previous, "host_url", None),
+		headers=getattr(previous, "headers", None) or {},
+	)
 	try:
 		yield
 	finally:
