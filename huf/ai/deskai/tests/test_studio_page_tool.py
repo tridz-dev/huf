@@ -73,3 +73,14 @@ def test_studio_guidance_comes_from_the_shipped_skill():
 	assert "deskai_propose_studio_page" in speed.STUDIO_ROUTING_GUIDANCE
 	assert builtin_studio.get_studio_skill_manifest()["name"] == "huf_studio"
 	assert len(sections["routing"]) < 1200
+
+
+def test_rejection_messages_name_the_fix():
+	from huf.ai.deskai.contracts import ContractError
+	from huf.ai.deskai.studio_authoring import validator
+	from huf.ai.deskai.studio_authoring.blocks._util import _object
+
+	with pytest.raises(ContractError, match=r"unknown: type; missing: kind"):
+		_object({"type": "x"}, {"kind"})
+	with pytest.raises(ContractError, match=r"never 'type'.*use one of: .*data_table"):
+		validator._block_module({"type": "data_table"})

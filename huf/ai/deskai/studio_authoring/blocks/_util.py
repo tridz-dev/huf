@@ -15,7 +15,13 @@ _ID = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 def _object(value: Any, required: set[str], optional: set[str] | None = None) -> dict[str, Any]:
 	if not isinstance(value, Mapping) or set(value) - required - (optional or set()) or required - set(value):
-		raise ContractError(f"Expected exactly these fields: {', '.join(sorted(required))}")
+		given = set(value) if isinstance(value, Mapping) else set()
+		extra, missing = sorted(map(str, given - required - (optional or set()))), sorted(required - given)
+		hint = (f"; unknown: {', '.join(extra)}" if extra else "") + (f"; missing: {', '.join(missing)}" if missing else "")
+		allowed = ", ".join(sorted(required)) + (f" (optional: {', '.join(sorted(optional))})" if optional else "")
+		if not isinstance(value, Mapping):
+			hint = "; expected an object"
+		raise ContractError(f"Expected exactly these fields: {allowed}{hint}")
 	return dict(value)
 
 

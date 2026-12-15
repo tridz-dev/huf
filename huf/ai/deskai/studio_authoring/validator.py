@@ -78,7 +78,7 @@ def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, 
 	normal_pages = []
 	for page in pages:
 		if not isinstance(page["route"], str) or (page["route"] != "/" and not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", page["route"])):
-			raise ContractError("Page routes must be / or a simple lowercase route")
+			raise ContractError(f"Page route {page['route']!r} is invalid; use / or one lowercase segment such as /open-loans (letters, digits, hyphens)")
 		if page["route"] in routes:
 			raise ContractError("Page routes must be unique")
 		routes.add(page["route"])
@@ -114,7 +114,10 @@ def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, 
 def _block_module(block: Any):
 	module = top_level(block.get("kind") if isinstance(block, Mapping) else None)
 	if module is None:
-		raise ContractError("Unsupported page component")
+		kind = block.get("kind") if isinstance(block, Mapping) else None
+		valid = ", ".join(sorted(k for k in REGISTRY if top_level(k)))
+		got = f" {kind!r}" if kind is not None else " (the block key is 'kind', never 'type')"
+		raise ContractError(f"Unsupported page component{got}; use one of: {valid}")
 	return module
 
 
@@ -158,11 +161,14 @@ def _binding(row: dict[str, Any]) -> dict[str, Any]:
 			raise ContractError("Each data source filter must have a field, operator and value")
 		field, operator, operand = condition
 		if field not in _field_map(doctype) or operator not in _OPERATORS or not _typed_value(_field_map(doctype)[field], operator, operand):
-			raise ContractError("Data source filter does not match an available field type")
+			raise ContractError(
+				f"Data source filter {condition!r} does not match the field type; field must be one of: {', '.join(sorted(_field_map(doctype)))}; "
+				f"operator one of: {', '.join(sorted(_OPERATORS))}; the value must fit the field type"
+			)
 		parsed.append([field, operator, operand])
 	sort = _object(row["sort"], {"field", "order"})
 	if sort["field"] not in _field_map(doctype) and sort["field"] not in _SYSTEM_FIELDS:
-		raise ContractError("Data source sort field is unavailable")
+		raise ContractError(f"Data source sort field {sort['field']!r} is unavailable; use one of: {', '.join(sorted(set(_field_map(doctype)) | set(_SYSTEM_FIELDS)))}")
 	if sort["field"] not in _SYSTEM_FIELDS:
 		_fields(doctype, [sort["field"]], require_read=True)
 	if sort["order"] not in {"ASC", "DESC"}:
