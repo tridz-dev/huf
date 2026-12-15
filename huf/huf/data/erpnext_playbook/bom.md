@@ -6,6 +6,7 @@ route: /app/bom
 doctypes: [BOM, BOM Item, BOM Operation]
 required_role: Manufacturing Manager
 ---
+Card: bom (bom)
 ## When
 User wants to define what raw materials (and operations) make a finished item.
 

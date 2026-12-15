@@ -34,3 +34,12 @@ buying-settings | Buying Settings | User wants to change defaults and rules for 
 print-and-letterhead | Print Formats and Letterhead | User wants their logo/header on prints or a customized print layout.
 email-account | Email Account | User wants to send or receive email from the site.
 system-settings | System Settings | User wants site-wide language, time zone, formats, security or login behavior changed.
+studio-overview | Studio Overview for DeskAI | User wants a custom page or app (portal, work queue, board, dashboard) and you must decide how DeskAI builds it in Studio.
+studio-archetypes | Studio Page Archetypes | User wants a new Studio page for an existing DocType and you must pick the page type and fill its parameters.
+studio-block-catalog | Studio Block Catalog | User asks which building blocks a Huf-authored Studio page can contain, or an edit needs a block kind for `insert`.
+studio-data-binding | Studio Data Binding | User wants a Studio page to show, filter or search records of a DocType, or asks why a table is empty.
+studio-edit-customized-page | Edit a Customized Studio Page | User wants a small change to an existing Studio page: a label, a style, a filter, remove or add a block.
+studio-publish-verify | Publish and Verify a Studio Page | User explicitly asks to publish a Studio page, or to undo a publish.
+studio-permissions-preview | Studio Permissions and Preview | A role user cannot open `/dev/<app>`, or the user asks who can see a Studio page.
+studio-errors-fixes | Studio Authoring Errors and Fixes | A Studio propose tool or draft save was rejected and the call must be fixed in one retry.
+studio-theme-and-design | Studio Theme and Design Rules | User asks how a Studio page should look, or a style edit was rejected.

@@ -6,6 +6,7 @@ route: /app/user
 doctypes: [User, Role]
 required_role: System Manager
 ---
+Card: users-and-roles (users and roles)
 ## When
 User wants to add a person, grant a role, or disable an account.
 

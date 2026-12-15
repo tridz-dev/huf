@@ -6,6 +6,7 @@ route: /app/system-settings
 doctypes: [System Settings, Currency, Customize Form]
 required_role: System Manager
 ---
+Card: currency-and-float-precision (currency and float precision)
 ## When
 Amounts, rates or quantities show or round to the wrong number of decimals.
 

@@ -6,6 +6,7 @@ route: /app/work-order
 doctypes: [Work Order, Stock Entry, Job Card]
 required_role: Manufacturing User / Manufacturing Manager
 ---
+Card: work-order-flow (work order flow)
 ## When
 User wants to produce finished goods from a BOM and move stock accordingly.
 

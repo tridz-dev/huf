@@ -6,6 +6,7 @@ route: /app/workstation
 doctypes: [Workstation, Operation, Workstation Working Hour]
 required_role: Manufacturing Manager
 ---
+Card: workstation-and-operations (workstation and operations)
 ## When
 User wants to model machines and the steps they perform for production costing and scheduling.
 

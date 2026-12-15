@@ -6,6 +6,7 @@ route: /app/stock-reconciliation
 doctypes: [Stock Reconciliation, Company]
 required_role: Stock Manager
 ---
+Card: opening-stock (opening stock)
 ## When
 User is going live and needs to load existing stock quantities and values.
 

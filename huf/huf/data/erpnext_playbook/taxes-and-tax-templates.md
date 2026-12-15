@@ -6,6 +6,7 @@ route: /app/sales-taxes-and-charges-template
 doctypes: [Sales Taxes and Charges Template, Purchase Taxes and Charges Template, Item Tax Template, Tax Rule, Account]
 required_role: Accounts Manager
 ---
+Card: taxes-and-tax-templates (taxes and tax templates)
 ## When
 User wants taxes added automatically on sales or purchase documents.
 

@@ -6,6 +6,7 @@ route: /app/pricing-rule
 doctypes: [Pricing Rule, Accounts Settings]
 required_role: Sales Master Manager / Accounts Manager
 ---
+Card: pricing-rules-and-discounts (pricing rules and discounts)
 ## When
 User wants an automatic discount, margin or free-item rule on items, groups or customers.
 

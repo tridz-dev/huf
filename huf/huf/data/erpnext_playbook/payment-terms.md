@@ -6,6 +6,7 @@ route: /app/payment-terms-template
 doctypes: [Payment Term, Payment Terms Template]
 required_role: Accounts Manager
 ---
+Card: payment-terms (payment terms)
 ## When
 User wants invoices to get due dates or split payments (net 30, 50 percent advance).
 

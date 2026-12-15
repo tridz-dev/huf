@@ -6,6 +6,7 @@ route: /app/item
 doctypes: [Item, Item Group, Item Default]
 required_role: Item Manager / Stock Manager
 ---
+Card: item-setup (item setup)
 ## When
 User wants to create or edit a sellable, purchasable or stocked product or service.
 

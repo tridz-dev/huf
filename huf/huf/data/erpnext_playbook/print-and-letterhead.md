@@ -6,6 +6,7 @@ route: /app/letter-head
 doctypes: [Letter Head, Print Format, Print Settings, Company]
 required_role: System Manager
 ---
+Card: print-and-letterhead (print and letterhead)
 ## When
 User wants their logo/header on prints or a customized print layout.
 

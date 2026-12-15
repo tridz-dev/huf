@@ -6,6 +6,7 @@ route: /app/user-permission
 doctypes: [User Permission, System Settings]
 required_role: System Manager
 ---
+Card: user-permissions (user permissions)
 ## When
 User wants to restrict a user to specific records (company, warehouse, territory, cost center).
 

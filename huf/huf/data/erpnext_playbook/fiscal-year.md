@@ -6,6 +6,7 @@ route: /app/fiscal-year
 doctypes: [Fiscal Year]
 required_role: Accounts Manager
 ---
+Card: fiscal-year (fiscal year)
 ## When
 Posting fails with 'date not in any Fiscal Year', or a new accounting year must be opened.
 

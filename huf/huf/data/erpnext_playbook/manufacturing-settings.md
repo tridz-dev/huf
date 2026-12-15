@@ -6,6 +6,7 @@ route: /app/manufacturing-settings
 doctypes: [Manufacturing Settings]
 required_role: Manufacturing Manager / System Manager
 ---
+Card: manufacturing-settings (manufacturing settings)
 ## When
 User wants to tune how work orders, job cards, capacity and material consumption behave.
 

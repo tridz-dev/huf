@@ -6,6 +6,7 @@ route: /app/buying-settings
 doctypes: [Buying Settings]
 required_role: Purchase Manager / System Manager
 ---
+Card: buying-settings (buying settings)
 ## When
 User wants to change defaults and rules for the purchasing cycle.
 
