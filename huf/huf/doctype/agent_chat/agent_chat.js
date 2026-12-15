@@ -455,6 +455,7 @@ function append_message(messagesEl, role, sender, content, ts, customId) {
     const align = isUser ? "flex-end" : "flex-start";
     const displayName = isUser ? "You" : (isSystem ? "System" : sender);
     const msgId = customId || ("msg-" + frappe.utils.get_random(6));
+    const time = new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const safeDisplayName = frappe.utils.escape_html ? frappe.utils.escape_html(displayName) : displayName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const rawMarkdown = frappe.markdown(content || "");
     const safeContent = frappe.utils.xss_sanitize ? frappe.utils.xss_sanitize(rawMarkdown) : rawMarkdown;
