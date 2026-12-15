@@ -171,7 +171,7 @@ def _app(value: str, title: str | None, errors: list[str]) -> dict[str, Any]:
 
 def _route(value: Any, title: str, errors: list[str]) -> str:
 	route = value if isinstance(value, str) and value else "/" + slugify(title)
-	if not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", route):
+	if route != "/" and not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", route):
 		errors.append(f"route {route!r} must be a slash followed by lowercase words joined by hyphens, e.g. /open-loans")
 	return route
 
