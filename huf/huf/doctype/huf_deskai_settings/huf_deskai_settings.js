@@ -3,9 +3,17 @@ const EDITABLE_FIELDS = [
 	"enabled",
 	"default_agent",
 	"allowed_actions",
+	"max_approval_mode",
 	"launcher_position",
 	"launcher_style",
 	"voice_enabled",
+];
+
+// One place for the user-visible approval mode words; the stored values stay ask / auto / full.
+const APPROVAL_MODE_OPTIONS = [
+	{ value: "ask", label: "Ask: every change shows an approval card" },
+	{ value: "auto", label: "Auto: reversible changes (drafts, edits) apply automatically" },
+	{ value: "full", label: "Full: reversible and risky changes (including publishing) apply automatically" },
 ];
 
 frappe.ui.form.on("Huf DeskAI Settings", {
@@ -30,6 +38,7 @@ function set_labels(frm) {
 		enabled: ["DeskAI", "Allow the assistant launcher in Desk."],
 		default_agent: ["Default assistant", "Used for new Desk conversations."],
 		allowed_actions: ["Allowed actions", "Capabilities the assistant may propose, as a JSON list. Use studio_app_draft_create to allow creating unpublished Studio pages. Publishing still requires studio_publish_page and its own confirmation."],
+		max_approval_mode: ["Highest approval mode", "Each user picks an approval mode per chat, up to this limit. Voice always asks, and restoring always asks."],
 		launcher_position: ["Launcher location", "Choose which side holds the launcher."],
 		launcher_style: ["Launcher style", "Choose how the launcher appears."],
 		voice_enabled: ["Live voice", "Voice can only propose actions."],
@@ -38,6 +47,7 @@ function set_labels(frm) {
 		frm.set_df_property(fieldname, "label", __(label));
 		frm.set_df_property(fieldname, "description", __(description));
 	});
+	frm.set_df_property("max_approval_mode", "options", APPROVAL_MODE_OPTIONS.map(({ value, label }) => ({ value, label: __(label) })));
 	frm.set_df_property("cutover_status", "label", __("Legacy launcher"));
 }
 
