@@ -21,6 +21,20 @@ attached to any Agent by this function. A user (or agent builder) attaches
 the skill to an Agent themselves via Agent > Skills, which is what makes the
 knowledge base "optionally addable," not on-by-default.
 
+Playbook (`erpnext-setup-playbook` / `erpnext_setup_playbook`): short setup
+"cards" under data/erpnext_playbook/. Unlike the doc sections above it is kept
+in sync with the shipped files on every migrate:
+- A Knowledge Input is updated (and re-indexed by Knowledge Input's own
+  edit hook) when its card's text changes, compared via the SHA-256 of the
+  text, which is already stored in the read-only `source_hash` field.
+- Inputs for cards that no longer ship are deleted.
+- The Skill's instructions are generated at seed time from the cards' front
+  matter (`card_id` + `title`). They are refreshed when the generated text
+  changes, but only if the stored instructions still hash to the value we
+  last generated (kept in the site default `huf_erpnext_playbook_skill_hash`),
+  so a user's edits to the skill are never overwritten. With no stored hash
+  (unknown history) the skill is left alone.
+
 Idempotent: safe to call on every `bench migrate`.
 - Knowledge Source: created only if a record with that `source_name` doesn't
   already exist (never overwritten after creation).
@@ -34,6 +48,7 @@ Idempotent: safe to call on every `bench migrate`.
   records and never reimplements that pipeline.
 """
 
+import hashlib
 import os
 
 import frappe
@@ -140,6 +155,51 @@ SECTIONS = {
 			"setup steps."
 		),
 	},
+	"manufacturing": {
+		"source_name": "erpnext-manufacturing-docs",
+		"skill_name": "erpnext_manufacturing",
+		"title": "ERPNext: Manufacturing",
+		"description": "Bill of Materials, Work Orders, Job Cards, workstations, operations, and manufacturing settings.",
+		"instructions": (
+			"You have access to ERPNext's official Manufacturing documentation via knowledge "
+			"search. Use it to answer questions about Bill of Materials, Work Orders, Job "
+			"Cards, Workstations, Operations, Production Plans, and manufacturing settings. "
+			"Cite the specific DocType or page when giving setup steps."
+		),
+	},
+	"accounting": {
+		"source_name": "erpnext-accounting-docs",
+		"skill_name": "erpnext_accounting",
+		"title": "ERPNext: Accounting",
+		"description": "Chart of accounts, journal entries, invoices, payments, taxes, budgets, and accounting settings.",
+		"instructions": (
+			"You have access to ERPNext's official Accounting documentation via knowledge "
+			"search. Use it to answer questions about the Chart of Accounts, Journal Entries, "
+			"Sales and Purchase Invoices, Payment Entries, taxes, budgets, and accounting "
+			"settings. Cite the specific DocType or page when giving setup steps."
+		),
+	},
+	"customization": {
+		"source_name": "erpnext-customization-docs",
+		"skill_name": "frappe_customization",
+		"title": "Frappe: Customization",
+		"description": "Roles and permissions, naming series, Customize Form, Custom Fields, and Frappe Studio.",
+		"instructions": (
+			"You have access to Frappe framework customization documentation via knowledge "
+			"search. Use it to answer questions about roles and permissions, naming series, "
+			"Customize Form, Custom Fields, Property Setters, and Frappe Studio. Cite the "
+			"specific DocType or page when giving setup steps."
+		),
+	},
+}
+
+PLAYBOOK = {
+	"source_name": "erpnext-setup-playbook",
+	"skill_name": "erpnext_setup_playbook",
+	"title": "ERPNext: Setup Playbook",
+	"description": "Short task cards for common ERPNext setup jobs: exact route, fields, steps, and checks.",
+	"data_subdir": "erpnext_playbook",
+	"hash_default_key": "huf_erpnext_playbook_skill_hash",
 }
 
 SKILL_CATEGORY = "erpnext-docs"
@@ -283,12 +343,210 @@ def _seed_knowledge_inputs_for_section(section_key, cfg):
 	return created
 
 
+# --- Playbook: pure helpers (no frappe access; unit-tested) -------------------
+
+
+def sha256_text(text):
+	return hashlib.sha256((text or "").encode()).hexdigest()
+
+
+def parse_front_matter(text):
+	"""Return (metadata dict, body) for a markdown file with a leading `---` YAML block.
+
+	Anything malformed yields ({}, text) rather than raising: one bad card must not
+	break migrate.
+	"""
+	text = (text or "").lstrip("\ufeff")
+	lines = text.split("\n")
+	if not lines or lines[0].strip() != "---":
+		return {}, text
+	for i in range(1, len(lines)):
+		if lines[i].strip() == "---":
+			import yaml
+
+			try:
+				meta = yaml.safe_load("\n".join(lines[1:i])) or {}
+			except yaml.YAMLError:
+				return {}, text
+			if not isinstance(meta, dict):
+				meta = {}
+			return meta, "\n".join(lines[i + 1 :])
+	return {}, text
+
+
+def card_summary(fname, text):
+	"""(card_id, title) for a card file; falls back to the file stem when front matter lacks them."""
+	meta, _body = parse_front_matter(text)
+	card_id = str(meta.get("card_id") or os.path.splitext(fname)[0]).strip()
+	title = str(meta.get("title") or card_id).strip()
+	return card_id, title
+
+
+def build_playbook_instructions(cards):
+	"""Skill instructions from [(card_id, title), ...]. Deterministic for a given card set."""
+	index = "\n".join(f"- {cid} \u2014 {title}" for cid, title in cards)
+	return (
+		"ERPNext setup playbook: one short card per setup task. Cards:\n"
+		f"{index}\n\n"
+		"Rule: search knowledge by the exact card_id first (one query). If the user has "
+		"write permission on the card's DocType (check with the available tools, i.e. "
+		"frappe.has_permission semantics), apply the card's 'Agent can apply' steps with "
+		"tools and ask for confirmation before any submit/cancel/delete or site-wide "
+		"settings change. Otherwise give the route as a link (/app/...) and the numbered "
+		"steps. Fall back to the full erpnext_* doc skills only if no card covers the request."
+	)
+
+
+def plan_playbook_sync(files, existing):
+	"""Diff shipped cards against Knowledge Inputs.
+
+	files: {file_name: text}; existing: {file_name: (input_name, source_hash)}.
+	Returns (to_create, to_update, to_delete): file names, (file_name, input_name)
+	pairs, and input names respectively.
+	"""
+	to_create = sorted(f for f in files if f not in existing)
+	to_update = sorted(
+		(f, existing[f][0]) for f in files if f in existing and existing[f][1] != sha256_text(files[f])
+	)
+	to_delete = sorted(name for f, (name, _h) in existing.items() if f not in files)
+	return to_create, to_update, to_delete
+
+
+def should_refresh_skill(current_instructions, stored_hash, new_instructions):
+	"""Refresh only when the generated text changed and the user hasn't edited the skill."""
+	if sha256_text(new_instructions) == sha256_text(current_instructions):
+		return False
+	return bool(stored_hash) and sha256_text(current_instructions) == stored_hash
+
+
+def _read_playbook_files():
+	d = os.path.join(frappe.get_app_path("huf"), "huf", "data", PLAYBOOK["data_subdir"])
+	if not os.path.isdir(d):
+		logger.warning(f"ERPNext playbook directory missing: {d}")
+		return {}
+	files = {}
+	for fname in sorted(os.listdir(d)):
+		if not fname.endswith(".md") or fname.startswith("INDEX"):
+			continue
+		try:
+			with open(os.path.join(d, fname), "r", encoding="utf-8") as f:
+				text = f.read()
+		except OSError as e:
+			logger.warning(f"Failed to read {fname}: {e!s}")
+			continue
+		if text.strip():
+			files[fname] = text
+	return files
+
+
+def _seed_playbook():
+	"""Create/sync the playbook Knowledge Source, Skill and card inputs. Returns changed count."""
+	cfg = PLAYBOOK
+	files = _read_playbook_files()
+	if not files:
+		return 0
+
+	_ensure_knowledge_source("playbook", cfg)
+	source_name = cfg["source_name"]
+	if not frappe.db.exists("Knowledge Source", source_name):
+		return 0
+
+	cards = sorted(card_summary(f, t) for f, t in files.items())
+	_seed_playbook_skill(cfg, build_playbook_instructions(cards))
+
+	existing = {
+		row.file_name: (row.name, row.source_hash)
+		for row in frappe.get_all(
+			"Knowledge Input",
+			filters={"knowledge_source": source_name},
+			fields=["name", "file_name", "source_hash"],
+		)
+		if row.file_name
+	}
+	to_create, to_update, to_delete = plan_playbook_sync(files, existing)
+
+	changed = 0
+	for fname in to_create:
+		try:
+			doc = frappe.get_doc({
+				"doctype": "Knowledge Input",
+				"knowledge_source": source_name,
+				"input_type": "Text",
+				"title": card_summary(fname, files[fname])[0],
+				"text": files[fname],
+			})
+			doc.insert(ignore_permissions=True)
+			frappe.db.set_value("Knowledge Input", doc.name, "file_name", fname, update_modified=False)
+			changed += 1
+		except frappe.DuplicateEntryError:
+			continue
+		except Exception as e:
+			logger.warning(f"Failed to seed playbook card {fname}: {e!s}")
+
+	for fname, name in to_update:
+		try:
+			doc = frappe.get_doc("Knowledge Input", name)
+			doc.text = files[fname]
+			doc.title = card_summary(fname, files[fname])[0]
+			# validate() recomputes source_hash and flags a re-index; on_update queues it.
+			doc.save(ignore_permissions=True)
+			changed += 1
+		except Exception as e:
+			logger.warning(f"Failed to update playbook card {fname}: {e!s}")
+
+	for name in to_delete:
+		try:
+			frappe.delete_doc("Knowledge Input", name, ignore_permissions=True)
+			changed += 1
+		except Exception as e:
+			logger.warning(f"Failed to delete stale playbook input {name}: {e!s}")
+
+	return changed
+
+
+def _seed_playbook_skill(cfg, instructions):
+	skill_name = cfg["skill_name"]
+	key = cfg["hash_default_key"]
+	if not frappe.db.exists("Skill", skill_name):
+		try:
+			frappe.get_doc({
+				"doctype": "Skill",
+				"skill_name": skill_name,
+				"title": cfg["title"],
+				"skill_category": SKILL_CATEGORY_LABEL,
+				"description": cfg["description"],
+				"status": "Active",
+				"source_type": "App Provided",
+				"provider_app": "huf",
+				"auto_load": 0,  # opt-in, like the doc sections
+				"instructions": instructions,
+				"skill_knowledge": [
+					{
+						"knowledge_source": cfg["source_name"],
+						"mode": "Optional",
+						"max_chunks": 3,
+						"token_budget": 2000,
+						"description": cfg["description"],
+					}
+				],
+			}).insert(ignore_permissions=True)
+			frappe.db.set_default(key, sha256_text(instructions))
+		except Exception as e:
+			logger.warning(f"Failed to create Skill '{skill_name}': {e!s}")
+		return
+
+	current = frappe.db.get_value("Skill", skill_name, "instructions") or ""
+	if should_refresh_skill(current, frappe.db.get_default(key), instructions):
+		frappe.db.set_value("Skill", skill_name, "instructions", instructions)
+		frappe.db.set_default(key, sha256_text(instructions))
+
+
 def seed_erpnext_knowledge():
 	"""
 	Idempotent entry point, wired to `after_migrate` in hooks.py.
 
 	Ensures, per section (Setup/Data Model/Configurations/Buying/Selling/
-	Stock/Website):
+	Stock/Website/Manufacturing/Accounting/Customization), then the playbook:
 	  1. One Skill Category ("ERPNext Docs").
 	  2. One Knowledge Source.
 	  3. One opt-in (`auto_load: 0`) Skill linking to that Knowledge Source.
@@ -308,6 +566,8 @@ def seed_erpnext_knowledge():
 		_ensure_skill(section_key, cfg)
 		total_created += _seed_knowledge_inputs_for_section(section_key, cfg)
 
+	total_created += _seed_playbook()
+
 	if total_created:
 		frappe.db.commit()
-		logger.info(f"Seeded {total_created} new ERPNext docs Knowledge Input record(s)")
+		logger.info(f"Seeded/updated {total_created} ERPNext docs Knowledge Input record(s)")
