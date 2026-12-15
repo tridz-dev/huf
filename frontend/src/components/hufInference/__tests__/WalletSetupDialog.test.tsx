@@ -35,7 +35,7 @@ import { WalletSetupDialog } from '../WalletSetupDialog';
 import { WALLET_COPY, fmt } from '../walletCopy';
 import { resetRechargeTerms } from '../rechargeTerms';
 
-const terms = { fee_bps: 500, fee_fixed_micros: 300_000, min_recharge_micros: 5_000_000, gst_bps: 1800 };
+const terms = { fee_bps: 500, fee_fixed_micros: 300_000, min_recharge_micros: 5_000_000, gst_bps: 1800, fx_inr_per_usd_micros: 85_590_000 };
 
 const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 10_000_000, fee_usd_micros: 800_000 };
 

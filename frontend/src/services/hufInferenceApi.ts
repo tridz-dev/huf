@@ -128,7 +128,7 @@ export async function getRechargeTerms(): Promise<RechargeTerms | null> {
     const res = await call.get(`${API}.get_recharge_terms`);
     const m = res.message as Partial<RechargeTerms> | undefined;
     const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
-    if (m && ok(m.fee_bps) && ok(m.fee_fixed_micros) && ok(m.min_recharge_micros) && ok(m.gst_bps)) {
+    if (m && ok(m.fee_bps) && ok(m.fee_fixed_micros) && ok(m.min_recharge_micros) && ok(m.gst_bps) && (m.fx_inr_per_usd_micros === undefined || ok(m.fx_inr_per_usd_micros))) {
       return m as RechargeTerms;
     }
     return null;

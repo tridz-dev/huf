@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { useRechargeTerms } from './rechargeTerms';
 import {
   DEFAULT_RECHARGE_USD,
-  MIN_RECHARGE_USD,
   RECHARGE_PRESETS,
   WALLET_COPY,
   fmt,
   formatUsd,
+  minRechargeUsd,
 } from './walletCopy';
 
 export const RECHARGE_AMOUNTS = RECHARGE_PRESETS;
@@ -24,7 +25,9 @@ const isPreset = (n: number) => (RECHARGE_PRESETS as readonly number[]).includes
 export function RechargePresets({ value, onChange, disabled }: Props) {
   const [other, setOther] = useState(!isPreset(value));
   const [text, setText] = useState(isPreset(value) ? '' : String(value));
-  const tooLow = other && !(value >= MIN_RECHARGE_USD);
+  const min = minRechargeUsd(useRechargeTerms());
+  const tooLow = other && !(value > 0 && value >= min);
+  const presets = RECHARGE_PRESETS.filter((a) => a >= min);
 
   const optionClass = (selected: boolean) =>
     cn(
@@ -51,7 +54,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
           next.click();
         }}
       >
-        {RECHARGE_PRESETS.map((amount) => (
+        {presets.map((amount) => (
           <button
             key={amount}
             type="button"
@@ -92,7 +95,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
           <Input
             type="number"
             inputMode="decimal"
-            min={MIN_RECHARGE_USD}
+            min={min || undefined}
             step="1"
             aria-label={WALLET_COPY.amount_other}
             aria-invalid={tooLow}
@@ -106,7 +109,7 @@ export function RechargePresets({ value, onChange, disabled }: Props) {
           />
           {tooLow && (
             <p aria-live="polite" className="mt-1 text-xs text-destructive">
-              {fmt('amount_min_error', { min: formatUsd(MIN_RECHARGE_USD).replace('.00', '') })}
+              {fmt('amount_min_error', { min: formatUsd(min).replace('.00', '') })}
             </p>
           )}
         </div>

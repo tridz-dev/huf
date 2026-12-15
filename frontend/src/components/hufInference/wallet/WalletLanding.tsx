@@ -5,7 +5,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ProviderLogoRow } from '../ProviderLogos';
 import { WalletSetupDialog } from '../WalletSetupDialog';
-import { DEFAULT_RECHARGE_USD, MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, fmt } from '../walletCopy';
+import { DEFAULT_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, fmt, minRechargeUsd } from '../walletCopy';
+import { useRechargeTerms } from '../rechargeTerms';
 
 const FEATURES = [
   { icon: Layers, title: 'feature_models_title', body: 'feature_models_body' },
@@ -20,11 +21,13 @@ const STEPS = [
   { title: 'how_3_title', body: 'how_3_body' },
 ] as const;
 
-const vars = { recommended: `$${DEFAULT_RECHARGE_USD}`, min: `$${MIN_RECHARGE_USD}` };
 
 /** Not-connected state of /ai. Providers are decorative here: their names sit next to the logos. */
 export function WalletLanding({ onComplete }: { onComplete?: () => void }) {
   const [open, setOpen] = useState(false);
+  const terms = useRechargeTerms();
+  const vars = { recommended: `$${DEFAULT_RECHARGE_USD}`, min: `$${minRechargeUsd(terms)}` };
+  const nomin = !terms;
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 py-8">
       <section className="flex flex-col items-center gap-4 text-center">
@@ -37,7 +40,7 @@ export function WalletLanding({ onComplete }: { onComplete?: () => void }) {
         </h2>
         <p className="max-w-lg font-body text-[15px] text-ink-soft">{WALLET_COPY.landing_sub}</p>
         <Button size="lg" onClick={() => setOpen(true)}>{WALLET_COPY.landing_cta}</Button>
-        <p className="font-body text-[13px] text-ink-soft">{fmt('landing_hint', vars)}</p>
+        <p className="font-body text-[13px] text-ink-soft">{fmt(nomin ? 'landing_hint_nomin' : 'landing_hint', vars)}</p>
         <ProviderLogoRow showNames />
       </section>
 
@@ -61,7 +64,7 @@ export function WalletLanding({ onComplete }: { onComplete?: () => void }) {
               </span>
               <div>
                 <p className="font-body text-[14px] font-medium text-ink">{WALLET_COPY[s.title]}</p>
-                <p className="font-body text-[13px] text-ink-soft">{fmt(s.body, vars)}</p>
+                <p className="font-body text-[13px] text-ink-soft">{fmt(nomin && s.body === 'how_2_body' ? 'how_2_body_nomin' : s.body, vars)}</p>
               </div>
             </li>
           ))}

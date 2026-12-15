@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WALLET_COPY, gstNote, fmt, creditFor, feeFor, totalFor, feeBreakdown, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
-  DEFAULT_RECHARGE_USD, MODEL_HINTS, agentUsageRows, paymentNote, type RechargeTerms,
+  WALLET_COPY, gstNote, fmt, creditFor, feeFor, totalFor, feeBreakdown, formatUsd, RECHARGE_PRESETS,
+  DEFAULT_RECHARGE_USD, minRechargeUsd, MODEL_HINTS, agentUsageRows, paymentNote, type RechargeTerms,
 } from '../walletCopy';
 
 // Terms as the gateway serves them; the app keeps no copy of these values.
-const terms: RechargeTerms = { fee_bps: 500, fee_fixed_micros: 300_000, min_recharge_micros: 5_000_000, gst_bps: 1800 };
+const terms: RechargeTerms = { fee_bps: 500, fee_fixed_micros: 300_000, min_recharge_micros: 5_000_000, gst_bps: 1800, fx_inr_per_usd_micros: 85_590_000 };
 
 describe('walletCopy', () => {
   it('the customer receives the full credit and the fee is added on top', () => {
@@ -38,12 +38,21 @@ describe('walletCopy', () => {
     expect(fmt('step_of', { n: 1, total: 2 })).toBe('Step 1 of 2');
     expect(fmt('toast_topup')).toBe('Added {credit} credit');
   });
+  it('drops the INR hint when the gateway sends no rate', () => {
+    const noFx: RechargeTerms = { ...terms, fx_inr_per_usd_micros: undefined };
+    expect(gstNote(10, noFx)).toBe('$10.80 + 18% GST');
+    expect(paymentNote(10, noFx)).not.toMatch(/INR|\u20b9/);
+  });
+  it('INR hint follows the rate it is given', () => {
+    expect(gstNote(10, { ...terms, fx_inr_per_usd_micros: 100_000_000 })).toContain('\u20b91,274');
+  });
   it('constants and keys', () => {
     expect(gstNote(10, terms)).toBe('$10.80 + 18% GST, charged as about \u20b91,091 in INR');
     expect(WALLET_COPY.landing_title).toBe('One wallet.\nEvery leading model.');
     expect(WALLET_COPY.feature_models_title).toBe('One wallet, many models');
     expect(RECHARGE_PRESETS).toEqual([5, 10, 25]);
-    expect(MIN_RECHARGE_USD).toBe(5);
+    expect(minRechargeUsd(terms)).toBe(5);
+    expect(minRechargeUsd(null)).toBe(0);
     expect(DEFAULT_RECHARGE_USD).toBe(10);
     expect(MODEL_HINTS['deepseek-v4']).toBe('Low cost');
   });

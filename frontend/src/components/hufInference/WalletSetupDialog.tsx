@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Label } from '@/components/ui/label';
 import { RechargePresets } from './RechargePresets';
-import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, creditFor, feeBreakdown, fmt, formatUsd, gstNote, paymentNote } from './walletCopy';
+import { WALLET_TERMS_URL, WALLET_COPY, creditFor, feeBreakdown, fmt, formatUsd, gstNote, minRechargeUsd, paymentNote } from './walletCopy';
 import { useRechargeTerms } from './rechargeTerms';
 import { useWalletCheckout, type CheckoutMode, type CheckoutResult } from './useWalletCheckout';
 
@@ -45,7 +45,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
   const busy = BUSY.includes(phase);
   const paying = phase === 'paying';
   const onCodeStep = !['idle', 'sending_code'].includes(phase) && mode === 'setup';
-  const amountValid = amount >= MIN_RECHARGE_USD;
+  const amountValid = amount > 0 && amount >= minRechargeUsd(terms);
   const emailValid = /^\S+@\S+\.\S+$/.test(emailText.trim());
   const credit = formatUsd(creditFor(amount));
 

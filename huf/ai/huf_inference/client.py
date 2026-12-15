@@ -87,7 +87,7 @@ class HufInferenceClient:
 		return self._request("POST", "/account/otp/verify", auth=False, json=payload)
 
 	def get_recharge_terms(self) -> dict:
-		"""Public fee terms (fee_bps, fee_fixed_micros, min_recharge_micros, gst_bps) for the recharge preview."""
+		"""Public fee terms (fee_bps, fee_fixed_micros, min_recharge_micros, gst_bps, fx_inr_per_usd_micros) for the recharge preview."""
 		return self._request("GET", "/v1/pricing/recharge", auth=False)
 
 	def get_balance(self) -> dict:

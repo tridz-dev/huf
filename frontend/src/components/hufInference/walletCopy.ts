@@ -7,6 +7,7 @@ export const WALLET_COPY = {
   landing_sub: "Add credit once and use the best models across HUF. No API keys, no subscriptions, no surprises.",
   landing_cta: "Set up HUF Wallet",
   landing_hint: "{recommended} recommended · add credit from {min} · pay only for what you use",
+  landing_hint_nomin: "{recommended} recommended · pay only for what you use",
   feature_models_title: "One wallet, many models",
   feature_models_body: "OpenAI, Anthropic, DeepSeek, GLM, Kimi and more from one balance.",
   feature_payg_title: "Pay as you go",
@@ -20,6 +21,7 @@ export const WALLET_COPY = {
   how_1_body: "Confirm with a 6-digit code.",
   how_2_title: "Add credit",
   how_2_body: "{recommended} recommended, from {min}.",
+  how_2_body_nomin: "{recommended} recommended.",
   how_3_title: "Start building",
   how_3_body: "Pick any model and go.",
   own_keys_prompt: "Prefer your own API keys?",
@@ -47,7 +49,8 @@ export const WALLET_COPY = {
   receive_credit: "You will receive {credit} in credit",
   fee_breakdown: "Credit {credit} + processing fee {fee} = {total}",
   fee_not_refunded: "The processing fee is not refunded.",
-  gst_note: "{amount} + {gst} GST, charged as about {inr} in INR",
+  gst_note: "{amount} + {gst} GST",
+  gst_note_inr: "{amount} + {gst} GST, charged as about {inr} in INR",
   continue: "Continue",
   setup_footnote: "Prepaid, no subscription. Pay only for what your agents use.",
   code_title: "Check your email",
@@ -55,7 +58,8 @@ export const WALLET_COPY = {
   code_change: "Change",
   verification_code: "Verification code",
   code_expiry: "The code expires in 10 minutes.",
-  code_payment_note: "After you confirm, payment opens for {amount} (credit plus processing fee) + {gst} GST, about {inr} in INR.",
+  code_payment_note: "After you confirm, payment opens for {amount} (credit plus processing fee) + {gst} GST.",
+  code_payment_note_inr: "After you confirm, payment opens for {amount} (credit plus processing fee) + {gst} GST, about {inr} in INR.",
   code_payment_note_plain: "After you confirm, secure payment opens for the amount you chose.",
   resend: "Resend code",
   resend_in: "Resend in {time}",
@@ -132,6 +136,8 @@ export interface RechargeTerms {
   fee_fixed_micros: number;
   min_recharge_micros: number;
   gst_bps: number;
+  /** INR per USD x 1e6 in effect, spread included, for display only. Absent when the gateway does not send it. */
+  fx_inr_per_usd_micros?: number;
 }
 
 /** The customer receives the full amount chosen; the fee is added on top. */
@@ -148,7 +154,9 @@ export const totalFor = (usd: number, terms: RechargeTerms): number =>
 
 export const formatUsd = (n: number): string => `$${n.toFixed(2)}`;
 
-export const MIN_RECHARGE_USD = 5;
+/** Minimum recharge in USD from the terms; 0 (no client-side minimum, the gateway enforces it) while they are unavailable. */
+export const minRechargeUsd = (terms: RechargeTerms | null): number =>
+  terms ? terms.min_recharge_micros / 1_000_000 : 0;
 export const DEFAULT_RECHARGE_USD = 10;
 export const RECHARGE_PRESETS = [5, 10, 25] as const;
 
@@ -179,12 +187,14 @@ export function pickWalletDefault<T extends { name: string }>(models: T[]): T | 
 export const modelsCount = (n: number): string =>
   n === 1 ? WALLET_COPY.picker_model_count_one : fmt('picker_models_count', { n });
 
-/** Display-only rate behind the "about Rs" hint; the real charge is fixed by the order at checkout. */
-export const APPROX_INR_PER_USD = 85.59;
-
-/** INR hint for a total in USD (credit plus fee), GST included. */
-export const approxInr = (usd: number, terms: RechargeTerms): string =>
-  `\u20b9${Math.round(usd * APPROX_INR_PER_USD * (1 + terms.gst_bps / 10_000)).toLocaleString('en-IN')}`;
+/**
+ * INR hint for a total in USD (credit plus fee), GST included, from the gateway's rate. Display only: the real
+ * charge is fixed by the order at checkout. Null when the gateway sends no rate.
+ */
+export const approxInr = (usd: number, terms: RechargeTerms): string | null =>
+  terms.fx_inr_per_usd_micros && terms.fx_inr_per_usd_micros > 0
+    ? `\u20b9${Math.round((usd * terms.fx_inr_per_usd_micros * (1 + terms.gst_bps / 10_000)) / 1_000_000).toLocaleString('en-IN')}`
+    : null;
 
 /** 1800 -> "18%", 250 -> "2.5%". */
 export const gstLabel = (terms: RechargeTerms): string => `${Number((terms.gst_bps / 100).toFixed(2))}%`;
@@ -201,23 +211,18 @@ export const feeBreakdown = (credit: number, terms: RechargeTerms | null): strin
 
 /** Price disclosure shown before payment opens: total (credit plus fee), GST and the INR amount that will be charged. */
 export const gstNote = (credit: number, terms: RechargeTerms | null): string | null =>
-  terms
-    ? fmt('gst_note', {
-        amount: formatUsd(totalFor(credit, terms)),
-        gst: gstLabel(terms),
-        inr: approxInr(totalFor(credit, terms), terms),
-      })
-    : null;
+  terms ? priced('gst_note', credit, terms) : null;
+
+const priced = (key: 'gst_note' | 'code_payment_note', credit: number, terms: RechargeTerms): string => {
+  const total = totalFor(credit, terms);
+  const inr = approxInr(total, terms);
+  const vars = { amount: formatUsd(total), gst: gstLabel(terms) };
+  return inr ? fmt(`${key}_inr`, { ...vars, inr }) : fmt(key, vars);
+};
 
 /** Note on the code step: the priced version when terms are known, else one with no numbers. */
 export const paymentNote = (credit: number, terms: RechargeTerms | null): string =>
-  terms
-    ? fmt('code_payment_note', {
-        amount: formatUsd(totalFor(credit, terms)),
-        gst: gstLabel(terms),
-        inr: approxInr(totalFor(credit, terms), terms),
-      })
-    : WALLET_COPY.code_payment_note_plain;
+  terms ? priced('code_payment_note', credit, terms) : WALLET_COPY.code_payment_note_plain;
 
 export const HUF_PROVIDER_NAME = 'HUF Inference';
 export const LOW_BALANCE_USD = 2;
