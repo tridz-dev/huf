@@ -23,7 +23,7 @@ def test_read_requires_authenticated_system_manager_with_doctype_access():
 	):
 		result = settings_api._get_settings()
 
-	assert result["settings"] == _payload()
+	assert result["settings"] == {**_payload(), "max_approval_mode": "ask"}
 	assert result["revision"]
 	assert set(result["settings"]) == {
 		"version",
@@ -32,6 +32,7 @@ def test_read_requires_authenticated_system_manager_with_doctype_access():
 		"allowed_actions",
 		"launcher_position",
 		"launcher_style",
+		"max_approval_mode",
 		"voice_enabled",
 	}
 

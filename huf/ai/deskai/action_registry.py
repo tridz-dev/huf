@@ -27,6 +27,28 @@ class ActionSpec:
 	handler: Handler
 	policy_capability: str
 	requires_confirmation: bool
+	risk: str = "destructive"
+
+
+RISKS = ("reversible", "risky", "destructive")
+
+# Approval-mode risk class per action kind (see docs/plans/erpnext-setup-playbook/deskai-modes.md).
+# reversible: draft/unpublished/undo-by-editing; risky: goes live or widens access;
+# destructive: restore, delete, cancel, permission/role or site-wide settings changes.
+# An unlisted kind defaults to the most restrictive class, so it can never auto-approve.
+KIND_RISK: dict[str, str] = {
+	"navigate": "reversible",
+	"record_read": "reversible",
+	"studio_draft_text": "reversible",
+	"studio_draft_patch": "reversible",
+	"studio_app_draft_create": "reversible",
+	"report_builder_save": "reversible",
+	"studio_publish_page": "risky",
+	"web_page_create": "risky",
+	"desk_page_register": "risky",
+	"app_blueprint_create": "risky",
+	"studio_restore_page": "destructive",
+}
 
 
 _REGISTRY: dict[str, ActionSpec] = {}
@@ -37,6 +59,7 @@ def register(
 	handler: Handler,
 	policy_capability: str,
 	requires_confirmation: bool,
+	risk: str | None = None,
 ) -> ActionSpec:
 	"""Register ``kind`` once; reject malformed or duplicate registrations."""
 	_require_name(kind, "kind")
@@ -47,7 +70,10 @@ def register(
 		raise ContractError("requires_confirmation must be a boolean")
 	if kind in _REGISTRY:
 		raise ContractError(f"action kind is already registered: {kind}")
-	spec = ActionSpec(kind, handler, policy_capability, requires_confirmation)
+	risk = risk if risk is not None else KIND_RISK.get(kind, "destructive")
+	if risk not in RISKS:
+		raise ContractError(f"risk must be one of: {', '.join(RISKS)}")
+	spec = ActionSpec(kind, handler, policy_capability, requires_confirmation, risk)
 	_REGISTRY[kind] = spec
 	return spec
 
@@ -58,6 +84,12 @@ def get(kind: str) -> ActionSpec:
 	if spec is None:
 		raise ContractError(f"unknown action kind: {kind!r}")
 	return spec
+
+
+def risk_of(kind: str) -> str:
+	"""Risk class of ``kind``: the registered spec, else the table, else the most restrictive class."""
+	spec = _REGISTRY.get(kind) if isinstance(kind, str) else None
+	return spec.risk if spec is not None else KIND_RISK.get(kind, "destructive")
 
 
 def kinds() -> frozenset[str]:
@@ -71,7 +103,7 @@ def _require_name(value: Any, name: str) -> None:
 
 # Declarative entries for existing Studio actions; their routes live in the
 # studio_*_api modules and are not imported here.
-register("studio_draft_text", None, "studio_draft_text", True)
-register("studio_draft_patch", None, "studio_draft_patch", True)
-register("studio_publish_page", None, "studio_publish_page", True)
-register("studio_restore_page", None, "studio_restore_page", True)
+register("studio_draft_text", None, "studio_draft_text", True, "reversible")
+register("studio_draft_patch", None, "studio_draft_patch", True, "reversible")
+register("studio_publish_page", None, "studio_publish_page", True, "risky")
+register("studio_restore_page", None, "studio_restore_page", True, "destructive")

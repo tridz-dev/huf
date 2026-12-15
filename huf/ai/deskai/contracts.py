@@ -95,8 +95,11 @@ def validate_settings(payload: Any) -> dict[str, Any]:
 			"launcher_style",
 			"voice_enabled",
 		},
+		{"max_approval_mode"},
 	)
 	_version(data)
+	if "max_approval_mode" in data and data["max_approval_mode"] not in ("ask", "auto", "full"):
+		raise ContractError("settings.max_approval_mode must be ask, auto or full")
 	for field in ("enabled", "voice_enabled"):
 		if type(data[field]) is not bool:
 			raise ContractError(f"settings.{field} must be a boolean")

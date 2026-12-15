@@ -23,7 +23,7 @@ const proposal = {
   confirm: { method: 'huf.ai.deskai.studio_action_api.confirm_studio_draft', payload: confirmPayload },
 };
 
-function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) {
+function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1'], settingsExtra: Record<string, unknown> = {}) {
   let current = route;
   routes = [];
   saved = [];
@@ -42,7 +42,7 @@ function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) 
   calls = [];
   handlers = {
     'huf.ai.deskai.runtime_api.bootstrap': (b) => ({
-      settings: { version: 1, enabled: true, default_agent: 'Desk', allowed_actions: [], launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false },
+      settings: { version: 1, enabled: true, default_agent: 'Desk', allowed_actions: [], launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false, ...settingsExtra },
       context: b.context,
     }),
     'frappe.client.insert': () => ({ name: 'c1' }),
@@ -603,5 +603,47 @@ describe('DeskAI failed run message', () => {
 
   it('falls back to the generic text for tracebacks', async () => {
     expect(await failedRun('Traceback (most recent call last):\n  File "x.py", line 1')).toBe('The assistant could not finish this request.');
+  });
+
+  it('renders the studio_draft_patch approval card and posts its confirm payload', async () => {
+    const patch = {
+      version: 1, status: 'proposed', applied: false, kind: 'studio_draft_patch', approval_id: 'ap1',
+      artifact: { kind: 'draft_diff' }, review: { diff: [{ path: 'hero.title', before: 'A', after: 'B' }] },
+      confirm: { method: 'huf.ai.deskai.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(patch) }]);
+    handlers['huf.ai.deskai.studio_patch_api.confirm_studio_patch'] = () => ({ version: 1, draft_only: true, changes: 1 });
+    await say('edit the hero');
+    await vi.waitFor(() => expect(btn(/Apply draft edits/)).toBeTruthy());
+    expect(root().textContent).toContain('Edit Studio draft');
+    expect(root().textContent).toContain('hero.title');
+    btn(/Apply draft edits/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft updated (1 change)'));
+  });
+
+  it('shows an auto-applied action as a notice without an Apply card or Undo', async () => {
+    const applied = {
+      version: 1, status: 'auto_applied', applied: true, auto_approved: true, kind: 'studio_draft_patch', approval_id: 'ap1',
+      outcome: { version: 1, draft_only: true, changes: 2 }, undo: null,
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+    await say('edit the hero');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-auto-applied')).toBeTruthy());
+    expect(root().textContent).toContain('Applied');
+    expect(btn(/Apply draft edits/)).toBeFalsy();
+    expect(btn(/Undo/)).toBeFalsy();
+  });
+
+  it('offers Undo on an auto-applied publish and shows the mode picker only below the ceiling', async () => {
+    const applied = {
+      version: 1, status: 'auto_applied', applied: true, kind: 'studio_publish_page', approval_id: 'ap1',
+      outcome: { version: 1, status: 'published_verified', served: { route: '/x' } },
+      undo: { kind: 'studio_restore_page', source_approval_id: 'ap1' },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }], ['Form', 'Note', 'n1'], { max_approval_mode: 'auto' });
+    await say('publish');
+    await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+    const select = root().querySelector('.huf-deskai-mode select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['ask', 'auto']);
   });
 });

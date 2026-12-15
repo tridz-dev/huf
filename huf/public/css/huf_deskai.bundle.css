@@ -267,3 +267,8 @@ body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-c
 	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-subtitle:empty { display: none; }
 	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-control { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 }
+
+.huf-deskai-mode { align-items: center; display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px; }
+.huf-deskai-mode select { min-height: 32px; }
+.huf-deskai-mode-help { flex-basis: 100%; opacity: .75; }
+.huf-deskai-auto-applied { flex-wrap: wrap; }

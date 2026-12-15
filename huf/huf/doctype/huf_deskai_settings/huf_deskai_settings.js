@@ -73,6 +73,7 @@ async function save_settings(frm) {
 				launcher_position: frm.doc.launcher_position,
 				launcher_style: frm.doc.launcher_style,
 				voice_enabled: Boolean(frm.doc.voice_enabled),
+				max_approval_mode: frm.doc.max_approval_mode || "ask",
 			},
 		};
 		const response = await frappe.call({

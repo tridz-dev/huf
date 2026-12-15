@@ -19,6 +19,7 @@
   "expires_at",
   "renewed_at",
   "status",
+  "approval_source",
   "applied_on",
   "failed_on",
   "failure_code",
@@ -120,6 +121,15 @@
    "fieldtype": "Datetime",
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "approval_source",
+   "label": "Approval Source",
+   "fieldtype": "Select",
+   "options": "human\nauto_approved",
+   "default": "human",
+   "read_only": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "status",

@@ -100,6 +100,11 @@ const ACTION_GROUPS: Array<{ id: ActionGroup; title: string; hint?: string }> = 
 const NO_ASSISTANT = '__deskai_no_agent__';
 const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
 const STYLES = ['Icon Only', 'Icon + Label'];
+const APPROVAL_MODES = [
+  { value: 'ask', label: 'Ask: every change needs approval' },
+  { value: 'auto', label: 'Auto: reversible changes apply automatically' },
+  { value: 'full', label: 'Full: reversible and risky changes apply automatically' },
+];
 
 export { AddOnsTab };
 export default AddOnsTab;
@@ -325,6 +330,12 @@ function DeskAiSettingsPanel() {
               onChange={(value) => update('launcher_style', value)}
             />
           </div>
+          <DeskAiSelect
+            label="Maximum approval mode"
+            options={APPROVAL_MODES}
+            value={draft.max_approval_mode ?? 'ask'}
+            onChange={(value) => update('max_approval_mode', value as 'ask' | 'auto' | 'full')}
+          />
           <DeskAiSwitch
             label="Live voice"
             description="Voice can only propose actions."
