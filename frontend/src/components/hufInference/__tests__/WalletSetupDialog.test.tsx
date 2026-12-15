@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   createRechargeOrder: vi.fn(),
   completeMockPayment: vi.fn(),
   getHufRechargeLink: vi.fn(),
+  getRechargeTerms: vi.fn(),
   open: vi.fn(),
   toast: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock('@/services/hufInferenceApi', () => ({
   createRechargeOrder: m.createRechargeOrder,
   completeMockPayment: m.completeMockPayment,
   getHufRechargeLink: m.getHufRechargeLink,
+  getRechargeTerms: m.getRechargeTerms,
   hufInferenceErrorMessage: (e: Error) => e.message,
   microsToUsd: (n: number) => n / 1_000_000,
 }));
@@ -31,12 +33,17 @@ vi.mock('../walletStore', () => ({
 
 import { WalletSetupDialog } from '../WalletSetupDialog';
 import { WALLET_COPY, fmt } from '../walletCopy';
+import { resetRechargeTerms } from '../rechargeTerms';
+
+const terms = { fee_bps: 500, fee_fixed_micros: 300_000, min_recharge_micros: 5_000_000, gst_bps: 1800 };
 
 const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 10_000_000, fee_usd_micros: 800_000 };
 
 beforeEach(() => {
   document.elementFromPoint = () => null;
   Object.values(m).forEach((f) => f.mockReset());
+  resetRechargeTerms();
+  m.getRechargeTerms.mockResolvedValue(terms);
   m.requestOtp.mockResolvedValue(undefined);
   m.verifyAndConnect.mockResolvedValue({ connected: true, models: 1 });
 });
@@ -48,11 +55,21 @@ async function toCode(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('WalletSetupDialog', () => {
-  it('shows receive line for $10 default', () => {
+  it('shows receive line for $10 default', async () => {
     render(<WalletSetupDialog open onOpenChange={() => {}} mode="setup" />);
     expect(screen.getByText(fmt('receive_credit', { credit: '$10.00' }))).toBeTruthy();
-    expect(screen.getByText('Credit $10.00 + processing fee $0.80 = $10.80')).toBeTruthy();
+    expect(await screen.findByText('Credit $10.00 + processing fee $0.80 = $10.80')).toBeTruthy();
     expect(screen.queryByText(/\$9/)).toBeNull();
+  });
+
+  it('hides the fee breakdown and GST note when the terms are unavailable', async () => {
+    m.getRechargeTerms.mockResolvedValue(null);
+    render(<WalletSetupDialog open onOpenChange={() => {}} mode="setup" />);
+    await waitFor(() => expect(m.getRechargeTerms).toHaveBeenCalled());
+    expect(screen.getByText(fmt('receive_credit', { credit: '$10.00' }))).toBeTruthy();
+    expect(screen.queryByText(/processing fee/)).toBeNull();
+    expect(screen.queryByText(/GST/)).toBeNull();
+    expect(screen.queryByText(WALLET_COPY.fee_not_refunded)).toBeNull();
   });
 
   it('Other with 3 shows min error and disables Continue', async () => {

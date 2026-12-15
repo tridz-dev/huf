@@ -97,6 +97,13 @@ class TestHufInferenceClient(unittest.TestCase):
 				self.client.create_recharge_order(10)
 		self.assertEqual(ctx.exception.code, "not_supported")
 
+	def test_recharge_terms_are_public(self):
+		terms = {"fee_bps": 1, "fee_fixed_micros": 2, "min_recharge_micros": 3, "gst_bps": 4}
+		result, m = self._call(_resp(200, terms), lambda: HufInferenceClient().get_recharge_terms())
+		self.assertEqual(result, terms)
+		self.assertEqual(m.call_args.args[:2], ("GET", f"{DEFAULT_BASE_URL}/v1/pricing/recharge"))
+		self.assertNotIn("Authorization", m.call_args.kwargs["headers"])
+
 	def test_mock_payment_and_payments(self):
 		result, m = self._call(_resp(200, {"status": "paid"}), lambda: HufInferenceClient().complete_mock_payment("o1"))
 		self.assertEqual(m.call_args.args[1], f"{DEFAULT_BASE_URL}/mock/razorpay/pay")

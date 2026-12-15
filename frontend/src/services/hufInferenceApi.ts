@@ -1,5 +1,6 @@
 import { call } from '@/lib/frappe-sdk';
 import { handleFrappeError } from '@/lib/frappe-error';
+import type { RechargeTerms } from '@/components/hufInference/walletCopy';
 
 const API = 'huf.ai.huf_inference.api';
 
@@ -118,6 +119,21 @@ export async function getConnectionStatus(): Promise<HufInferenceStatus> {
     return { connected: true, balance_usd: microsToUsd((message as HufBalance).balance_usd_micros) };
   } catch {
     return { connected: false, balance_usd: null };
+  }
+}
+
+/** The gateway's public recharge fee terms, or null when unavailable (the preview is then hidden). */
+export async function getRechargeTerms(): Promise<RechargeTerms | null> {
+  try {
+    const res = await call.get(`${API}.get_recharge_terms`);
+    const m = res.message as Partial<RechargeTerms> | undefined;
+    const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    if (m && ok(m.fee_bps) && ok(m.fee_fixed_micros) && ok(m.min_recharge_micros) && ok(m.gst_bps)) {
+      return m as RechargeTerms;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Label } from '@/components/ui/label';
 import { RechargePresets } from './RechargePresets';
-import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, approxInr, creditFor, feeBreakdown, fmt, formatUsd, gstNote, totalFor } from './walletCopy';
+import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, creditFor, feeBreakdown, fmt, formatUsd, gstNote, paymentNote } from './walletCopy';
+import { useRechargeTerms } from './rechargeTerms';
 import { useWalletCheckout, type CheckoutMode, type CheckoutResult } from './useWalletCheckout';
 
 interface Props {
@@ -29,6 +30,7 @@ const BUSY = ['verifying', 'opening', 'paying', 'confirming'];
 export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onComplete }: Props) {
   const co = useWalletCheckout(mode, { initialAmount });
   const { phase, amount } = co;
+  const terms = useRechargeTerms();
   const [emailText, setEmailText] = useState('');
   const [code, setCode] = useState('');
   const completed = useRef(false);
@@ -77,7 +79,8 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
     if (paying || busy) e.preventDefault();
   };
 
-  const gst = gstNote(amount);
+  const gst = gstNote(amount, terms);
+  const breakdown = feeBreakdown(amount, terms);
   const presets = (
     <>
       <RechargePresets value={amount} onChange={co.setAmount} disabled={busy} />
@@ -88,9 +91,9 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
           </p>
         )}
       </div>
-      {amountValid && <p className="text-sm text-ink">{feeBreakdown(amount)}</p>}
-      {amountValid && <p className="text-xs text-steel">{gst}</p>}
-      {amountValid && <p className="text-xs text-steel">{WALLET_COPY.fee_not_refunded}</p>}
+      {amountValid && breakdown && <p className="text-sm text-ink">{breakdown}</p>}
+      {amountValid && gst && <p className="text-xs text-steel">{gst}</p>}
+      {amountValid && breakdown && <p className="text-xs text-steel">{WALLET_COPY.fee_not_refunded}</p>}
     </>
   );
 
@@ -206,7 +209,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
               </InputOTP>
               </div>
               <p className="text-xs text-steel">{WALLET_COPY.code_expiry}</p>
-              <p aria-live="polite" className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(totalFor(amount)), inr: approxInr(totalFor(amount)) })}</p>
+              <p aria-live="polite" className="text-sm text-steel">{paymentNote(amount, terms)}</p>
               <Button
                 type="button"
                 variant="link"

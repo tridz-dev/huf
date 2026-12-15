@@ -20,6 +20,7 @@ class TestConnectApi(unittest.TestCase):
 			"request_otp": ("a@b.c",),
 			"verify_and_connect": ("a@b.c", "123456"),
 			"get_balance": (),
+			"get_recharge_terms": (),
 			"get_recharge_link": (10,),
 			"create_recharge_order": (10,),
 			"complete_mock_payment": ("order_1",),
@@ -111,6 +112,13 @@ class TestConnectApi(unittest.TestCase):
 			self.assertEqual(api.get_recharge_link(25), {"url": "https://pay"})
 		client.get_usage.assert_called_once_with("2026-12-01", "2026-12-13", "model")
 		client.create_recharge_link.assert_called_once_with(25)
+
+	def test_recharge_terms_use_the_unauthenticated_client(self):
+		client = MagicMock()
+		client.get_recharge_terms.return_value = {"fee_bps": 1}
+		with patch(f"{M}.frappe.only_for"), patch(f"{M}._client", return_value=client) as make:
+			self.assertEqual(api.get_recharge_terms(), {"fee_bps": 1})
+		make.assert_called_once_with(authed=False)
 
 	def test_order_mock_pay_payments_delegate(self):
 		client = MagicMock()

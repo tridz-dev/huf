@@ -103,6 +103,16 @@ def get_balance() -> dict:
 		_fail(exc)
 
 
+@frappe.whitelist()
+def get_recharge_terms() -> dict:
+	"""The gateway's current recharge fee terms. Unauthenticated upstream, so it works before the wallet is connected."""
+	_check_permission()
+	try:
+		return _client(authed=False).get_recharge_terms()
+	except HufInferenceError as exc:
+		_fail(exc)
+
+
 @frappe.whitelist(methods=["POST"])
 def get_recharge_link(amount_usd) -> dict:
 	_check_permission()
