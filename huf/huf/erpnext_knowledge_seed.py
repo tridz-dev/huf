@@ -259,8 +259,9 @@ def _ensure_skill(section_key, cfg):
 			"skill_category": SKILL_CATEGORY_LABEL,
 			"description": cfg["description"],
 			"status": "Active",
-			"source_type": "App Provided",
-			"provider_app": "huf",
+			# "Local", not "App Provided": sync_app_skills deletes any App Provided skill that
+			# no app hook declares, which removed these skills on every migrate.
+			"source_type": "Local",
 			# Opt-in, not on-by-default: this skill is never auto-loaded into
 			# every agent's context, and this function never attaches it to
 			# any Agent. A user opts an agent into it via Agent > Skills.
@@ -516,8 +517,8 @@ def _seed_playbook_skill(cfg, instructions):
 				"skill_category": SKILL_CATEGORY_LABEL,
 				"description": cfg["description"],
 				"status": "Active",
-				"source_type": "App Provided",
-				"provider_app": "huf",
+				# "Local", not "App Provided" (see _ensure_skill).
+				"source_type": "Local",
 				"auto_load": 0,  # opt-in, like the doc sections
 				"instructions": instructions,
 				"skill_knowledge": [
