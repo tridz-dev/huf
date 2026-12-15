@@ -41,8 +41,12 @@ def _observe_pattern(page) -> None:
 		pass
 
 
-def validate_typed_plan(value: Any) -> dict[str, Any]:
-	"""Return a normalized plan after resolving every local reference and field."""
+def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, Any]:
+	"""Return a normalized plan after resolving every local reference and field.
+
+	``existing_app``: the plan adds pages to a Studio app that already exists, so it needs no home page "/"
+	(the caller has checked the app and its permissions; see existing_app.py).
+	"""
 	value = schema.normalize_plan(value)
 	schema.check_plan(value)  # every structural problem at once, with paths and allowed values
 	plan = _object(value, {"version", "app", "pages", "bindings", "actions"})
@@ -97,7 +101,7 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 			raise ContractError("Guest pages cannot contain book lending controls")
 		# Store only validated component properties; arbitrary props/scripts are rejected.
 		normal_pages.append({"id": _id(page["id"]), "title": _text(page["title"], 80), "route": page["route"], "guest_access": page["guest_access"], "layout": blocks})
-	if "/" not in routes:
+	if "/" not in routes and not existing_app:
 		raise ContractError("Include a home page at /")
 	if len({p["title"].casefold() for p in normal_pages}) != len(normal_pages):
 		raise ContractError("Page titles must be unique")

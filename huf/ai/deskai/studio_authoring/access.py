@@ -19,13 +19,19 @@ ACCESS_ACTION = "__access__"
 _GENERIC_ROLES = {"All", "Guest", "Administrator", "System Manager", "Desk User", "Website Manager"}
 
 
-def store_access(app: str, plan: dict[str, Any]) -> None:
-	"""Persist the plan's bound DocTypes (and its role when it names one) for an app, inside the approval transaction."""
+def store_access(app: str, plan: dict[str, Any], *, merge: bool = False) -> None:
+	"""Persist the plan's bound DocTypes (and its role when it names one) for an app, inside the approval transaction.
+
+	merge=True (pages added to an existing app) keeps the DocTypes and role already stored and adds the plan's.
+	"""
 	key = _spec_name(app, ACCESS_ACTION)
+	previous = (_stored(app) or {}) if merge else {}
 	if frappe.db.exists(SPEC_DOCTYPE, key):
 		frappe.delete_doc(SPEC_DOCTYPE, key, ignore_permissions=True, force=True)
-	doctypes = sorted({binding["doctype"] for binding in plan.get("bindings", [])})
+	doctypes = sorted({*previous.get("doctypes", []), *(binding["doctype"] for binding in plan.get("bindings", []))})
 	spec = {"doctypes": doctypes}
+	if isinstance(previous.get("role"), str):
+		spec["role"] = previous["role"]
 	if isinstance(plan["app"].get("role"), str):
 		spec["role"] = plan["app"]["role"]
 	frappe.get_doc({

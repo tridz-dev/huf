@@ -8,6 +8,7 @@ from huf.ai.deskai import action_claims, action_registry
 from huf.ai.deskai.app_builder.api import _request, _require_policy
 from huf.ai.deskai.contracts import VERSION, ContractError, user_message
 from huf.ai.deskai.quality.checks import check_studio_plan, summarize
+from huf.ai.deskai.studio_authoring import existing_app
 from huf.ai.deskai.studio_authoring.drafts import create_draft
 from huf.ai.deskai.studio_authoring.plan import validate_plan
 
@@ -36,6 +37,7 @@ def propose_studio_app_draft(payload=None):
 		"expires_at": action_claims.approval_expires_at(approval_id),
 		"remaining_seconds": action_claims.approval_remaining_seconds(approval_id),
 		"blueprint": blueprint,
+		"mode": "add_pages" if existing_app.find(blueprint) else "create_app",
 		"review": {"actions": blueprint.get("actions", [])},
 		"quality": quality,
 	}
@@ -71,7 +73,13 @@ def confirm_studio_app_draft(payload=None):
 
 
 def _review(action):
-	plan = validate_plan(action["args"]["blueprint"])
+	blueprint = action["args"]["blueprint"]
+	# A slug that names an existing Studio app adds pages to it: owner and write permission are checked here,
+	# at propose time and again at confirm time, before the plan is validated or approved.
+	existing = existing_app.find(blueprint)
+	if existing:
+		existing_app.authorize(existing)
+	plan = validate_plan(blueprint, existing_app=bool(existing))
 	if plan.get("app", plan)["slug"] != action["target"]["docname"]:
 		raise ContractError("Studio app route does not match the reviewed target")
 	return {**action, "args": {"blueprint": plan}}
