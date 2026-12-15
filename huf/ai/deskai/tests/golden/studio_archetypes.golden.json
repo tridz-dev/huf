@@ -1,0 +1,684 @@
+{
+ "work_queue": {
+  "plan": {
+   "version": 2,
+   "app": {
+    "title": "Library",
+    "slug": "library",
+    "show_on_desktop": false,
+    "navigation": "sidebar"
+   },
+   "pages": [
+    {
+     "id": "home",
+     "title": "Open loans",
+     "route": "/",
+     "guest_access": false,
+     "layout": [
+      {
+       "kind": "page_header",
+       "title": "Open loans"
+      },
+      {
+       "kind": "stat_cards",
+       "cards": [
+        {
+         "label": "Open",
+         "binding": "count_open",
+         "tone": "blue"
+        },
+        {
+         "label": "Returned",
+         "binding": "count_returned",
+         "tone": "gray"
+        },
+        {
+         "label": "Lost",
+         "binding": "count_lost",
+         "tone": "green"
+        }
+       ]
+      },
+      {
+       "kind": "data_table",
+       "binding": "items",
+       "columns": [
+        {
+         "field": "book",
+         "label": "Book",
+         "kind": "text"
+        },
+        {
+         "field": "borrower",
+         "label": "Borrower name",
+         "kind": "text"
+        },
+        {
+         "field": "due_date",
+         "label": "Due date",
+         "kind": "date"
+        },
+        {
+         "field": "status",
+         "label": "Status",
+         "kind": "badge"
+        }
+       ],
+       "row_action": "set_status_returned",
+       "empty": {
+        "title": "No open loans yet",
+        "caption": "Records appear here once they exist."
+       },
+       "recent_rail": true
+      }
+     ]
+    }
+   ],
+   "bindings": [
+    {
+     "id": "items",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "book",
+      "borrower",
+      "due_date",
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Open"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    },
+    {
+     "id": "count_open",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Open"
+      ],
+      [
+       "status",
+       "=",
+       "Open"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    },
+    {
+     "id": "count_returned",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Open"
+      ],
+      [
+       "status",
+       "=",
+       "Returned"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    },
+    {
+     "id": "count_lost",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Open"
+      ],
+      [
+       "status",
+       "=",
+       "Lost"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    }
+   ],
+   "actions": [
+    {
+     "id": "set_status_returned",
+     "kind": "set_field",
+     "doctype": "Loan",
+     "label": "Mark returned",
+     "field": "status",
+     "value": "Returned",
+     "from": []
+    }
+   ]
+  },
+  "blocks_sha256": "29b5afa64d34e95256f7687cc7138d57da7d3677ea275ccdce2a142b6a16cae0",
+  "resources": [
+   "deskai-8631cafe1a9c1e909185a5ff5e048914af9a065ccbc551203b5e0387480c55d7",
+   "deskai-5a892a8037757404f8d809b1e9f95a3d368c147cebb161305beba7fcc01e6109",
+   "deskai-8c9409f18e9eeb7f3646ee9f80ddbffcf698d852d669cefc07f86a09616c0920",
+   "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
+   "deskai-6afd9a2224321413a473f798ce3c360561192ae913912e7036abae1cd1ebe2a9",
+   "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
+  ]
+ },
+ "browse_detail": {
+  "plan": {
+   "version": 2,
+   "app": {
+    "title": "Library",
+    "slug": "library",
+    "show_on_desktop": false,
+    "navigation": "sidebar"
+   },
+   "pages": [
+    {
+     "id": "home",
+     "title": "Find a loan",
+     "route": "/",
+     "guest_access": false,
+     "layout": [
+      {
+       "kind": "page_header",
+       "title": "Find a loan"
+      },
+      {
+       "kind": "search",
+       "binding": "items",
+       "fields": [
+        "borrower"
+       ]
+      },
+      {
+       "kind": "data_table",
+       "binding": "items",
+       "columns": [
+        {
+         "field": "borrower",
+         "label": "Borrower name",
+         "kind": "text"
+        },
+        {
+         "field": "book",
+         "label": "Book",
+         "kind": "text"
+        },
+        {
+         "field": "due_date",
+         "label": "Due date",
+         "kind": "date"
+        },
+        {
+         "field": "status",
+         "label": "Status",
+         "kind": "badge"
+        }
+       ],
+       "select": true,
+       "empty": {
+        "title": "No find a loan yet",
+        "caption": "Records appear here once they exist."
+       }
+      },
+      {
+       "kind": "detail_panel",
+       "binding": "items",
+       "fields": [
+        {
+         "field": "borrower",
+         "label": "Borrower name",
+         "kind": "text"
+        },
+        {
+         "field": "book",
+         "label": "Book",
+         "kind": "text"
+        },
+        {
+         "field": "due_date",
+         "label": "Due date",
+         "kind": "date"
+        },
+        {
+         "field": "status",
+         "label": "Status",
+         "kind": "badge"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "bindings": [
+    {
+     "id": "items",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "borrower",
+      "book",
+      "due_date",
+      "status"
+     ],
+     "filters": [],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    }
+   ],
+   "actions": []
+  },
+  "blocks_sha256": "c63f762f1987b08cdd7c770de39261ef8b37181a7c51c79def94e54ee73f069c",
+  "resources": [
+   "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
+   "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
+  ]
+ },
+ "overview": {
+  "plan": {
+   "version": 2,
+   "app": {
+    "title": "Library",
+    "slug": "library",
+    "show_on_desktop": false,
+    "navigation": "sidebar"
+   },
+   "pages": [
+    {
+     "id": "home",
+     "title": "Loan overview",
+     "route": "/",
+     "guest_access": false,
+     "layout": [
+      {
+       "kind": "page_header",
+       "title": "Loan overview"
+      },
+      {
+       "kind": "stat_cards",
+       "cards": [
+        {
+         "label": "Open",
+         "binding": "count_open",
+         "tone": "blue"
+        },
+        {
+         "label": "Returned",
+         "binding": "count_returned",
+         "tone": "gray"
+        },
+        {
+         "label": "Lost",
+         "binding": "count_lost",
+         "tone": "green"
+        }
+       ]
+      },
+      {
+       "kind": "chart",
+       "binding": "items",
+       "chart_kind": "bar",
+       "group_by": "status",
+       "aggregate": "count"
+      },
+      {
+       "kind": "data_table",
+       "binding": "items",
+       "columns": [
+        {
+         "field": "book",
+         "label": "Book",
+         "kind": "text"
+        },
+        {
+         "field": "borrower",
+         "label": "Borrower name",
+         "kind": "text"
+        },
+        {
+         "field": "status",
+         "label": "Status",
+         "kind": "badge"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "bindings": [
+    {
+     "id": "items",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "book",
+      "borrower",
+      "status"
+     ],
+     "filters": [],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    },
+    {
+     "id": "count_open",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Open"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    },
+    {
+     "id": "count_returned",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Returned"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    },
+    {
+     "id": "count_lost",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "status"
+     ],
+     "filters": [
+      [
+       "status",
+       "=",
+       "Lost"
+      ]
+     ],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    }
+   ],
+   "actions": []
+  },
+  "blocks_sha256": "97ba9939fbc3b9ee9ed9f4ea1a9da9d1d0b07c5f45bb62fa2ca283ccb3ac0517",
+  "resources": [
+   "deskai-8631cafe1a9c1e909185a5ff5e048914af9a065ccbc551203b5e0387480c55d7",
+   "deskai-5a892a8037757404f8d809b1e9f95a3d368c147cebb161305beba7fcc01e6109",
+   "deskai-8c9409f18e9eeb7f3646ee9f80ddbffcf698d852d669cefc07f86a09616c0920",
+   "deskai-232cc3cdc6b3bd1c06136ccbd329c61bb8a96c44a5e20b42276e139e1ddecdc0",
+   "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
+   "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
+  ]
+ },
+ "board": {
+  "plan": {
+   "version": 2,
+   "app": {
+    "title": "Library",
+    "slug": "library",
+    "show_on_desktop": false,
+    "navigation": "sidebar"
+   },
+   "pages": [
+    {
+     "id": "home",
+     "title": "Loan board",
+     "route": "/",
+     "guest_access": false,
+     "layout": [
+      {
+       "kind": "page_header",
+       "title": "Loan board"
+      },
+      {
+       "kind": "board",
+       "binding": "items",
+       "group_by": "status",
+       "title_field": "borrower",
+       "meta_fields": [
+        "due_date"
+       ],
+       "columns": [
+        "Open",
+        "Returned",
+        "Lost"
+       ]
+      }
+     ]
+    }
+   ],
+   "bindings": [
+    {
+     "id": "items",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "borrower",
+      "status",
+      "due_date"
+     ],
+     "filters": [],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    }
+   ],
+   "actions": []
+  },
+  "blocks_sha256": "b7b009eba9f49efa5d23fd335f6a5898c3dcff39a88f31f8ba1adf169d14a943",
+  "resources": [
+   "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
+   "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
+  ]
+ },
+ "schedule": {
+  "plan": {
+   "version": 2,
+   "app": {
+    "title": "Library",
+    "slug": "library",
+    "show_on_desktop": false,
+    "navigation": "sidebar"
+   },
+   "pages": [
+    {
+     "id": "home",
+     "title": "Due dates",
+     "route": "/",
+     "guest_access": false,
+     "layout": [
+      {
+       "kind": "page_header",
+       "title": "Due dates"
+      },
+      {
+       "kind": "schedule",
+       "binding": "items",
+       "date_field": "due_date",
+       "title_field": "borrower"
+      }
+     ]
+    }
+   ],
+   "bindings": [
+    {
+     "id": "items",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "borrower",
+      "due_date",
+      "status"
+     ],
+     "filters": [],
+     "sort": {
+      "field": "due_date",
+      "order": "ASC"
+     },
+     "limit": 30
+    }
+   ],
+   "actions": []
+  },
+  "blocks_sha256": "1fa3f29bdb230f350fada2f9144ae7aee57d04dbf24c4e1ea4f37bc26d57e83e",
+  "resources": [
+   "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
+   "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
+  ]
+ },
+ "entry": {
+  "plan": {
+   "version": 2,
+   "app": {
+    "title": "Library",
+    "slug": "library",
+    "show_on_desktop": false,
+    "navigation": "sidebar"
+   },
+   "pages": [
+    {
+     "id": "home",
+     "title": "New loan",
+     "route": "/",
+     "guest_access": false,
+     "layout": [
+      {
+       "kind": "page_header",
+       "title": "New loan",
+       "primary_action": {
+        "action": "add_loan"
+       }
+      },
+      {
+       "kind": "data_table",
+       "binding": "items",
+       "title": "Recent",
+       "columns": [
+        {
+         "field": "book",
+         "label": "Book",
+         "kind": "text"
+        },
+        {
+         "field": "borrower",
+         "label": "Borrower name",
+         "kind": "text"
+        },
+        {
+         "field": "due_date",
+         "label": "Due date",
+         "kind": "date"
+        }
+       ],
+       "empty": {
+        "title": "No new loan yet",
+        "caption": "Records appear here once they exist.",
+        "cta": "add_loan"
+       }
+      }
+     ]
+    }
+   ],
+   "bindings": [
+    {
+     "id": "items",
+     "kind": "document_list",
+     "doctype": "Loan",
+     "fields": [
+      "book",
+      "borrower",
+      "due_date"
+     ],
+     "filters": [],
+     "sort": {
+      "field": "modified",
+      "order": "DESC"
+     },
+     "limit": 30
+    }
+   ],
+   "actions": [
+    {
+     "id": "add_loan",
+     "kind": "create_doc",
+     "doctype": "Loan",
+     "label": "Add record",
+     "fields": [
+      "book",
+      "borrower",
+      "due_date"
+     ],
+     "defaults": {}
+    }
+   ]
+  },
+  "blocks_sha256": "bcec37336f31375c2010d7b425ae451794c4959c7e9d2307d9a353918b5e26cf",
+  "resources": [
+   "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
+   "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
+  ]
+ }
+}
