@@ -268,6 +268,10 @@ def test_set_conversation_mode_requires_owner_and_chat_channel(patch_frappe):
 
 	fake.throw = throw
 	fake.AuthenticationError = frappe.AuthenticationError
+	fake.local.request = None
+	with pytest.raises(frappe.PermissionError):  # an agent tool or server code, no browser request
+		am.set_conversation_mode(CONV, "auto")
+	fake.local.request = SimpleNamespace(method="POST", path=am.SET_MODE_PATH)
 	fake.db.get_value = lambda doctype, name, fields=None, as_dict=False: SimpleNamespace(owner="x@y.z", channel="deskai")
 	with pytest.raises(frappe.PermissionError):
 		am.set_conversation_mode(CONV, "auto")
@@ -276,3 +280,22 @@ def test_set_conversation_mode_requires_owner_and_chat_channel(patch_frappe):
 		am.set_conversation_mode(CONV, "auto")
 	with pytest.raises(frappe.ValidationError):
 		am.set_conversation_mode(CONV, "yolo")
+
+
+@pytest.fixture(autouse=True)
+def _fake_confirm_routes_qualify(request, monkeypatch):
+	# Tests drive auto-apply with made-up confirm routes; the allowlist itself is tested in TestHardening.
+	if request.node.cls is None or request.node.cls.__name__ != "TestHardening":
+		monkeypatch.setattr(am, "_is_dedicated_confirm", lambda method: True)
+
+
+class TestHardening:
+	def test_only_dedicated_deskai_confirm_routes_qualify(self):
+		from huf.ai.deskai import approval_modes as am
+
+		assert am._is_dedicated_confirm("huf.ai.deskai.studio_patch_api.confirm_studio_patch")
+		assert am._is_dedicated_confirm("huf.ai.deskai.report_action_api.confirm_report_save")
+		assert not am._is_dedicated_confirm("frappe.client.delete")
+		assert not am._is_dedicated_confirm("huf.ai.deskai.studio_patch_api.propose_studio_patch")
+		assert not am._is_dedicated_confirm("huf.ai.deskai.nope.confirm_x")
+		assert not am._is_dedicated_confirm(None)

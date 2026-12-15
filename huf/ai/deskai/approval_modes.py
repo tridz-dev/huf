@@ -94,6 +94,10 @@ def set_conversation_mode(conversation_id: str | None = None, mode: str | None =
 	user = getattr(getattr(frappe, "session", None), "user", None)
 	if not user or user == "Guest":
 		frappe.throw("Authentication is required", frappe.AuthenticationError)
+	request = getattr(frappe.local, "request", None)
+	if request is None or request.method != "POST" or request.path != SET_MODE_PATH:
+		# Only the user's own browser may change the mode; never an agent tool or server code.
+		frappe.throw("The approval mode can only be changed from the DeskAI panel", frappe.PermissionError)
 	if mode not in MODES:
 		frappe.throw("mode must be ask, auto or full", frappe.ValidationError)
 	row = (
@@ -127,6 +131,25 @@ def get_conversation_mode(conversation_id: str | None = None) -> dict[str, Any]:
 def modes_for_client() -> dict[str, Any]:
 	limit = ceiling()
 	return {"ceiling": limit, "modes": list(MODES[: MODES.index(limit) + 1])}
+
+
+SET_MODE_PATH = "/api/method/huf.ai.deskai.approval_modes.set_conversation_mode"
+
+
+def _is_dedicated_confirm(method: Any) -> bool:
+	"""True only for a DeskAI confirm route whose own module lists it as a dedicated confirm path."""
+	if not isinstance(method, str) or not method.startswith("huf.ai.deskai."):
+		return False
+	module_name, _, func = method.rpartition(".")
+	if not func.startswith("confirm_"):
+		return False
+	try:
+		import importlib
+
+		module = importlib.import_module(module_name)
+	except ImportError:
+		return False
+	return f"/api/method/{method}" in (getattr(module, "CONFIRM_PATHS", None) or ())
 
 
 @contextmanager
@@ -177,6 +200,8 @@ def maybe_auto_apply(
 	if not allows_auto(mode, risk):
 		return proposal
 	confirm = proposal["confirm"]
+	if not _is_dedicated_confirm(confirm.get("method")):
+		return {**proposal, "auto_approval": {"applied": False, "reason": "This action always needs your confirmation"}}
 	approval_id = proposal["approval_id"]
 	payload = dict(confirm["payload"])
 	if kind in DEADLINE_KINDS:
