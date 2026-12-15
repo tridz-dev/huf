@@ -3,7 +3,7 @@ card_id: role-permissions
 title: "Role Permissions"
 aliases: ["doctype permissions", "who can edit", "who can submit", "permission manager", "give access to doctype", "permission level"]
 route: /app/permission-manager
-doctypes: [Role Permission Manager (page), Custom DocPerm, DocPerm]
+doctypes: [Custom DocPerm, DocPerm]
 required_role: System Manager
 ---
 ## When
