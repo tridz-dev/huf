@@ -169,7 +169,9 @@ def _error(message: str) -> dict[str, Any]:
 	return {"version": VERSION, "status": "error", "applied": False, "error": message}
 
 
-AUTHORING_TOOLS = frozenset({"deskai_propose_app_blueprint", "deskai_propose_studio_app_draft"})
+AUTHORING_TOOLS = frozenset(
+	{"deskai_propose_app_blueprint", "deskai_propose_studio_app_draft", "deskai_propose_studio_page"}
+)
 MAX_AUTHORING_PROPOSALS = 8
 _ROUNDS_TTL = 3600
 

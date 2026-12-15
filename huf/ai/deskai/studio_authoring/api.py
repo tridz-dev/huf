@@ -63,7 +63,7 @@ def confirm_studio_app_draft(payload=None):
 			expected_expires_at=_reviewed_deadline(data),
 		)
 		with action_claims.recorded_outcome(approval_id):
-			result = create_draft(bound["args"]["blueprint"])
+			result = create_draft(bound["args"]["blueprint"], **({"params": bound["args"]["params"]} if "params" in bound["args"] else {}))
 	except ContractError as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
 	from huf.ai.deskai.quality.render.job import enqueue_result_render
@@ -82,7 +82,10 @@ def _review(action):
 	plan = validate_plan(blueprint, existing_app=bool(existing))
 	if plan.get("app", plan)["slug"] != action["target"]["docname"]:
 		raise ContractError("Studio app route does not match the reviewed target")
-	return {**action, "args": {"blueprint": plan}}
+	args = {"blueprint": plan}
+	if isinstance(action["args"].get("params"), dict):
+		args["params"] = action["args"]["params"]
+	return {**action, "args": args}
 
 
 def _reviewed_deadline(data):

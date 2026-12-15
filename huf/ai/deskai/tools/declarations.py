@@ -32,6 +32,27 @@ STUDIO_PATCH = "huf.ai.deskai.tools.studio_patch_tools"
 
 DESKAI_TOOLS = [
 	{
+		"tool_name": "deskai_propose_studio_page",
+		"description": "Propose ONE Studio page (list, form, dashboard, board, calendar or master-detail) from a small "
+		"parameter object; the server builds the plan, binds the fields and validates it. Prefer this for a single "
+		"page on an existing DocType, in a new app (app: new:<title>) or added to an existing app (app: its slug). "
+		"For several pages or a custom layout use deskai_propose_studio_app_draft. Approval creates an unpublished "
+		"draft; propose publishing only when asked.",
+		"function_path": f"{PROPOSE}.deskai_propose_studio_page",
+		"category": TOOL_CATEGORY,
+		"side_effect": "write",
+		"parameters": [
+			_p(
+				"params",
+				"object",
+				required=True,
+				description="{app, archetype, title, doctype, fields, [route, filters, group_by, date_field, "
+				"primary_action]}; the parameter schema lists the valid values. Fields may be fieldnames or labels. "
+				"Rejections name the valid fields and values.",
+			),
+		],
+	},
+	{
 		"tool_name": "deskai_propose_studio_app_draft",
 		"description": "Propose a new editable Studio app with responsive, unpublished layout pages. "
 		"Use Studio for a web app, portal, phone app or custom page experience, and whenever the user asks "
