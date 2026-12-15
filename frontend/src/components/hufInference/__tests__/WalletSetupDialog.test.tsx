@@ -32,7 +32,7 @@ vi.mock('../walletStore', () => ({
 import { WalletSetupDialog } from '../WalletSetupDialog';
 import { WALLET_COPY, fmt } from '../walletCopy';
 
-const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 9_000_000 };
+const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 10_000_000, fee_usd_micros: 800_000 };
 
 beforeEach(() => {
   document.elementFromPoint = () => null;
@@ -50,7 +50,9 @@ async function toCode(user: ReturnType<typeof userEvent.setup>) {
 describe('WalletSetupDialog', () => {
   it('shows receive line for $10 default', () => {
     render(<WalletSetupDialog open onOpenChange={() => {}} mode="setup" />);
-    expect(screen.getByText(fmt('receive_credit', { credit: '$9.00' }))).toBeTruthy();
+    expect(screen.getByText(fmt('receive_credit', { credit: '$10.00' }))).toBeTruthy();
+    expect(screen.getByText('Credit $10.00 + processing fee $0.80 = $10.80')).toBeTruthy();
+    expect(screen.queryByText(/\$9/)).toBeNull();
   });
 
   it('Other with 3 shows min error and disables Continue', async () => {
@@ -72,8 +74,8 @@ describe('WalletSetupDialog', () => {
     render(<WalletSetupDialog open onOpenChange={onOpenChange} mode="setup" onComplete={onComplete} />);
     await toCode(user);
     await user.type(screen.getByRole('textbox'), '123456');
-    await waitFor(() => expect(onComplete).toHaveBeenCalledWith({ creditUsd: 9, delayed: false }));
-    expect(m.toast).toHaveBeenCalledWith(fmt('toast_ready', { credit: '$9.00' }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith({ creditUsd: 10, delayed: false }));
+    expect(m.toast).toHaveBeenCalledWith(fmt('toast_ready', { credit: '$10.00' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -123,6 +125,6 @@ describe('WalletSetupDialog', () => {
     await user.click(screen.getByRole('button', { name: WALLET_COPY.topup_cta }));
     await waitFor(() => expect(onComplete).toHaveBeenCalled());
     expect(m.requestOtp).not.toHaveBeenCalled();
-    expect(m.toast).toHaveBeenCalledWith(fmt('toast_topup', { credit: '$9.00' }));
+    expect(m.toast).toHaveBeenCalledWith(fmt('toast_topup', { credit: '$10.00' }));
   });
 });

@@ -45,6 +45,8 @@ export const WALLET_COPY = {
   amount_recommended: "Recommended",
   amount_min_error: "Minimum is {min}.",
   receive_credit: "You will receive {credit} in credit",
+  fee_breakdown: "Credit {credit} + processing fee {fee} = {total}",
+  fee_not_refunded: "The processing fee is not refunded.",
   gst_note: "{amount} + 18% GST, charged as about {inr} in INR",
   continue: "Continue",
   setup_footnote: "Prepaid, no subscription. Pay only for what your agents use.",
@@ -53,7 +55,7 @@ export const WALLET_COPY = {
   code_change: "Change",
   verification_code: "Verification code",
   code_expiry: "The code expires in 10 minutes.",
-  code_payment_note: "After you confirm, payment opens for {amount} + 18% GST, about {inr} in INR.",
+  code_payment_note: "After you confirm, payment opens for {amount} (credit plus processing fee) + 18% GST, about {inr} in INR.",
   resend: "Resend code",
   resend_in: "Resend in {time}",
   verified: "Verified",
@@ -119,8 +121,22 @@ export function fmt(key: WalletCopyKey, vars: Record<string, string | number> = 
   );
 }
 
-export const CREDIT_FEE_RATE = 0.10; // owner decision pending; change only here
-export const creditFor = (usd: number) => Math.floor(usd * (1 - CREDIT_FEE_RATE) * 100) / 100;
+/**
+ * Display-only estimate of the processing fee, used before an order exists. The gateway is the source of truth:
+ * the order response carries the exact `fee_usd_micros` and `credit_usd_micros`, which the checkout hook uses.
+ * Mirror the gateway's pricing settings here when they change (5% of the credit, rounded up, plus $0.30).
+ */
+export const RECHARGE_FEE_BPS = 500;
+export const RECHARGE_FEE_FIXED_CENTS = 30;
+/** The customer receives the full amount chosen; the fee is added on top. */
+export const creditFor = (usd: number) => usd;
+/** Processing fee in USD for a credit amount (whole cents, percentage part rounded up). */
+export const feeFor = (usd: number): number => {
+  const cents = Math.round(usd * 100);
+  return (Math.ceil((cents * RECHARGE_FEE_BPS) / 10000) + RECHARGE_FEE_FIXED_CENTS) / 100;
+};
+/** What the customer pays in USD before GST: credit plus fee. */
+export const totalFor = (usd: number): number => Math.round((usd + feeFor(usd)) * 100) / 100;
 
 export const formatUsd = (n: number): string => `$${n.toFixed(2)}`;
 
@@ -159,12 +175,17 @@ export const GST_RATE = 0.18;
 /** Display-only rate behind the "about Rs" hint; the real charge is fixed by the order at checkout. */
 export const APPROX_INR_PER_USD = 85.59;
 
+/** INR hint for a total in USD (credit plus fee), GST included. */
 export const approxInr = (usd: number): string =>
   `\u20b9${Math.round(usd * APPROX_INR_PER_USD * (1 + GST_RATE)).toLocaleString('en-IN')}`;
 
-/** Price disclosure shown before payment opens: base price, GST and the INR amount that will be charged. */
-export const gstNote = (usd: number): string =>
-  fmt('gst_note', { amount: formatUsd(usd).replace('.00', ''), inr: approxInr(usd) });
+/** "Credit $10.00 + processing fee $0.80 = $10.80" for a chosen credit amount. */
+export const feeBreakdown = (credit: number): string =>
+  fmt('fee_breakdown', { credit: formatUsd(credit), fee: formatUsd(feeFor(credit)), total: formatUsd(totalFor(credit)) });
+
+/** Price disclosure shown before payment opens: total (credit plus fee), GST and the INR amount that will be charged. */
+export const gstNote = (credit: number): string =>
+  fmt('gst_note', { amount: formatUsd(totalFor(credit)), inr: approxInr(totalFor(credit)) });
 
 export const HUF_PROVIDER_NAME = 'HUF Inference';
 export const LOW_BALANCE_USD = 2;

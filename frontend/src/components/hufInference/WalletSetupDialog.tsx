@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Label } from '@/components/ui/label';
 import { RechargePresets } from './RechargePresets';
-import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, approxInr, creditFor, fmt, formatUsd, gstNote } from './walletCopy';
+import { MIN_RECHARGE_USD, WALLET_TERMS_URL, WALLET_COPY, approxInr, creditFor, feeBreakdown, fmt, formatUsd, gstNote, totalFor } from './walletCopy';
 import { useWalletCheckout, type CheckoutMode, type CheckoutResult } from './useWalletCheckout';
 
 interface Props {
@@ -88,7 +88,9 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
           </p>
         )}
       </div>
+      {amountValid && <p className="text-sm text-ink">{feeBreakdown(amount)}</p>}
       {amountValid && <p className="text-xs text-steel">{gst}</p>}
+      {amountValid && <p className="text-xs text-steel">{WALLET_COPY.fee_not_refunded}</p>}
     </>
   );
 
@@ -204,7 +206,7 @@ export function WalletSetupDialog({ open, onOpenChange, mode, initialAmount, onC
               </InputOTP>
               </div>
               <p className="text-xs text-steel">{WALLET_COPY.code_expiry}</p>
-              <p aria-live="polite" className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(amount).replace('.00', ''), inr: approxInr(amount) })}</p>
+              <p aria-live="polite" className="text-sm text-steel">{fmt('code_payment_note', { amount: formatUsd(totalFor(amount)), inr: approxInr(totalFor(amount)) })}</p>
               <Button
                 type="button"
                 variant="link"

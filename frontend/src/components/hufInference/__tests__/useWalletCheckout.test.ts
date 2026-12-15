@@ -33,7 +33,7 @@ vi.mock('../walletStore', () => ({
 import { useWalletCheckout } from '../useWalletCheckout';
 import { fmt } from '../walletCopy';
 
-const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 9_000_000 };
+const order = { order_id: 'o1', key_id: 'k', amount: 1000, currency: 'USD', credit_usd_micros: 10_000_000, fee_usd_micros: 800_000 };
 
 beforeEach(() => {
   Object.values(m).forEach((f) => f.mockReset());
@@ -58,7 +58,7 @@ describe('useWalletCheckout', () => {
     await act(() => result.current.sendCode('a@b.co'));
     await act(() => result.current.verify('123456'));
     expect(result.current.phase).toBe('done');
-    expect(result.current.result).toEqual({ creditUsd: 9, delayed: false });
+    expect(result.current.result).toEqual({ creditUsd: 10, delayed: false });
     expect(m.refresh).toHaveBeenCalled();
   });
 
@@ -71,7 +71,7 @@ describe('useWalletCheckout', () => {
     await act(() => result.current.sendCode('a@b.co'));
     await act(() => result.current.verify('123456'));
     expect(m.toast).toHaveBeenCalledTimes(1);
-    expect(m.toast).toHaveBeenCalledWith(fmt('toast_ready', { credit: '$9.00' }));
+    expect(m.toast).toHaveBeenCalledWith(fmt('toast_ready', { credit: '$10.00' }));
   });
 
   it('dismissed goes to retry; second attempt succeeds', async () => {
@@ -102,6 +102,6 @@ describe('useWalletCheckout', () => {
     await act(() => result.current.startPayment());
     expect(spy).toHaveBeenCalledWith('https://pay/x', '_blank', 'noopener');
     await waitFor(() => expect(result.current.phase).toBe('done'));
-    expect(result.current.result).toEqual({ creditUsd: 9, delayed: true });
+    expect(result.current.result).toEqual({ creditUsd: 10, delayed: true });
   });
 });

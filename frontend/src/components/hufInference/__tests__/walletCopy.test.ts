@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WALLET_COPY, gstNote, fmt, creditFor, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
+  WALLET_COPY, gstNote, fmt, creditFor, feeFor, totalFor, feeBreakdown, formatUsd, RECHARGE_PRESETS, MIN_RECHARGE_USD,
   DEFAULT_RECHARGE_USD, MODEL_HINTS, agentUsageRows,
 } from '../walletCopy';
 
 describe('walletCopy', () => {
-  it('creditFor applies the fee', () => {
-    expect(creditFor(10)).toBe(9);
-    expect(creditFor(25)).toBe(22.5);
-    expect(creditFor(5)).toBe(4.5);
+  it('the customer receives the full credit and the fee is added on top', () => {
+    expect(creditFor(10)).toBe(10);
+    expect([5, 10, 25, 50].map(feeFor)).toEqual([0.55, 0.8, 1.55, 2.8]);
+    expect([5, 10, 25, 50].map(totalFor)).toEqual([5.55, 10.8, 26.55, 52.8]);
+    expect(feeBreakdown(10)).toBe('Credit $10.00 + processing fee $0.80 = $10.80');
+    expect(feeBreakdown(10)).not.toMatch(/\$9/);
   });
   it('formatUsd', () => {
     expect(formatUsd(9)).toBe('$9.00');
@@ -22,7 +24,7 @@ describe('walletCopy', () => {
     expect(fmt('toast_topup')).toBe('Added {credit} credit');
   });
   it('constants and keys', () => {
-    expect(gstNote(10)).toBe('$10 + 18% GST, charged as about \u20b91,010 in INR');
+    expect(gstNote(10)).toBe('$10.80 + 18% GST, charged as about \u20b91,091 in INR');
     expect(WALLET_COPY.landing_title).toBe('One wallet.\nEvery leading model.');
     expect(WALLET_COPY.feature_models_title).toBe('One wallet, many models');
     expect(RECHARGE_PRESETS).toEqual([5, 10, 25]);

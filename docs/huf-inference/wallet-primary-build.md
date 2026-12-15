@@ -32,7 +32,7 @@ The step bar shows "Account" and "Payment" in `setup`; `topup` has no step bar. 
 ### D3. Transition (the part that must feel like one motion)
 
 ```
-[Dialog: Step 1 Account]  email + amount, "You will receive $9.00 in credit", Continue
+[Dialog: Step 1 Account]  email + amount, "You will receive $10.00 in credit, with "Credit $10.00 + processing fee $0.80 = $10.80" shown below it", Continue
         | request_otp
 [Dialog: Step 2 Payment]  "Check your email", 6 OTP boxes, "After you confirm, payment opens for $10."
         | 6th digit typed -> verify_and_connect (auto, no extra button)
@@ -42,7 +42,7 @@ The step bar shows "Account" and "Payment" in `setup`; `topup` has no step bar. 
         | handler(payment)                         | ondismiss / payment.failed
 [Dialog: status] Confirming payment...             [Dialog: step 2] inline note "Payment was not completed. You can try again."
         | poll get_balance until it rises (<=30s)       + button "Try payment again" (account stays connected)
-[Dialog closes] -> toast "HUF Wallet ready · $9.00 credit" -> onComplete() -> caller fills the model / refreshes balance
+[Dialog closes] -> toast "HUF Wallet ready · $10.00 credit" -> onComplete() -> caller fills the model / refreshes balance
 ```
 
 Rules:
@@ -53,7 +53,7 @@ Rules:
 - If the balance has not risen after 30 s: close the dialog anyway with toast "Payment received. Your credit will appear in a moment." and still call `onComplete` (webhook lag is normal).
 - Fallback when the gateway lacks the key-authed order endpoint (HTTP 404 from `create_recharge_order`): open the existing hosted link (`get_recharge_link`) in a new tab, show "Finish payment in the new tab" in the dialog, and poll the same way.
 - Gateway mock mode (`mock: true` in the order): call `complete_mock_payment(order_id)` instead of opening Razorpay, then confirm as normal. Used for e2e on benches without Razorpay keys.
-- Success after a `setup` with an amount: toast `toast_ready`; after `topup`: `toast_topup`. Credit amount comes from the order response (`credit_usd_micros`) when present, else from `creditFor(amount)`.
+- Success after a `setup` with an amount: toast `toast_ready`; after `topup`: `toast_topup`. Credit amount comes from the order response (`credit_usd_micros`) when present, else the chosen amount (the fee is added on top).
 
 ### D4. Fee display (owner decision pending)
 
@@ -61,8 +61,8 @@ Show "You will receive $X in credit" wherever an amount is chosen, the same as t
 
 ```ts
 // frontend/src/components/hufInference/walletCopy.ts
-export const CREDIT_FEE_RATE = 0.10;                 // owner decision pending; change only here
-export const creditFor = (usd: number) => Math.floor(usd * (1 - CREDIT_FEE_RATE) * 100) / 100;
+export const RECHARGE_FEE_BPS = 500; // display-only estimate; the gateway order response is authoritative
+export const creditFor = (usd: number) => usd; // full credit, fee on top
 ```
 
 The gateway already deducts `RechargeFeeBps` (default 10%) and will return `credit_usd_micros` with each order, so after the order is created the dialog shows the server's number. Open question for the owner: the hosted recharge page states "18% GST is added at checkout"; the in-app copy must say the same once the decision lands (copy key `gst_note`, currently empty and not rendered).
@@ -227,5 +227,5 @@ Acceptance for every frontend task: `npm run typecheck` and the task's vitest fi
 
 ## 5. Open questions for the owner
 
-- Q1 Fee and GST copy: 10% credit fee is shown ("You will receive $9.00 in credit"); the hosted page also says 18% GST is added. Decide the final wording; only `CREDIT_FEE_RATE` and `gst_note` change.
+- Q1 Fee and GST copy: 10% credit fee is shown ("You will receive $10.00 in credit, with "Credit $10.00 + processing fee $0.80 = $10.80" shown below it"); the hosted page also says 18% GST is added. Decide the final wording; only `CREDIT_FEE_RATE` and `gst_note` change.
 - Q2 Receipts: v1 lists payments in a dialog; invoice download needs a signed invoice URL from the gateway (later).
