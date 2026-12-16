@@ -79,3 +79,15 @@ Answers were graded automatically. An answer counts as correct only if it contai
 - **Mini:** the playbook is right every time and 19% cheaper. The raw-docs agent mostly answers with menu paths, not routes, so it misses the exact route even when its steps are roughly right.
 - **Nano:** it mostly skips the tools (4 tool calls in 10 turns with the playbook) and answers from memory, so the playbook can't help much. The playbook is still cheaper and more accurate than raw docs. Nano needs a stronger "load the card first" nudge, or a forced first knowledge call, before it is usable.
 - **Caveat:** this is keyword grading, which favours the route-first format the playbook teaches. A spot check of run 1 by hand agreed with it (see above).
+
+### Wider Studio run: 6 page types, 3 models
+
+Two more page types were added: a ToDo calendar (schedule) and a Supplier browse with a detail panel. There were 6 page types with 2 runs each, so 12 attempts per cell.
+
+| Model | Template valid | Template output tok | Full plan valid | Full plan output tok |
+|---|---|---|---|---|
+| gpt-5.5 | **12/12** | 112 | 2/12 | 591 |
+| gpt-5.4-mini | **10/12** | 46 | 2/12 | 208 |
+| gpt-5.4-nano | 3/12 | 76 | 0/12 | 441 |
+
+On every model, template params beat a full plan on validity, by 5x or more, and on output tokens, by 4x to 6x. Full plans rarely pass the validator first time, even on the largest model. Nano is too weak for either path, so Studio authoring should use mini or larger.
