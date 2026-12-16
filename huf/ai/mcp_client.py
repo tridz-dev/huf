@@ -41,6 +41,7 @@ from huf.ai.mcp_support.errors import (
 )
 from huf.ai.mcp_support import scope_selection as _scopes
 from huf.ai.mcp_support.sync_helpers import MCPToolError, call_mcp_tool_sync, extract_tool_payload  # noqa: F401
+from huf.ai.mcp_support.transport import streamable_http_options
 from huf.ai.remote_site import managed_calls
 from huf.ai.remote_site.managed_reports import _audit_code_report, _remote_site_verify, _run_managed_report  # noqa: F401
 from huf.ai.transaction import commit_if_background
@@ -575,7 +576,6 @@ def _mcp_http_module():
 
 async def _open_mcp_session(mcp_server, headers, stack: AsyncExitStack):
     """Open a transport + ClientSession, registering both with `stack` for cleanup."""
-    import httpx
     from mcp.client.session import ClientSession
 
     url = mcp_server.server_url
@@ -594,11 +594,11 @@ async def _open_mcp_session(mcp_server, headers, stack: AsyncExitStack):
         # mcp>=2 builds on httpx2 and yields a 2-tuple of streams; mcp<2 uses
         # httpx and yields (read, write, get_session_id). openai-agents pulls
         # mcp in unpinned, so a fresh install may get either.
-        _httpx_impl = _mcp_http_module()
-        client = managed_calls.http_client(mcp_server, url, _httpx_impl, headers, timeout_sec)
+        options = streamable_http_options(mcp_server.name, streamable_http_client)
+        client = managed_calls.http_client(mcp_server, url, _mcp_http_module(), headers, timeout_sec)
         await stack.enter_async_context(client)
         streams = await stack.enter_async_context(
-            streamable_http_client(url, http_client=client)
+            streamable_http_client(url, http_client=client, **options)
         )
 
     read_stream, write_stream = streams[0], streams[1]
