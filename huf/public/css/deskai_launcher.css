@@ -1,0 +1,54 @@
+/* Huf DeskAI launcher icon. Load after huf_deskai.bundle.css. Colours follow the bundle's
+   --deskai-signal / --deskai-primary tokens, so light and dark themes work unchanged. */
+.huf-deskai-launcher { position: relative; }
+#huf-deskai-root .huf-deskai-mark--icon {
+	--dl-a: var(--deskai-signal, #c6511f);
+	--dl-b: color-mix(in srgb, var(--deskai-signal, #c6511f) 55%, #5b2bd6);
+	background: linear-gradient(135deg, var(--dl-a), var(--dl-b));
+	box-shadow: 0 0 0 1px #ffffff22 inset, 0 0 14px color-mix(in srgb, var(--dl-a) 55%, transparent);
+	position: relative; isolation: isolate; font-size: 0;
+	animation: hufdl-idle 4.5s ease-in-out infinite;
+}
+.huf-deskai-icon { display: block; height: 62%; width: 62%; overflow: visible; }
+.huf-deskai-icon-spark { fill: var(--dl-a); transform-box: fill-box; transform-origin: center; animation: hufdl-twinkle 3.2s ease-in-out infinite; }
+/* hover pulse ring */
+#huf-deskai-root .huf-deskai-mark--icon::after {
+	border: 2px solid var(--dl-a); border-radius: 50%; content: ""; inset: -2px; opacity: 0;
+	pointer-events: none; position: absolute; z-index: -1;
+}
+.huf-deskai-launcher:hover .huf-deskai-mark--icon::after,
+.huf-deskai-launcher:focus-visible .huf-deskai-mark--icon::after { animation: hufdl-pulse 1.1s ease-out infinite; }
+.huf-deskai-launcher:hover .huf-deskai-icon { transform: scale(1.08); }
+.huf-deskai-icon { transition: transform 160ms ease; }
+/* busy: conic ring spins around the mark, spark speeds up */
+.huf-deskai-busy .huf-deskai-mark--icon::before, .huf-deskai-mark--icon.huf-deskai-busy::before {
+	animation: hufdl-spin 1s linear infinite; background: conic-gradient(from 0deg, transparent 0 60%, #fff 100%);
+	border-radius: 50%; content: ""; inset: -3px; position: absolute; z-index: -1;
+	-webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+	mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+}
+.huf-deskai-busy .huf-deskai-icon-spark, .huf-deskai-busy.huf-deskai-mark--icon .huf-deskai-icon-spark { animation-duration: .8s; }
+/* badge */
+.huf-deskai-badge {
+	background: #d93a3a; border: 2px solid var(--deskai-paper, #fff); border-radius: 999px; box-sizing: border-box;
+	color: #fff; font-size: 10px; font-weight: 700; height: 18px; line-height: 14px; min-width: 18px; padding: 0 4px;
+	pointer-events: none; position: absolute; right: -4px; text-align: center; top: -4px;
+}
+.huf-deskai-badge[hidden] { display: none; }
+/* collapse-on-scroll and compact variants keep the badge on the small circle; label style keeps text intact */
+#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover) .huf-deskai-badge { right: -6px; top: -6px; }
+#huf-deskai-root.compact .huf-deskai-mark--icon { box-shadow: 0 0 8px color-mix(in srgb, var(--dl-a) 50%, transparent); }
+:root[data-theme="dark"] #huf-deskai-root .huf-deskai-mark--icon { --dl-b: color-mix(in srgb, var(--deskai-signal, #ff8a57) 55%, #7c5cff); }
+:root[data-theme="dark"] .huf-deskai-badge { border-color: #20252b; }
+@keyframes hufdl-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@keyframes hufdl-twinkle { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .75; transform: scale(.82) rotate(12deg); } }
+@keyframes hufdl-pulse { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.55); } }
+@keyframes hufdl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+	#huf-deskai-root .huf-deskai-mark--icon, .huf-deskai-icon-spark, .huf-deskai-launcher:hover .huf-deskai-mark--icon::after,
+	.huf-deskai-launcher:focus-visible .huf-deskai-mark--icon::after { animation: none !important; }
+	.huf-deskai-icon { transition: none; }
+	.huf-deskai-launcher:hover .huf-deskai-icon { transform: none; }
+	/* busy stays visible but static: solid ring instead of a spinner */
+	.huf-deskai-busy .huf-deskai-mark--icon::before, .huf-deskai-mark--icon.huf-deskai-busy::before { animation: none !important; opacity: .8; }
+}
