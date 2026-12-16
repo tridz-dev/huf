@@ -81,3 +81,14 @@ auto-applied verified publishes as a restore source.
 `deskAiInline.test.ts`: patch card, auto-applied notice, Undo (publish and draft), picker limited by the ceiling.
 
 Open: no delete/cancel/permission kinds exist yet; when added they must be registered `destructive`.
+
+### Undo: live bench check (pbk, 2026-12-16)
+
+Checked over HTTP against the running site:
+
+- An auto-applied draft patch returns an `undo` offer. `confirm_draft_undo` restores the earlier draft exactly (draft A, then B, then undo gives A, compared as JSON). With no earlier draft, undo clears the draft. The source approval is marked `Undone`.
+- A second undo is refused: "This change was already undone".
+- Undoing an older edit after a newer one has landed is refused ("The draft changed since; undo is no longer safe"), and the draft is left untouched.
+- Another System Manager is refused: "Only the person who made this change can undo it" (403).
+- An auto-applied publish returns a `studio_restore_page` undo offer. Propose then confirm restore gives `restored_verified`, and the source is marked `Undone`.
+- Not exercised live: an auto publish that itself came back verified. The script runs the tool in-process without a browser session, so publishes come back unverified. Restore of a verified auto-applied source is covered by unit tests.
