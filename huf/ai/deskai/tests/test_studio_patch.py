@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import frappe
 import pytest
 
-from huf.ai.deskai import studio_patch_api as api
+from huf.ai.deskai.restore import studio_patch_api as api
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.restore import studio_draft, studio_patch
 from huf.ai.deskai.tests.test_studio_action_api import ACTOR, REVISION, SITE

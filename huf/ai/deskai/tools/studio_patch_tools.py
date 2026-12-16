@@ -13,7 +13,7 @@ from huf.ai.deskai.tools.session import ToolError, _proposal, _tool
 @_tool(("ops",))
 def deskai_propose_studio_patch(context, conversation_id, ops=None):
 	"""Propose set_prop, set_style, set_text, set_filter, remove or insert ops on the open page draft. Never applies."""
-	from huf.ai.deskai import studio_patch_api as api
+	from huf.ai.deskai.restore import studio_patch_api as api
 
 	if not isinstance(ops, list) or not ops:
 		raise ToolError("ops must be a non-empty list; read the page first with deskai_read_studio_page")

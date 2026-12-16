@@ -17,6 +17,16 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.restore.studio_patch_rules import (
+	BREAKPOINTS,
+	COLOR_PROPS,
+	FILTER_OPERATORS,
+	LAYOUT_PROPS,
+	LENGTH,
+	STYLE_KEYWORDS,
+	STYLE_PROPS,
+	TOKEN,
+)
 
 MAX_OPS = 20
 MAX_TEXT = 2000
@@ -39,112 +49,6 @@ FORBIDDEN_CONTENT = re.compile(
 # A whole value may be one thin accessor like {{ source.data }}; anything else with braces is rejected.
 THIN_ACCESSOR = re.compile(r"^\{\{\s*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*|\[\d{1,3}\])*\s*\}\}$")
 
-COLOR_PROPS = frozenset(
-	{
-		"color",
-		"backgroundColor",
-		"borderColor",
-		"borderTopColor",
-		"borderBottomColor",
-		"borderLeftColor",
-		"borderRightColor",
-		"outlineColor",
-		"fill",
-		"stroke",
-		"caretColor",
-		"textDecorationColor",
-	}
-)
-LAYOUT_PROPS = frozenset(
-	{
-		"display",
-		"flexDirection",
-		"flexWrap",
-		"alignItems",
-		"justifyContent",
-		"textAlign",
-		"gap",
-		"rowGap",
-		"columnGap",
-		"padding",
-		"paddingTop",
-		"paddingBottom",
-		"paddingLeft",
-		"paddingRight",
-		"margin",
-		"marginTop",
-		"marginBottom",
-		"marginLeft",
-		"marginRight",
-		"width",
-		"minWidth",
-		"maxWidth",
-		"height",
-		"minHeight",
-		"maxHeight",
-		"flex",
-		"fontSize",
-		"fontWeight",
-		"lineHeight",
-		"borderRadius",
-		"borderWidth",
-		"borderStyle",
-		"border",
-		"borderTop",
-		"borderBottom",
-		"opacity",
-		"overflow",
-		"position",
-		"textTransform",
-		"whiteSpace",
-	}
-)
-STYLE_PROPS = COLOR_PROPS | LAYOUT_PROPS
-STYLE_KEYWORDS = frozenset(
-	{
-		"auto",
-		"none",
-		"flex",
-		"grid",
-		"block",
-		"inline",
-		"inline-flex",
-		"row",
-		"column",
-		"wrap",
-		"nowrap",
-		"center",
-		"start",
-		"end",
-		"flex-start",
-		"flex-end",
-		"space-between",
-		"space-around",
-		"stretch",
-		"left",
-		"right",
-		"solid",
-		"dashed",
-		"normal",
-		"bold",
-		"hidden",
-		"visible",
-		"relative",
-		"static",
-		"uppercase",
-		"lowercase",
-		"capitalize",
-		"inherit",
-		"initial",
-		"100%",
-	}
-)
-LENGTH = re.compile(r"^-?\d{1,4}(?:\.\d{1,3})?(?:px|rem|em|%|vh|vw|ch)?$")
-TOKEN = re.compile(r"^var\(--[a-z][a-z0-9-]{0,60}\)$")
-BREAKPOINTS = {"base": "baseStyles", "mobile": "mobileStyles", "tablet": "tabletStyles"}
-FILTER_OPERATORS = frozenset(
-	{"=", "!=", ">", "<", ">=", "<=", "like", "not like", "in", "not in", "is", "between"}
-)
 OPS = ("set_prop", "set_style", "set_text", "set_filter", "remove", "insert")
 OP_KEYS = {
 	"set_prop": ({"op", "target", "prop", "value"}, set()),
