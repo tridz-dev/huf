@@ -93,7 +93,7 @@ export function Combobox({
           size={size}
           role="combobox"
           aria-expanded={open}
-          className={cn('w-full justify-between bg-transparent font-normal', className)}
+          className={cn('w-full justify-between bg-panel hover:border-input-hover font-normal', className)}
           disabled={disabled}
         >
           {selectedOption ? (

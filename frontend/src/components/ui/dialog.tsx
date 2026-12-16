@@ -63,7 +63,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-0 z-50 grid w-full max-w-[100vw] gap-4 border-0 bg-background p-6 shadow-[0_24px_60px_-20px_rgba(0,0,0,.28)] duration-200 data-[state=open]:animate-in data-[state=open]:motion-reduce:!animate-none data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-[16px] max-h-[100dvh] overflow-y-auto sm:inset-auto sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-[720px] sm:max-h-[calc(100vh-48px)] sm:h-auto sm:rounded-[16px] sm:border',
+        'fixed inset-0 z-50 grid w-full max-w-[100vw] gap-4 border-0 bg-panel p-6 shadow-[0_24px_60px_-20px_rgba(0,0,0,.28)] duration-200 data-[state=open]:animate-in data-[state=open]:motion-reduce:!animate-none data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-[16px] max-h-[100dvh] overflow-y-auto sm:inset-auto sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-[720px] sm:max-h-[calc(100vh-48px)] sm:h-auto sm:rounded-[16px] sm:border',
         className
       )}
       {...props}
