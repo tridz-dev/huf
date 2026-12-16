@@ -38,7 +38,7 @@ function SectionTabsRow({ section, className }: { section: NavSection; className
           end
           className={({ isActive }) =>
             cn(
-              'inline-flex h-control-md items-center whitespace-nowrap border-b-[1.5px] pb-0.5 font-body text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'inline-flex h-control-md items-center whitespace-nowrap border-b-[1.5px] pb-0.5 font-body text-ui-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               isActive ? '-mb-px border-ink font-[590] text-ink' : 'border-transparent text-steel hover:text-ink',
             )
           }

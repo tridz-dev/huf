@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { SectionTabs } from '@/components/SectionTabs';
+import { SectionTabs } from '@/components/nav/SectionTabs';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 export interface WorkSurfaceTab {

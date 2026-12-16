@@ -1,7 +1,7 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
 import { usePageChrome } from './UnifiedLayout';
-import { SectionTabs } from '@/components/SectionTabs';
+import { SectionTabs } from '@/components/nav/SectionTabs';
 
 interface PageFrameProps {
   /** Page-head title — apple-quiet system font, sentence case h1. Named once, here. */
