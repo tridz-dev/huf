@@ -91,4 +91,4 @@ Checked over HTTP against the running site:
 - Undoing an older edit after a newer one has landed is refused ("The draft changed since; undo is no longer safe"), and the draft is left untouched.
 - Another System Manager is refused: "Only the person who made this change can undo it" (403).
 - An auto-applied publish returns a `studio_restore_page` undo offer. Propose then confirm restore gives `restored_verified`, and the source is marked `Undone`.
-- Not exercised live: an auto publish that itself came back verified. The script runs the tool in-process without a browser session, so publishes come back unverified. Restore of a verified auto-applied source is covered by unit tests.
+- Verified publish: a publish confirmed over HTTP came back `published_verified`. Its approval row was then marked `auto_approved` by hand, to stand in for an auto-apply made inside a browser request. Propose then confirm restore gave `restored_verified`, and the source was marked `Undone`.
