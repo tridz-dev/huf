@@ -62,3 +62,20 @@ The same model (`gpt-5.4-mini`, JSON mode) got 4 page requests, 2 runs each. The
   Each one costs at least another round trip.
 - **The one template failure:** it named a ToDo status field that doesn't exist. The error lists the valid fields, so one retry fixes it.
 - **What this means:** templates use about 4x fewer output tokens per page, are far more often right on the first try, and are deterministic once the params are valid. Full plans should stay the fallback for layouts no archetype covers.
+
+## Wider run: 10 questions, two models
+
+Five more questions were added: default warehouse, a 5% VAT sales tax template, a custom field on Customer, an Item Price, and a fiscal year. Each agent got all 10 questions once on each model.
+
+Answers were graded automatically. An answer counts as correct only if it contains the right key route or fieldname, for example `/app/fiscal-year`, `currency_precision` or `applicable_for`.
+
+| Agent / model | Correct | Cost (10 turns) | Model rounds | Tool calls |
+|---|---|---|---|---|
+| Playbook, gpt-5.4-mini | **10/10** | $0.0686 | 57 | 48 |
+| Raw docs, gpt-5.4-mini | 2/10 | $0.0842 | 41 | 49 |
+| Playbook, gpt-5.4-nano | 5/10 | $0.0082 | 14 | 4 |
+| Raw docs, gpt-5.4-nano | 3/10 | $0.0141 | 25 | 15 |
+
+- **Mini:** the playbook is right every time and 19% cheaper. The raw-docs agent mostly answers with menu paths, not routes, so it misses the exact route even when its steps are roughly right.
+- **Nano:** it mostly skips the tools (4 tool calls in 10 turns with the playbook) and answers from memory, so the playbook can't help much. The playbook is still cheaper and more accurate than raw docs. Nano needs a stronger "load the card first" nudge, or a forced first knowledge call, before it is usable.
+- **Caveat:** this is keyword grading, which favours the route-first format the playbook teaches. A spot check of run 1 by hand agreed with it (see above).
