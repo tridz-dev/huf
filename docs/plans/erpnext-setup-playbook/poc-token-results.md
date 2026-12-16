@@ -33,3 +33,9 @@ Same base instructions for both agents; only the attached skills differ.
    - Dropping the searches after a card loads would cut about 2 of 6 rounds per turn. That is roughly a third of the input tokens, and should take A well below B on both cost and latency.
    - Next step: add "when a card matches, answer from it; search only if the card lacks the detail" to the playbook skill instructions, then re-measure.
 3. The Studio build comparison (template vs full plan) was not measured in this run.
+
+## Follow-up: "answer from the card" rule (bench only, not shipped)
+
+The playbook skill's rule was changed on the bench to "get the card in one call, answer from it, search again only if a detail is missing". Rerun of A, 10 turns: $0.0608 (−11% vs A, −21% vs B), 312k input, 55 rounds, all succeeded.
+
+The model still searches twice after loading the card, because it loads the card as a skill file and then searches as well. Most input per turn (about 25k of 34k) is the fixed agent prompt and tool list, not knowledge. Bigger savings need that base prompt cut, or knowledge search returning the card directly so the extra load_skill round goes away.
