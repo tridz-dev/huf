@@ -19,8 +19,8 @@ export interface NavSection {
 }
 
 /**
- * The sidebar's grouped destinations. Each tab is an existing route; the sidebar shows one item per section and the
- * section tabs row (SectionTabs) switches between its tabs. Single-page destinations (Hub, Chat, Apps) are not listed.
+ * Sidebar items that host several routes as link tabs (SectionTabs). Only Agents and Flows do; every other sidebar
+ * destination is a single page. The sidebar shows one item per section and links to its first accessible tab.
  */
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -30,40 +30,15 @@ export const NAV_SECTIONS: NavSection[] = [
       { title: 'Agents', url: '/agents', capability: 'agent.use' },
       { title: 'Skills', url: '/skills', capability: 'agent.use' },
       { title: 'Prompts', url: '/prompts', capability: 'agent.use' },
-      { title: 'Memory', url: '/memory', capability: 'agent.use' },
-      { title: 'Playground', url: '/playground', capability: 'agent.use' },
     ],
     alsoActiveOn: ['/summary-prompts', '/console'],
   },
   {
-    id: 'workflows',
-    title: 'Workflows',
+    id: 'flows',
+    title: 'Flows',
     tabs: [
       { title: 'Flows', url: '/flows', capability: PAGE_ACCESS.flows },
       { title: 'Procedures', url: '/procedures', capability: 'flows.use' },
-      { title: 'Automations', url: '/automations', capability: 'agent.use' },
-      { title: 'Decisions', url: '/decisions', capability: 'decision.author' },
-    ],
-    alsoActiveOn: ['/decision-policies', '/decision-evals'],
-  },
-  {
-    id: 'data',
-    title: 'Data',
-    tabs: [
-      { title: 'Knowledge', url: '/knowledge', capability: 'agent.use' },
-      {
-        title: 'Tables',
-        url: '/data',
-        capability: ['data.tables.manage', 'data.records.view_own', 'data.records.view_all'],
-      },
-    ],
-  },
-  {
-    id: 'activity',
-    title: 'Activity',
-    tabs: [
-      { title: 'Executions', url: '/executions', capability: PAGE_ACCESS.executions },
-      { title: 'Dashboard', url: '/dashboard', capability: PAGE_ACCESS.dashboard },
     ],
   },
 ];

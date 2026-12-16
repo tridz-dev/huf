@@ -27,27 +27,22 @@ import {
 } from "@/components/ui/sidebar"
 
 /**
- * The arrays below list every individual destination. The sidebar itself shows one item per section
- * (see NAV_SECTIONS in lib/nav/sections.ts); the command palette still lists each destination here.
+ * The arrays below list every individual destination, grouped by the pillars the command palette shows (Use, Build,
+ * Knowledge, Observe). The sidebar shows one item per destination, except Agents and Flows, which each stand for
+ * several link tabs (see NAV_SECTIONS in lib/nav/sections.ts).
  *
  * Each nav item may declare an optional `capability` string or list.
  * If present the item is hidden from users who don't have that capability
  * (a list means any-of: one matching capability is enough).
- * Items with capability === null are always visible (e.g. Dashboard).
+ * Items with capability === null are always visible.
  */
-export const dashboardNavItems = [
+export const useNavItems = [
   {
     title: "Hub",
     url: "/",
     icon: Home,
     capability: PAGE_ACCESS.hub as unknown as string[],
   },
-]
-
-/**
- * Daily destinations, ordered by how often people reach for them.
- */
-export const useNavItems = [
   {
     title: "Chat",
     url: "/chat",
@@ -55,9 +50,9 @@ export const useNavItems = [
     capability: "chat.use",
   },
   {
-    title: "Agents",
-    url: "/agents",
-    icon: SquareAsterisk,
+    title: "Automations",
+    url: "/automations",
+    icon: Clock,
     capability: "agent.use",
   },
   {
@@ -69,6 +64,24 @@ export const useNavItems = [
 ]
 
 export const buildNavItems = [
+  {
+    title: "Agents",
+    url: "/agents",
+    icon: SquareAsterisk,
+    capability: "agent.use",
+  },
+  {
+    title: "Skills",
+    url: "/skills",
+    icon: Sparkles,
+    capability: "agent.use",
+  },
+  {
+    title: "Prompts",
+    url: "/prompts",
+    icon: FileText,
+    capability: "agent.use",
+  },
   {
     title: "Flows",
     url: "/flows",
@@ -82,39 +95,27 @@ export const buildNavItems = [
     capability: "flows.use",
   },
   {
-    title: "Automations",
-    url: "/automations",
-    icon: Clock,
-    capability: "agent.use",
-  },
-  {
     title: "Decisions",
     url: "/decisions",
     icon: SquareChevronRight,
     capability: "decision.author",
   },
+  {
+    title: "Playground",
+    url: "/playground",
+    icon: Terminal,
+    capability: "agent.use",
+  },
 ]
 
 /**
- * Library: the knowledge and data agents draw on.
+ * Knowledge: the documents, tables and memory agents draw on.
  */
-export const libraryNavItems = [
+export const knowledgeNavItems = [
   {
-    title: "Knowledge",
+    title: "Documents",
     url: "/knowledge",
     icon: BookOpen,
-    capability: "agent.use",
-  },
-  {
-    title: "Skills",
-    url: "/skills",
-    icon: Sparkles,
-    capability: "agent.use",
-  },
-  {
-    title: "Prompts",
-    url: "/prompts",
-    icon: FileText,
     capability: "agent.use",
   },
   {
@@ -135,7 +136,7 @@ export const libraryNavItems = [
   },
 ]
 
-export const operateNavItems = [
+export const observeNavItems = [
   {
     title: "Executions",
     url: "/executions",
@@ -147,19 +148,6 @@ export const operateNavItems = [
     url: "/dashboard",
     icon: ChartColumnIncreasing,
     capability: PAGE_ACCESS.dashboard,
-  },
-]
-
-/**
- * Destinations that are not in the sidebar but stay reachable from the
- * command palette and from in-page entry points (Playground: Agents page).
- */
-export const paletteOnlyNavItems = [
-  {
-    title: "Playground",
-    url: "/playground",
-    icon: Terminal,
-    capability: "agent.use",
   },
 ]
 
@@ -217,11 +205,18 @@ export function filterItemsByCapability<T extends { capability: string | string[
 	})
 }
 
-const SECTION_META: Record<string, { icon: LucideIcon }> = {
-  agents: { icon: SquareAsterisk },
-  workflows: { icon: Workflow },
-  data: { icon: Database },
-  activity: { icon: Activity },
+/** Extra route prefixes that keep a single-page sidebar item active (sibling list routes of the same area). */
+const EXTRA_MATCH_PATHS: Record<string, string[]> = {
+  "/decisions": ["/decision-policies", "/decision-evals"],
+}
+
+type SidebarItem = {
+  title: string
+  url: string
+  icon: LucideIcon
+  matchPaths?: string[]
+  count?: number
+  alert?: number
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -253,31 +248,50 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
 	// While permissions are loading show only uncapability-gated items so the
 	// sidebar doesn't flash/jump once capabilities resolve.
-	const dashboardItems = filterItemsByCapability(dashboardNavItems, hasCapability, isLoading)
-	const chatAppsItems = filterItemsByCapability(useNavItems, hasCapability, isLoading).filter(
-		(item) => item.url !== "/agents",
-	)
 	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
-	const sectionItems = NAV_SECTIONS.flatMap((section) => {
-		const tabs = visibleTabs(section, hasCapability, isLoading)
-		if (tabs.length === 0) return []
-		const meta = SECTION_META[section.id]
-		return [{
-			title: section.title,
-			url: tabs[0].url,
-			icon: meta.icon,
-			matchPaths: [...tabs, ...section.tabs].map((t) => t.url).concat(section.alsoActiveOn ?? []),
-			count: section.id === "agents" ? agentCount : undefined,
-			alert: section.id === "data" ? knowledgeProblems : undefined,
-		}]
-	})
-	// Hub, Chat and Apps first (daily destinations), then the grouped sections.
-	const mainItems = [
-		...dashboardItems,
-		...chatAppsItems.filter((i) => i.url === "/chat"),
-		...chatAppsItems.filter((i) => i.url === "/apps"),
-		...sectionItems,
-	]
+
+	// One sidebar item per destination. Agents and Flows stand for their link tabs: they link to the first tab the
+	// person may open and stay active on every tab route. Hidden when none of their routes is accessible.
+	const toItems = (items: typeof useNavItems | typeof buildNavItems): SidebarItem[] =>
+		filterItemsByCapability(items as Array<(typeof items)[number] & { capability: string | string[] | null }>, hasCapability, isLoading)
+			.flatMap((item) => {
+				const section = NAV_SECTIONS.find((s) => s.tabs[0].url === item.url)
+				if (section) {
+					const tabs = visibleTabs(section, hasCapability, isLoading)
+					if (tabs.length === 0) return []
+					return [{
+						title: section.title,
+						url: tabs[0].url,
+						icon: item.icon,
+						matchPaths: [...section.tabs.map((t) => t.url), ...(section.alsoActiveOn ?? [])],
+						count: section.id === "agents" ? agentCount : undefined,
+					}]
+				}
+				// Skills, Prompts and Procedures are tabs of the Agents and Flows items, not items of their own.
+				if (NAV_SECTIONS.some((s) => s.tabs.some((t) => t.url === item.url))) return []
+				return [{
+					title: item.title,
+					url: item.url,
+					icon: item.icon,
+					matchPaths: [item.url, ...(EXTRA_MATCH_PATHS[item.url] ?? [])],
+				}]
+			})
+	const withAlert = (items: SidebarItem[]) =>
+		items.map((item) => (item.url === "/knowledge" ? { ...item, alert: knowledgeProblems } : item))
+	const useItems = toItems(useNavItems)
+	const buildItems = toItems(buildNavItems)
+	const knowledgeItems = withAlert(
+		filterItemsByCapability(knowledgeNavItems as Array<(typeof knowledgeNavItems)[number] & { capability: string | string[] | null }>, hasCapability, isLoading)
+			.map((item) => ({ title: item.title, url: item.url, icon: item.icon, matchPaths: [item.url] })),
+	)
+	const observeItems = filterItemsByCapability(observeNavItems, hasCapability, isLoading)
+		.map((item) => ({ title: item.title, url: item.url, icon: item.icon, matchPaths: [item.url] }))
+	const mainGroups: Array<{ label?: string; items: SidebarItem[] }> = [
+		{ items: useItems },
+		{ label: "Build", items: buildItems },
+		{ label: "Knowledge", items: knowledgeItems },
+		{ label: "Observe", items: observeItems },
+	].filter((group) => group.items.length > 0)
   const settingsGroups = settingsNavGroups
     .map((group) => ({
       ...group,
@@ -326,7 +340,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </>
         ) : (
           <>
-            {mainItems.length > 0 && <NavMain items={mainItems} />}
+            {mainGroups.map((group) => (
+              <NavMain key={group.label ?? "use"} items={group.items} label={group.label} />
+            ))}
           </>
         )}
       </SidebarContent>

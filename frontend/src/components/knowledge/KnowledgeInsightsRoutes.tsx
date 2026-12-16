@@ -10,7 +10,7 @@ const PlaygroundPage = lazy(() => import('./playground/KnowledgePlaygroundPage')
 
 export const KnowledgeOverviewRoute = (
   <ProtectedRoute>
-    <UnifiedLayout breadcrumbs={[{ label: 'Knowledge', href: '/knowledge' }, { label: 'Overview' }]}>
+    <UnifiedLayout breadcrumbs={[{ label: 'Documents', href: '/knowledge' }, { label: 'Overview' }]}>
       <Suspense fallback={<PageLoader />}>
         <OverviewPage />
       </Suspense>

@@ -19,7 +19,7 @@ export function getPageTitle(path: string): string {
   if (path.startsWith('/help')) return 'Help';
   if (path.startsWith('/chat')) return 'Chat';
   if (path.startsWith('/executions')) return 'Executions';
-  if (path.startsWith('/knowledge')) return 'Knowledge';
+  if (path.startsWith('/knowledge')) return 'Documents';
   if (path.startsWith('/mcp')) return 'MCP servers';
   if (path.startsWith('/prompts')) return 'Prompts';
   if (path.startsWith('/summary-prompts')) return 'Prompts';

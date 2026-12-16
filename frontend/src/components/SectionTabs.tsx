@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { sectionForListPath, visibleTabs, type NavSection } from '@/lib/nav/sections';
 
 /**
- * Link-based tabs for the sidebar's grouped sections (Agents, Workflows, Data, Activity). Renders itself only on a
+ * Link-based tabs for the sidebar's grouped sections (Agents, Flows). Renders itself only on a
  * section's list pages, never on detail or editor routes, and only for the tabs the person may open. Placed by
  * PageFrame / WorkSurfaceFrame directly under the page head.
  */

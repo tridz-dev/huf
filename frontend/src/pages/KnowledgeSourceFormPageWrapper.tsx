@@ -48,7 +48,7 @@ function KnowledgeSourceFormPageWrapper() {
     ...(fromAgent
       ? [{ label: agentLabel, href: `${linkRoutes.agent(fromAgent)}#knowledge` }]
       : []),
-    { label: 'Knowledge', href: '/knowledge' },
+    { label: 'Documents', href: '/knowledge' },
     { label: sourceName },
   ];
 

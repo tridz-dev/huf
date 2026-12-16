@@ -26,8 +26,6 @@ describe('SectionTabs', () => {
       ['Agents', '/agents'],
       ['Skills', '/skills'],
       ['Prompts', '/prompts'],
-      ['Memory', '/memory'],
-      ['Playground', '/playground'],
     ]);
     expect(screen.getByRole('link', { name: 'Skills' })).toHaveAttribute('aria-current', 'page');
   });
@@ -36,6 +34,12 @@ describe('SectionTabs', () => {
     caps = ['flows.use'];
     renderAt('/flows');
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Flows', 'Procedures']);
+  });
+
+  it('renders nothing on pages outside the Agents and Flows sections', () => {
+    caps = ['agent.use', 'flows.use'];
+    renderAt('/memory');
+    expect(screen.queryByTestId('section-tabs')).toBeNull();
   });
 
   it('renders nothing on detail pages', () => {
