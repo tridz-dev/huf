@@ -305,3 +305,8 @@ body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-c
 /* Neutral note: full hairline border, never sticky, no status-coloured left edge (DESIGN.md). */
 .huf-deskai-info-note { background: var(--deskai-deep); border: 1px solid var(--deskai-line); color: var(--deskai-ink); font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; padding: 6px 10px; }
 :root[data-theme="dark"] #huf-deskai-root { color-scheme: dark; }
+
+/* Element picker controls in the composer */
+.huf-deskai-composer > .huf-deskai-chips { flex: 1 0 100%; }
+.huf-deskai-composer .huf-deskai-pick { min-width: 48px; padding: 0 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.huf-deskai-composer .huf-deskai-pick.is-active { background: var(--deskai-primary); color: var(--deskai-on-primary); border-color: var(--deskai-primary); }
