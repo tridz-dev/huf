@@ -360,6 +360,8 @@
 	const STUDIO_ACTION = 'studio_draft_text';
 	const PUBLISH_ACTION = 'studio_publish_page';
 	const RESTORE_ACTION = 'studio_restore_page';
+	const DRAFT_UNDO_ACTION = 'studio_draft_undo';
+	const DRAFT_UNDO_METHOD = 'huf.ai.deskai.restore.draft_undo.confirm_draft_undo';
 	const STUDIO_API_RESTORE = 'huf.ai.deskai.restore.studio_restore_api';
 	let requestedContext;
 	const cardControllers = new Map();
@@ -1790,14 +1792,14 @@
 	const KIND_HEADING = {
 		studio_app_draft_create: 'Create Studio draft',
 		app_blueprint_create: 'Create a Desk app',
-		studio_draft_text: 'Change Studio text', studio_publish_page: 'Publish Studio page',
+		studio_draft_text: 'Change Studio text', studio_draft_patch: 'Edit Studio draft', studio_publish_page: 'Publish Studio page',
 		web_page_create: 'Create Web Page', report_builder_save: 'Save report',
 		desk_page_register: 'Register Desk page',
 	};
 	const KIND_CONFIRM = {
 		studio_app_draft_create: 'Create draft',
 		app_blueprint_create: 'Create app',
-		studio_draft_text: 'Apply text change', studio_publish_page: 'Publish page',
+		studio_draft_text: 'Apply text change', studio_draft_patch: 'Apply draft edits', studio_publish_page: 'Publish page',
 		web_page_create: (review) => (review.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
 		report_builder_save: 'Save report', desk_page_register: 'Register Desk page',
 	};
@@ -1905,6 +1907,19 @@
 			rows: (review, result) => [['Page', result.artifact?.fields?.target?.docname || ''], ['Before', review.before_text], ['After', review.after_text]],
 			confirmed: (r) => r.draft_only === true,
 			success: () => 'Draft saved. Nothing is published yet.',
+		},
+		studio_draft_patch: {
+			rows: (review, result) => [
+				['Page', result.artifact?.fields?.target?.docname || review.page_name || ''],
+				...(Array.isArray(review.diff) ? review.diff : []).slice(0, 12)
+					.map((change, index) => [safeRecordText(change.path || change.block || change.resource_name || `Change ${index + 1}`),
+						safeRecordText(change.after !== undefined ? `${change.before ?? ''} → ${change.after}` : (change.summary || change.op || ''))]),
+				...(Array.isArray(review.diff) && review.diff.length > 12 ? [['More', `+${review.diff.length - 12} more`]] : []),
+				...(Array.isArray(result.confirm?.payload?.action?.args?.ops)
+					? [['Edits', `${result.confirm.payload.action.args.ops.length} change${result.confirm.payload.action.args.ops.length === 1 ? '' : 's'}`]] : []),
+			],
+			confirmed: (r) => r.draft_only === true,
+			success: (r) => `Draft updated (${r.changes ?? 0} change${r.changes === 1 ? '' : 's'}). Nothing is published yet.`,
 		},
 		studio_publish_page: {
 			rows: (review) => [['Publishes', review.page_name || review.title || 'the saved draft'],
@@ -2145,6 +2160,136 @@
 		return card;
 	}
 
+	// Past-tense result headings for the auto-applied notice (the card headings are imperative).
+	const KIND_DONE = {
+		studio_app_draft_create: 'Studio draft created',
+		app_blueprint_create: 'Desk app created',
+		studio_draft_text: 'Studio text changed', studio_draft_patch: 'Studio draft edited', studio_publish_page: 'Studio page published',
+		web_page_create: 'Web Page created', report_builder_save: 'Report saved',
+		desk_page_register: 'Desk page registered',
+	};
+	function studioPageLink(outcome) {
+		const ids = [outcome?.app_name, outcome?.page_name];
+		if (!ids.every((id) => typeof id === 'string' && id && id !== '.' && id !== '..')) return null;
+		return { href: '/studio/app/' + ids.map(encodeURIComponent).join('/'), label: 'Open in Studio' };
+	}
+	function resultLink(spec, kind, outcome) {
+		let link = null;
+		try { link = spec?.link?.(outcome); } catch { link = null; }
+		if (link?.href) return link;
+		return kind.startsWith('studio_draft_') ? studioPageLink(outcome) : null;
+	}
+
+	// Auto-approved actions (approval mode auto/full) arrive already applied: show a notice that says
+	// which mode applied it and links to the result. Undo only where the server says an undo exists (a
+	// publish, through its own review, or a draft edit, which is put back at once because it is
+	// reversible). The server refuses a draft undo when the draft changed since the edit.
+	function autoAppliedNotice(result) {
+		const spec = INLINE[result.kind];
+		// No role="status": the chat log is already a polite live region and announces additions once.
+		const notice = element('div', 'huf-deskai-chip huf-deskai-auto-applied');
+		notice.dataset.kind = result.kind;
+		const outcome = result.outcome || {};
+		let message = '';
+		try { message = spec?.success ? spec.success(outcome) : ''; } catch { message = ''; }
+		const modeName = MODE_TEXT[result.approval_mode]?.label;
+		const lead = modeName ? `Applied by your ${MODE_TERM_LOWER} (${modeName})` : 'Applied automatically';
+		const text = element('span', 'huf-deskai-auto-text', '');
+		const summary = () => text.replaceChildren(element('strong', '', `${lead}: ${KIND_DONE[result.kind] || 'Change made'}.`), ` ${safeRecordText(message)}`);
+		summary();
+		notice.append(text);
+		const link = resultLink(spec, result.kind, outcome);
+		if (link?.href) {
+			const anchor = element('a', 'huf-deskai-studio-link', link.label);
+			anchor.href = link.href;
+			anchor.target = '_blank';
+			anchor.rel = 'noopener';
+			notice.append(anchor);
+		}
+		const undoInfo = result.undo;
+		if (undoInfo?.kind === DRAFT_UNDO_ACTION && undoInfo.source_approval_id) {
+			const undo = actionButton('Undo');
+			undo.classList.add('huf-deskai-undo');
+			undo.setAttribute('aria-label', 'Undo this draft edit');
+			undo.addEventListener('click', async () => {
+				undo.hidden = true;
+				text.textContent = 'Undoing…';
+				notice.setAttribute('aria-busy', 'true');
+				try {
+					await call(DRAFT_UNDO_METHOD, { approval_id: undoInfo.source_approval_id });
+					text.textContent = 'Undone: the draft is back to how it was before this edit.';
+					notice.dataset.undone = 'true';
+				} catch (failure) {
+					const reason = failure?.serverMessage || 'The edit could not be undone.';
+					text.textContent = reason;
+					// Once the draft has changed or the undo was used, the button would only fail again.
+					undo.hidden = /no longer safe|already undone/i.test(reason);
+				}
+				notice.removeAttribute('aria-busy');
+			});
+			notice.append(undo);
+		}
+		if (undoInfo?.kind === RESTORE_ACTION && undoInfo.source_approval_id) {
+			const undo = actionButton('Undo');
+			undo.classList.add('huf-deskai-undo');
+			undo.setAttribute('aria-label', 'Undo this publish by restoring the previous revision');
+			const clearRestore = () => notice.querySelectorAll('.huf-deskai-restore-action').forEach((node) => node.remove());
+			const idle = () => { notice.removeAttribute('aria-busy'); undo.hidden = false; };
+			const fail = (failure) => {
+				clearRestore();
+				text.textContent = failure?.serverMessage || 'The restore could not be completed.';
+				idle();
+			};
+			undo.addEventListener('click', async () => {
+				undo.hidden = true;
+				text.textContent = 'Preparing restore…';
+				notice.setAttribute('aria-busy', 'true');
+				try {
+					const open = currentContext();
+					if (!open || open.docname !== outcome.page_name) {
+						fail({ serverMessage: 'To undo this publish, open the Studio page it belongs to.' });
+						const where = studioPageLink(outcome);
+						if (where) {
+							const anchor = element('a', 'huf-deskai-studio-link huf-deskai-restore-action', where.label);
+							anchor.href = where.href; anchor.target = '_blank'; anchor.rel = 'noopener';
+							notice.append(anchor);
+						}
+						return;
+					}
+					const context = { ...open, modified: outcome.stored_revision };
+					const payload = { version: 1, context, action: { version: 1, kind: RESTORE_ACTION,
+						target: { doctype: context.doctype, docname: context.docname }, context_id: context.context_id,
+						expected_revision: context.modified, idempotency_key: contextId(),
+						args: { app_name: outcome.app_name, source_approval_id: undoInfo.source_approval_id } } };
+					const proposed = await call(STUDIO_API_RESTORE + '.propose_studio_restore', { payload });
+					if (proposed?.version !== 1 || !proposed.approval_id) throw new Error('Unexpected restore proposal');
+					// Restoring is destructive: it always gets its own explicit confirmation, and can be cancelled.
+					const confirm = actionButton('Confirm restore');
+					const cancel = actionButton('Cancel');
+					for (const node of [confirm, cancel]) node.classList.add('huf-deskai-restore-action');
+					text.textContent = `Restore the previous revision at /${proposed.app_route}${proposed.page_route}?`;
+					notice.removeAttribute('aria-busy');
+					notice.append(confirm, cancel);
+					cancel.addEventListener('click', () => { clearRestore(); summary(); idle(); undo.focus?.(); });
+					confirm.addEventListener('click', async () => {
+						confirm.disabled = true;
+						cancel.disabled = true;
+						confirm.textContent = 'Restoring…';
+						notice.setAttribute('aria-busy', 'true');
+						try {
+							const restored = await call(STUDIO_API_RESTORE + '.confirm_studio_restore', { payload: { ...payload, approval_id: proposed.approval_id } });
+							clearRestore();
+							text.textContent = restored?.status === 'restored_verified' ? 'Reverted: previous revision restored.' : 'Restored, but not verified. Check the page.';
+							notice.removeAttribute('aria-busy');
+						} catch (failure) { fail(failure); }
+					});
+				} catch (failure) { fail(failure); }
+			});
+			notice.append(undo);
+		}
+		return notice;
+	}
+
 	function readChip(tool, result) {
 		const names = { deskai_get_context: 'Read the open record', deskai_list_web_templates: 'Read Web Templates' };
 		const details = element('details', 'huf-deskai-read');
@@ -2221,6 +2366,14 @@
 		const result = parseResult(row.tool_result);
 		if (!result) return null;
 		if (result.status === 'error') return element('p', 'huf-deskai-publish-error', result.error || 'The assistant could not do that.');
+		if (result.status === 'auto_applied') return autoAppliedNotice(result);
+		if (result.status === 'proposed' && result.auto_approval?.applied === false) {
+			const card = inlineCard(result, chat.history[chat.history.length - 1]);
+			// A plain info note, not the sticky danger-edged review note: the change is fine, it just needs a click.
+			const reason = safeRecordText(result.auto_approval.reason).replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 160);
+			card?.prepend(element('p', 'huf-deskai-info-note', reason ? `Needs your approval: ${reason}.` : 'Needs your approval.'));
+			return card;
+		}
 		if (result.status === 'proposed') return inlineCard(result, chat.history[chat.history.length - 1]);
 		if (result.status === 'navigate' && result.artifact?.kind === 'navigate') return navigationChip(result.artifact.fields, result.summary);
 		if (row.tool === 'deskai_get_context' || row.tool === 'deskai_list_web_templates') return readChip(row.tool, result);
@@ -2388,9 +2541,15 @@
 				} });
 				if (!chatTurnIsCurrent(token, turnContext)) return;
 				chat.conversationId = created.name;
+				chat.syncedMode = 'ask'; // a new conversation starts on the server default
+				chat.modeSynced = chat.mode === 'ask';
 			}
 			if (context) {
 				await call(CHAT_STAMP, { conversation_id: chat.conversationId, context });
+				if (!chatTurnIsCurrent(token, turnContext)) return;
+			}
+			if (chat.mode && chat.mode !== 'ask') {
+				await syncMode();
 				if (!chatTurnIsCurrent(token, turnContext)) return;
 			}
 			const queued = await call(CHAT_RUN, {
@@ -2440,6 +2599,130 @@
 		return wrap;
 	}
 
+	// Approval mode picker (ask / auto / full). The choice is only a request: the server clamps it to
+	// the site ceiling on every use, so the chip always shows what the server reports, never a guess.
+	// Every user-visible mode word comes from MODE_TERM / MODE_TEXT (the internal values stay
+	// ask / auto / full), so renaming a mode is a one-line change here.
+	const MODE_ORDER = ['ask', 'auto', 'full'];
+	const MODE_TERM = 'Approval mode';
+	const MODE_TERM_LOWER = 'approval mode';
+	const MODE_TEXT = {
+		ask: { label: 'Ask every time', help: 'Every change shows an approval card.' },
+		auto: { label: 'Auto-apply drafts', help: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.' },
+		full: { label: 'Auto-apply drafts and publishing', help: 'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.' },
+	};
+	const MODE_LOCKED = 'Turned off by your admin.';
+	const MODE_STAMP = 'huf.ai.deskai.modes.approval_modes.set_conversation_mode';
+	const MODE_READ = 'huf.ai.deskai.modes.approval_modes.get_conversation_mode';
+	const modeLocked = (mode) => MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(chat.ceiling);
+	function mountModePicker(composer, settings) {
+		if (!composer || composer.querySelector('.huf-deskai-mode')) return;
+		chat.ceiling = MODE_ORDER.includes(settings?.max_approval_mode) ? settings.max_approval_mode : 'ask';
+		// chat.syncedMode is what the server holds; chat.mode is what the user asked for.
+		chat.syncedMode = chat.syncedMode || 'ask';
+		chat.mode = chat.mode || chat.syncedMode;
+		const wrap = element('div', 'huf-deskai-mode');
+		if (chat.ceiling === 'ask') {
+			// Only one mode is allowed: plain text, no control.
+			const fixed = element('span', 'huf-deskai-mode-chip is-static', `${MODE_TERM}: ${MODE_TEXT.ask.label}`);
+			fixed.title = MODE_TEXT.ask.help;
+			wrap.append(fixed);
+			composer.prepend(wrap);
+			return;
+		}
+		const chip = element('button', 'huf-deskai-mode-chip', '');
+		chip.type = 'button';
+		chip.setAttribute('aria-haspopup', 'menu');
+		chip.setAttribute('aria-expanded', 'false');
+		const note = element('p', 'huf-deskai-help huf-deskai-mode-note', '');
+		const menu = element('div', 'huf-deskai-mode-menu');
+		menu.setAttribute('role', 'menu');
+		menu.setAttribute('aria-label', MODE_TERM);
+		menu.hidden = true;
+		const items = {};
+		function close(focus = false) {
+			menu.hidden = true;
+			chip.setAttribute('aria-expanded', 'false');
+			document.removeEventListener('click', outside, true);
+			if (focus) chip.focus();
+		}
+		function outside(event) { if (!wrap.contains(event.target)) close(); }
+		for (const mode of MODE_ORDER) {
+			const item = element('button', 'huf-deskai-mode-item', '');
+			item.type = 'button';
+			item.setAttribute('role', 'menuitemradio');
+			item.dataset.mode = mode;
+			item.append(element('strong', '', MODE_TEXT[mode].label), element('span', 'huf-deskai-help', ''));
+			item.addEventListener('click', () => { close(true); void choose(mode); });
+			items[mode] = item;
+			menu.append(item);
+		}
+		function render(message = '', invalid = false) {
+			chip.textContent = `${MODE_TERM}: ${MODE_TEXT[chat.mode].label} ▾`;
+			chip.setAttribute('aria-label', `${MODE_TERM}: ${MODE_TEXT[chat.mode].label}. Change`);
+			chip.classList.toggle('is-active', chat.mode !== 'ask');
+			for (const mode of MODE_ORDER) {
+				const locked = modeLocked(mode);
+				items[mode].disabled = locked;
+				items[mode].setAttribute('aria-checked', String(mode === chat.mode));
+				items[mode].lastChild.textContent = locked ? `${MODE_TEXT[mode].help} ${MODE_LOCKED}` : MODE_TEXT[mode].help;
+			}
+			if (invalid) chip.setAttribute('aria-invalid', 'true'); else chip.removeAttribute('aria-invalid');
+			note.textContent = message || (chat.mode !== chat.syncedMode ? 'Applies from your next message.' : MODE_TEXT[chat.mode].help);
+			note.classList.toggle('is-error', invalid);
+			if (invalid) note.setAttribute('role', 'alert'); else note.removeAttribute('role');
+		}
+		async function choose(mode) {
+			if (modeLocked(mode)) return;
+			chat.mode = mode;
+			chat.modeSynced = mode === chat.syncedMode;
+			render();
+			if (chat.conversationId) await syncMode();
+		}
+		chip.addEventListener('click', () => {
+			if (!menu.hidden) return close();
+			menu.hidden = false;
+			chip.setAttribute('aria-expanded', 'true');
+			document.addEventListener('click', outside, true);
+			items[chat.mode]?.focus();
+		});
+		menu.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape') { event.preventDefault(); close(true); }
+		});
+		chat.modeView = { render };
+		wrap.append(chip, menu, note);
+		composer.prepend(wrap);
+		render();
+		if (chat.conversationId) void refreshMode();
+	}
+	// Adopt the server's answer: the effective (possibly lowered) mode and the ceiling.
+	function adoptMode(held, asked) {
+		if (!MODE_ORDER.includes(held?.mode)) return false;
+		if (MODE_ORDER.includes(held.ceiling)) chat.ceiling = held.ceiling;
+		chat.mode = chat.syncedMode = held.mode;
+		chat.modeSynced = true;
+		chat.modeView?.render(asked && asked !== held.mode ? `Your admin limits this to ${MODE_TEXT[held.mode].label}.` : '');
+		return true;
+	}
+	async function refreshMode() {
+		if (!chat.conversationId) return;
+		try { adoptMode(await call(MODE_READ, { conversation_id: chat.conversationId })); } catch { /* keep what is shown */ }
+	}
+	async function syncMode() {
+		if (!chat.conversationId || chat.modeSynced) return true;
+		const asked = chat.mode || 'ask';
+		try {
+			if (adoptMode(await call(MODE_STAMP, { conversation_id: chat.conversationId, mode: asked }), asked)) return true;
+			throw new Error('Unexpected mode response');
+		} catch {
+			// Never show a mode the server does not hold: go back to the last synced one and say so.
+			chat.mode = chat.syncedMode || 'ask';
+			chat.modeSynced = true;
+			chat.modeView?.render(`Couldn't change ${MODE_TERM_LOWER}. Still on ${MODE_TEXT[chat.mode].label}.`, true);
+			return false;
+		}
+	}
+
 	function chatAttach(body, bootstrap) {
 		chat.settings = bootstrap.settings;
 		if (!chat.log) {
@@ -2455,6 +2738,7 @@
 		const send = element('button', 'huf-deskai-send', 'Send');
 		send.type = 'submit';
 		form.append(input, send);
+		mountModePicker(form, bootstrap.settings);
 		chat.empty = emptyState(bootstrap.context, input);
 		chat.empty.hidden = !!chat.log.children.length;
 		body.prepend(chat.empty);

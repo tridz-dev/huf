@@ -22,6 +22,7 @@ EDITABLE_FIELDS = (
 	"launcher_position",
 	"launcher_style",
 	"voice_enabled",
+	"max_approval_mode",
 )
 
 
@@ -74,6 +75,8 @@ def _save_settings(payload: Any = None) -> dict[str, Any]:
 
 	before = _settings_payload(settings)
 	for field in EDITABLE_FIELDS:
+		if field not in settings_data:  # optional field omitted by an older client: keep the stored value
+			continue
 		value = settings_data[field]
 		if field == "allowed_actions":
 			value = json.dumps(value, separators=(",", ":"))
@@ -137,6 +140,7 @@ def _settings_payload(settings: Any) -> dict[str, Any]:
 		"launcher_position": settings.launcher_position,
 		"launcher_style": settings.launcher_style,
 		"voice_enabled": bool(settings.voice_enabled),
+		"max_approval_mode": getattr(settings, "max_approval_mode", None) or "ask",
 	}
 
 

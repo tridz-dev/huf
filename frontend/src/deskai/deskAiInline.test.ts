@@ -23,7 +23,7 @@ const proposal = {
   confirm: { method: 'huf.ai.deskai.studio_action_api.confirm_studio_draft', payload: confirmPayload },
 };
 
-function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) {
+function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1'], settingsExtra: Record<string, unknown> = {}) {
   let current = route;
   routes = [];
   saved = [];
@@ -42,7 +42,7 @@ function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) 
   calls = [];
   handlers = {
     'huf.ai.deskai.runtime_api.bootstrap': (b) => ({
-      settings: { version: 1, enabled: true, default_agent: 'Desk', allowed_actions: [], launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false },
+      settings: { version: 1, enabled: true, default_agent: 'Desk', allowed_actions: [], launcher_position: 'Bottom Right', launcher_style: 'Icon Only', voice_enabled: false, ...settingsExtra },
       context: b.context,
     }),
     'frappe.client.insert': () => ({ name: 'c1' }),
@@ -603,5 +603,158 @@ describe('DeskAI failed run message', () => {
 
   it('falls back to the generic text for tracebacks', async () => {
     expect(await failedRun('Traceback (most recent call last):\n  File "x.py", line 1')).toBe('The assistant could not finish this request.');
+  });
+
+  it('renders the studio_draft_patch approval card and posts its confirm payload', async () => {
+    const patch = {
+      version: 1, status: 'proposed', applied: false, kind: 'studio_draft_patch', approval_id: 'ap1',
+      artifact: { kind: 'draft_diff' }, review: { diff: [{ path: 'hero.title', before: 'A', after: 'B' }] },
+      confirm: { method: 'huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(patch) }]);
+    handlers['huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch'] = () => ({ version: 1, draft_only: true, changes: 1 });
+    await say('edit the hero');
+    await vi.waitFor(() => expect(btn(/Apply draft edits/)).toBeTruthy());
+    expect(root().textContent).toContain('Edit Studio draft');
+    expect(root().textContent).toContain('hero.title');
+    btn(/Apply draft edits/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('Draft updated (1 change)'));
+  });
+
+  it('shows an auto-applied action as a notice that names the mode and links to the page, with no Apply card or Undo', async () => {
+    const applied = {
+      version: 1, status: 'auto_applied', applied: true, auto_approved: true, kind: 'studio_draft_patch', approval_id: 'ap1', approval_mode: 'auto',
+      outcome: { version: 1, draft_only: true, changes: 2, app_name: 'app1', page_name: 'pg1' }, undo: null,
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+    await say('edit the hero');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-auto-applied')).toBeTruthy());
+    const notice = root().querySelector('.huf-deskai-auto-applied') as HTMLElement;
+    expect(notice.textContent).toContain('Applied by your approval mode (Auto-apply drafts): Studio draft edited.');
+    expect(notice.getAttribute('role')).toBeNull();
+    expect((notice.querySelector('a') as HTMLAnchorElement).getAttribute('href')).toBe('/studio/app/app1/pg1');
+    expect(btn(/Apply draft edits/)).toBeFalsy();
+    expect(btn(/Undo/)).toBeFalsy();
+  });
+
+  describe('undo for an auto-applied draft edit', () => {
+    const DRAFT_UNDO = 'huf.ai.deskai.restore.draft_undo.confirm_draft_undo';
+    const applied = {
+      version: 1, status: 'auto_applied', applied: true, auto_approved: true, kind: 'studio_draft_patch', approval_id: 'ap1', approval_mode: 'auto',
+      outcome: { version: 1, draft_only: true, changes: 2, app_name: 'app1', page_name: 'pg1' },
+      undo: { kind: 'studio_draft_undo', source_approval_id: 'ap1' },
+    };
+    const serverError = (message: string) => ({ ok: false, data: { exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message })]) } });
+    const notice = () => root().querySelector('.huf-deskai-auto-applied') as HTMLElement;
+
+    it('offers Undo, restores at once with no approval card, and cannot be used twice', async () => {
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+      handlers[DRAFT_UNDO] = () => ({ version: 1, status: 'draft_restored', app_name: 'app1', page_name: 'pg1' });
+      await say('edit the hero');
+      await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+      btn(/Undo/).click();
+      await vi.waitFor(() => expect(notice().textContent).toContain('Undone: the draft is back to how it was before this edit.'));
+      expect(calls.filter((c) => c.method === 'confirm_draft_undo')).toHaveLength(1);
+      expect(calls.find((c) => c.method === 'confirm_draft_undo')!.body).toEqual({ approval_id: 'ap1' });
+      expect(calls.some((c) => /propose|confirm_studio_patch/.test(c.method))).toBe(false);
+      expect(btn(/Undo/).hidden).toBe(true);
+      expect(btn(/Confirm|Apply/)).toBeFalsy();
+    });
+
+    it('shows the server message and removes Undo when the draft changed since', async () => {
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+      handlers[DRAFT_UNDO] = () => serverError('The draft changed since; undo is no longer safe');
+      await say('edit the hero');
+      await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+      btn(/Undo/).click();
+      await vi.waitFor(() => expect(notice().textContent).toContain('The draft changed since; undo is no longer safe'));
+      expect(btn(/Undo/).hidden).toBe(true);
+    });
+
+    it('keeps Undo available after a failure that is not final', async () => {
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+      handlers[DRAFT_UNDO] = () => ({ ok: false, data: { exc_type: 'ServerError' } });
+      await say('edit the hero');
+      await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+      btn(/Undo/).click();
+      await vi.waitFor(() => expect(notice().textContent).toContain('The edit could not be undone.'));
+      expect(btn(/Undo/).hidden).toBe(false);
+    });
+  });
+
+  it('shows "+N more" past 12 patch rows and a plain, non-sticky note when auto approval falls back', async () => {
+    const diff = Array.from({ length: 15 }, (_, i) => ({ path: `b${i}`, before: 'a', after: 'b' }));
+    const patch = {
+      version: 1, status: 'proposed', applied: false, kind: 'studio_draft_patch', approval_id: 'ap1',
+      artifact: { kind: 'draft_diff' }, review: { diff }, auto_approval: { applied: false, reason: 'The page changed since the review.' },
+      confirm: { method: 'huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(patch) }]);
+    await say('edit');
+    await vi.waitFor(() => expect(btn(/Apply draft edits/)).toBeTruthy());
+    expect(root().textContent).toContain('+3 more');
+    const note = root().querySelector('.huf-deskai-info-note') as HTMLElement;
+    expect(note.textContent).toBe('Needs your approval: The page changed since the review.');
+    expect(root().querySelector('.huf-deskai-review-note.huf-deskai-info-note')).toBeNull();
+  });
+
+  describe('approval mode chip', () => {
+    const chip = () => root().querySelector('.huf-deskai-mode-chip') as HTMLButtonElement;
+    const pick = (mode: string) => (root().querySelector(`.huf-deskai-mode-item[data-mode="${mode}"]`) as HTMLButtonElement).click();
+
+    it('lists every mode with a description and disables the ones above the ceiling', async () => {
+      setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'auto' });
+      await vi.waitFor(() => expect(chip()).toBeTruthy());
+      expect(chip().textContent).toContain('Approval mode: Ask every time');
+      const full = root().querySelector('.huf-deskai-mode-item[data-mode="full"]') as HTMLButtonElement;
+      expect(full.disabled).toBe(true);
+      expect(full.textContent).toContain('Turned off by your admin');
+      expect((root().querySelector('.huf-deskai-mode-item[data-mode="auto"]') as HTMLButtonElement).disabled).toBe(false);
+      expect(root().querySelector('.huf-deskai-mode-item[data-mode="auto"]')!.textContent).toContain('Reversible changes');
+    });
+
+    it('is static text when only Ask is allowed', async () => {
+      setup(() => []);
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-mode-chip')).toBeTruthy());
+      expect(chip().tagName).toBe('SPAN');
+    });
+
+    it('shows the server effective mode after saving, and the lower one when the server clamps', async () => {
+      setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'full' });
+      handlers['huf.ai.deskai.modes.approval_modes.set_conversation_mode'] = () => ({ mode: 'auto', ceiling: 'auto', modes: ['ask', 'auto'] });
+      await say('hi');
+      await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
+      pick('full');
+      await vi.waitFor(() => expect(chip().textContent).toMatch(/Auto-apply drafts ▾/));
+      expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toMatch(/Your admin limits this to Auto-apply drafts(?! and)/);
+      expect((root().querySelector('.huf-deskai-mode-item[data-mode="full"]') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('reverts to the held mode with a visible message when saving fails', async () => {
+      setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'auto' });
+      handlers['huf.ai.deskai.modes.approval_modes.set_conversation_mode'] = () => ({ ok: false, data: { exc_type: 'PermissionError' } });
+      await say('hi');
+      await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
+      pick('auto');
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toContain("Couldn't change approval mode. Still on Ask every time."));
+      expect(chip().textContent).toContain('Approval mode: Ask every time');
+      expect(chip().getAttribute('aria-invalid')).toBe('true');
+    });
+  });
+
+  it('undo shows a preparing state, offers Cancel, and links when the Studio page is not open', async () => {
+    const applied = {
+      version: 1, status: 'auto_applied', applied: true, kind: 'studio_publish_page', approval_id: 'ap1', approval_mode: 'full',
+      outcome: { version: 1, status: 'published_verified', served: { route: '/x' }, page_name: 'pg1', app_name: 'app1' },
+      undo: { kind: 'studio_restore_page', source_approval_id: 'ap1' },
+    };
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }], ['Form', 'Note', 'n1'], { max_approval_mode: 'full' });
+    await say('publish');
+    await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+    btn(/Undo/).click();
+    await vi.waitFor(() => expect(root().textContent).toContain('To undo this publish, open the Studio page it belongs to.'));
+    expect(root().textContent).not.toContain('to to');
+    expect(btn(/Undo/).hidden).toBe(false);
+    expect(root().querySelector('.huf-deskai-restore-action')).toBeTruthy();
   });
 });

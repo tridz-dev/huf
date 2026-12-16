@@ -3,6 +3,7 @@ import { Bot, ExternalLink, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
   Select,
   SelectContent,
@@ -100,6 +101,21 @@ const ACTION_GROUPS: Array<{ id: ActionGroup; title: string; hint?: string }> = 
 const NO_ASSISTANT = '__deskai_no_agent__';
 const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
 const STYLES = ['Icon Only', 'Icon + Label'];
+// User-visible approval mode words live here only; the stored values stay ask / auto / full.
+const APPROVAL_MODES = [
+  { value: 'ask', label: 'Ask every time', description: 'Every change shows an approval card.' },
+  {
+    value: 'auto',
+    label: 'Auto-apply drafts',
+    description: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.',
+  },
+  {
+    value: 'full',
+    label: 'Auto-apply drafts and publishing',
+    description:
+      'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.',
+  },
+] as const;
 
 export { AddOnsTab };
 export default AddOnsTab;
@@ -310,6 +326,42 @@ function DeskAiSettingsPanel() {
                 ))}
               </div>
             ))}
+          </fieldset>
+          <fieldset>
+            <legend className="text-sm font-medium">Approval mode limit</legend>
+            <p className="mb-2 text-xs text-steel">
+              Each user picks an approval mode per chat, up to this limit. Voice
+              always asks.
+            </p>
+            <RadioGroup
+              aria-label="Approval mode limit"
+              value={draft.max_approval_mode ?? 'ask'}
+              onValueChange={(value) =>
+                update('max_approval_mode', value as 'ask' | 'auto' | 'full')
+              }
+            >
+              {APPROVAL_MODES.map((mode) => (
+                <div
+                  key={mode.value}
+                  className="flex min-h-11 items-start gap-3"
+                >
+                  <RadioGroupItem
+                    id={`deskai-mode-${mode.value}`}
+                    value={mode.value}
+                    className="mt-0.5"
+                  />
+                  <label
+                    htmlFor={`deskai-mode-${mode.value}`}
+                    className="cursor-pointer"
+                  >
+                    <span className="text-sm font-medium">{mode.label}</span>
+                    <span className="block text-xs text-steel">
+                      {mode.description}
+                    </span>
+                  </label>
+                </div>
+              ))}
+            </RadioGroup>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <DeskAiSelect

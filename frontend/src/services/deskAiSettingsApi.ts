@@ -10,6 +10,7 @@ export interface DeskAiSettings {
   launcher_position: string;
   launcher_style: string;
   voice_enabled: boolean;
+  max_approval_mode?: 'ask' | 'auto' | 'full';
 }
 
 export interface DeskAiSettingsResponse {

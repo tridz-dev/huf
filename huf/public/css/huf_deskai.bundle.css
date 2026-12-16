@@ -267,3 +267,41 @@ body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-c
 	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-subtitle:empty { display: none; }
 	body[data-route='Workspaces/Huf'] .shortcut-widget-box .widget-control { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 }
+
+/* Approval mode chip, by the composer. Panel tokens only: the help text is .huf-deskai-help. */
+.huf-deskai-composer { flex-wrap: wrap; }
+.huf-deskai-composer > .huf-deskai-mode { flex: 1 0 100%; }
+/* Keep Send beside the textarea once the composer wraps for the mode row. */
+.huf-deskai-composer > textarea { flex: 1 1 0; min-width: 0; }
+.huf-deskai-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; }
+#huf-deskai-root .huf-deskai-mode-chip {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-field-line); border-radius: 999px; color: var(--deskai-ink);
+	cursor: pointer; font-size: 13px; min-height: 44px; padding: 0 14px;
+}
+#huf-deskai-root .huf-deskai-mode-chip.is-static { align-items: center; cursor: default; display: inline-flex; border-style: dashed; }
+#huf-deskai-root .huf-deskai-mode-chip.is-active { border-color: var(--deskai-signal); box-shadow: inset 0 0 0 1px var(--deskai-signal); }
+#huf-deskai-root .huf-deskai-mode-chip[aria-invalid="true"] { border-color: var(--deskai-danger); }
+#huf-deskai-root .huf-deskai-mode-chip:focus-visible, #huf-deskai-root .huf-deskai-mode-item:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
+.huf-deskai-mode-note { flex: 1 1 12rem; margin: 0; overflow-wrap: anywhere; }
+.huf-deskai-mode-note.is-error { color: var(--deskai-danger); }
+.huf-deskai-mode-menu {
+	background: var(--deskai-paper); border: 1px solid var(--deskai-line); bottom: calc(100% + 8px); box-shadow: 0 12px 44px #10182035;
+	display: grid; left: 0; max-width: 100%; position: absolute; width: 22rem; z-index: 3;
+}
+.huf-deskai-mode-menu[hidden] { display: none; }
+#huf-deskai-root .huf-deskai-mode-item {
+	background: transparent; border: 0; border-bottom: 1px solid var(--deskai-line); color: var(--deskai-ink); cursor: pointer;
+	display: grid; gap: 2px; min-height: 44px; padding: 8px 12px; text-align: left;
+}
+#huf-deskai-root .huf-deskai-mode-item:last-child { border-bottom: 0; }
+#huf-deskai-root .huf-deskai-mode-item[aria-checked="true"] { background: var(--deskai-deep); }
+#huf-deskai-root .huf-deskai-mode-item[aria-checked="true"] strong::after { content: " (current)"; font-weight: 400; }
+#huf-deskai-root .huf-deskai-mode-item:disabled { cursor: not-allowed; opacity: .6; }
+.huf-deskai-auto-applied { flex-wrap: wrap; justify-content: flex-start; }
+.huf-deskai-auto-text { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.huf-deskai-auto-text strong { color: var(--deskai-success); }
+.huf-deskai-auto-applied .huf-deskai-restore-action { background: var(--deskai-paper); border: 1px solid var(--deskai-line); cursor: pointer; min-height: 44px; padding: 0 12px; }
+.huf-deskai-auto-applied[aria-busy="true"] { cursor: progress; }
+/* Neutral note: full hairline border, never sticky, no status-coloured left edge (DESIGN.md). */
+.huf-deskai-info-note { background: var(--deskai-deep); border: 1px solid var(--deskai-line); color: var(--deskai-ink); font-size: 13px; margin: 0 0 10px; overflow-wrap: anywhere; padding: 6px 10px; }
+:root[data-theme="dark"] #huf-deskai-root { color-scheme: dark; }

@@ -298,12 +298,33 @@ def save_restore_snapshot(approval_id: str, snapshot: str) -> None:
 	)
 
 
+UNDONE = "Undone"
+
+
+def save_undo_snapshot(approval_id: str, snapshot: str) -> None:
+	"""Keep the pre-edit draft on an applied approval so the edit can be undone later."""
+	frappe.db.sql(
+		f"update `tab{DOCTYPE}` set restore_snapshot=%s where name=%s and status='Applied'",  # noqa: S608
+		(snapshot, approval_id),
+	)
+
+
+def mark_undone(approval_id: str, from_statuses: tuple[str, ...]) -> None:
+	"""Record that an applied change was undone, so it can never be undone twice."""
+	marks = ", ".join(["%s"] * len(from_statuses))
+	frappe.db.sql(
+		f"update `tab{DOCTYPE}` set status=%s where name=%s and status in ({marks})",  # noqa: S608
+		(UNDONE, approval_id, *from_statuses),
+	)
+
+
 def load_restore_source(approval_id: str) -> dict[str, Any]:
 	"""Read a publish approval and its restore snapshot, locked for the confirming request."""
 	if not isinstance(approval_id, str) or len(approval_id) < 32:
 		raise ContractError("invalid source approval id")
 	rows = frappe.db.sql(
-		"select name, site, action_kind, target_doctype, target_name, status, restore_snapshot "  # noqa: S608
+		"select name, actor, site, action_kind, target_doctype, target_name, status, approval_source, "  # noqa: S608
+		"restore_snapshot "
 		f"from `tab{DOCTYPE}` where name=%s for update",
 		approval_id,
 		as_dict=True,

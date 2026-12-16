@@ -183,6 +183,7 @@ def boundary(monkeypatch):
 	monkeypatch.setattr(api.action_claims, "claim_approval", order.claim)
 	monkeypatch.setattr(api.action_claims, "recorded_outcome", lambda _id: nullcontext())
 	monkeypatch.setattr(api.action_claims, "mark_unverified", order.mark_unverified)
+	monkeypatch.setattr(api.action_claims, "mark_undone", order.mark_undone)
 	monkeypatch.setattr(api.action_claims, "load_restore_source", lambda _id: dict(source))
 	monkeypatch.setattr(publish, "_can_build_bundle", lambda: True)
 	order.get = Mock(side_effect=lambda url, **kwargs: served_page(PREVIOUS))
@@ -306,6 +307,8 @@ def test_content_or_state_changed_without_a_new_revision_is_refused(boundary, ch
 	("problem", "message"),
 	[
 		("status", "not verified"),
+		("human_verified", "not verified"),
+		("undone", "already undone"),
 		("page", "does not belong"),
 		("kind", "does not belong"),
 		("site", "does not belong"),
@@ -320,6 +323,10 @@ def test_source_publish_must_be_this_pages_unverified_publish_with_an_intact_sna
 	source = boundary.source
 	if problem == "status":
 		source["status"] = "Applied"
+	elif problem == "human_verified":
+		source.update(status="Applied", approval_source="human")
+	elif problem == "undone":
+		source["status"] = "Undone"
 	elif problem == "page":
 		source["target_name"] = "other"
 	elif problem == "kind":
@@ -337,6 +344,19 @@ def test_source_publish_must_be_this_pages_unverified_publish_with_an_intact_sna
 		api.propose_studio_restore(request())
 
 	boundary.order.issue.assert_not_called()
+
+
+def test_verified_publish_applied_by_an_approval_mode_can_be_restored_and_is_marked_undone(boundary):
+	boundary.source.update(status="Applied", approval_source="auto_approved")
+	payload = propose_and_confirm(boundary)
+	result = api.confirm_studio_restore(payload)
+	assert result["status"] == "restored_verified"
+	boundary.order.mark_undone.assert_called_once_with(SOURCE_ID, ("Applied (unverified)", "Applied"))
+
+
+def test_unverified_publish_restore_still_works_and_is_marked_undone(boundary):
+	api.confirm_studio_restore(propose_and_confirm(boundary))
+	boundary.order.mark_undone.assert_called_once()
 
 
 def test_replay_of_a_claimed_restore_is_denied_and_does_not_write_again(boundary):

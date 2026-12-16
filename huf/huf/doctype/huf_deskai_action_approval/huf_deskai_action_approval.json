@@ -19,6 +19,7 @@
   "expires_at",
   "renewed_at",
   "status",
+  "approval_source",
   "applied_on",
   "failed_on",
   "failure_code",
@@ -122,10 +123,19 @@
    "search_index": 1
   },
   {
+   "fieldname": "approval_source",
+   "label": "Approval Source",
+   "fieldtype": "Select",
+   "options": "human\nauto_approved",
+   "default": "human",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
    "fieldname": "status",
    "label": "Status",
    "fieldtype": "Select",
-   "options": "Pending\nClaimed\nApplied\nApplied (unverified)\nFailed\nExpired\nInvalidated",
+   "options": "Pending\nClaimed\nApplied\nApplied (unverified)\nFailed\nExpired\nInvalidated\nUndone",
    "default": "Pending",
    "reqd": 1,
    "read_only": 1,
