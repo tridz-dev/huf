@@ -34,7 +34,7 @@ export default function MemoryPage() {
 
   return (
     <PageFrame
-      title="Intelligence"
+      title="Memory"
       badge={<ExperimentalBadge />}
     >
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">

@@ -28,7 +28,7 @@ function MemoryPolicyFormPageWrapper() {
   }, [id, isNew]);
 
   const breadcrumbs = [
-    { label: 'Intelligence', href: '/memory' },
+    { label: 'Memory', href: '/memory' },
     { label: 'Policies', href: '/memory#policies' },
     { label: policyLabel },
   ];

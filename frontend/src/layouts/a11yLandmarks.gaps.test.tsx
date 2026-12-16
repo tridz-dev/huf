@@ -42,7 +42,7 @@ describe('pageTitle', () => {
 		['/help', 'Help'], ['/chat/1', 'Chat'], ['/executions', 'Executions'], ['/knowledge/x', 'Knowledge'], ['/mcp', 'MCP servers'],
 		['/prompts', 'Prompts'], ['/summary-prompts', 'Prompts'], ['/members', 'Members'], ['/users', 'Users'], ['/roles', 'Roles'],
 		['/models', 'AI providers & models'], ['/execution-profiles', 'Code execution'], ['/ssh-connections', 'SSH connections'],
-		['/apps', 'Apps'], ['/memory', 'Intelligence'], ['/skills', 'Skills'], ['/ssh', 'SSH execution'], ['/nowhere', 'HufAI'],
+		['/apps', 'Apps'], ['/memory', 'Memory'], ['/skills', 'Skills'], ['/ssh', 'SSH execution'], ['/nowhere', 'HufAI'],
 	])('%s -> %s', (path, title) => {
 		expect(getPageTitle(path)).toBe(title);
 	});

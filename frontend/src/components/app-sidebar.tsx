@@ -41,17 +41,9 @@ export const dashboardNavItems = [
 ]
 
 /**
- * The "Use" side of the platform: end-user HUF Apps discovered from
- * installed provider apps. Build/Library/Monitor remain the manage side.
+ * Daily destinations, ordered by how often people reach for them.
  */
 export const useNavItems = [
-  {
-    title: "Apps",
-    url: "/apps",
-    icon: LayoutGrid,
-    capability: "agent.use",
-    badge: "Experimental",
-  },
   {
     title: "Chat",
     url: "/chat",
@@ -59,76 +51,50 @@ export const useNavItems = [
     capability: "chat.use",
   },
   {
-    title: SOLUTIONS_WORD,
-    url: "/solutions",
-    icon: Boxes,
-    capability: "system.integrations.manage",
-  },
-]
-
-export const buildNavItems = [
-  {
     title: "Agents",
     url: "/agents",
     icon: SquareAsterisk,
     capability: "agent.use",
   },
   {
+    title: "Apps",
+    url: "/apps",
+    icon: LayoutGrid,
+    capability: "agent.use",
+  },
+]
+
+export const buildNavItems = [
+  {
     title: "Flows",
     url: "/flows",
     icon: Workflow,
     capability: "flows.use",
-    badge: "Experimental",
   },
   {
     title: "Procedures",
     url: "/procedures",
     icon: Layers,
     capability: "flows.use",
-    badge: "Experimental",
-  },
-  {
-    title: "Decisions",
-    url: "/decisions",
-    icon: SquareChevronRight,
-    capability: "decision.author",
-    badge: "Experimental",
-  },
-  {
-    title: "Intelligence",
-    url: "/memory",
-    icon: Brain,
-    capability: "agent.use",
-    badge: "Experimental",
-  },
-  {
-    title: "Skills",
-    url: "/skills",
-    icon: Sparkles,
-    capability: "agent.use",
-    badge: "Experimental",
   },
   {
     title: "Automations",
     url: "/automations",
     icon: Clock,
     capability: "agent.use",
-    badge: "Experimental",
+  },
+  {
+    title: "Decisions",
+    url: "/decisions",
+    icon: SquareChevronRight,
+    capability: "decision.author",
   },
 ]
 
 /**
- * Library surfaces live in a flat "Library" label group: Prompts for reusable
- * prompt templates, Sources for retrieval knowledge stores backed by any
- * vector/FTS backend (RAG), Tables for structured/relational data.
+ * Library: the knowledge and data agents draw on.
  */
 export const libraryNavItems = [
-  {
-    title: "Prompts",
-    url: "/prompts",
-    icon: FileText,
-    capability: "agent.use",
-  },
   {
     title: "Knowledge",
     url: "/knowledge",
@@ -136,10 +102,16 @@ export const libraryNavItems = [
     capability: "agent.use",
   },
   {
-    title: "Providers",
-    url: "/providers",
-    icon: Cpu,
-    capability: "system.providers.manage",
+    title: "Skills",
+    url: "/skills",
+    icon: Sparkles,
+    capability: "agent.use",
+  },
+  {
+    title: "Prompts",
+    url: "/prompts",
+    icon: FileText,
+    capability: "agent.use",
   },
   {
     title: "Tables",
@@ -151,28 +123,40 @@ export const libraryNavItems = [
       "data.records.view_all",
     ],
   },
+  {
+    title: "Memory",
+    url: "/memory",
+    icon: Brain,
+    capability: "agent.use",
+  },
 ]
 
 export const operateNavItems = [
-	{
-		title: "Dashboard",
-		url: "/dashboard",
-		icon: ChartColumnIncreasing,
-		capability: PAGE_ACCESS.dashboard,
-	},
-	{
-		title: "Executions",
-		url: "/executions",
-		icon: Activity,
-		capability: "agent.use",
-		badge: "Experimental",
-	},
-	{
-		title: "Playground",
-		url: "/playground",
-		icon: Terminal,
-		capability: "agent.use",
-	},
+  {
+    title: "Executions",
+    url: "/executions",
+    icon: Activity,
+    capability: "agent.use",
+  },
+  {
+    title: "Dashboard",
+    url: "/dashboard",
+    icon: ChartColumnIncreasing,
+    capability: PAGE_ACCESS.dashboard,
+  },
+]
+
+/**
+ * Destinations that are not in the sidebar but stay reachable from the
+ * command palette and from in-page entry points (Playground: Agents page).
+ */
+export const paletteOnlyNavItems = [
+  {
+    title: "Playground",
+    url: "/playground",
+    icon: Terminal,
+    capability: "agent.use",
+  },
 ]
 
 /**
@@ -191,6 +175,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
       { title: "Channels", url: "/channels", icon: MessageCircle, capability: "system.integrations.manage" },
       { title: "Telegram", url: "/telegram", icon: Send, capability: "system.integrations.manage" },
       { title: "Integrations", url: "/integrations", icon: Link2, capability: "system.integrations.manage" },
+      { title: SOLUTIONS_WORD, url: "/solutions", icon: Boxes, capability: "system.integrations.manage" },
       { title: "Code execution", url: "/execution-profiles", icon: SquareChevronRight, capability: "agent.use" },
       { title: "SSH connections", url: "/ssh-connections", icon: ChevronsLeftRightEllipsis, capability: "agent.use" },
       { title: "Subscription runtimes", url: "/subscription-runtimes", icon: Cpu, capability: "agent.use" },
@@ -258,10 +243,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	// While permissions are loading show only uncapability-gated items so the
 	// sidebar doesn't flash/jump once capabilities resolve.
 	const dashboardItems = filterItemsByCapability(dashboardNavItems, hasCapability, isLoading)
-	const useItems = filterItemsByCapability(useNavItems, hasCapability, isLoading)
-	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading).map((item) =>
+	const useItems = filterItemsByCapability(useNavItems, hasCapability, isLoading).map((item) =>
 		item.title === "Agents" ? { ...item, count: agentCount } : item
 	)
+	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading)
 	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
 	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
 		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
@@ -315,8 +300,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </>
         ) : (
           <>
-            {dashboardItems.length > 0 && <NavMain items={dashboardItems} />}
-            {useItems.length > 0 && <NavMain items={useItems} />}
+            {(dashboardItems.length > 0 || useItems.length > 0) && <NavMain items={[...dashboardItems, ...useItems]} />}
             {buildItems.length > 0 && <NavMain items={buildItems} label="Build" />}
             {libraryItems.length > 0 && <NavMain items={libraryItems} label="Library" />}
             {operateItems.length > 0 && <NavMain items={operateItems} label="Monitor" />}

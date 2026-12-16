@@ -13,6 +13,7 @@ import {
   buildNavItems,
   libraryNavItems,
   operateNavItems,
+  paletteOnlyNavItems,
   settingsNavGroups,
   filterItemsByCapability,
 } from "@/components/app-sidebar"
@@ -62,7 +63,7 @@ export function CommandPalette() {
         items: filterItemsByCapability(dashboardNavItems, hasCapability, isLoading),
       },
       { label: "Use", items: filterItemsByCapability(useNavItems, hasCapability, isLoading) },
-      { label: "Build", items: filterItemsByCapability(buildNavItems, hasCapability, isLoading) },
+      { label: "Build", items: [...filterItemsByCapability(buildNavItems, hasCapability, isLoading), ...filterItemsByCapability(paletteOnlyNavItems, hasCapability, isLoading)] },
       { label: "Library", items: filterItemsByCapability(libraryNavItems, hasCapability, isLoading) },
       {
         label: "Monitor",

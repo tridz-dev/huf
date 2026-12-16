@@ -31,7 +31,7 @@ export function getPageTitle(path: string): string {
   if (path.startsWith('/ssh-connections')) return 'SSH connections';
   if (path.startsWith('/subscription-runtimes')) return 'Subscription runtimes';
   if (path.startsWith('/apps')) return 'Apps';
-  if (path.startsWith('/memory')) return 'Intelligence';
+  if (path.startsWith('/memory')) return 'Memory';
   if (path.startsWith('/skills')) return 'Skills';
   if (path.startsWith('/ssh')) return 'SSH execution';
   return 'HufAI';

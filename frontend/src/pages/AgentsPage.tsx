@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { Calendar, Activity, Settings, Zap, Server, Lock, Users } from 'lucide-react';
+import { Calendar, Activity, Settings, Zap, Server, Lock, Users, Terminal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageFrame } from '@/layouts/PageFrame';
@@ -82,6 +82,7 @@ function AgentsPage() {
   const { hufRole, hasCapability } = usePermissions();
   // The "New agent" button, in the header and on the empty page, is for people who may create agents.
   const canCreate = hasCapability('agent.create');
+  const canUse = hasCapability('agent.use');
   // Backend maps Administrator / System Manager to the "Huf Admin" Huf role.
   const isAdmin = hufRole === 'Huf Admin';
 
@@ -154,7 +155,19 @@ function AgentsPage() {
   return (
     <PageFrame
       title="Agents"
-      actions={canCreate ? <Button onClick={() => navigate('/agents/new')}>New agent</Button> : undefined}
+      actions={
+        canUse || canCreate ? (
+          <>
+            {canUse && (
+              <Button variant="outline" onClick={() => navigate('/playground')}>
+                <Terminal className="size-4" />
+                Playground
+              </Button>
+            )}
+            {canCreate && <Button onClick={() => navigate('/agents/new')}>New agent</Button>}
+          </>
+        ) : undefined
+      }
       filters={
         <FilterBar
           searchPlaceholder="Search agents..."
