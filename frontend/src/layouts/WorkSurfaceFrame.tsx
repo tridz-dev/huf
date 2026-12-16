@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { SectionTabs } from '@/components/SectionTabs';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 export interface WorkSurfaceTab {
@@ -36,6 +37,8 @@ export function WorkSurfaceFrame({ title, actions, tabs, children }: WorkSurface
         </div>
         {actions && <div className="flex items-center gap-2.5">{actions}</div>}
       </header>
+
+      <SectionTabs className="bg-panel" />
 
       {tabs && (
         <Tabs value={tabs.value} onValueChange={tabs.onValueChange}>

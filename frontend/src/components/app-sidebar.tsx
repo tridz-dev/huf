@@ -9,6 +9,7 @@ import { NavUser } from "@/components/nav-user"
 import { AppSidebarHeader } from "@/components/app-sidebar-header"
 import { usePermissions } from "@/contexts/PermissionsContext"
 import { PAGE_ACCESS } from "@/lib/permissions/pageAccess"
+import { NAV_SECTIONS, visibleTabs } from "@/lib/nav/sections"
 import { fetchDocCountQuiet } from "@/services/utilsApi"
 import { doctype } from "@/data/doctypes"
 import { useProblemCount } from "@/components/knowledge/problems/useProblems"
@@ -26,6 +27,9 @@ import {
 } from "@/components/ui/sidebar"
 
 /**
+ * The arrays below list every individual destination. The sidebar itself shows one item per section
+ * (see NAV_SECTIONS in lib/nav/sections.ts); the command palette still lists each destination here.
+ *
  * Each nav item may declare an optional `capability` string or list.
  * If present the item is hidden from users who don't have that capability
  * (a list means any-of: one matching capability is enough).
@@ -213,6 +217,13 @@ export function filterItemsByCapability<T extends { capability: string | string[
 	})
 }
 
+const SECTION_META: Record<string, { icon: LucideIcon }> = {
+  agents: { icon: SquareAsterisk },
+  workflows: { icon: Workflow },
+  data: { icon: Database },
+  activity: { icon: Activity },
+}
+
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const location = useLocation()
   const { hasCapability, isLoading } = usePermissions()
@@ -243,15 +254,30 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	// While permissions are loading show only uncapability-gated items so the
 	// sidebar doesn't flash/jump once capabilities resolve.
 	const dashboardItems = filterItemsByCapability(dashboardNavItems, hasCapability, isLoading)
-	const useItems = filterItemsByCapability(useNavItems, hasCapability, isLoading).map((item) =>
-		item.title === "Agents" ? { ...item, count: agentCount } : item
+	const chatAppsItems = filterItemsByCapability(useNavItems, hasCapability, isLoading).filter(
+		(item) => item.url !== "/agents",
 	)
-	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading)
 	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
-	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
-		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
-	)
-	const operateItems = filterItemsByCapability(operateNavItems, hasCapability, isLoading)
+	const sectionItems = NAV_SECTIONS.flatMap((section) => {
+		const tabs = visibleTabs(section, hasCapability, isLoading)
+		if (tabs.length === 0) return []
+		const meta = SECTION_META[section.id]
+		return [{
+			title: section.title,
+			url: tabs[0].url,
+			icon: meta.icon,
+			matchPaths: [...tabs, ...section.tabs].map((t) => t.url).concat(section.alsoActiveOn ?? []),
+			count: section.id === "agents" ? agentCount : undefined,
+			alert: section.id === "data" ? knowledgeProblems : undefined,
+		}]
+	})
+	// Hub, Chat and Apps first (daily destinations), then the grouped sections.
+	const mainItems = [
+		...dashboardItems,
+		...chatAppsItems.filter((i) => i.url === "/chat"),
+		...chatAppsItems.filter((i) => i.url === "/apps"),
+		...sectionItems,
+	]
   const settingsGroups = settingsNavGroups
     .map((group) => ({
       ...group,
@@ -300,10 +326,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </>
         ) : (
           <>
-            {(dashboardItems.length > 0 || useItems.length > 0) && <NavMain items={[...dashboardItems, ...useItems]} />}
-            {buildItems.length > 0 && <NavMain items={buildItems} label="Build" />}
-            {libraryItems.length > 0 && <NavMain items={libraryItems} label="Library" />}
-            {operateItems.length > 0 && <NavMain items={operateItems} label="Monitor" />}
+            {mainItems.length > 0 && <NavMain items={mainItems} />}
           </>
         )}
       </SidebarContent>

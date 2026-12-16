@@ -30,6 +30,9 @@ vi.mock('@/hooks/flow/useFlowPermissions', () => ({
   useFlowPermissions: () => mocks.permissions,
 }));
 
+vi.mock('@/contexts/PermissionsContext', () => ({
+  usePermissions: () => ({ hasCapability: () => true, isLoading: false }),
+}));
 vi.mock('@/lib/toast', () => ({
   toast: { error: mocks.toastError, success: vi.fn(), info: vi.fn() },
 }));
