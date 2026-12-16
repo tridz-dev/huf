@@ -309,4 +309,4 @@ body[data-route^="Workspaces/Huf"] .ce-block:has(.ce-block__content > div:only-c
 /* Element picker controls in the composer */
 .huf-deskai-composer > .huf-deskai-chips { flex: 1 0 100%; }
 .huf-deskai-composer .huf-deskai-pick { min-width: 48px; padding: 0 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.huf-deskai-composer .huf-deskai-pick.is-active { background: var(--deskai-primary); color: var(--deskai-on-primary); border-color: var(--deskai-primary); }
+#huf-deskai-root .huf-deskai-composer .huf-deskai-pick.is-active { background: #2563eb; border-color: #2563eb; color: #fff; }
