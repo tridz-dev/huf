@@ -16,7 +16,8 @@ if isinstance(frappe.whitelist, Mock):
 
 from huf.ai.deskai import action_claims as claims
 from huf.ai.deskai.action_policy import hash_arguments
-from huf.ai.deskai import action_registry, approval_modes as am
+from huf.ai.deskai import action_registry
+from huf.ai.deskai.modes import approval_modes as am
 from huf.ai.deskai.contracts import ContractError
 
 USER = "user@example.test"
@@ -291,12 +292,12 @@ def _fake_confirm_routes_qualify(request, monkeypatch):
 
 class TestHardening:
 	def test_only_dedicated_deskai_confirm_routes_qualify(self):
-		from huf.ai.deskai import approval_modes as am
+		from huf.ai.deskai.modes import approval_modes as am
 
-		assert am._is_dedicated_confirm("huf.ai.deskai.studio_patch_api.confirm_studio_patch")
+		assert am._is_dedicated_confirm("huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch")
 		assert am._is_dedicated_confirm("huf.ai.deskai.report_action_api.confirm_report_save")
 		assert not am._is_dedicated_confirm("frappe.client.delete")
-		assert not am._is_dedicated_confirm("huf.ai.deskai.studio_patch_api.propose_studio_patch")
+		assert not am._is_dedicated_confirm("huf.ai.deskai.restore.studio_patch_api.propose_studio_patch")
 		assert not am._is_dedicated_confirm("huf.ai.deskai.nope.confirm_x")
 		assert not am._is_dedicated_confirm(None)
 

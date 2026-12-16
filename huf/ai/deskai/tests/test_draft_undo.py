@@ -15,7 +15,7 @@ if isinstance(frappe.whitelist, Mock):
 	frappe.whitelist = lambda **kwargs: lambda function: function
 
 from huf.ai.deskai import action_claims as claims
-from huf.ai.deskai import approval_modes as am
+from huf.ai.deskai.modes import approval_modes as am
 from huf.ai.deskai.restore import draft_undo as du
 
 USER = "user@example.test"

@@ -134,7 +134,7 @@ def modes_for_client() -> dict[str, Any]:
 	return {"ceiling": limit, "modes": list(MODES[: MODES.index(limit) + 1])}
 
 
-SET_MODE_PATH = "/api/method/huf.ai.deskai.approval_modes.set_conversation_mode"
+SET_MODE_PATH = "/api/method/huf.ai.deskai.modes.approval_modes.set_conversation_mode"
 
 
 def _is_dedicated_confirm(method: Any) -> bool:

@@ -390,7 +390,7 @@ def _proposal(
 		},
 	}
 	# Approval modes: the same confirm route runs on the user's behalf only when the mode allows it.
-	from huf.ai.deskai import approval_modes
+	from huf.ai.deskai.modes import approval_modes
 
 	return approval_modes.maybe_auto_apply(
 		proposal, kind=kind, review=review, args=args, conversation_id=conversation_id

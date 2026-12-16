@@ -2612,8 +2612,8 @@
 		full: { label: 'Auto-apply drafts and publishing', help: 'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.' },
 	};
 	const MODE_LOCKED = 'Turned off by your admin.';
-	const MODE_STAMP = 'huf.ai.deskai.approval_modes.set_conversation_mode';
-	const MODE_READ = 'huf.ai.deskai.approval_modes.get_conversation_mode';
+	const MODE_STAMP = 'huf.ai.deskai.modes.approval_modes.set_conversation_mode';
+	const MODE_READ = 'huf.ai.deskai.modes.approval_modes.get_conversation_mode';
 	const modeLocked = (mode) => MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(chat.ceiling);
 	function mountModePicker(composer, settings) {
 		if (!composer || composer.querySelector('.huf-deskai-mode')) return;

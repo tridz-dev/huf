@@ -609,10 +609,10 @@ describe('DeskAI failed run message', () => {
     const patch = {
       version: 1, status: 'proposed', applied: false, kind: 'studio_draft_patch', approval_id: 'ap1',
       artifact: { kind: 'draft_diff' }, review: { diff: [{ path: 'hero.title', before: 'A', after: 'B' }] },
-      confirm: { method: 'huf.ai.deskai.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
+      confirm: { method: 'huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
     };
     setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(patch) }]);
-    handlers['huf.ai.deskai.studio_patch_api.confirm_studio_patch'] = () => ({ version: 1, draft_only: true, changes: 1 });
+    handlers['huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch'] = () => ({ version: 1, draft_only: true, changes: 1 });
     await say('edit the hero');
     await vi.waitFor(() => expect(btn(/Apply draft edits/)).toBeTruthy());
     expect(root().textContent).toContain('Edit Studio draft');
@@ -687,7 +687,7 @@ describe('DeskAI failed run message', () => {
     const patch = {
       version: 1, status: 'proposed', applied: false, kind: 'studio_draft_patch', approval_id: 'ap1',
       artifact: { kind: 'draft_diff' }, review: { diff }, auto_approval: { applied: false, reason: 'The page changed since the review.' },
-      confirm: { method: 'huf.ai.deskai.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
+      confirm: { method: 'huf.ai.deskai.restore.studio_patch_api.confirm_studio_patch', payload: { version: 1, approval_id: 'ap1', action: { kind: 'studio_draft_patch', args: { ops: [{}] } } } },
     };
     setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(patch) }]);
     await say('edit');
@@ -721,7 +721,7 @@ describe('DeskAI failed run message', () => {
 
     it('shows the server effective mode after saving, and the lower one when the server clamps', async () => {
       setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'full' });
-      handlers['huf.ai.deskai.approval_modes.set_conversation_mode'] = () => ({ mode: 'auto', ceiling: 'auto', modes: ['ask', 'auto'] });
+      handlers['huf.ai.deskai.modes.approval_modes.set_conversation_mode'] = () => ({ mode: 'auto', ceiling: 'auto', modes: ['ask', 'auto'] });
       await say('hi');
       await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
       pick('full');
@@ -732,7 +732,7 @@ describe('DeskAI failed run message', () => {
 
     it('reverts to the held mode with a visible message when saving fails', async () => {
       setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'auto' });
-      handlers['huf.ai.deskai.approval_modes.set_conversation_mode'] = () => ({ ok: false, data: { exc_type: 'PermissionError' } });
+      handlers['huf.ai.deskai.modes.approval_modes.set_conversation_mode'] = () => ({ ok: false, data: { exc_type: 'PermissionError' } });
       await say('hi');
       await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
       pick('auto');
