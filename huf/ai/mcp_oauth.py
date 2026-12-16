@@ -253,7 +253,7 @@ def get_valid_access_token(server_name: str) -> str:
         server, _get_effective_oauth_config(server), (_stored_metadata(server).get("authorization_server_metadata") or {}))
     if ema_token:
         return ema_token
-    access_token = server.get_password("oauth_access_token")
+    access_token = server.get_password("oauth_access_token", raise_exception=False)
     if not access_token:
         raise ValueError(
             f"MCP Server '{server_name}' is not connected via OAuth. "
@@ -317,7 +317,7 @@ def refresh_oauth_token(server_name: str) -> str:
 
 def _read_access_token(server_name: str):
     try:
-        return frappe.get_doc("MCP Server", server_name).get_password("oauth_access_token")
+        return frappe.get_doc("MCP Server", server_name).get_password("oauth_access_token", raise_exception=False)
     except Exception:  # boundary: token read is advisory for the lock fast-path
         return None
 
@@ -326,10 +326,7 @@ def _refresh_oauth_token_unlocked(server_name: str) -> str:
     server = frappe.get_doc("MCP Server", server_name)
     config = _get_effective_oauth_config(server)
 
-    try:
-        refresh_token = server.get_password("oauth_refresh_token")
-    except (frappe.AuthenticationError, frappe.DoesNotExistError, KeyError, AttributeError):  # optional refresh token lookup
-        refresh_token = None
+    refresh_token = server.get_password("oauth_refresh_token", raise_exception=False)
 
     if not refresh_token:
         _set_expired_status(server, ignore_permissions=True)
@@ -346,11 +343,7 @@ def _refresh_oauth_token_unlocked(server_name: str) -> str:
             "client_id": config["client_id"],
             "resource": config["resource"],
         }
-        client_secret = None
-        try:
-            client_secret = server.get_password("oauth_client_secret")
-        except (frappe.AuthenticationError, frappe.DoesNotExistError, KeyError, AttributeError):  # PKCE public clients may omit client_secret
-            client_secret = None
+        client_secret = server.get_password("oauth_client_secret", raise_exception=False)
         if client_secret:
             payload["client_secret"] = client_secret
 
@@ -418,11 +411,7 @@ def _exchange_code_for_tokens(server, config: dict, code: str, code_verifier: st
         "code_verifier": code_verifier,
         "resource": config["resource"],
     }
-    client_secret = None
-    try:
-        client_secret = server.get_password("oauth_client_secret")
-    except (frappe.AuthenticationError, frappe.DoesNotExistError, AttributeError, KeyError) as exc:  # non-critical cleanup
-        frappe.logger("huf").debug(f"Helper exception ignored: {exc!s}")
+    client_secret = server.get_password("oauth_client_secret", raise_exception=False)
     if client_secret:
         payload["client_secret"] = client_secret
 

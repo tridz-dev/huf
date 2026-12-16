@@ -201,7 +201,12 @@ class FakeServer:
         self.__dict__.update(kw)
 
     def get_password(self, field, raise_exception=True):
-        return getattr(self, field, None) or None
+        value = getattr(self, field, None)
+        if value:
+            return value
+        if raise_exception:
+            raise ValidationErr(f"Password not found for MCP Server {self.name} {field}")
+        return None
 
     def save(self, ignore_permissions=False):
         self.saves += 1
