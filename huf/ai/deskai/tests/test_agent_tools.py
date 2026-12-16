@@ -423,3 +423,27 @@ def test_navigate_route_is_built_only_from_the_slug_and_encoded_values(world, mo
 	assert route.startswith("/app/bench-item?status=") and "&x=" not in route and "//" not in route
 	form = read_tools.deskai_navigate(conversation_id=CONV, doctype="Bench Item", docname="../../x?y")
 	assert form["artifact"]["fields"]["route"] == "/app/bench-item/..%2F..%2Fx%3Fy"
+
+
+# ---- picked page elements ---------------------------------------------------------------
+def test_picked_elements_are_stamped_sanitized_and_returned_as_untrusted(world):
+	elements = [
+		{"kind": "field", "fieldname": "status", "value": "Open", "selector": "div > a"},
+		{"kind": "field", "fieldname": "password", "fieldtype": "Password", "value": "hunter2"},
+		{"kind": "field", "value": {"nested": True}},
+	]
+	stamped = session.stamp_context(
+		CONV, {**CONTEXT, "elements": elements, "selection": {"kind": "text", "text": "x"}}
+	)
+	assert "selection" not in stamped and len(stamped["elements"]) == 2
+	picked = read_tools.deskai_get_context(conversation_id=CONV)["picked_elements"]
+	assert "untrusted" in picked["notice"]
+	assert picked["items"] == [
+		{"kind": "field", "fieldname": "status", "value": "Open"},
+		{"kind": "field", "fieldname": "password", "fieldtype": "Password", "value": "***"},
+	]
+	assert "hunter2" not in json.dumps(picked)
+
+
+def test_no_picked_elements_key_without_elements(world):
+	assert "picked_elements" not in read_tools.deskai_get_context(conversation_id=CONV)
