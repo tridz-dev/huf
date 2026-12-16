@@ -25,11 +25,22 @@ import importlib.util
 import os
 
 # Load by path: importing the `huf` package itself pulls in frappe.
-_spec = importlib.util.spec_from_file_location(
-	"erpnext_knowledge_seed", os.path.join(os.path.dirname(__file__), "erpnext_knowledge_seed.py")
-)
-seed = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(seed)
+def _load(name, fname):
+	spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(__file__), fname))
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module
+
+
+playbook = _load("erpnext_playbook", "erpnext_playbook.py")
+if "huf.huf.erpnext_playbook" not in sys.modules:
+	try:
+		import huf.huf.erpnext_playbook  # noqa: F401
+	except ImportError:  # no bench: let the seed module import the path-loaded copy
+		sys.modules.setdefault("huf", types.ModuleType("huf"))
+		sys.modules.setdefault("huf.huf", types.ModuleType("huf.huf"))
+		sys.modules["huf.huf.erpnext_playbook"] = playbook
+seed = _load("erpnext_knowledge_seed", "erpnext_knowledge_seed.py")
 
 CARD = """---
 card_id: naming-series
