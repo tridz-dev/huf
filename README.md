@@ -233,17 +233,17 @@ Connect agents to external software and services:
 
 #### MCP SSE event size
 
-HUF defaults to 2 MiB (2,097,152 bytes) per Streamable HTTP SSE event with MCP SDK 2.3.0 or later.
+HUF defaults to 5 MiB (5,242,880 bytes) per Streamable HTTP SSE event with MCP SDK 2.3.0 or later.
 
 To set a different limit for one server, add `huf_mcp_sse_event_limits` to the site's
 `site_config.json`. Use the exact MCP Server document name as the key.
 
-This example gives `Large Catalog` a 4 MiB limit.
+This example gives `Large Catalog` an 8 MiB limit.
 
 ```json
 {
   "huf_mcp_sse_event_limits": {
-    "Large Catalog": 4194304
+    "Large Catalog": 8388608
   }
 }
 ```

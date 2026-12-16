@@ -67,24 +67,24 @@ class TestMcpSseEventLimits(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([tool.name for tool in result.tools], ["large_tool"])
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
-    async def test_unconfigured_server_accepts_an_event_larger_than_one_mib(self):
-        for limits in (None, {"Other Server": 4 * _MIB}):
+    async def test_unconfigured_server_accepts_a_four_mib_event(self):
+        for limits in (None, {"Other Server": _MIB}):
             with self.subTest(limits=limits):
-                result = await self.list_tools(limits, _MIB)
+                result = await self.list_tools(limits, 4 * _MIB)
                 self.assertEqual([tool.name for tool in result.tools], ["large_tool"])
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
-    async def test_unconfigured_server_rejects_events_over_two_mib(self):
+    async def test_unconfigured_server_rejects_events_over_five_mib(self):
         with self.assertRaises(Exception) as error:
-            await self.list_tools(None, 2 * _MIB)
+            await self.list_tools(None, 5 * _MIB)
         self.assertIn(
-            "Server-sent event exceeded the 2097152 byte limit",
+            "Server-sent event exceeded the 5242880 byte limit",
             mcp_client._format_mcp_error(error.exception),
         )
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
     async def test_server_override_accepts_an_event_above_the_default(self):
-        result = await self.list_tools({"Catalog": 3 * _MIB}, 2 * _MIB)
+        result = await self.list_tools({"Catalog": 6 * _MIB}, 5 * _MIB)
         self.assertEqual([tool.name for tool in result.tools], ["large_tool"])
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")

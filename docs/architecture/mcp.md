@@ -56,18 +56,18 @@ Core MCP client logic is split across three files in `huf/ai/`:
 
 ### Large Streamable HTTP events
 
-With MCP SDK 2.3.0 or later, HUF sets a default limit of 2 MiB (2,097,152 bytes) per
+With MCP SDK 2.3.0 or later, HUF sets a default limit of 5 MiB (5,242,880 bytes) per
 Streamable HTTP SSE event. A response to `tools/list` can exceed that limit even when the connection test
 succeeds. The same limit applies to other SSE responses on the session.
 
 To set a different limit for one server, add `huf_mcp_sse_event_limits` to the site's `site_config.json`. Use
 the exact MCP Server document name as the key and the maximum event size in bytes as the
-value. For example, this entry gives the server named `Large Catalog` a 4 MiB limit.
+value. For example, this entry gives the server named `Large Catalog` an 8 MiB limit.
 
 ```json
 {
   "huf_mcp_sse_event_limits": {
-    "Large Catalog": 4194304
+    "Large Catalog": 8388608
   }
 }
 ```

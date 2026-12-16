@@ -10,7 +10,7 @@ import frappe
 _CONFIG_KEY = "huf_mcp_sse_event_limits"
 _MIB = 1024 * 1024
 _MIN_LIMIT = _MIB
-_DEFAULT_LIMIT = 2 * _MIB
+_DEFAULT_LIMIT = 5 * _MIB
 _MAX_LIMIT = 16 * _MIB
 
 
