@@ -114,6 +114,7 @@ after_migrate = [
     "huf.ai.flow.app_scope.docperms.sync_app_flow_docperms",
     "huf.ai.plugins.lifecycle.sync_app_plugins",
     "huf.patches.v1.migrate_deskai_settings.execute",
+    "huf.huf.deskai_default_skills.after_migrate",
     "huf.ai.deskai.suppression.after_migrate",
     "huf.ai.deskai.tools.declarations.after_migrate",
 ]
