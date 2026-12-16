@@ -19,6 +19,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_permission
+
 from huf.ai.deskai import action_claims, action_registry
 from huf.ai.deskai.restore import draft_undo
 from huf.ai.deskai.contracts import VERSION, ContractError, user_message
@@ -106,8 +108,9 @@ def set_conversation_mode(conversation_id: str | None = None, mode: str | None =
 		if isinstance(conversation_id, str) and conversation_id
 		else None
 	)
-	if not row or row.owner != user or row.channel != CHAT_CHANNEL:
-		frappe.throw("Conversation not found or access denied", frappe.PermissionError)
+	require_permission(
+		bool(row) and row.owner == user and row.channel == CHAT_CHANNEL, "Conversation not found or access denied"
+	)
 	frappe.cache().set_value(
 		_mode_key(conversation_id), json.dumps({"user": user, "mode": mode}), expires_in_sec=MODE_TTL
 	)
@@ -123,8 +126,10 @@ def get_conversation_mode(conversation_id: str | None = None) -> dict[str, Any]:
 	limit = ceiling()
 	mode = DEFAULT_MODE
 	if isinstance(conversation_id, str) and conversation_id:
-		if frappe.db.get_value("Agent Conversation", conversation_id, "owner") != user:
-			frappe.throw("Conversation not found or access denied", frappe.PermissionError)
+		require_permission(
+			frappe.db.get_value("Agent Conversation", conversation_id, "owner") == user,
+			"Conversation not found or access denied",
+		)
 		mode = effective_mode(conversation_id)
 	return {"version": VERSION, "mode": mode, "ceiling": limit, "modes": list(MODES[: MODES.index(limit) + 1])}
 
