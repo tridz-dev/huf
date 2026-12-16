@@ -50,9 +50,31 @@ Core MCP client logic is split across three files in `huf/ai/`:
 -   **`sync_mcp_server_tools(server_name)`** (`huf/ai/mcp_client.py:396`, whitelisted)
     Calls `session.list_tools()` over an MCP session, converts results to OpenAI tool format, writes them to `available_tools` (JSON cache) and upserts rows into the `tools` child table, then saves with `ignore_permissions=True` (documented as needed because non-admin users can trigger a sync) and commits via `commit_if_background()`.
 -   **`test_mcp_connection(server_name)`** (`huf/ai/mcp_client.py:505`, whitelisted)
-    Does a raw JSON-RPC `tools/list` POST with `requests` (not the MCP SDK) as a lightweight reachability check.
+    Opens an MCP session and completes the initialization handshake. Tool discovery runs only during sync.
 -   **`get_agent_mcp_servers(agent_name)`** / **`get_available_mcp_servers()`** (whitelisted) — list servers for the frontend.
 -   **`auto_sync_mcp_server_tools()`** (`huf/ai/mcp_client.py:661`, whitelisted) — hourly scheduled job, syncs servers where `enable_auto_sync=1` and `auto_sync_interval` hours have elapsed since `last_sync`. Registered in `huf/hooks.py:263`.
+
+### Large Streamable HTTP events
+
+With MCP SDK 2.3.0 or later, HUF sets a default limit of 5 MiB (5,242,880 bytes) per
+Streamable HTTP SSE event. A response to `tools/list` can exceed that limit even when the connection test
+succeeds. The same limit applies to other SSE responses on the session.
+
+To set a different limit for one server, add `huf_mcp_sse_event_limits` to the site's `site_config.json`. Use
+the exact MCP Server document name as the key and the maximum event size in bytes as the
+value. For example, this entry gives the server named `Large Catalog` an 8 MiB limit.
+
+```json
+{
+  "huf_mcp_sse_event_limits": {
+    "Large Catalog": 8388608
+  }
+}
+```
+
+HUF accepts whole numbers from 1,048,576 to 16,777,216 bytes. Use the smallest limit
+that accommodates the measured event. With an earlier SDK, unconfigured servers keep the SDK's
+limit and an explicit override requires an upgrade. Legacy SSE keeps its SDK behavior.
 
 ## Tool Loading Flow
 
