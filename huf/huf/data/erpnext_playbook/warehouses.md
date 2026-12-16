@@ -6,6 +6,7 @@ route: /app/warehouse
 doctypes: [Warehouse, Warehouse Type]
 required_role: Stock Manager
 ---
+Card: warehouses (warehouses)
 ## When
 User wants to create a stock location or organise warehouses.
 

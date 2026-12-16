@@ -6,6 +6,7 @@ route: /app/account
 doctypes: [Account]
 required_role: Accounts Manager
 ---
+Card: chart-of-accounts (chart of accounts)
 ## When
 User wants to add or restructure ledger accounts, or an account type is missing for a default.
 

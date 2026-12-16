@@ -150,6 +150,28 @@ def store_specs(app: str, actions: list[dict[str, Any]]) -> None:
 			}).insert(ignore_permissions=True)
 
 
+def add_specs(app: str, actions: list[dict[str, Any]]) -> None:
+	"""Add generic action specs to an app that already has some, without touching the existing ones.
+
+	An action ID the app already stores must be identical (the new page reuses it); a different definition is
+	refused so a new page can never change what an existing page's button does.
+	"""
+	created = str(frappe.db.get_value("Studio App", app, "creation"))
+	for action in actions:
+		if action["kind"] not in GENERIC_KINDS:
+			continue
+		key = _spec_name(app, action["id"])
+		stored = frappe.db.get_value(SPEC_DOCTYPE, key, ["spec", "app_creation"], as_dict=True)
+		if stored:
+			if stored["app_creation"] != created or json.loads(stored["spec"]) != json.loads(json.dumps(action, sort_keys=True)):
+				raise ContractError(f"Action ID {action['id']!r} is already defined differently in this app; use a new action ID")
+			continue
+		frappe.get_doc({
+			"doctype": SPEC_DOCTYPE, "spec_key": key, "app": app, "action": action["id"],
+			"app_creation": created, "spec": json.dumps(action, sort_keys=True),
+		}).insert(ignore_permissions=True)
+
+
 def revoke_specs(app: str) -> None:
 	"""Delete every stored spec for an app (draft deleted or replaced by a new plan)."""
 	for name in frappe.get_all(SPEC_DOCTYPE, filters={"app": app}, pluck="name", ignore_permissions=True):

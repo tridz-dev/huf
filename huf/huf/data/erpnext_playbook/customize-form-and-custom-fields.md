@@ -6,6 +6,7 @@ route: /app/customize-form
 doctypes: [Customize Form, Custom Field, Property Setter]
 required_role: System Manager
 ---
+Card: customize-form-and-custom-fields (customize form and custom fields)
 ## When
 User wants to add a field to a standard DocType, or change a label, mandatory/hidden state, or options.
 

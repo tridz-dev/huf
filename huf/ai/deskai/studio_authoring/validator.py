@@ -41,8 +41,12 @@ def _observe_pattern(page) -> None:
 		pass
 
 
-def validate_typed_plan(value: Any) -> dict[str, Any]:
-	"""Return a normalized plan after resolving every local reference and field."""
+def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, Any]:
+	"""Return a normalized plan after resolving every local reference and field.
+
+	``existing_app``: the plan adds pages to a Studio app that already exists, so it needs no home page "/"
+	(the caller has checked the app and its permissions; see existing_app.py).
+	"""
 	value = schema.normalize_plan(value)
 	schema.check_plan(value)  # every structural problem at once, with paths and allowed values
 	plan = _object(value, {"version", "app", "pages", "bindings", "actions"})
@@ -74,7 +78,7 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 	normal_pages = []
 	for page in pages:
 		if not isinstance(page["route"], str) or (page["route"] != "/" and not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", page["route"])):
-			raise ContractError("Page routes must be / or a simple lowercase route")
+			raise ContractError(f"Page route {page['route']!r} is invalid; use / or one lowercase segment such as /open-loans (letters, digits, hyphens)")
 		if page["route"] in routes:
 			raise ContractError("Page routes must be unique")
 		routes.add(page["route"])
@@ -97,7 +101,7 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 			raise ContractError("Guest pages cannot contain book lending controls")
 		# Store only validated component properties; arbitrary props/scripts are rejected.
 		normal_pages.append({"id": _id(page["id"]), "title": _text(page["title"], 80), "route": page["route"], "guest_access": page["guest_access"], "layout": blocks})
-	if "/" not in routes:
+	if "/" not in routes and not existing_app:
 		raise ContractError("Include a home page at /")
 	if len({p["title"].casefold() for p in normal_pages}) != len(normal_pages):
 		raise ContractError("Page titles must be unique")
@@ -110,7 +114,10 @@ def validate_typed_plan(value: Any) -> dict[str, Any]:
 def _block_module(block: Any):
 	module = top_level(block.get("kind") if isinstance(block, Mapping) else None)
 	if module is None:
-		raise ContractError("Unsupported page component")
+		kind = block.get("kind") if isinstance(block, Mapping) else None
+		valid = ", ".join(sorted(k for k in REGISTRY if top_level(k)))
+		got = f" {kind!r}" if kind is not None else " (the block key is 'kind', never 'type')"
+		raise ContractError(f"Unsupported page component{got}; use one of: {valid}")
 	return module
 
 
@@ -154,11 +161,14 @@ def _binding(row: dict[str, Any]) -> dict[str, Any]:
 			raise ContractError("Each data source filter must have a field, operator and value")
 		field, operator, operand = condition
 		if field not in _field_map(doctype) or operator not in _OPERATORS or not _typed_value(_field_map(doctype)[field], operator, operand):
-			raise ContractError("Data source filter does not match an available field type")
+			raise ContractError(
+				f"Data source filter {condition!r} does not match the field type; field must be one of: {', '.join(sorted(_field_map(doctype)))}; "
+				f"operator one of: {', '.join(sorted(_OPERATORS))}; the value must fit the field type"
+			)
 		parsed.append([field, operator, operand])
 	sort = _object(row["sort"], {"field", "order"})
 	if sort["field"] not in _field_map(doctype) and sort["field"] not in _SYSTEM_FIELDS:
-		raise ContractError("Data source sort field is unavailable")
+		raise ContractError(f"Data source sort field {sort['field']!r} is unavailable; use one of: {', '.join(sorted(set(_field_map(doctype)) | set(_SYSTEM_FIELDS)))}")
 	if sort["field"] not in _SYSTEM_FIELDS:
 		_fields(doctype, [sort["field"]], require_read=True)
 	if sort["order"] not in {"ASC", "DESC"}:

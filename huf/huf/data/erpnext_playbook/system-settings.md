@@ -6,6 +6,7 @@ route: /app/system-settings
 doctypes: [System Settings]
 required_role: System Manager
 ---
+Card: system-settings (system settings)
 ## When
 User wants site-wide language, time zone, formats, security or login behavior changed.
 

@@ -6,6 +6,7 @@ route: /app/item-price
 doctypes: [Item Price, Price List]
 required_role: Sales Master Manager / Purchase Master Manager
 ---
+Card: item-price-and-price-lists (item price and price lists)
 ## When
 User wants to set a price for an item or create a selling or buying price list.
 

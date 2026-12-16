@@ -28,8 +28,30 @@ def _p(name: str, type_: str = "string", required: bool = False, description: st
 CONTEXT_CHARS = 30_000
 READ = "huf.ai.deskai.tools.read_tools"
 PROPOSE = "huf.ai.deskai.tools.propose_tools"
+STUDIO_PATCH = "huf.ai.deskai.tools.studio_patch_tools"
 
 DESKAI_TOOLS = [
+	{
+		"tool_name": "deskai_propose_studio_page",
+		"description": "Propose ONE Studio page (list, form, dashboard, board, calendar or master-detail) from a small "
+		"parameter object; the server builds the plan, binds the fields and validates it. Prefer this for a single "
+		"page on an existing DocType, in a new app (app: new:<title>) or added to an existing app (app: its slug). "
+		"For several pages or a custom layout use deskai_propose_studio_app_draft. Approval creates an unpublished "
+		"draft; propose publishing only when asked.",
+		"function_path": f"{PROPOSE}.deskai_propose_studio_page",
+		"category": TOOL_CATEGORY,
+		"side_effect": "write",
+		"parameters": [
+			_p(
+				"params",
+				"object",
+				required=True,
+				description="{app, archetype, title, doctype, fields, [route, filters, group_by, date_field, "
+				"primary_action]}; the parameter schema lists the valid values. Fields may be fieldnames or labels. "
+				"Rejections name the valid fields and values.",
+			),
+		],
+	},
 	{
 		"tool_name": "deskai_propose_studio_app_draft",
 		"description": "Propose a new editable Studio app with responsive, unpublished layout pages. "
@@ -113,6 +135,42 @@ DESKAI_TOOLS = [
 		"category": TOOL_CATEGORY,
 		"side_effect": "read",
 		"parameters": [],
+	},
+	{
+		"tool_name": "deskai_read_studio_page",
+		"description": (
+			"Read a Studio page draft as a compact tree (about 4 KB): block ids, component names, short prop "
+			"summaries, resources, variable names, script length, a provenance flag (huf_authored or customized) "
+			"and the modified stamp. Use it before editing a page. Pass component_id to focus on one block, "
+			"full=true with component_id for that block's JSON. Returns untrusted content. Changes nothing."
+		),
+		"function_path": f"{READ}.deskai_read_studio_page",
+		"category": TOOL_CATEGORY,
+		"side_effect": "read",
+		"parameters": [
+			_p("page", description="Studio Page name; defaults to the open Studio page."),
+			_p("component_id", description="Focus on this block's subtree."),
+			_p("depth", "integer", description="Maximum depth, 1-12."),
+			_p("full", "boolean", description="With component_id, return that block's full JSON (max 8 KB)."),
+		],
+	},
+	{
+		"tool_name": "deskai_propose_studio_patch",
+		"description": (
+			"Propose narrow edits to the open Studio page draft. Read the page first with deskai_read_studio_page. "
+			"ops is a list of {op, ...}: set_prop {target, prop, value}; set_style {target, style:{prop: var(--token)}, "
+			"breakpoint?: base|mobile|tablet} (design tokens only, no raw colors); set_text {target, text}; "
+			"set_filter {resource, field, operator, value} (operator remove drops the filter); remove {target}; "
+			"insert {parent, kind, spec, index?} (static block kinds only). target and parent are componentIds. "
+			"Scripts, HTML and expressions are refused. Proposal only: the user must approve with Apply; "
+			"nothing is published."
+		),
+		"function_path": f"{STUDIO_PATCH}.deskai_propose_studio_patch",
+		"category": TOOL_CATEGORY,
+		"side_effect": "write",
+		"parameters": [
+			_p("ops", "array", required=True, description="Up to 20 allowlisted patch operations."),
+		],
 	},
 	{
 		"tool_name": "deskai_navigate",

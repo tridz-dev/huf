@@ -6,6 +6,7 @@ route: /app/selling-settings
 doctypes: [Selling Settings]
 required_role: Sales Manager / System Manager
 ---
+Card: selling-settings (selling settings)
 ## When
 User wants to change defaults and rules for the selling cycle.
 

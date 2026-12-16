@@ -14,7 +14,7 @@ from huf.ai.deskai.studio_authoring.component_packaging import (
 	package_lending_component,
 	preflight_lending_component,
 )
-from huf.ai.deskai.studio_authoring import access, generic_actions
+from huf.ai.deskai.studio_authoring import access, existing_app, generic_actions, plan_store
 from huf.ai.deskai.studio_authoring.generic_packaging import package_generic_component, preflight_generic_component
 from huf.ai.deskai.studio_authoring.plan import compile_page, compile_typed_plan, validate_plan
 
@@ -22,11 +22,8 @@ from huf.ai.deskai.studio_authoring.plan import compile_page, compile_typed_plan
 THEME_SCRIPT = Path(__file__).with_name("components") / "theme_sync.js"
 
 
-def create_draft(plan: object) -> dict:
-	"""Create the reviewed outline inside the caller's approval transaction."""
-	review = validate_plan(plan)
-	compiled = _compile_draft_pages(review)
-	requires_resources = any(page["resources"] for page in compiled)
+def component_needs(review: dict) -> tuple[bool, bool]:
+	"""(needs generic component, needs lending component) for the actions the plan's blocks actually use."""
 	kinds = {a["id"]: a["kind"] for a in review.get("actions", [])} if review.get("version") == 2 else {}
 	used_ids = [
 		i
@@ -35,9 +32,27 @@ def create_draft(plan: object) -> dict:
 		for block in flatten([top])
 		for i in _action_ids(block)
 	] if kinds else []
-	requires_generic_component = any(kinds[i] in generic_actions.GENERIC_KINDS for i in used_ids)
+	generic = any(kinds[i] in generic_actions.GENERIC_KINDS for i in used_ids)
 	# The lending component is packaged only when a lending action is actually referenced.
-	requires_lending_component = any(kinds[i] not in generic_actions.GENERIC_KINDS for i in used_ids)
+	lending = any(kinds[i] not in generic_actions.GENERIC_KINDS for i in used_ids)
+	return generic, lending
+
+
+def create_draft(plan: object, params: dict | None = None) -> dict:
+	"""Create the reviewed outline inside the caller's approval transaction.
+
+	A slug that names an existing, owned Studio app adds the plan's pages to it instead (see existing_app.py).
+	`params` are the archetype parameters the plan came from, kept with each page's stored plan.
+	"""
+	existing = existing_app.find(plan)
+	if existing:
+		existing_app.authorize(existing)
+		return existing_app.add_pages(validate_plan(plan, existing_app=True), existing, params=params)
+	review = validate_plan(plan)
+	compiled = _compile_draft_pages(review)
+	requires_resources = any(page["resources"] for page in compiled)
+	kinds = {a["id"]: a["kind"] for a in review.get("actions", [])} if review.get("version") == 2 else {}
+	requires_generic_component, requires_lending_component = component_needs(review)
 	doctypes = ["Studio App", "Studio Page"]
 	if requires_resources:
 		doctypes.append("Studio Page Resource")
@@ -99,6 +114,8 @@ def create_draft(plan: object) -> dict:
 		).insert()
 		if page.route != item["route"]:
 			raise ContractError("Studio changed a reviewed page route")
+		if is_typed_plan:
+			plan_store.store_page_plan(app.name, plan_store.make_record(page.name, item["id"], review, page_spec["blocks"], params))
 		pages.append({"name": page.name, "route": page.route, "revision": str(page.modified)})
 	return {"app": app.name, "preview_url": f"/dev/{app.route}", "pages": pages}
 

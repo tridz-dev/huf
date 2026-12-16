@@ -6,6 +6,7 @@ route: /app/mode-of-payment
 doctypes: [Mode of Payment, Mode of Payment Account]
 required_role: Accounts Manager
 ---
+Card: mode-of-payment (mode of payment)
 ## When
 User wants payment methods (cash, bank transfer) with the right default ledger account.
 

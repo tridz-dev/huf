@@ -6,6 +6,7 @@ route: /app/company
 doctypes: [Company]
 required_role: System Manager (Accounts Manager can edit)
 ---
+Card: company-setup (company setup)
 ## When
 User wants to create a company or set its default accounts, currency, warehouse or cost center.
 

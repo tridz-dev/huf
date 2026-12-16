@@ -154,7 +154,8 @@ def _request(payload, *, confirming, kind=ACTION_KIND, target=TARGET_DOCTYPE):
 		or context["context_id"] != action["context_id"]
 		or context["modified"] != "new"
 		or action["expected_revision"] != "new"
-		or set(action["args"]) != {"blueprint"}
+		or set(action["args"]) not in ({"blueprint"}, {"blueprint", "params"})
+		or ("params" in action["args"] and not isinstance(action["args"]["params"], Mapping))
 	):
 		raise ContractError("App blueprint action does not match the reviewed context")
 	return payload, action

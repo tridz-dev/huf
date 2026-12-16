@@ -6,6 +6,7 @@ route: /app/stock-settings
 doctypes: [Stock Settings, Company]
 required_role: Stock Manager / System Manager
 ---
+Card: stock-settings-and-valuation (stock settings and valuation)
 ## When
 User wants to choose valuation method, allow negative stock, freeze stock, or set stock defaults.
 

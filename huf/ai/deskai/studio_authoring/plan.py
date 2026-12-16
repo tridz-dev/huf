@@ -13,9 +13,9 @@ from huf.ai.deskai.studio_authoring.validator import validate_typed_plan
 _SLUG = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 
-def validate_plan(plan: object) -> dict:
+def validate_plan(plan: object, *, existing_app: bool = False) -> dict:
 	if isinstance(plan, dict) and plan.get("version") == 2:
-		return validate_typed_plan(plan)
+		return validate_typed_plan(plan, existing_app=existing_app)
 	_object(plan, {"title", "slug", "pages"})
 	title = _text(plan["title"], 80)
 	slug = _slug(plan["slug"])

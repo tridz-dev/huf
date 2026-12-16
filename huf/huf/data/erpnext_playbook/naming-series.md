@@ -6,6 +6,7 @@ route: /app/document-naming-settings
 doctypes: [Document Naming Settings]
 required_role: System Manager
 ---
+Card: naming-series (naming series)
 ## When
 User wants a different prefix, a new series, a required series choice, or to reset/continue a counter.
 

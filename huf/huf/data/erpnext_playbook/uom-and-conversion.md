@@ -6,6 +6,7 @@ route: /app/uom
 doctypes: [UOM, Item, UOM Conversion Detail]
 required_role: Item Manager / System Manager
 ---
+Card: uom-and-conversion (uom and conversion)
 ## When
 User wants a new unit, or an item sold or bought in a different unit than it is stocked.
 

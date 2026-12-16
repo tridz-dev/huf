@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -68,6 +69,48 @@ def deskai_propose_studio_app_draft(context, conversation_id, blueprint=None):
 		artifact_fields=lambda review: {
 			"doctype": "Studio App",
 			"title": review["blueprint"].get("app", review["blueprint"])["title"],
+			**{
+				f"Action {index}": f"{action['id']} ({action['kind']}) on {action['doctype']}: {', '.join(_action_fields(action))}"
+				for index, action in enumerate(review["blueprint"].get("actions", []), start=1)
+			},
+		},
+	)
+
+
+@_tool(("params",))
+def deskai_propose_studio_page(context, conversation_id, params=None):
+	"""Propose one Studio page from a small archetype parameter JSON. Never creates it."""
+	from huf.ai.deskai.studio_authoring import api, archetypes, existing_app
+	from huf.ai.deskai.studio_authoring.plan import validate_plan
+
+	if isinstance(params, str):
+		try:
+			params = json.loads(params)
+		except ValueError as exc:
+			raise ToolError(
+				'params must be a JSON object such as {"app": "new:Library", "archetype": "work_queue", '
+				'"title": "Open loans", "doctype": "Loan", "fields": ["book", "status"]}'
+			) from exc
+	if not isinstance(params, Mapping):
+		raise ToolError("params must be an object with app, archetype, title, doctype and fields")
+	params = dict(params)
+	plan = archetypes.build_plan(params, archetypes.frappe_fields)
+	existing = existing_app.find(plan)
+	if existing:
+		existing_app.authorize(existing)
+	blueprint = validate_plan(plan, existing_app=bool(existing))
+	return _proposal(
+		kind=api.ACTION_KIND,
+		confirm_method=api.CONFIRM_METHOD,
+		propose=api.propose_studio_app_draft,
+		context=context,
+		conversation_id=conversation_id,
+		target=(api.TARGET_DOCTYPE, blueprint["app"]["slug"], "new"),
+		args={"blueprint": blueprint, "params": params},
+		artifact_kind="record",
+		artifact_fields=lambda review: {
+			"doctype": "Studio App",
+			"title": review["blueprint"]["app"]["title"],
 			**{
 				f"Action {index}": f"{action['id']} ({action['kind']}) on {action['doctype']}: {', '.join(_action_fields(action))}"
 				for index, action in enumerate(review["blueprint"].get("actions", []), start=1)
@@ -275,12 +318,43 @@ def _wrap(schema: dict) -> dict:
 	return {"type": "object", "properties": {"blueprint": schema}, "required": ["blueprint"]}
 
 
+def _studio_page_schema() -> dict:
+	from huf.ai.deskai.studio_authoring import archetypes as a
+
+	text = {"type": "string"}
+	params = {
+		"app": {"type": "string", "description": "existing app slug, or new:<App title>"},
+		"archetype": {"type": "string", "enum": [*a.ARCHETYPES, *a.ALIASES]},
+		"title": {"type": "string", "maxLength": 80},
+		"doctype": {"type": "string", "description": "an existing DocType"},
+		"fields": {"type": "array", "items": text, "description": f"fieldnames or labels, up to {a.MAX_COLUMNS} columns"},
+		"route": {"type": "string", "description": "page route such as /open-loans (existing app only; a new app's page is /)"},
+		"filters": {"type": "array", "items": {"type": "array"}, "description": "[field, operator, value]; operators: " + ", ".join(a.OPERATORS)},
+		"group_by": text,
+		"date_field": text,
+		"title_field": text,
+		"search_field": text,
+		"primary_action": {"type": "object", "description": "{kind: " + "|".join(a.ACTION_KINDS) + ", field, to}"},
+		"app_title": text,
+		"sort": {},
+		"limit": {"type": "integer"},
+	}
+	return {
+		"type": "object",
+		"properties": {
+			"params": {"type": "object", "properties": params, "required": sorted(a.REQUIRED), "additionalProperties": False}
+		},
+		"required": ["params"],
+	}
+
+
 def _publish_schemas() -> None:
 	from huf.ai.deskai.app_builder.schema import published_blueprint_schema
 	from huf.ai.deskai.studio_authoring.schema import published_plan_schema
 
 	deskai_propose_app_blueprint.tool_params_schema = _wrap(published_blueprint_schema())
 	deskai_propose_studio_app_draft.tool_params_schema = _wrap(published_plan_schema())
+	deskai_propose_studio_page.tool_params_schema = _studio_page_schema()
 
 
 _publish_schemas()

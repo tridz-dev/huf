@@ -6,6 +6,7 @@ route: /app/email-account
 doctypes: [Email Account, Email Domain]
 required_role: System Manager
 ---
+Card: email-account (email account)
 ## When
 User wants to send or receive email from the site.
 

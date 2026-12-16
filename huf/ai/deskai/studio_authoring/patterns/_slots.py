@@ -66,13 +66,13 @@ def spec_slots(raw: Any, spec: dict) -> dict[str, Any]:
 def binding(value: Any, ctx, name: str = "binding") -> dict:
 	row = ctx.binding_rows.get(value) if isinstance(value, str) else None
 	if row is None:
-		raise ContractError(f"Pattern slot {name} must be a data source ID declared in the plan")
+		raise ContractError(f"Pattern slot {name} must be a data source ID declared in the plan; declared: {', '.join(sorted(ctx.binding_rows)) or 'none (add one to bindings)'}")
 	return row
 
 
 def field(value: Any, source: dict, name: str) -> str:
 	if not isinstance(value, str) or value not in source["fields"]:
-		raise ContractError(f"Pattern slot {name} must be a field of data source {source['id']}")
+		raise ContractError(f"Pattern slot {name} must be a field of data source {source['id']}; valid: {', '.join(source['fields'])}")
 	return value
 
 
@@ -85,7 +85,7 @@ def text(value: Any, maximum: int, name: str) -> str:
 
 def action(value: Any, ctx, name: str) -> str:
 	if not isinstance(value, str) or value not in ctx.action_ids:
-		raise ContractError(f"Pattern slot {name} must be an action ID declared in the plan")
+		raise ContractError(f"Pattern slot {name} must be an action ID declared in the plan; declared: {', '.join(sorted(ctx.action_ids)) or 'none (add one to actions)'}")
 	return value
 
 
@@ -95,7 +95,7 @@ def primary_action(value: Any, ctx) -> dict:
 		return {"action": action(value, ctx, "primary_action")}
 	row = spec_slots(value, ROUTE_LABEL)
 	if row["route"] not in ctx.routes:
-		raise ContractError("Pattern slot primary_action route must be a page in this app")
+		raise ContractError(f"Pattern slot primary_action route must be a page in this app; routes: {', '.join(sorted(ctx.routes))}")
 	return {"route": row["route"], "label": text(row["label"], 40, "primary_action label")}
 
 

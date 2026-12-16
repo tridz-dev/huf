@@ -6,6 +6,7 @@ route: /app/permission-manager
 doctypes: [Custom DocPerm, DocPerm]
 required_role: System Manager
 ---
+Card: role-permissions (role permissions)
 ## When
 User wants a role to read/write/create/submit/cancel a DocType, or asks why a user lacks access.
 

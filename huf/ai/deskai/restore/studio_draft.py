@@ -172,3 +172,76 @@ def _walk(blocks):
 		children = block.get("children") or []
 		if isinstance(children, list):
 			yield from _walk(children)
+
+
+# --------------------------------------------------------------------------- allowlisted patch
+def _resource_rows(page) -> list[dict[str, Any]]:
+	return [
+		{
+			"resource_name": row.get("resource_name"),
+			"resource_type": row.get("resource_type"),
+			"document_type": row.get("document_type"),
+			"filters": row.get("filters"),
+		}
+		for row in page.get("resources") or []
+	]
+
+
+def _field_readable(doctype: str, fieldname: str) -> bool:
+	from frappe.model import get_permitted_fields
+
+	if not doctype or not frappe.db.exists("DocType", doctype):
+		return False
+	return fieldname == "name" or fieldname in set(get_permitted_fields(doctype))
+
+
+def _prepare_patch(payload: Any, *, for_update: bool):
+	from huf.ai.deskai.restore import studio_patch
+
+	required = {"version", "app_name", "page_name", "ops", "known_modified"}
+	if not isinstance(payload, Mapping) or set(payload) != required:
+		raise ContractError("studio patch has missing or unrecognized fields")
+	if type(payload["version"]) is not int or payload["version"] != VERSION:
+		raise ContractError("unsupported contract version")
+	for field in ("app_name", "page_name", "known_modified"):
+		if not isinstance(payload[field], str) or not payload[field].strip():
+			raise ContractError(f"{field} must be a non-empty string")
+	ops = studio_patch.validate_ops(payload["ops"])
+	if not studio_draft_supported():
+		raise ContractError("installed Studio does not support the native draft API")
+	page, app = _load_target(payload["app_name"], payload["page_name"], for_update=for_update)
+	for permission in ("read", "write"):
+		app.check_permission(permission)
+		page.check_permission(permission)
+	if app.is_standard or page.is_standard:
+		raise ContractError("Studio draft editing requires a database-backed app and page")
+	page.reject_if_stale(payload["known_modified"])
+	blocks = _decode_blocks(page.draft_blocks or page.blocks)
+	new_blocks, new_rows, diff = studio_patch.apply_patch(blocks, _resource_rows(page), ops, field_ok=_field_readable)
+	return payload, page, app, new_blocks, new_rows, diff
+
+
+def preview_patch(payload: Any) -> list[dict[str, Any]]:
+	"""Validate the whole patch against the current draft and return the diff; writes nothing."""
+	return _prepare_patch(payload, for_update=False)[5]
+
+
+def apply_patch_to_draft(payload: Any) -> dict[str, Any]:
+	"""Apply a validated patch and save it as an unpublished draft under the optimistic lock."""
+	data, page, app, blocks, rows, diff = _prepare_patch(payload, for_update=True)
+	by_name = {r["resource_name"]: r for r in rows}
+	for child in page.get("resources") or []:
+		new = by_name.get(child.get("resource_name"))
+		if new is not None and new["filters"] != child.get("filters"):
+			child.filters = new["filters"]
+	serialized = json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+	new_modified = page.save_draft(serialized, known_modified=data["known_modified"])
+	return {
+		"version": VERSION,
+		"app_name": app.name,
+		"page_name": page.name,
+		"known_modified": str(new_modified),
+		"changes": len(diff),
+		"draft_only": True,
+		"published": bool(page.published),
+	}

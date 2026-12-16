@@ -407,7 +407,10 @@ huf_tools = [
 
 # App-shipped runtime skills: {skill_name, function_path -> SKILL.md manifest},
 # upserted as "App Provided" Skills by huf.ai.skills.hooks.sync_app_skills.
-huf_skills = [{"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"}]
+huf_skills = [
+    {"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"},
+    {"skill_name": "huf_studio", "function_path": "huf.ai.skills.builtin_studio.get_studio_skill_manifest"},
+]
 
 # Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
 # Built-in registry keys (including couchbase, which needs the optional "couchbase" extra) live in

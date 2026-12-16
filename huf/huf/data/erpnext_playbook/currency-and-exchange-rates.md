@@ -6,6 +6,7 @@ route: /app/currency-exchange
 doctypes: [Currency, Currency Exchange]
 required_role: System Manager (Currency); Accounts Manager (rates)
 ---
+Card: currency-and-exchange-rates (currency and exchange rates)
 ## When
 User transacts in a foreign currency or wants to add or enable a currency or rate.
 

@@ -6,6 +6,7 @@ route: /app/accounts-settings
 doctypes: [Accounts Settings]
 required_role: Accounts Manager / System Manager
 ---
+Card: accounts-settings (accounts settings)
 ## When
 User wants to change site-wide accounting behavior.
 

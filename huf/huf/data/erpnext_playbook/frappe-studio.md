@@ -6,6 +6,7 @@ route: /studio
 doctypes: [Studio App, Studio Page]
 required_role: System Manager (developer)
 ---
+Card: frappe-studio (frappe studio)
 ## When
 User wants to build custom pages or apps visually on top of Frappe data instead of writing frontend code.
 
@@ -17,7 +18,7 @@ User wants to build custom pages or apps visually on top of Frappe data instead 
 5. A `Studio App` groups pages under its own `route`; set `frappe_app` and `is_standard` to export it into an app.
 
 ## Agent can apply
-Not applicable via data tools. Give the route and steps; do not claim to build Studio pages.
+DeskAI can draft, edit and (on request) publish Studio pages through approval cards. Start with studio-overview; do not claim a page is live until the publish result says `published_verified`. Dragging components and writing page scripts remain manual steps in `/studio`.
 
 ## Verify
 Open the published page route and confirm data loads for a user with the right permissions.
@@ -25,4 +26,5 @@ Open the published page route and confirm data loads for a user with the right p
 ## Pitfalls
 - `/studio` fails or is missing if Studio is not available on the site's Frappe version.
 - Data shown still obeys role and user permissions.
+- Related cards: studio-overview, studio-archetypes, studio-block-catalog, studio-data-binding, studio-edit-customized-page, studio-publish-verify, studio-permissions-preview, studio-errors-fixes, studio-theme-and-design.
 - Not for simple field changes: use customize-form-and-custom-fields.

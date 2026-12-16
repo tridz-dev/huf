@@ -6,6 +6,7 @@ route: /app/journal-entry
 doctypes: [Journal Entry, Opening Invoice Creation Tool, Account]
 required_role: Accounts Manager
 ---
+Card: opening-balances (opening balances)
 ## When
 User is going live and needs to load account balances and outstanding invoices.
 

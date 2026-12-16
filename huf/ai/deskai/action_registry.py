@@ -72,5 +72,6 @@ def _require_name(value: Any, name: str) -> None:
 # Declarative entries for existing Studio actions; their routes live in the
 # studio_*_api modules and are not imported here.
 register("studio_draft_text", None, "studio_draft_text", True)
+register("studio_draft_patch", None, "studio_draft_patch", True)
 register("studio_publish_page", None, "studio_publish_page", True)
 register("studio_restore_page", None, "studio_restore_page", True)
