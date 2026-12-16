@@ -2583,9 +2583,9 @@
 	const MODE_TERM = 'Approval mode';
 	const MODE_TERM_LOWER = 'approval mode';
 	const MODE_TEXT = {
-		ask: { label: 'Ask', help: 'Every change shows an approval card.' },
-		auto: { label: 'Auto', help: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.' },
-		full: { label: 'Full', help: 'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.' },
+		ask: { label: 'Ask every time', help: 'Every change shows an approval card.' },
+		auto: { label: 'Auto-apply drafts', help: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.' },
+		full: { label: 'Auto-apply drafts and publishing', help: 'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.' },
 	};
 	const MODE_LOCKED = 'Turned off by your admin.';
 	const MODE_STAMP = 'huf.ai.deskai.approval_modes.set_conversation_mode';

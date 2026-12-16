@@ -11,9 +11,9 @@ const EDITABLE_FIELDS = [
 
 // One place for the user-visible approval mode words; the stored values stay ask / auto / full.
 const APPROVAL_MODE_OPTIONS = [
-	{ value: "ask", label: "Ask: every change shows an approval card" },
-	{ value: "auto", label: "Auto: reversible changes (drafts, edits) apply automatically" },
-	{ value: "full", label: "Full: reversible and risky changes (including publishing) apply automatically" },
+	{ value: "ask", label: "Ask every time: every change shows an approval card" },
+	{ value: "auto", label: "Auto-apply drafts: reversible changes (drafts, edits) apply automatically" },
+	{ value: "full", label: "Auto-apply drafts and publishing: reversible and risky changes (including publishing) apply automatically" },
 ];
 
 frappe.ui.form.on("Huf DeskAI Settings", {

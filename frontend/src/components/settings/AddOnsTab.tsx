@@ -103,15 +103,15 @@ const POSITIONS = ['Bottom Right', 'Bottom Left', 'Right Middle', 'Top Right'];
 const STYLES = ['Icon Only', 'Icon + Label'];
 // User-visible approval mode words live here only; the stored values stay ask / auto / full.
 const APPROVAL_MODES = [
-  { value: 'ask', label: 'Ask', description: 'Every change shows an approval card.' },
+  { value: 'ask', label: 'Ask every time', description: 'Every change shows an approval card.' },
   {
     value: 'auto',
-    label: 'Auto',
+    label: 'Auto-apply drafts',
     description: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.',
   },
   {
     value: 'full',
-    label: 'Full',
+    label: 'Auto-apply drafts and publishing',
     description:
       'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.',
   },

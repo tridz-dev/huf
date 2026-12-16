@@ -630,7 +630,7 @@ describe('DeskAI failed run message', () => {
     await say('edit the hero');
     await vi.waitFor(() => expect(root().querySelector('.huf-deskai-auto-applied')).toBeTruthy());
     const notice = root().querySelector('.huf-deskai-auto-applied') as HTMLElement;
-    expect(notice.textContent).toContain('Applied by your approval mode (Auto): Studio draft edited.');
+    expect(notice.textContent).toContain('Applied by your approval mode (Auto-apply drafts): Studio draft edited.');
     expect(notice.getAttribute('role')).toBeNull();
     expect((notice.querySelector('a') as HTMLAnchorElement).getAttribute('href')).toBe('/studio/app/app1/pg1');
     expect(btn(/Apply draft edits/)).toBeFalsy();
@@ -660,7 +660,7 @@ describe('DeskAI failed run message', () => {
     it('lists every mode with a description and disables the ones above the ceiling', async () => {
       setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'auto' });
       await vi.waitFor(() => expect(chip()).toBeTruthy());
-      expect(chip().textContent).toContain('Approval mode: Ask');
+      expect(chip().textContent).toContain('Approval mode: Ask every time');
       const full = root().querySelector('.huf-deskai-mode-item[data-mode="full"]') as HTMLButtonElement;
       expect(full.disabled).toBe(true);
       expect(full.textContent).toContain('Turned off by your admin');
@@ -680,8 +680,8 @@ describe('DeskAI failed run message', () => {
       await say('hi');
       await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
       pick('full');
-      await vi.waitFor(() => expect(chip().textContent).toContain('Auto'));
-      expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toContain('Your admin limits this to Auto');
+      await vi.waitFor(() => expect(chip().textContent).toMatch(/Auto-apply drafts ▾/));
+      expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toMatch(/Your admin limits this to Auto-apply drafts(?! and)/);
       expect((root().querySelector('.huf-deskai-mode-item[data-mode="full"]') as HTMLButtonElement).disabled).toBe(true);
     });
 
@@ -691,8 +691,8 @@ describe('DeskAI failed run message', () => {
       await say('hi');
       await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
       pick('auto');
-      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toContain("Couldn't change approval mode. Still on Ask."));
-      expect(chip().textContent).toContain('Approval mode: Ask');
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toContain("Couldn't change approval mode. Still on Ask every time."));
+      expect(chip().textContent).toContain('Approval mode: Ask every time');
       expect(chip().getAttribute('aria-invalid')).toBe('true');
     });
   });
