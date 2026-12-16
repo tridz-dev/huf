@@ -122,3 +122,56 @@ def test_user_message_strips_field_names_and_module_paths():
 	)
 	assert "contract" not in user_message(ContractError("unsupported contract version"))
 	assert user_message(ContractError("Standard Reports cannot be edited")) == "Standard Reports cannot be edited"
+
+
+# ---- picked page elements ----------------------------------------------------------------
+def _ctx(**extra):
+	return {
+		"version": 1,
+		"context_id": "ctx",
+		"site": "site.test",
+		"user": "u@example.test",
+		"route": "/app/todo",
+		"doctype": None,
+		"docname": None,
+		"modified": None,
+		**extra,
+	}
+
+
+def test_context_elements_are_allow_listed_flat_capped_and_truncated():
+	good = {"kind": "field", "doctype": "ToDo", "docname": "T-1", "fieldname": "status", "value": "Open"}
+	elements = [
+		good,
+		{**good, "evil": "x", "text": "t" * 900, "row": 3, "value": 1.5},
+		{**good, "value": {"nested": 1}},
+		{**good, "label": ["a"]},
+		"not an object",
+		{"unknown": 1},
+		good,
+		good,
+	]
+	out = validate_context(_ctx(elements=elements))["elements"]
+	assert out[0] == good
+	assert "evil" not in out[1] and len(out[1]["text"]) == 500 and out[1]["value"] == 1.5
+	assert len(out) <= 5 and all(isinstance(e, dict) for e in out)
+	assert not any(isinstance(v, (dict, list)) for e in out for v in e.values())
+	assert len(validate_context(_ctx(elements=[good] * 9))["elements"]) == 5
+	assert validate_context(_ctx(elements="nope"))["elements"] == []
+	assert "elements" not in validate_context(_ctx())
+
+
+def test_context_elements_mask_secret_values():
+	out = validate_context(
+		_ctx(
+			elements=[
+				{"kind": "field", "fieldname": "pw", "fieldtype": "Password", "value": "hunter2"},
+				{"kind": "field", "fieldname": "api_key_secret", "fieldtype": "Data", "value": "abc"},
+				{"kind": "field", "fieldname": "Access_Token", "value": "abc", "text": "abc"},
+				{"kind": "field", "fieldname": "status", "value": "Open"},
+				{"kind": "field", "fieldname": "my_secret", "value": None},
+			]
+		)
+	)["elements"]
+	assert [e["value"] for e in out] == ["***", "***", "***", "Open", None]
+	assert out[2]["text"] == "***"

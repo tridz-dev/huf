@@ -117,6 +117,8 @@ def stamp_context(conversation_id: str, context: Any) -> dict[str, Any]:
 	if data["user"] != user or data["site"] != frappe.local.site:
 		raise ContractError("DeskAI context does not match the current session")
 	data.pop("selection", None)
+	if not data.get("elements"):
+		data.pop("elements", None)
 	frappe.cache().set_value(
 		_stamp_key(conversation_id),
 		json.dumps({"user": user, "site": frappe.local.site, "context": data}),
