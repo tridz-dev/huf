@@ -1,6 +1,6 @@
 # DeskAI approval modes
 
-Like Claude Code permission modes: the user picks how much the assistant may apply on its own.
+Like the permission modes in coding agents: the user picks how much the assistant may apply on its own.
 
 ## Modes
 
