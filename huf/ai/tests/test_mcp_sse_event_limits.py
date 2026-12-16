@@ -67,25 +67,32 @@ class TestMcpSseEventLimits(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([tool.name for tool in result.tools], ["large_tool"])
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
-    async def test_unconfigured_server_uses_sdk_default(self):
+    async def test_unconfigured_server_accepts_an_event_larger_than_one_mib(self):
+        for limits in (None, {"Other Server": 4 * _MIB}):
+            with self.subTest(limits=limits):
+                result = await self.list_tools(limits, _MIB)
+                self.assertEqual([tool.name for tool in result.tools], ["large_tool"])
+
+    @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
+    async def test_unconfigured_server_rejects_events_over_two_mib(self):
         with self.assertRaises(Exception) as error:
-            await self.list_tools({"Other Server": 2 * _MIB}, _MIB)
+            await self.list_tools(None, 2 * _MIB)
         self.assertIn(
-            "Server-sent event exceeded the 1048576 byte limit",
+            "Server-sent event exceeded the 2097152 byte limit",
             mcp_client._format_mcp_error(error.exception),
         )
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
-    async def test_configured_server_accepts_larger_event(self):
-        result = await self.list_tools({"Catalog": 2 * _MIB}, _MIB)
+    async def test_server_override_accepts_an_event_above_the_default(self):
+        result = await self.list_tools({"Catalog": 3 * _MIB}, 2 * _MIB)
         self.assertEqual([tool.name for tool in result.tools], ["large_tool"])
 
     @unittest.skipUnless(_HAS_SIZE_OPTION, "Requires the MCP SDK Streamable HTTP size option")
-    async def test_configured_server_still_rejects_oversized_event(self):
+    async def test_server_override_can_keep_the_one_mib_limit(self):
         with self.assertRaises(Exception) as error:
-            await self.list_tools({"Catalog": 2 * _MIB}, 2 * _MIB)
+            await self.list_tools({"Catalog": _MIB}, _MIB)
         self.assertIn(
-            "Server-sent event exceeded the 2097152 byte limit",
+            "Server-sent event exceeded the 1048576 byte limit",
             mcp_client._format_mcp_error(error.exception),
         )
 
@@ -127,7 +134,7 @@ class TestMcpSseEventLimits(unittest.IsolatedAsyncioTestCase):
             name="Catalog", server_url="https://example.com/mcp", transport_type="http", timeout_seconds=5,
         )
         headers = {"Authorization": "Bearer fake-token"}
-        conf = {"huf_mcp_sse_event_limits": limits}
+        conf = {} if limits is None else {"huf_mcp_sse_event_limits": limits}
         client = http.AsyncClient(headers=headers, transport=http.MockTransport(respond))
         with (
             patch.object(mcp_client.frappe, "conf", conf),

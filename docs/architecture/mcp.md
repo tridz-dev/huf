@@ -56,11 +56,11 @@ Core MCP client logic is split across three files in `huf/ai/`:
 
 ### Large Streamable HTTP events
 
-MCP SDK 2.3.0 introduced `max_sse_event_size` for Streamable HTTP. It defaults to 1 MiB
-per event. A response to `tools/list` can exceed that limit even when the connection test
+With MCP SDK 2.3.0 or later, HUF sets a default limit of 2 MiB (2,097,152 bytes) per
+Streamable HTTP SSE event. A response to `tools/list` can exceed that limit even when the connection test
 succeeds. The same limit applies to other SSE responses on the session.
 
-To raise the limit, add `huf_mcp_sse_event_limits` to the site's `site_config.json`. Use
+To set a different limit for one server, add `huf_mcp_sse_event_limits` to the site's `site_config.json`. Use
 the exact MCP Server document name as the key and the maximum event size in bytes as the
 value. For example, this entry gives the server named `Large Catalog` a 4 MiB limit.
 
@@ -73,8 +73,8 @@ value. For example, this entry gives the server named `Large Catalog` a 4 MiB li
 ```
 
 HUF accepts whole numbers from 1,048,576 to 16,777,216 bytes. Use the smallest limit
-that accommodates the measured event. Servers without an entry keep the installed SDK's
-default. The override applies to Streamable HTTP only. Legacy SSE keeps its SDK behavior.
+that accommodates the measured event. With an earlier SDK, unconfigured servers keep the SDK's
+limit and an explicit override requires an upgrade. Legacy SSE keeps its SDK behavior.
 
 ## Tool Loading Flow
 

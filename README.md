@@ -233,24 +233,22 @@ Connect agents to external software and services:
 
 #### MCP SSE event size
 
-When a server has no override, HUF uses the installed MCP SDK's default.
-On MCP SDK 2.3.0, Streamable HTTP has a limit of 1 MiB (1,048,576 bytes) per SSE event.
+HUF defaults to 2 MiB (2,097,152 bytes) per Streamable HTTP SSE event with MCP SDK 2.3.0 or later.
 
-To raise the limit for one server, add `huf_mcp_sse_event_limits` to the site's
+To set a different limit for one server, add `huf_mcp_sse_event_limits` to the site's
 `site_config.json`. Use the exact MCP Server document name as the key.
 
-This example gives `Higgsfield` a 2 MiB limit.
+This example gives `Large Catalog` a 4 MiB limit.
 
 ```json
 {
   "huf_mcp_sse_event_limits": {
-    "Higgsfield": 2097152
+    "Large Catalog": 4194304
   }
 }
 ```
 
-The override accepts whole numbers from 1 MiB to 16 MiB in bytes. It applies to
-Streamable HTTP with MCP SDK 2.3.0 or later. Legacy SSE uses its SDK default.
+The override accepts whole numbers from 1 MiB to 16 MiB in bytes. Earlier MCP SDKs and legacy SSE use their SDK limits.
 See the [MCP transport documentation](./docs/architecture/mcp.md#large-streamable-http-events).
 
 ### Models & Providers
