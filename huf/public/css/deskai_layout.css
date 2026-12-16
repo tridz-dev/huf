@@ -22,7 +22,7 @@
 
 /* Rail + dock edge + resize grip */
 .huf-deskai-rail {
-	position: fixed; top: 0; right: 0; bottom: 0; width: var(--huf-deskai-rail-w); z-index: 1050;
+	position: fixed; top: 0; right: 0; bottom: 0; width: var(--huf-deskai-rail-w); z-index: 1030;
 	display: flex; align-items: flex-start; justify-content: center; padding-top: 16px;
 	background: var(--card-bg, #fbfcfa); color: var(--text-color, #20252b);
 	border: 0; border-left: 1px solid var(--border-color, #cdd2d6); cursor: pointer;
@@ -40,6 +40,11 @@
 }
 .huf-deskai-dock-grip:hover, .huf-deskai-resizing .huf-deskai-dock-grip { background: var(--primary, #2490ef); opacity: .35; }
 .huf-deskai-resizing { user-select: none; }
+
+/* Mode classes are only set while the panel is open. The root itself never intercepts the page; only its
+   children do. Dock and focus sit below Bootstrap's modal (1050) and backdrop (1040) so Frappe dialogs paint over. */
+#huf-deskai-root.huf-deskai-mode-dock, #huf-deskai-root.huf-deskai-mode-focus { pointer-events: none; z-index: 1030; }
+#huf-deskai-root.huf-deskai-mode-dock > *, #huf-deskai-root.huf-deskai-mode-focus > * { pointer-events: auto; }
 
 /* Dock: fixed to the right edge, full height; Desk reflows via body margin */
 #huf-deskai-root.huf-deskai-mode-dock { top: 0; right: 0; bottom: 0; left: auto; }

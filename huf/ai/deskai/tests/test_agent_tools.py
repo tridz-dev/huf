@@ -447,3 +447,28 @@ def test_picked_elements_are_stamped_sanitized_and_returned_as_untrusted(world):
 
 def test_no_picked_elements_key_without_elements(world):
 	assert "picked_elements" not in read_tools.deskai_get_context(conversation_id=CONV)
+
+
+def test_open_dialogs_are_stamped_and_returned_as_untrusted(world):
+	dialogs = [
+		{
+			"title": "Confirm",
+			"fields": [
+				{"label": "Note", "fieldname": "note", "fieldtype": "Data", "value": "hi"},
+				{"label": "Token", "fieldname": "auth_token", "fieldtype": "Data", "value": "sekrit"},
+			],
+			"buttons": ["OK"],
+		}
+	]
+	stamped = session.stamp_context(CONV, {**CONTEXT, "dialogs": dialogs})
+	assert len(stamped["dialogs"]) == 1
+	result = read_tools.deskai_get_context(conversation_id=CONV)
+	assert "untrusted" in result["open_dialogs"]["notice"]
+	items = result["open_dialogs"]["items"]
+	assert items[0]["title"] == "Confirm" and items[0]["buttons"] == ["OK"]
+	assert items[0]["fields"][1]["value"] == "***"
+	assert "sekrit" not in json.dumps(result)
+
+
+def test_no_open_dialogs_key_without_dialogs(world):
+	assert "open_dialogs" not in read_tools.deskai_get_context(conversation_id=CONV)

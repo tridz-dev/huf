@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -38,6 +38,8 @@ beforeEach(() => {
   hook.clear(); hook.disarm();
 });
 
+afterEach(() => { hook?.disarm(); });
+
 const R = () => (window as any).hufDeskaiRefs;
 const $ = (id: string) => document.getElementById(id)!;
 const altClick = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }));
@@ -62,6 +64,23 @@ describe('element refs', () => {
   it('masks password', () => {
     expect(R().resolveRef($('pw')).value).toBe('***');
   });
+  it('masks wider secret names and secret report columns', () => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <div class="frappe-control" data-fieldname="access_key"><input id="ak"></div>
+      <div class="datatable"><div class="dt-row">
+        <div class="dt-cell dt-cell--header" data-col-index="0">Name</div>
+        <div class="dt-cell dt-cell--header" data-col-index="1">API Token</div></div>
+        <div class="dt-row"><div class="dt-cell" data-col-index="0" id="c0">bob</div>
+        <div class="dt-cell" data-col-index="1" id="c1">abc123</div></div></div>`);
+    (window as any).cur_frm.doc.access_key = 'AKIA1';
+    const f = R().resolveRef($('ak'));
+    expect(f.value).toBe('***');
+    const cell = R().resolveRef($('c1'));
+    expect(cell).toMatchObject({ kind: 'report_cell', value: '***', label: 'API Token' });
+    expect(cell.text).not.toContain('abc123');
+    expect(R().resolveRef($('c0')).text).not.toContain('abc123');
+    expect(R().resolveRef($('c0')).value).toBe('bob');
+  });
   it('caps strings', () => {
     document.body.insertAdjacentHTML('beforeend', `<p id="long">${'a'.repeat(900)}</p>`);
     expect(R().resolveRef($('long')).text.length).toBeLessThanOrEqual(501);
@@ -69,11 +88,12 @@ describe('element refs', () => {
 });
 
 describe('picker', () => {
-  it('alt-click captures, dedupes, ignores widget', () => {
+  it('armed clicks capture, dedupe, ignore widget', () => {
     const cb = vi.fn(); hook.onChange(cb);
+    hook.arm();
     altClick($('cust')); altClick($('cust')); altClick($('inside'));
     expect(hook.getRefs()).toHaveLength(1);
-    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledTimes(2); // arm + one capture
   });
   it('plain click does nothing when disarmed; armed captures; escape disarms', () => {
     $('cust').click();
@@ -85,7 +105,23 @@ describe('picker', () => {
     expect(hook.isActive()).toBe(false);
     expect(hook.handleEscape()).toBe(false);
   });
+  it('alt and cmd clicks are not hijacked while disarmed', () => {
+    const prevented: boolean[] = [];
+    document.addEventListener('click', (e) => prevented.push(e.defaultPrevented));
+    altClick($('cust'));
+    $('cust').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }));
+    expect(hook.getRefs()).toHaveLength(0);
+    expect(prevented).toEqual([false, false]);
+  });
+  it('onChange returns an unsubscribe; disarm emits so the button state updates', () => {
+    const cb = vi.fn(); const off = hook.onChange(cb);
+    hook.arm(); hook.disarm();
+    expect(cb).toHaveBeenCalledTimes(2);
+    off(); hook.arm(); hook.disarm();
+    expect(cb).toHaveBeenCalledTimes(2);
+  });
   it('caps at 5, removeAt, chips', () => {
+    hook.arm();
     for (let i = 0; i < 7; i++) {
       document.body.insertAdjacentHTML('beforeend', `<p id="p${i}">text ${i}</p>`);
       altClick($('p' + i));

@@ -67,6 +67,22 @@ describe('DeskAI layout modes', () => {
     expect(onChange).toHaveBeenLastCalledWith('focus', 'focus');
   });
 
+  it('applies mode classes only while the panel is open', async () => {
+    panel.hidden = true;
+    L().set('focus');
+    expect(root.classList.contains('huf-deskai-mode-focus')).toBe(false);
+    expect(document.body.classList.contains('huf-deskai-focus')).toBe(false);
+    L().set('dock');
+    expect(root.classList.contains('huf-deskai-mode-dock')).toBe(false);
+    panel.hidden = false;
+    await Promise.resolve();
+    expect(root.classList.contains('huf-deskai-mode-dock')).toBe(true);
+    panel.hidden = true;
+    await Promise.resolve();
+    expect(root.classList.contains('huf-deskai-mode-dock')).toBe(false);
+    expect(document.body.classList.contains('huf-deskai-docked')).toBe(false);
+  });
+
   it('ignores invalid modes and restores the persisted mode on init', () => {
     L().set('bogus');
     expect(L().get()).toBe('float');

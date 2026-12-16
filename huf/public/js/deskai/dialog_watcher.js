@@ -13,16 +13,18 @@
 
   var ROOT_SELECTOR = '#huf-deskai-root';
   var CAPTURE_DELAY_MS = 150;
-  var SWEEP_MS = 1000;
   var SUMMARY_MAX = 1500;
   var VALUE_MAX = 200;
   var MASK = '••••••';
+  // Keep in sync with SECRET_NAME in element_refs.js and SECRET_FIELDNAME in element_context.py.
+  var SECRET_NAME = /(password|passwd|secret|token|api_key|apikey|private_key|access_key|auth)/i;
 
   var started = false;
   var runActive = false;
   var tracked = [];     // modal elements currently known to be open
   var unreported = [];  // snapshots captured but not yet drained
   var timers = [];
+  var observer = null;
 
   function clip(text, max) {
     var t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
@@ -38,7 +40,7 @@
       !!el.querySelector('.modal-dialog, .modal-content');
   }
 
-  function readValue(ctl, input, fieldtype) {
+  function readValue(ctl, input, fieldtype, name, label) {
     var value = '';
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') {
@@ -50,7 +52,8 @@
       var st = ctl.querySelector('.control-value, .like-disabled-input');
       value = st ? st.textContent : '';
     }
-    if (fieldtype === 'Password' || (input && input.type === 'password')) {
+    if (fieldtype === 'Password' || (input && input.type === 'password') ||
+        SECRET_NAME.test(name || '') || SECRET_NAME.test(label || '')) {
       return value ? MASK : '';
     }
     return typeof value === 'string' ? clip(value, VALUE_MAX) : value;
@@ -68,11 +71,12 @@
       var fieldtype = ctl.getAttribute('data-fieldtype') || '';
       var input = ctl.querySelector('input, textarea, select');
       var labelEl = ctl.querySelector('.control-label, label');
+      var label = clip(labelEl ? labelEl.textContent : name, 120);
       out.push({
         fieldname: name,
-        label: clip(labelEl ? labelEl.textContent : name, 120),
+        label: label,
         fieldtype: fieldtype,
-        value: readValue(ctl, input, fieldtype)
+        value: readValue(ctl, input, fieldtype, name, label)
       });
     }
     return out;
@@ -126,10 +130,12 @@
     if (isOwn(modal) || modal.getAttribute('data-huf-dd-pending') === '1') return;
     modal.setAttribute('data-huf-dd-pending', '1');
     // Frappe appends the modal first, then populates and shows it
-    timers.push(setTimeout(function () {
+    var id = setTimeout(function () {
+      timers = timers.filter(function (t) { return t !== id; });
       modal.removeAttribute('data-huf-dd-pending');
       capture(modal);
-    }, CAPTURE_DELAY_MS));
+    }, CAPTURE_DELAY_MS);
+    timers.push(id);
   }
 
   function discover() {
@@ -167,11 +173,25 @@
       return;
     }
     started = true;
-    new MutationObserver(onMutations).observe(document.body, {
+    observer = new MutationObserver(onMutations);
+    observer.observe(document.body, {
       childList: true, subtree: true, attributes: true, attributeFilter: ['class']
     });
-    setInterval(discover, SWEEP_MS);
     discover();
+  }
+
+  function stop() {
+    if (observer) observer.disconnect();
+    observer = null;
+    started = false;
+    timers.forEach(clearTimeout);
+    timers = [];
+    tracked.forEach(function (el) {
+      el.removeAttribute('data-huf-dd-seen');
+      el.removeAttribute('data-huf-dd-pending');
+    });
+    tracked = [];
+    unreported = [];
   }
 
   function getOpenDialogs() {
@@ -211,11 +231,11 @@
 
   window.hufDeskaiDialogs = {
     start: start,
+    stop: stop,
     getOpenDialogs: getOpenDialogs,
     drainUnreported: drainUnreported,
     setRunActive: function (active) { runActive = !!active; },
     summary: summary
   };
 
-  start();
 })();

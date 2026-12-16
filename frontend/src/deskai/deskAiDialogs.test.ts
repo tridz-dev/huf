@@ -65,6 +65,7 @@ describe('hufDeskaiDialogs', () => {
 
   it('captures newly opened dialogs once and drains them', async () => {
     const api = (window as any).hufDeskaiDialogs;
+    api.start();
     modal(form);
     await vi.advanceTimersByTimeAsync(400);
     const first = api.drainUnreported();
@@ -74,8 +75,33 @@ describe('hufDeskaiDialogs', () => {
     expect(api.drainUnreported()).toEqual([]);
   });
 
+  it('does not watch until started and stops cleanly', async () => {
+    const api = (window as any).hufDeskaiDialogs;
+    modal(form);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(api.drainUnreported()).toEqual([]);
+    api.start();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(api.drainUnreported()).toHaveLength(1);
+    api.stop();
+    modal(form);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(api.drainUnreported()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('masks values by field name or label pattern, not just Password', () => {
+    const api = (window as any).hufDeskaiDialogs;
+    const ctl = (name: string, label: string, value: string) =>
+      `<div class="frappe-control" data-fieldname="${name}" data-fieldtype="Data"><label class="control-label">${label}</label><input value="${value}"></div>`;
+    modal(`<h4 class="modal-title">Keys</h4>${ctl('api_key', 'Key', 'k1')}${ctl('x', 'Client Secret', 'k2')}${ctl('access_key_id', 'Id', 'k3')}${ctl('city', 'City', 'Paris')}`);
+    const f = api.getOpenDialogs()[0].fields;
+    expect(f.map((x: any) => x.value)).toEqual(['••••••', '••••••', '••••••', 'Paris']);
+  });
+
   it('never closes dialogs and drops closed ones', async () => {
     const api = (window as any).hufDeskaiDialogs;
+    api.start();
     const el = modal(form);
     api.setRunActive(true);
     await vi.advanceTimersByTimeAsync(10000);

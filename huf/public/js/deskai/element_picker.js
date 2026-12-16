@@ -54,10 +54,9 @@
   function onMove(e) { if (inside(e.target)) hide(); else show(e.target); }
   function onClick(e) {
     if (inside(e.target)) return;
-    if (active || e.altKey || e.metaKey) {
-      e.preventDefault(); e.stopPropagation();
-      capture(e.target);
-    }
+    if (!active) return;
+    e.preventDefault(); e.stopPropagation();
+    capture(e.target);
   }
   function onKey(e) {
     if (e.key === 'Escape' && active) { e.stopPropagation(); disarm(); }
@@ -67,6 +66,8 @@
     if (active) return;
     active = true;
     document.addEventListener('mousemove', onMove, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKey, true);
     document.body.classList.add('huf-dk-picking');
     emit();
   }
@@ -74,6 +75,8 @@
     if (!active) return;
     active = false;
     document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKey, true);
     document.body.classList.remove('huf-dk-picking');
     hide();
     emit();
@@ -100,13 +103,14 @@
     });
   }
 
-  document.addEventListener('click', onClick, true);
-  document.addEventListener('keydown', onKey, true);
-
   window.hufDeskaiPicker = {
     toggle: toggle, arm: arm, disarm: disarm, isActive: function () { return active; },
     getRefs: function () { return refs.slice(); }, removeAt: removeAt, clear: clear,
-    onChange: function (cb) { if (typeof cb === 'function') listeners.push(cb); },
+    onChange: function (cb) {
+      if (typeof cb !== 'function') return function () {};
+      listeners.push(cb);
+      return function () { var i = listeners.indexOf(cb); if (i !== -1) listeners.splice(i, 1); };
+    },
     renderChips: renderChips, handleEscape: handleEscape
   };
 })();

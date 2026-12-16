@@ -132,7 +132,7 @@
 		var docked = eff === 'dock' && open;
 		var collapsed = docked && st.collapsed;
 		var cls = st.root.classList;
-		MODES.forEach(function (m) { cls.toggle('huf-deskai-mode-' + m, eff === m); });
+		MODES.forEach(function (m) { cls.toggle('huf-deskai-mode-' + m, open && eff === m); });
 		cls.toggle('huf-deskai-collapsed', collapsed);
 		var bc = document.body.classList;
 		bc.toggle('huf-deskai-docked', docked && !collapsed);

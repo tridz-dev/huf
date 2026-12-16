@@ -325,12 +325,15 @@
 			panel.hidden = !open;
 			launcher.setAttribute('aria-expanded', String(open));
 			root.classList.toggle('open', open);
+			if (!open) window.hufDeskaiPicker?.disarm?.();
 			if (!focus) return;
 			if (open) close.focus();
 			else launcher.focus();
 		}
 		launcher.addEventListener('click', () => setOpen(panel.hidden));
 		window.hufDeskaiLayout?.init?.(root, panel, { headerEl: header });
+		if (bootstrap.settings.enabled) window.hufDeskaiDialogs?.start?.();
+		else window.hufDeskaiDialogs?.stop?.();
 		chat.layout = window.hufDeskaiLayout;
 		// Frappe's own "not permitted" / error page replaces the view; the assistant has nothing to act on there.
 		const watchErrors = setInterval(() => {
@@ -354,10 +357,15 @@
 		composer.addEventListener('submit', (event) => event.preventDefault());
 		panel.addEventListener('keydown', (event) => {
 			if (event.key !== 'Escape') return;
-			// Innermost first: picker, mode menu, focus layout, then the panel itself.
-			if (window.hufDeskaiPicker?.handleEscape?.()) return;
-			if (chat.closeModeMenu?.()) return;
-			if (window.hufDeskaiLayout?.handleEscape?.()) return;
+			// Innermost first: picker, mode menu, focus layout, then the panel itself. Whichever step
+			// consumes the key stops it, so Frappe's own Escape handlers do not also act on it.
+			if (window.hufDeskaiPicker?.handleEscape?.()
+				|| chat.closeModeMenu?.()
+				|| window.hufDeskaiLayout?.handleEscape?.()) {
+				event.stopPropagation();
+				return;
+			}
+			event.stopPropagation();
 			setOpen(false);
 		});
 		return setOpen;
@@ -394,9 +402,15 @@
 			&& (requestedContext?.route === context?.route || chat.conversationId);
 		const restoreFocus = previous?.contains(document.activeElement);
 		previous?.remove();
+		// The picker never survives a remount: it is disarmed, and picks from another route are dropped.
+		window.hufDeskaiPicker?.disarm?.();
+		if (requestedContext?.route !== context?.route) window.hufDeskaiPicker?.clear?.();
+		chat.unsubPicker?.();
+		chat.unsubPicker = null;
 		requestedContext = context;
-		if (!context) return;
+		let mounted = false;
 		try {
+			if (!context) return;
 			const response = await call(API, { context });
 			if (!response || response.available === false) return;
 			if (response?.settings?.version !== 1 || response.context?.context_id !== context.context_id) return;
@@ -404,9 +418,17 @@
 			const cards = response.settings.enabled ? actionCardsFor(response) : [];
 			if (requestedContext !== context || !sameContext(context, currentContext())) return;
 			const setOpen = mount(response, studio, cards);
+			mounted = true;
 			if (stayOpen) setOpen?.(true, restoreFocus);
 		} catch {
 			console.debug('DeskAI bootstrap unavailable; launcher not mounted.');
+		} finally {
+			// No remount followed: release the docked margin and stop watching dialogs. A newer start()
+			// owns the layout when it has superseded this one.
+			if (!mounted && requestedContext === context) {
+				window.hufDeskaiLayout?.destroy?.();
+				window.hufDeskaiDialogs?.stop?.();
+			}
 		}
 	}
 
@@ -1791,6 +1813,9 @@
 		if (text) context.selection = { kind: 'text', text };
 		const elements = window.hufDeskaiPicker?.getRefs?.() || [];
 		if (elements.length) context.elements = elements.slice(0, 5);
+		// Open Desk dialogs travel as sanitized context (untrusted data), never inside the prompt.
+		const dialogs = (window.hufDeskaiDialogs?.getOpenDialogs?.() || []).slice(0, 3);
+		if (dialogs.length) context.dialogs = dialogs;
 		return context;
 	}
 
@@ -2562,13 +2587,11 @@
 				await syncMode();
 				if (!chatTurnIsCurrent(token, turnContext)) return;
 			}
-			// The context contract has no dialog key, so open dialogs ride along as one hint line.
-			const dialogs = window.hufDeskaiDialogs?.summary?.() || '';
-			window.hufDeskaiPicker?.clear?.();
 			const queued = await call(CHAT_RUN, {
-				agent_name: settings.default_agent, prompt: dialogs ? `${prompt}\n\n[${dialogs}]` : prompt, channel_id: 'deskai',
+				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
 				conversation_id: chat.conversationId, now: false,
 			});
+			window.hufDeskaiPicker?.clear?.();
 			if (!chatTurnIsCurrent(token, turnContext)) return;
 			void chatFinishRun(queued.agent_run_id, token, turnContext, waiting, CHAT_SOFT_TIMEOUT_MS);
 		} catch (failure) {
@@ -2763,16 +2786,17 @@
 			pick.addEventListener('click', () => { picker.toggle(); });
 			form.insertBefore(chips, input);
 			send.after(pick);
-			picker.onChange(() => {
+			const renderPicks = () => {
 				const count = picker.getRefs().length;
 				pick.setAttribute('aria-pressed', String(picker.isActive()));
 				pick.classList.toggle('is-active', picker.isActive());
 				chips.hidden = !count;
 				picker.renderChips(chips);
 				window.hufDeskaiLauncher?.badge?.(chat.launcher, count);
-			});
-			chips.hidden = true;
-			pick.setAttribute('aria-pressed', 'false');
+			};
+			chat.unsubPicker?.();
+			chat.unsubPicker = picker.onChange(renderPicks);
+			renderPicks();
 		}
 		mountModePicker(form, bootstrap.settings);
 		chat.empty = emptyState(bootstrap.context, input);

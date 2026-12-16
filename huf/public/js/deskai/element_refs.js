@@ -4,8 +4,9 @@
 (function () {
   'use strict';
   var CAP = 500;
-  var SECRET = /^(Password)$/;
-  var SECRET_NAME = /(password|passwd|secret|api_key|token|private_key)/i;
+  var MASK = '***';
+  // Keep in sync with SECRET_FIELDNAME in huf/ai/deskai/tools/element_context.py.
+  var SECRET_NAME = /(password|passwd|secret|token|api_key|apikey|private_key|access_key|auth)/i;
 
   function str(v, max) {
     if (v === null || v === undefined) return '';
@@ -25,7 +26,7 @@
   function g(name) { try { return window[name]; } catch (e) { return undefined; } }
   function isSecret(df) {
     if (!df) return false;
-    return SECRET.test(df.fieldtype || '') || SECRET_NAME.test(df.fieldname || '') && (df.fieldtype === 'Data' || df.fieldtype === 'Small Text') && df.options === 'Password';
+    return df.fieldtype === 'Password' || df.options === 'Password' || SECRET_NAME.test(df.fieldname || '') || SECRET_NAME.test(df.label || '');
   }
   function getDf(frm, doctype, fieldname, docname) {
     try { var f = frm && frm.get_field ? frm.get_field(fieldname) : null; if (f && f.df) return f.df; } catch (e) { /* ignore */ }
@@ -77,7 +78,7 @@
     }
     var df = getDf(frm, doctype, fieldname, docname);
     var value = doc ? doc[fieldname] : undefined;
-    if (value && (isSecret(df) || SECRET_NAME.test(fieldname) && !df)) value = '***';
+    if (value && (isSecret(df) || SECRET_NAME.test(fieldname))) value = MASK;
     base.kind = 'field'; base.doctype = doctype; base.docname = docname; base.fieldname = fieldname;
     base.label = df ? df.label : ''; base.fieldtype = df ? df.fieldtype : '';
     base.value = typeof value === 'object' && value !== null ? str(value) : value;
@@ -87,7 +88,17 @@
   function listRow(el, base) {
     var row = el.closest('.list-row[data-name], .list-row-container [data-name]');
     if (!row) return null;
-    base.kind = 'list_row'; base.docname = row.getAttribute('data-name'); base.text = txt(row);
+    base.kind = 'list_row'; base.docname = row.getAttribute('data-name');
+    var cols = row.querySelectorAll('.list-row-col'), parts = [];
+    if (cols.length) {
+      for (var i = 0; i < cols.length; i++) {
+        var named = cols[i].getAttribute('data-fieldname') || '';
+        var f = cols[i].querySelector('[data-fieldname], [data-filter]');
+        if (!named && f) named = f.getAttribute('data-fieldname') || (f.getAttribute('data-filter') || '').split(',')[0];
+        parts.push(SECRET_NAME.test(named) ? MASK : txt(cols[i]));
+      }
+      base.text = str(parts.join(' | '));
+    } else base.text = txt(row);
     return base;
   }
   function reportCell(el, base) {
@@ -96,10 +107,21 @@
     var rowEl = cell.closest('.dt-row');
     base.kind = 'report_cell'; base.value = txt(cell);
     var col = cell.getAttribute('data-col-index');
-    if (col !== null) base.fieldname = col;
+    var table = cell.closest('.datatable, .dt-scrollable, .dt-instance-1') || document;
+    var headers = {};
+    var hcells = table.querySelectorAll('.dt-cell--header[data-col-index]');
+    for (var h = 0; h < hcells.length; h++) {
+      var hi = hcells[h].getAttribute('data-col-index');
+      if (!(hi in headers)) headers[hi] = txt(hcells[h]);
+    }
+    if (col !== null) { base.fieldname = col; if (headers[col]) base.label = headers[col]; }
+    if (col !== null && SECRET_NAME.test(headers[col] || '')) base.value = MASK;
     if (rowEl) {
       var cells = rowEl.querySelectorAll('.dt-cell'), vals = [];
-      for (var i = 0; i < cells.length && i < 12; i++) vals.push(str(txt(cells[i]), 40));
+      for (var i = 0; i < cells.length && i < 12; i++) {
+        var ci = cells[i].getAttribute('data-col-index');
+        vals.push(ci !== null && SECRET_NAME.test(headers[ci] || '') ? MASK : str(txt(cells[i]), 40));
+      }
       base.text = vals.join(' | ');
       var ri = cell.getAttribute('data-row-index');
       if (ri !== null) base.row = ri;
