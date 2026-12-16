@@ -105,7 +105,7 @@ export function PageFrame({
         <SectionTabs />
 
         {tabs && (
-          <div className={cn('shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-6 pb-1', !filters && 'border-b border-line')} data-testid="page-frame-tabs">
+          <div className={cn('shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-6 pb-1 [[data-testid=section-tabs]~&]:pt-2', !filters && 'border-b border-line')} data-testid="page-frame-tabs">
             {tabs}
           </div>
         )}
