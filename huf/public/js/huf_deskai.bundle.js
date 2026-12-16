@@ -360,6 +360,8 @@
 	const STUDIO_ACTION = 'studio_draft_text';
 	const PUBLISH_ACTION = 'studio_publish_page';
 	const RESTORE_ACTION = 'studio_restore_page';
+	const DRAFT_UNDO_ACTION = 'studio_draft_undo';
+	const DRAFT_UNDO_METHOD = 'huf.ai.deskai.restore.draft_undo.confirm_draft_undo';
 	const STUDIO_API_RESTORE = 'huf.ai.deskai.restore.studio_restore_api';
 	let requestedContext;
 	const cardControllers = new Map();
@@ -2180,8 +2182,8 @@
 
 	// Auto-approved actions (approval mode auto/full) arrive already applied: show a notice that says
 	// which mode applied it and links to the result. Undo only where the server says an undo exists (a
-	// publish, through its own review). Reversible draft edits have no server-side undo: the draft is
-	// unpublished, so the notice links to the page in Studio where it can be reviewed before publishing.
+	// publish, through its own review, or a draft edit, which is put back at once because it is
+	// reversible). The server refuses a draft undo when the draft changed since the edit.
 	function autoAppliedNotice(result) {
 		const spec = INLINE[result.kind];
 		// No role="status": the chat log is already a polite live region and announces additions once.
@@ -2205,6 +2207,28 @@
 			notice.append(anchor);
 		}
 		const undoInfo = result.undo;
+		if (undoInfo?.kind === DRAFT_UNDO_ACTION && undoInfo.source_approval_id) {
+			const undo = actionButton('Undo');
+			undo.classList.add('huf-deskai-undo');
+			undo.setAttribute('aria-label', 'Undo this draft edit');
+			undo.addEventListener('click', async () => {
+				undo.hidden = true;
+				text.textContent = 'Undoing…';
+				notice.setAttribute('aria-busy', 'true');
+				try {
+					await call(DRAFT_UNDO_METHOD, { approval_id: undoInfo.source_approval_id });
+					text.textContent = 'Undone: the draft is back to how it was before this edit.';
+					notice.dataset.undone = 'true';
+				} catch (failure) {
+					const reason = failure?.serverMessage || 'The edit could not be undone.';
+					text.textContent = reason;
+					// Once the draft has changed or the undo was used, the button would only fail again.
+					undo.hidden = /no longer safe|already undone/i.test(reason);
+				}
+				notice.removeAttribute('aria-busy');
+			});
+			notice.append(undo);
+		}
 		if (undoInfo?.kind === RESTORE_ACTION && undoInfo.source_approval_id) {
 			const undo = actionButton('Undo');
 			undo.classList.add('huf-deskai-undo');

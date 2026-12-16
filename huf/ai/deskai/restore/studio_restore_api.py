@@ -18,6 +18,8 @@ from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 ACTION_KIND = "studio_restore_page"
 TARGET_DOCTYPE = "Studio Page"
 SOURCE_STATUS = "Applied (unverified)"
+# A verified publish can be restored too, but only one an approval mode applied on the user's behalf.
+AUTO_SOURCE_STATUS = "Applied"
 CONFIRM_PATHS = frozenset(
 	f"{prefix}/method/{__name__}.confirm_studio_restore" for prefix in ("/api", "/api/v1", "/api/v2")
 )
@@ -61,6 +63,7 @@ def confirm_studio_restore(payload: Any = None) -> dict[str, Any]:
 			)
 			result = page.publish(known_modified=str(page.modified))
 			_require_restored(page, review)
+			action_claims.mark_undone(review["source_approval_id"], (SOURCE_STATUS, AUTO_SOURCE_STATUS))
 			stored_revision = str(page.modified)
 			app = frappe.get_doc("Studio App", review["app_name"])
 		# Same rule as publishing: the restore is durable before the build and live check run.
@@ -184,8 +187,11 @@ def _snapshot_for(source_id: str, page: Any) -> dict[str, Any]:
 		or source["site"] != frappe.local.site
 	):
 		raise ContractError("The publish approval does not belong to this page")
-	if source["status"] != SOURCE_STATUS:
-		raise ContractError("Only a publish that was not verified can be restored")
+	auto_applied = source["status"] == AUTO_SOURCE_STATUS and source.get("approval_source") == "auto_approved"
+	if source["status"] != SOURCE_STATUS and not auto_applied:
+		if source["status"] == action_claims.UNDONE:
+			raise ContractError("This publish was already undone")
+		raise ContractError("Only a publish that was not verified, or one applied automatically, can be restored")
 	try:
 		snapshot = json.loads(source["restore_snapshot"] or "")
 		blocks = snapshot["previous_blocks"]

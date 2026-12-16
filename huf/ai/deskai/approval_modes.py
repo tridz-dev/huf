@@ -20,6 +20,7 @@ from typing import Any
 import frappe
 
 from huf.ai.deskai import action_claims, action_registry
+from huf.ai.deskai.restore import draft_undo
 from huf.ai.deskai.contracts import VERSION, ContractError, user_message
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE
 
@@ -214,6 +215,7 @@ def maybe_auto_apply(
 	payload = dict(confirm["payload"])
 	if kind in DEADLINE_KINDS:
 		payload["reviewed_expires_at"] = action_claims.approval_expires_at(approval_id)
+	before = draft_undo.capture_before(kind, confirm["payload"])
 	try:
 		with _confirmation_scope(confirm["method"]):
 			outcome = frappe.get_attr(confirm["method"])(payload)
@@ -228,12 +230,13 @@ def maybe_auto_apply(
 			"error": f"The change was approved automatically but could not be applied: {reason[:500]}",
 		}
 	mark_auto_approved(approval_id)
+	draft_offer = draft_undo.record_after(approval_id, kind, before, conversation_id) if before else None
 	frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
 	restore = outcome.get("restore") if isinstance(outcome, Mapping) else None
 	undo = (
 		{"kind": "studio_restore_page", "source_approval_id": approval_id}
 		if isinstance(restore, Mapping) and restore.get("available")
-		else None
+		else draft_offer
 	)
 	applied = {k: v for k, v in proposal.items() if k != "confirm"}
 	return {

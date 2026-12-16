@@ -637,6 +637,51 @@ describe('DeskAI failed run message', () => {
     expect(btn(/Undo/)).toBeFalsy();
   });
 
+  describe('undo for an auto-applied draft edit', () => {
+    const DRAFT_UNDO = 'huf.ai.deskai.restore.draft_undo.confirm_draft_undo';
+    const applied = {
+      version: 1, status: 'auto_applied', applied: true, auto_approved: true, kind: 'studio_draft_patch', approval_id: 'ap1', approval_mode: 'auto',
+      outcome: { version: 1, draft_only: true, changes: 2, app_name: 'app1', page_name: 'pg1' },
+      undo: { kind: 'studio_draft_undo', source_approval_id: 'ap1' },
+    };
+    const serverError = (message: string) => ({ ok: false, data: { exc_type: 'ValidationError', _server_messages: JSON.stringify([JSON.stringify({ message })]) } });
+    const notice = () => root().querySelector('.huf-deskai-auto-applied') as HTMLElement;
+
+    it('offers Undo, restores at once with no approval card, and cannot be used twice', async () => {
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+      handlers[DRAFT_UNDO] = () => ({ version: 1, status: 'draft_restored', app_name: 'app1', page_name: 'pg1' });
+      await say('edit the hero');
+      await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+      btn(/Undo/).click();
+      await vi.waitFor(() => expect(notice().textContent).toContain('Undone: the draft is back to how it was before this edit.'));
+      expect(calls.filter((c) => c.method === 'confirm_draft_undo')).toHaveLength(1);
+      expect(calls.find((c) => c.method === 'confirm_draft_undo')!.body).toEqual({ approval_id: 'ap1' });
+      expect(calls.some((c) => /propose|confirm_studio_patch/.test(c.method))).toBe(false);
+      expect(btn(/Undo/).hidden).toBe(true);
+      expect(btn(/Confirm|Apply/)).toBeFalsy();
+    });
+
+    it('shows the server message and removes Undo when the draft changed since', async () => {
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+      handlers[DRAFT_UNDO] = () => serverError('The draft changed since; undo is no longer safe');
+      await say('edit the hero');
+      await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+      btn(/Undo/).click();
+      await vi.waitFor(() => expect(notice().textContent).toContain('The draft changed since; undo is no longer safe'));
+      expect(btn(/Undo/).hidden).toBe(true);
+    });
+
+    it('keeps Undo available after a failure that is not final', async () => {
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(applied) }]);
+      handlers[DRAFT_UNDO] = () => ({ ok: false, data: { exc_type: 'ServerError' } });
+      await say('edit the hero');
+      await vi.waitFor(() => expect(btn(/Undo/)).toBeTruthy());
+      btn(/Undo/).click();
+      await vi.waitFor(() => expect(notice().textContent).toContain('The edit could not be undone.'));
+      expect(btn(/Undo/).hidden).toBe(false);
+    });
+  });
+
   it('shows "+N more" past 12 patch rows and a plain, non-sticky note when auto approval falls back', async () => {
     const diff = Array.from({ length: 15 }, (_, i) => ({ path: `b${i}`, before: 'a', after: 'b' }));
     const patch = {
