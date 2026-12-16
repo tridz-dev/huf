@@ -40,19 +40,25 @@ export function PresetSelector<V extends string = string>({ presets, value, onCh
   const current = options.some((o) => o.value === value) ? value : options[0]?.value;
   return (
     <div className={cn('space-y-3', className)}>
-      <div role="radiogroup" aria-label={label} className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      <div role="radiogroup" aria-label={label}
+        className={cn('grid gap-2', options.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]')}>
         {options.map((o, i) => {
           const on = o.value === current;
           return (
             <button key={o.value} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
               onClick={() => onChange(o.value)} onKeyDown={(e) => onKey(e, i)}
-              className={cn('flex flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                on ? 'border-signal bg-signal/5' : 'border-line bg-panel hover:bg-paper-deep')}>
-              <span className="flex w-full flex-wrap items-baseline gap-x-1.5 text-ui-text font-medium text-ink">
-                <span>{o.label}</span>
-                {o.recommended && <span className="text-meta font-normal text-signal-ink">Recommended</span>}
+              className={cn('flex items-start gap-2.5 rounded-lg border bg-panel px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                on ? 'border-ink ring-1 ring-ink focus-visible:ring-ring' : 'border-input hover:border-input-hover')}>
+              <span aria-hidden="true" className={cn('mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border', on ? 'border-ink' : 'border-input')}>
+                {on && <span className="h-1.5 w-1.5 rounded-full bg-ink" />}
               </span>
-              {o.description && <span className="mt-0.5 block text-micro text-steel">{o.description}</span>}
+              <span className="min-w-0 flex-1">
+                <span className="flex w-full flex-wrap items-baseline gap-x-1.5 text-ui-text font-medium text-ink">
+                  <span>{o.label}</span>
+                  {o.recommended && <span className="text-meta font-normal text-signal-ink">Recommended</span>}
+                </span>
+                {o.description && <span className="mt-0.5 block text-micro text-steel">{o.description}</span>}
+              </span>
             </button>
           );
         })}
