@@ -6,7 +6,7 @@ import pytest
 import requests
 
 from huf.ai import mcp_oauth
-from huf.ai.tests.regression.mcp_auth._fakes import AS_URL, MCP_URL, FakeResponse
+from huf.ai.tests.regression.mcp_auth._fakes import AS_URL, MCP_URL, FakeResponse, ValidationErr
 from huf.ai.tests.regression.mcp_auth._flow import form, manual_server
 
 TOKEN = f"{AS_URL}/token"
@@ -73,6 +73,14 @@ def test_missing_refresh_token_expires_without_network(conn):
     with pytest.raises(ValueError, match="No refresh token"):
         mcp_oauth.refresh_oauth_token(server.name)
     assert server.oauth_status == "Token Expired" and not env.net.log
+
+
+def test_refresh_requires_an_access_token_from_the_token_endpoint(conn):
+    env, w, server = conn
+    w.token_body.pop("access_token")
+    with pytest.raises(ValidationErr, match="Password not found.*oauth_access_token"):
+        mcp_oauth.refresh_oauth_token(server.name)
+    assert server.oauth_status == "Token Expired"
 
 
 def test_waiter_reuses_token_refreshed_by_lock_holder(conn, monkeypatch):

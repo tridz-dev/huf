@@ -51,8 +51,10 @@ def test_supports_ema_reads_the_grant_profile_advertisement():
     assert not ema.supports_ema({}) and not ema.supports_ema(None)
 
 
-def test_happy_path_exchanges_then_redeems_and_caches_per_user_only(ema_env):
+@pytest.mark.parametrize("client_secret", ["", "MCP-SECRET"], ids=["public", "confidential"])
+def test_happy_path_exchanges_then_redeems_and_caches_per_user_only(ema_env, client_secret):
     env, w, server = ema_env
+    server.oauth_client_secret = client_secret
     assert mcp_oauth.get_valid_access_token(server.name) == "AT1"
     (exchange,) = idp_posts(env)
     assert form(exchange) == {
@@ -60,8 +62,11 @@ def test_happy_path_exchanges_then_redeems_and_caches_per_user_only(ema_env):
         "requested_token_type": ema.ID_JAG, "audience": AS_URL, "resource": "https://mcp.example.com/mcp", "scope": "a",
         "client_id": "idp-client", "client_secret": "IDP-SECRET"}
     (redeem,) = env.net.requests_for("POST", TOKEN)
-    assert form(redeem) == {"grant_type": ema.JWT_BEARER, "assertion": w.idp["access_token"], "client_id": "pre-client",
-                            "client_secret": "MCP-SECRET", "scope": "a", "resource": "https://mcp.example.com/mcp"}
+    expected = {"grant_type": ema.JWT_BEARER, "assertion": w.idp["access_token"], "client_id": "pre-client",
+                "scope": "a", "resource": "https://mcp.example.com/mcp"}
+    if client_secret:
+        expected["client_secret"] = client_secret
+    assert form(redeem) == expected
     assert server.saves == 0 and not server.oauth_access_token and not server.oauth_refresh_token
     assert mcp_oauth.get_valid_access_token(server.name) == "AT1" and len(idp_posts(env)) == 1  # served from the cache
 

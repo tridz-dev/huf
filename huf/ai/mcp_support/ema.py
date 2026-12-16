@@ -166,10 +166,7 @@ def silent_token(server, config: dict, as_meta: dict) -> str | None:
 		id_jag = exchange_for_id_jag(cfg["idp_token_endpoint"], cfg["client_id"], idp_secret, subject,
 			as_meta["issuer"], config["resource"], config.get("scope"), subject_type)
 		validate_id_jag(id_jag, as_meta["issuer"], config["resource"], config["client_id"])
-		try:
-			secret = server.get_password("oauth_client_secret")
-		except (frappe.AuthenticationError, frappe.DoesNotExistError, KeyError, AttributeError):  # public client
-			secret = None
+		secret = server.get_password("oauth_client_secret", raise_exception=False)
 		token_data = redeem_id_jag(config["token_endpoint"], id_jag, config["client_id"], secret,
 			config.get("scope"), config["resource"])
 		ttl = _ttl(token_data)
