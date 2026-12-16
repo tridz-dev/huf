@@ -39,3 +39,26 @@ Same base instructions for both agents; only the attached skills differ.
 The playbook skill's rule was changed on the bench to "get the card in one call, answer from it, search again only if a detail is missing". Rerun of A, 10 turns: $0.0608 (−11% vs A, −21% vs B), 312k input, 55 rounds, all succeeded.
 
 The model still searches twice after loading the card, because it loads the card as a skill file and then searches as well. Most input per turn (about 25k of 34k) is the fixed agent prompt and tool list, not knowledge. Bigger savings need that base prompt cut, or knowledge search returning the card directly so the extra load_skill round goes away.
+
+## Studio: template params vs full plan (real model)
+
+The same model (`gpt-5.4-mini`, JSON mode) got 4 page requests, 2 runs each. The requests were an Item list, a Customer dashboard, a ToDo kanban and a Note entry form. Each prompt included the DocType's field list. Every output went through the real validator on pbk.
+
+- **Template:** the model writes the small archetype params, then `build_plan` compiles the plan in code.
+- **Full:** the model writes the whole typed v2 plan, given one complete example plan.
+
+| | Template params | Full plan |
+|---|---|---|
+| Valid on first try | **7 / 8** | 2 / 8 |
+| Output tokens per page | 35 to 56 (avg 46) | 181 to 207 (avg 191) |
+| Input tokens per page | 194 to 484 | 328 to 618 |
+| Latency | 1.0 to 1.6 s | 1.9 to 2.3 s |
+
+- **Full-plan failures:**
+  - wrong pattern names (`kanban_board`);
+  - ids that break the naming rule;
+  - unsupported filter operators (`is`) and `None` filter values.
+
+  Each one costs at least another round trip.
+- **The one template failure:** it named a ToDo status field that doesn't exist. The error lists the valid fields, so one retry fixes it.
+- **What this means:** templates use about 4x fewer output tokens per page, are far more often right on the first try, and are deterministic once the params are valid. Full plans should stay the fallback for layouts no archetype covers.
