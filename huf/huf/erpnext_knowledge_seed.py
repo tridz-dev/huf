@@ -389,7 +389,8 @@ def build_playbook_instructions(cards):
 	return (
 		"ERPNext setup playbook: one short card per setup task. Cards:\n"
 		f"{index}\n\n"
-		"Rule: search knowledge by the exact card_id first (one query). If the user has "
+		"Rule: get the matching card in ONE call (search knowledge by the exact card_id), then answer "
+		"from that card; search again only if the card lacks a detail the user asked for. If the user has "
 		"write permission on the card's DocType (check with the available tools, i.e. "
 		"frappe.has_permission semantics), apply the card's 'Agent can apply' steps with "
 		"tools and ask for confirmation before any submit/cancel/delete or site-wide "

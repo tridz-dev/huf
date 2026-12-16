@@ -65,7 +65,7 @@ class TestInstructions(unittest.TestCase):
 		text = seed.build_playbook_instructions([("bom", "Bill of Materials"), ("fiscal-year", "Fiscal Year")])
 		self.assertIn("- bom — Bill of Materials", text)
 		self.assertIn("- fiscal-year — Fiscal Year", text)
-		self.assertIn("exact card_id first", text)
+		self.assertIn("answer from that card", text)
 		self.assertIn("/app/", text)
 		self.assertIn("erpnext_*", text)
 
