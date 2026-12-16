@@ -459,6 +459,20 @@
 }
 
 @layer components {
+  /* L2 inset: a section nested in another section (or placed in a dialog)
+     is recessed, never a second bordered white card. Fields inside keep
+     their own --panel fill, so they still read against the inset. */
+  [data-slot="section"] [data-slot="section"],
+  [data-slot="dialog-content"] [data-slot="section"] {
+    background: var(--paper-deep);
+    border-color: transparent;
+    box-shadow: none;
+    border-radius: var(--r-md);
+  }
+  section[data-slot="section"] section[data-slot="section"],
+  [data-slot="dialog-content"] section[data-slot="section"] {
+    padding: 16px;
+  }
   /* A list that scrolls on purpose (the approvals popover): the bar stays visible and a soft fade shows there is more below. */
   .approvals-scroll {
     scrollbar-width: thin;

@@ -57,7 +57,7 @@ export function PresetSelector<V extends string = string>({ presets, value, onCh
           );
         })}
       </div>
-      {custom && current === CUSTOM_PRESET && <div className="space-y-4 rounded-lg border border-line p-4">{custom}</div>}
+      {custom && current === CUSTOM_PRESET && <div className="space-y-4 rounded-lg border-0 bg-paper-deep p-4">{custom}</div>}
     </div>
   );
 }

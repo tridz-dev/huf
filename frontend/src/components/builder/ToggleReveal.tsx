@@ -42,7 +42,7 @@ export function ToggleReveal({ label, description, checked, onCheckedChange, dis
       </div>
       {children && checked && (
         <div id={regionId} role="region" aria-label={typeof label === 'string' ? `${label} settings` : 'Settings'}
-          className="space-y-4 border-t border-line px-4 py-4 motion-safe:animate-drop">
+          className="space-y-4 rounded-b-[calc(var(--r-lg)-1px)] bg-paper-deep px-4 py-4 motion-safe:animate-drop">
           {children}
         </div>
       )}

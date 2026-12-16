@@ -38,6 +38,7 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
     <CardDensityContext.Provider value={density}>
       <div
         ref={ref}
+        data-slot="section"
         className={cn(
           // HUF: --panel bg, 1px --line border, 14px radius (var(--r-lg)), --shadow-card (L1 section surface)
           'rounded-lg border border-line bg-panel text-card-foreground shadow-card',
