@@ -110,6 +110,7 @@ export function CommandPalette() {
                     key={item.url}
                     value={item.title}
                     onSelect={() => handleSelect(item.url)}
+                    className="gap-2"
                   >
                     <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.6} />
                     <span>{item.title}</span>
