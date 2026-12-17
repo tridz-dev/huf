@@ -87,6 +87,11 @@
 		return host;
 	}
 	function studioResultItems(outcome) {
+		// A created Studio draft lists its pages as {name, route}; an edit names app_name and page_name.
+		if (typeof outcome?.app === 'string' && Array.isArray(outcome.pages)) {
+			return outcome.pages.filter((page) => page && typeof page.name === 'string')
+				.map((page) => ({ kind: 'studio_page', name: page.route === '/' ? outcome.app : `${outcome.app} ${page.route}`, app_name: outcome.app, page_name: page.name, status: 'done' }));
+		}
 		const link = studioPageLink(outcome);
 		if (!link) return [];
 		return [{ kind: 'studio_page', name: outcome.page_name, app_name: outcome.app_name, page_name: outcome.page_name, status: 'done' }];
