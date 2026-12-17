@@ -244,6 +244,11 @@ def _tool(params: tuple[str, ...]):
 						+ ". Identity and Desk context are set by the server."
 					)
 				context = _active_context(kwargs.get("conversation_id"))
+				from huf.ai.deskai.modes import plan_gate
+
+				blocked = plan_gate.refusal(kwargs.get("conversation_id"), fn.__name__)
+				if blocked:
+					return _error(blocked)
 				args = {name: kwargs[name] for name in params if name in kwargs}
 				authoring = fn.__name__ in AUTHORING_TOOLS
 				if authoring and _rejections(kwargs.get("conversation_id")) >= MAX_AUTHORING_PROPOSALS:
