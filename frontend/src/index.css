@@ -26,8 +26,8 @@
        priority to remove, do not rely on them. */
 
     /* Surfaces */
-    --paper:      #FBFBFD;
-    --paper-deep: #F4F4F7;
+    --paper:      #F5F5F7;
+    --paper-deep: #EDEDF0;
     --panel:      #FFFFFF;
 
     /* Text & lines */
@@ -126,7 +126,7 @@
        the rest of the system. These are chat-scoped on purpose: do not use
        them outside the chat page.
        --chat-row-hover and --chat-bubble use the spec's literal fill
-       (#F0F0F4) for this default theme rather than aliasing --paper-deep, so
+       (#EAEAEE) for this default theme rather than aliasing --paper-deep, so
        there is no drift from the spec value. Each [data-theme="..."] block
        below overrides both tokens with a value consistent with its own
        --paper-deep, so a non-default theme doesn't inherit a light fill on
@@ -140,9 +140,9 @@
     --chat-turn-gap:     22px;
     --chat-measure:      620px;
     --chat-wide:         720px;
-    --chat-row-hover:    #F0F0F4;
+    --chat-row-hover:    #EAEAEE;
     --chat-row-selected: var(--line);
-    --chat-bubble:       #F0F0F4;
+    --chat-bubble:       #EAEAEE;
     --chat-bubble-r:     12px;
     --chat-send-r:       8px;
     --chat-text-ui:      13px;
@@ -210,7 +210,9 @@
     --accent: var(--paper-deep);
     --accent-foreground: var(--ink);
     --border: var(--line);
-    --input: #E4E4E8;
+    --input: #DCDCE1;
+    --input-hover: #C8C8CE;
+    --shadow-card: 0 1px 2px rgba(16,16,24,.04), 0 1px 3px rgba(16,16,24,.03);
     --ring: var(--signal);
 
     /* Sidebar */
@@ -305,6 +307,8 @@
     --chat-row-hover: #17171A;
     --chat-bubble:    #17171A;
     --input: #48484A;
+    --input-hover: #5A5A5E;
+    --shadow-card: none;
   }
 
   [data-theme="summer"] {
@@ -360,8 +364,8 @@
   /* Proposal preview only — not registered in the theme picker (src/lib/personalization.ts).
      Force it for a live check via: document.documentElement.setAttribute('data-theme','apple-quiet') */
   [data-theme="apple-quiet"] {
-    --paper:      #FBFBFD;
-    --paper-deep: #F4F4F7;
+    --paper:      #F5F5F7;
+    --paper-deep: #EDEDF0;
     --panel:      #FFFFFF;
     --ink:        #1D1D1F;
     --ink-soft:   #2A2F36;
@@ -377,10 +381,10 @@
     --destructive-tint: #FDECEA;
     --destructive: #B3261E;
     --destructive-foreground: var(--paper);
-    /* Same --paper-deep (#F4F4F7) as the root theme, so this uses the same
+    /* Same --paper-deep (#EDEDF0) as the root theme, so this uses the same
        literal chat fill as the default theme. */
-    --chat-row-hover: #F0F0F4;
-    --chat-bubble:    #F0F0F4;
+    --chat-row-hover: #EAEAEE;
+    --chat-bubble:    #EAEAEE;
 
     --r: 8px;
     --r-sm: 6px;
@@ -455,6 +459,20 @@
 }
 
 @layer components {
+  /* L2 inset: a section nested in another section (or placed in a dialog)
+     is recessed, never a second bordered white card. Fields inside keep
+     their own --panel fill, so they still read against the inset. */
+  [data-slot="section"] [data-slot="section"],
+  [data-slot="dialog-content"] [data-slot="section"] {
+    background: var(--paper-deep);
+    border-color: transparent;
+    box-shadow: none;
+    border-radius: var(--r-md);
+  }
+  section[data-slot="section"] section[data-slot="section"],
+  [data-slot="dialog-content"] section[data-slot="section"] {
+    padding: 16px;
+  }
   /* A list that scrolls on purpose (the approvals popover): the bar stays visible and a soft fade shows there is more below. */
   .approvals-scroll {
     scrollbar-width: thin;

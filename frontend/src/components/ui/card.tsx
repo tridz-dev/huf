@@ -16,7 +16,7 @@ const useCardDensity = () => React.useContext(CardDensityContext);
 // Spacing scale: 4/8/12/16/24/32/48. Default keeps the existing 24px (p-6);
 // compact uses 16px (p-4), a step down on the same scale.
 const headerPadding: Record<CardDensity, string> = {
-  default: 'p-6',
+  default: 'p-6 pb-5',
   compact: 'p-4',
 };
 const contentPadding: Record<CardDensity, string> = {
@@ -38,9 +38,10 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
     <CardDensityContext.Provider value={density}>
       <div
         ref={ref}
+        data-slot="section"
         className={cn(
-          // HUF: --panel bg, 1px --line border, 14px radius (var(--r-lg)), no shadow
-          'rounded-lg border border-line bg-panel text-card-foreground',
+          // HUF: --panel bg, 1px --line border, 14px radius (var(--r-lg)), --shadow-card (L1 section surface)
+          'rounded-lg border border-line bg-panel text-card-foreground shadow-card',
           className
         )}
         {...props}
@@ -71,7 +72,7 @@ const CardTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <h3
     ref={ref}
-    className={cn('font-semibold leading-none tracking-tight', className)}
+    className={cn('text-base font-semibold leading-none tracking-tight', className)}
     {...props}
   />
 ));
@@ -83,7 +84,7 @@ const CardDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn('text-sm text-muted-foreground', className)}
+    className={cn('text-ui-text text-muted-foreground', className)}
     {...props}
   />
 ));

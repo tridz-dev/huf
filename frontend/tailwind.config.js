@@ -73,6 +73,7 @@ export default {
         },
         border: 'var(--border)',
         input:  'var(--input)',
+        'input-hover': 'var(--input-hover)',
         ring:   'var(--ring)',
         sidebar: {
           DEFAULT:              'var(--sidebar-background)',
@@ -154,6 +155,7 @@ export default {
         lg:      'var(--shadow-overlay, none)',
         xl:      'var(--shadow-overlay, none)',
         '2xl':   'var(--shadow-overlay, none)',
+        card:    'var(--shadow-card, none)',
         inner:   'none',
         none:    'none',
       },

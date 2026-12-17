@@ -26,15 +26,15 @@ export function FormSection({ title, description, actions, children, id, classNa
   const auto = useId();
   const headId = `${id ?? auto}-title`;
   return (
-    <section id={id} aria-labelledby={headId} className={cn('rounded-lg border border-line bg-panel p-5', className)}>
-      <div className="mb-4 flex flex-wrap items-start gap-3">
+    <section id={id} data-slot="section" aria-labelledby={headId} className={cn('rounded-lg border border-line bg-panel p-6 shadow-card', className)}>
+      <div className="mb-5 flex flex-wrap items-start gap-3">
         <div className="min-w-[12rem] flex-1">
-          <h2 id={headId} className="text-subtitle font-semibold text-ink">{title}</h2>
+          <h2 id={headId} className="text-base font-semibold text-ink">{title}</h2>
           {description && <p className="mt-0.5 text-ui-text text-steel">{description}</p>}
         </div>
         {actions}
       </div>
-      <div className="space-y-4">{children}</div>
+      <div className="space-y-5">{children}</div>
     </section>
   );
 }

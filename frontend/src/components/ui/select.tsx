@@ -39,7 +39,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex w-full items-center justify-between whitespace-nowrap rounded border border-input bg-transparent ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:border-signal focus:ring-[3px] focus:ring-signal/[.14] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1',
+      'flex w-full items-center justify-between whitespace-nowrap rounded border border-input bg-panel hover:border-input-hover ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:border-signal focus:ring-[3px] focus:ring-signal/[.14] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1',
       size === 'sm'
         ? 'h-control-sm px-control-sm py-0 text-micro'
         : size === 'lg'
@@ -190,7 +190,7 @@ const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
     <select
       ref={ref}
       className={cn(
-        'rounded border border-input bg-transparent transition-colors focus-visible:outline-none focus-visible:border-signal focus-visible:ring-[3px] focus-visible:ring-signal/[.14] disabled:cursor-not-allowed disabled:opacity-50',
+        'rounded border border-input bg-panel hover:border-input-hover transition-colors focus-visible:outline-none focus-visible:border-signal focus-visible:ring-[3px] focus-visible:ring-signal/[.14] disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'h-control-sm px-control-sm text-micro' : 'h-control-md px-control text-ui-text',
         className
       )}
