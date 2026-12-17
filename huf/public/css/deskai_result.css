@@ -1,0 +1,36 @@
+/* DeskAI build result card. Loads after deskai_composer.css; uses the same --hc-* tokens with fallbacks. */
+#huf-deskai-root .huf-dr-card {
+	background: var(--hc-card, #fff); border: 1px solid var(--hc-line, #e2e5e9); border-radius: 14px; color: var(--text-color, #20252b);
+	display: flex; flex-direction: column; gap: 10px; max-width: 100%; min-width: 0; padding: 12px;
+}
+#huf-deskai-root .huf-dr-card.is-failed { border-color: var(--red-500, #dc2626); }
+#huf-deskai-root .huf-dr-card.is-partial { border-color: var(--orange-500, #d97706); }
+#huf-deskai-root .huf-dr-head, #huf-deskai-root .huf-dr-row { align-items: center; display: flex; gap: 10px; min-width: 0; }
+#huf-deskai-root .huf-dr-icon { color: var(--hc-accent, #2563eb); display: inline-flex; flex: none; }
+#huf-deskai-root .is-failed > .huf-dr-head .huf-dr-icon { color: var(--red-500, #dc2626); }
+#huf-deskai-root .is-success > .huf-dr-head .huf-dr-icon { color: var(--green-600, #16a34a); }
+#huf-deskai-root .huf-dr-titles, #huf-deskai-root .huf-dr-text { flex: 1; min-width: 0; }
+#huf-deskai-root .huf-dr-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-dr-status, #huf-deskai-root .huf-dr-kind { color: var(--hc-muted, #6b7280); font-size: 12.5px; }
+#huf-deskai-root .huf-dr-note { font-size: 13px; line-height: 1.4; margin: 0; }
+#huf-deskai-root .huf-dr-primary, #huf-deskai-root .huf-dr-btn {
+	align-items: center; background: var(--hc-accent, #2563eb); border: 0; border-radius: 10px; box-sizing: border-box; color: #fff; cursor: pointer;
+	display: flex; font-size: 13.5px; font-weight: 600; justify-content: center; min-height: 44px; overflow-wrap: anywhere; padding: 8px 14px;
+	text-align: center; text-decoration: none; width: 100%;
+}
+#huf-deskai-root .huf-dr-primary:hover, #huf-deskai-root .huf-dr-btn:hover { filter: brightness(1.08); text-decoration: none; }
+#huf-deskai-root .huf-dr-list { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; }
+#huf-deskai-root .huf-dr-row { border-top: 1px solid var(--hc-line, #e2e5e9); flex-wrap: wrap; padding: 8px 0; }
+#huf-deskai-root .huf-dr-item { font-size: 13.5px; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-dr-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+#huf-deskai-root .huf-dr-link {
+	background: transparent; border: 0; color: var(--hc-accent, #2563eb); cursor: pointer; font-size: 13px; min-height: 32px; padding: 4px 0;
+	text-decoration: none; display: inline-flex; align-items: center;
+}
+#huf-deskai-root .huf-dr-link:hover { text-decoration: underline; }
+#huf-deskai-root .huf-dr-undo { color: var(--hc-muted, #6b7280); }
+#huf-deskai-root .huf-dr-primary:focus-visible, #huf-deskai-root .huf-dr-btn:focus-visible, #huf-deskai-root .huf-dr-link:focus-visible {
+	outline: 2px solid var(--hc-accent, #2563eb); outline-offset: 2px;
+}
+@media (max-width: 480px) { #huf-deskai-root .huf-dr-actions { width: 100%; } }
+@media (prefers-reduced-motion: no-preference) { #huf-deskai-root .huf-dr-primary, #huf-deskai-root .huf-dr-btn { transition: filter 150ms; } }
