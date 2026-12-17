@@ -65,7 +65,7 @@
 /* Mode menu opens upward over the card. */
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-menu {
 	background: var(--hc-card); border: 1px solid var(--hc-line); border-radius: 14px; bottom: calc(100% + 8px);
-	box-shadow: 0 12px 36px rgb(16 24 32 / 18%); left: 0; max-width: 100%; overflow: hidden; padding: 4px; right: 0; width: auto;
+	box-shadow: 0 12px 36px rgb(16 24 32 / 18%); gap: 2px; left: 0; max-width: 100%; overflow: hidden; padding: 4px; right: 0; width: auto;
 	animation: hc-pop var(--hc-ease);
 }
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-menu[hidden] { display: none; }
