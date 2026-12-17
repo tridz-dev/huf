@@ -315,6 +315,7 @@
 		if (bootstrap.settings.default_agent) {
 			if (!studio && !cards.length) body.replaceChildren();
 			panel.append(chatAttach(body, bootstrap));
+			mountHistory(header);
 		}
 		voiceAttach(body, bootstrap);
 		root.append(launcher, panel);
@@ -361,6 +362,7 @@
 			// consumes the key stops it, so Frappe's own Escape handlers do not also act on it.
 			if (window.hufDeskaiPicker?.handleEscape?.()
 				|| chat.closeModeMenu?.()
+				|| window.hufDeskaiHistory?.handleEscape?.()
 				|| window.hufDeskaiLayout?.handleEscape?.()) {
 				event.stopPropagation();
 				return;
@@ -2576,6 +2578,7 @@
 				} });
 				if (!chatTurnIsCurrent(token, turnContext)) return;
 				chat.conversationId = created.name;
+				saveConversationId(created.name);
 				chat.syncedMode = 'ask'; // a new conversation starts on the server default
 				chat.modeSynced = chat.mode === 'ask';
 			}
@@ -2833,6 +2836,7 @@
 		chat.empty = emptyState(bootstrap.context, input);
 		chat.empty.hidden = !!chat.log.children.length;
 		body.prepend(chat.empty);
+		void restoreConversation();
 		const submit = () => {
 			const text = input.value;
 			if (!text.trim() || chat.busy) return;
@@ -2855,6 +2859,111 @@
 		return form;
 	}
 
+
+	// ---- Chat history: New chat, History and the conversation id kept per user -------------
+
+	const HISTORY_LIST = 'huf.ai.deskai.history.api.list_history';
+	const HISTORY_GET = 'huf.ai.deskai.history.api.get_history';
+	const historyUser = () => window.frappe?.session?.user || null;
+	const saveConversationId = (id) => window.hufDeskaiHistory?.saveId(historyUser(), id);
+
+	function resetChat() {
+		chat.token += 1; // an answer still in flight belongs to the chat being left
+		chat.turnContext = null;
+		chat.busy = false;
+		chat.seen = new Set();
+		chat.history = [];
+		chat.cardThisTurn = false;
+		chat.conversationId = null;
+		chat.syncedMode = 'ask';
+		chat.modeSynced = chat.mode === 'ask';
+		chat.log?.querySelectorAll('.huf-deskai-working').forEach(stopWorking);
+		chat.log?.replaceChildren();
+		if (chat.empty) chat.empty.hidden = false;
+		chat.view?.sync();
+	}
+
+	function newChat() {
+		resetChat();
+		saveConversationId(null);
+		document.querySelectorAll(`#${ROOT_ID} [data-deskai-context]`).forEach((area) => { area.hidden = false; });
+		document.querySelector(`#${ROOT_ID} .huf-deskai-composer textarea`)?.focus();
+	}
+
+	// A past answer shows what was said and what the assistant did. Cards from earlier sessions are
+	// read-only: their one-time approval belongs to the session that proposed them.
+	function historyToolNode(item) {
+		const result = item.result;
+		if (!result || result.status === 'error') return null;
+		if (result.status === 'auto_applied') {
+			const notice = autoAppliedNotice(result);
+			notice.querySelector('.huf-deskai-undo')?.remove();
+			return notice;
+		}
+		if (result.status === 'proposed') {
+			const heading = KIND_HEADING[result.kind] || 'Change';
+			return element('div', 'huf-deskai-chip huf-deskai-history-note', `Proposed earlier: ${heading}. Ask again to apply it.`);
+		}
+		if (result.status === 'navigate' && result.artifact?.kind === 'navigate') {
+			return element('div', 'huf-deskai-chip huf-deskai-history-note', `Opened ${safeRecordText(result.summary || 'a Desk page')}`);
+		}
+		if (item.tool === 'deskai_get_context' || item.tool === 'deskai_list_web_templates') return readChip(item.tool, result);
+		return null;
+	}
+
+	function renderHistoryItems(items) {
+		for (const item of items || []) {
+			if (item.type === 'message') {
+				const mine = item.role === 'user';
+				const text = mine ? String(item.content) : String(item.content).replace(/\*\*/g, '');
+				const row = element('p', `huf-deskai-voice-turn ${mine ? 'you' : 'assistant'}`, text);
+				row.prepend(element('strong', '', mine ? 'You: ' : 'Assistant: '));
+				chat.log.append(row);
+			} else if (item.type === 'tool') {
+				const node = historyToolNode(item);
+				if (node) chat.log.append(node);
+			}
+		}
+		if (chat.empty) chat.empty.hidden = !!chat.log.children.length;
+		chat.log.lastElementChild?.scrollIntoView?.({ block: 'end' });
+	}
+
+	async function loadConversation(id, { quiet = false } = {}) {
+		if (!id || !chat.log) return false;
+		const token = chat.token;
+		try {
+			const loaded = await call(HISTORY_GET, { conversation_id: id });
+			// The person started a chat, opened another one or sent a message while this loaded.
+			if (chat.token !== token || (quiet && (chat.conversationId || chat.busy))) return false;
+			resetChat();
+			chat.conversationId = id;
+			saveConversationId(id);
+			renderHistoryItems(loaded.items);
+			void refreshMode();
+			return true;
+		} catch (failure) {
+			if (quiet) saveConversationId(null); // a stale or foreign id is forgotten, not shown as an error
+			else if (chat.log) addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'That chat could not be opened.'));
+			return false;
+		}
+	}
+
+	// After a reload the last conversation of this user comes back; a remount keeps what is on screen.
+	async function restoreConversation() {
+		if (chat.restored || chat.conversationId) return;
+		chat.restored = true;
+		const id = window.hufDeskaiHistory?.loadId(historyUser());
+		if (id) await loadConversation(id, { quiet: true });
+	}
+
+	function mountHistory(header) {
+		window.hufDeskaiHistory?.mount(header, {
+			fetchList: async () => (await call(HISTORY_LIST, { limit: 30 }))?.items || [],
+			onPick: (id) => { if (id !== chat.conversationId) void loadConversation(id); },
+			onNew: newChat,
+			activeId: () => chat.conversationId,
+		});
+	}
 
 	function actionButton(text) {
 		const button = element('button', '', text);

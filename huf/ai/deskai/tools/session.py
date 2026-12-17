@@ -43,6 +43,7 @@ from huf.ai.deskai.contracts import (
 	validate_artifact,
 	validate_context,
 )
+from huf.ai.deskai.history.api import record_context
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE, _settings_payload
 
 STAMP_TTL = 6 * 3600
@@ -149,7 +150,9 @@ def set_conversation_context(conversation_id: str | None = None, context: Any = 
 		from huf.ai.deskai.runtime_api import _authorize_context
 
 		_authorize_context(context, user)
-		return {"version": VERSION, "context": stamp_context(conversation_id, context)}
+		stamped = stamp_context(conversation_id, context)
+		record_context(conversation_id, stamped)
+		return {"version": VERSION, "context": stamped}
 	except (ContractError, ToolError) as exc:
 		frappe.throw(user_message(exc), frappe.ValidationError)
 
