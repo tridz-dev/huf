@@ -170,3 +170,6 @@
 #huf-deskai-root .huf-deskai-result-host { flex: 1 0 100%; min-width: 0; }
 /* The launcher's generic .huf-deskai-icon sizing must not blow up icons inside the panel. */
 #huf-deskai-root .huf-deskai-note .huf-deskai-icon { height: 16px; width: 16px; }
+/* The working block stacks the status bar above the tool timeline. */
+#huf-deskai-root .huf-deskai-working { display: block; }
+#huf-deskai-root .huf-deskai-working .huf-dsa-timeline { margin-top: 6px; }
