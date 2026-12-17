@@ -48,9 +48,10 @@ beforeEach(() => {
 afterEach(() => { L().destroy(); document.body.replaceChildren(); });
 
 describe('DeskAI layout modes', () => {
-  it('defaults to float and renders a 3-button switcher before the close button', () => {
+  it('defaults to float and renders the layout switcher before the close button', () => {
     expect(L().get()).toBe('float');
-    expect(L().switcherEl().querySelectorAll('button').length).toBe(3);
+    expect(L().switcherEl().querySelectorAll('.huf-deskai-lm-seg-btn').length).toBe(3);
+    expect(L().switcherEl().querySelector('.huf-deskai-lm-trigger')).not.toBeNull();
     expect(header.firstElementChild).toBe(L().switcherEl());
   });
 
