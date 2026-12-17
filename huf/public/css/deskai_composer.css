@@ -168,3 +168,5 @@
 #huf-deskai-root .huf-deskai-md table { display: block; max-width: 100%; overflow-x: auto; }
 #huf-deskai-root .huf-deskai-chip.has-result-card { flex-wrap: wrap; }
 #huf-deskai-root .huf-deskai-result-host { flex: 1 0 100%; min-width: 0; }
+/* The launcher's generic .huf-deskai-icon sizing must not blow up icons inside the panel. */
+#huf-deskai-root .huf-deskai-note .huf-deskai-icon { height: 16px; width: 16px; }
