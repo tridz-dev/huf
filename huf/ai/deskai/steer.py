@@ -132,9 +132,7 @@ def apply_at_round_boundary(context: Any, messages: list) -> int:
 					"conversation_id": conversation_id,
 					"agent_run_id": run_id,
 					"count": len(notes),
-					"texts": notes,
 				},
-				user=frappe.session.user,
 				after_commit=False,
 			)
 		except Exception:  # noqa: BLE001
