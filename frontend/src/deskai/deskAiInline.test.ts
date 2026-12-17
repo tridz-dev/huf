@@ -453,8 +453,8 @@ describe('DeskAI inline conversation cards', () => {
     await say('hello');
     await vi.waitFor(() => expect(root().querySelector('.huf-deskai-working')).toBeTruthy());
     const working = root().querySelector('.huf-deskai-working') as HTMLElement;
-    expect(working.getAttribute('role')).toBe('status');
-    expect(working.textContent).toContain('Working…');
+    expect(working.querySelector('[role="status"]')).toBeTruthy();
+    expect(working.textContent).toContain('Understanding your request…');
     expect(working.querySelector('.huf-deskai-spinner')!.getAttribute('aria-hidden')).toBe('true');
     expect(working.querySelector('.huf-deskai-elapsed')!.textContent).toBe('0s');
     release();

@@ -131,3 +131,40 @@
 	#huf-deskai-root .huf-deskai-composer-card, #huf-deskai-root .huf-deskai-composer-bar *, .huf-deskai-mode-menu, .huf-deskai-mode-item { transition: none !important; animation: none !important; }
 	.huf-deskai-send.is-busy .huf-deskai-send-spin { animation-duration: 2.4s !important; }
 }
+
+/* ---- Build-time feedback: steering, plan card, plan-first switch, answers, result card ---- */
+#huf-deskai-root .huf-deskai-composer .huf-deskai-composer-bar .huf-deskai-planfirst {
+	background: transparent; border: 1px solid var(--hc-line); border-radius: 999px; color: var(--hc-muted); cursor: pointer;
+	font-size: 12px; height: 28px; padding: 0 10px; margin-right: 4px;
+}
+#huf-deskai-root .huf-deskai-planfirst.is-on { background: color-mix(in srgb, var(--hc-accent) 14%, transparent); border-color: var(--hc-accent); color: var(--hc-accent); }
+#huf-deskai-root .huf-deskai-guide-hint { color: var(--hc-muted); font-size: 12px; margin: 0 0 2px; }
+#huf-deskai-root .huf-deskai-send.is-guiding { background: var(--hc-accent); }
+
+#huf-deskai-root .huf-deskai-guidance {
+	align-items: baseline; background: color-mix(in srgb, var(--hc-accent) 8%, transparent); border: 1px solid var(--hc-line);
+	border-radius: 12px; display: flex; flex-wrap: wrap; font-size: 13px; gap: 6px 10px; margin: 6px 0; padding: 8px 12px;
+}
+#huf-deskai-root .huf-deskai-guidance-label { color: var(--hc-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+#huf-deskai-root .huf-deskai-guidance-text { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-deskai-guidance-state { border-radius: 999px; font-size: 12px; padding: 1px 8px; background: var(--hc-hover); }
+#huf-deskai-root .huf-deskai-guidance[data-state="applied"] .huf-deskai-guidance-state { background: color-mix(in srgb, #16a34a 18%, transparent); color: #15803d; }
+#huf-deskai-root .huf-deskai-guidance[data-state="failed"] .huf-deskai-guidance-state { background: color-mix(in srgb, #dc2626 14%, transparent); color: #b91c1c; }
+:root[data-theme="dark"] #huf-deskai-root .huf-deskai-guidance[data-state="applied"] .huf-deskai-guidance-state { color: #4ade80; }
+:root[data-theme="dark"] #huf-deskai-root .huf-deskai-guidance[data-state="failed"] .huf-deskai-guidance-state { color: #f87171; }
+
+#huf-deskai-root .huf-deskai-plan { background: var(--hc-card); border: 1px solid var(--hc-line); border-radius: 12px; margin: 8px 0; padding: 12px 14px; }
+#huf-deskai-root .huf-deskai-plan-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; margin-bottom: 6px; }
+#huf-deskai-root .huf-deskai-plan-note, #huf-deskai-root .huf-deskai-plan-status { color: var(--hc-muted); font-size: 12px; }
+#huf-deskai-root .huf-deskai-plan-status { margin: 8px 0 0; }
+#huf-deskai-root .huf-deskai-plan-editor { border: 1px solid var(--hc-line); border-radius: 8px; font: inherit; min-height: 180px; padding: 8px; width: 100%; background: transparent; color: inherit; }
+#huf-deskai-root .huf-deskai-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#huf-deskai-root .huf-deskai-plan-actions button { border-radius: 8px; cursor: pointer; min-height: 32px; padding: 0 14px; }
+#huf-deskai-root .huf-deskai-plan-approve { background: var(--hc-accent); border: 1px solid var(--hc-accent); color: var(--hc-accent-ink); }
+#huf-deskai-root .huf-deskai-plan.is-approved { border-color: #16a34a; }
+
+#huf-deskai-root .huf-deskai-answer-label { color: var(--hc-muted); display: block; font-size: 12px; margin-bottom: 2px; }
+#huf-deskai-root .huf-deskai-md { min-width: 0; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-deskai-md table { display: block; max-width: 100%; overflow-x: auto; }
+#huf-deskai-root .huf-deskai-chip.has-result-card { flex-wrap: wrap; }
+#huf-deskai-root .huf-deskai-result-host { flex: 1 0 100%; min-width: 0; }
