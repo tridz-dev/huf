@@ -323,12 +323,12 @@ describe('DeskAI plan gate and run discovery regressions', () => {
     await submit('build a thing');
     await vi.waitFor(() => expect(area()!.placeholder).toContain('Guide'));
     await submit('use blue');
-    await vi.waitFor(() => expect(window.hufDeskaiSteer.getChips()).toHaveLength(1));
-    const stop = vi.spyOn(window.hufDeskaiActivity, 'create');
+    await vi.waitFor(() => expect((window as any).hufDeskaiSteer.getChips()).toHaveLength(1));
+    const stop = vi.spyOn((window as any).hufDeskaiActivity, 'create');
     expect(root().querySelector('.huf-dsa-bar')).toBeTruthy();
     const before = Object.keys(listeners).length;
     (root().querySelector('[aria-label="New chat"]') as HTMLButtonElement).click();
-    expect(window.hufDeskaiSteer.getChips()).toHaveLength(0);
+    expect((window as any).hufDeskaiSteer.getChips()).toHaveLength(0);
     expect(root().querySelector('.huf-deskai-working')).toBeNull();
     expect(root().querySelector('.huf-dsa-bar')).toBeNull();
     expect(listeners['conversation:c1'] ?? []).toHaveLength(0); // the activity socket is released

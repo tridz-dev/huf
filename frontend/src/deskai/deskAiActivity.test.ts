@@ -15,7 +15,6 @@ function clockTracker(opts: any = {}) {
 }
 const started = (id: string, tool: string, args?: any) => ({ type: 'tool_call_started', tool_call_id: id, tool_name: tool, tool_args: args });
 const done = (id: string, tool: string) => ({ type: 'tool_call_completed', tool_call_id: id, tool_name: tool, tool_result: { ok: 1 } });
-const failed = (id: string, tool: string) => ({ type: 'tool_call_failed', tool_call_id: id, tool_name: tool, error: 'boom' });
 
 describe('phase reducer', () => {
   it('starts in understanding', () => {
