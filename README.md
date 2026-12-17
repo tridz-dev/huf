@@ -34,10 +34,10 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 <tr>
 <td align="center" width="33%" valign="top"><a href="./docs/screenshots/tables/03-builder.png"><img src="./docs/screenshots/tables/03-builder.png" width="280" alt="Table builder"></a><br><sub><b>4. Table builder</b> — typed tables your agents can read and write</sub></td>
 <td align="center" width="33%" valign="top"><a href="./docs/screenshots/tables/11-data-table.png"><img src="./docs/screenshots/tables/11-data-table.png" width="280" alt="Data table"></a><br><sub><b>5. Data table</b> — editable rows with filters, per-agent access and activity</sub></td>
-<td align="center" width="33%" valign="top"><a href="./docs/screenshots/whatsapp/04-test-gateway.png"><img src="./docs/screenshots/whatsapp/04-test-gateway.png" width="280" alt="WhatsApp gateway"></a><br><sub><b>6. WhatsApp gateway</b> — status and activity of a test gateway</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/features/whatsapp.md"><img src="./docs/screenshots/whatsapp/illustration.svg" width="280" alt="Illustration of the WhatsApp channel, not a screenshot"></a><br><sub><b>6. WhatsApp</b> — AI-handled, handed-off and closed conversations (illustration)</sub></td>
 </tr>
 <tr>
-<td align="center" width="33%" valign="top"><a href="./docs/screenshots/whatsapp/05-conversations.png"><img src="./docs/screenshots/whatsapp/05-conversations.png" width="280" alt="WhatsApp conversations"></a><br><sub><b>7. WhatsApp conversations</b> — AI-handled, handed-off and closed conversations</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/deskai/01-record-panel.png"><img src="./docs/screenshots/deskai/01-record-panel.png" width="280" alt="DeskAI panel"></a><br><sub><b>7. DeskAI</b> — ask about the open record in the Frappe desk</sub></td>
 <td align="center" width="33%" valign="top"><a href="./docs/screenshots/mcp/01-servers.png"><img src="./docs/screenshots/mcp/01-servers.png" width="280" alt="MCP servers"></a><br><sub><b>8. MCP servers</b> — connect external tool servers</sub></td>
 <td align="center" width="33%" valign="top"><a href="./docs/screenshots/developer/01-create-key.png"><img src="./docs/screenshots/developer/01-create-key.png" width="280" alt="API key"></a><br><sub><b>9. API key</b> — scope a key to selected agents and permissions</sub></td>
 </tr>
