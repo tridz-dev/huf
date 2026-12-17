@@ -36,23 +36,42 @@ add_to_apps_screen = [
 # Includes in <head>
 # ------------------
 
+def _versioned(path):
+	"""Append ?v=<content hash> to a /assets/huf path so a changed DeskAI file is a new URL.
+
+	Desk loads these unhashed files straight from /assets. The static server answers a conditional
+	request with 304 whenever the browser's cached Last-Modified is not older than the file, so a
+	browser that once held a newer-stamped build keeps the old script after a deploy. A content hash
+	in the URL makes every change a cache miss.
+	"""
+	import hashlib
+	import os
+
+	rel = path.split("?", 1)[0].removeprefix("/assets/huf/")
+	try:
+		with open(os.path.join(os.path.dirname(__file__), "public", rel), "rb") as f:
+			return f"{path}?v={hashlib.sha1(f.read()).hexdigest()[:10]}"
+	except OSError:
+		return path
+
+
 app_include_css = [
-	"/assets/huf/css/huf_deskai.bundle.css",
-	"/assets/huf/css/deskai_layout.css",
-	"/assets/huf/css/deskai_launcher.css",
-	"/assets/huf/css/deskai_picker.css",
-	"/assets/huf/css/deskai_composer.css",
-	"/assets/huf/css/huf_generated_workspace.css",
+	_versioned("/assets/huf/css/huf_deskai.bundle.css"),
+	_versioned("/assets/huf/css/deskai_layout.css"),
+	_versioned("/assets/huf/css/deskai_launcher.css"),
+	_versioned("/assets/huf/css/deskai_picker.css"),
+	_versioned("/assets/huf/css/deskai_composer.css"),
+	_versioned("/assets/huf/css/huf_generated_workspace.css"),
 ]
 app_include_js = [
-	"/assets/huf/js/deskai/layout_modes.js",
-	"/assets/huf/js/deskai/launcher_icon.js",
-	"/assets/huf/js/deskai/element_refs.js",
-	"/assets/huf/js/deskai/element_picker.js",
-	"/assets/huf/js/deskai/dialog_watcher.js",
-	"/assets/huf/js/huf_deskai.bundle.js",
-	"/assets/huf/js/huf_primary_action_guard.js",
-	"/assets/huf/js/huf_generated_workspace.js",
+	_versioned("/assets/huf/js/deskai/layout_modes.js"),
+	_versioned("/assets/huf/js/deskai/launcher_icon.js"),
+	_versioned("/assets/huf/js/deskai/element_refs.js"),
+	_versioned("/assets/huf/js/deskai/element_picker.js"),
+	_versioned("/assets/huf/js/deskai/dialog_watcher.js"),
+	_versioned("/assets/huf/js/huf_deskai.bundle.js"),
+	_versioned("/assets/huf/js/huf_primary_action_guard.js"),
+	_versioned("/assets/huf/js/huf_generated_workspace.js"),
 ]
 boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
 
