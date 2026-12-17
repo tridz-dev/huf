@@ -60,9 +60,9 @@ HUF is the **core AI infrastructure layer** inside an organization or product, n
 |------------|-----------------|
 | **Universal AI Access** | Connect to major cloud providers or local models — with unified routing and open-router free tier seeding |
 | **Intelligent Agents & Memory** | Build autonomous agents with custom instructions, role permissions, and persistent scoped memory |
-| **Execution Profiles & Sandboxing** | Execute code tools safely in local venvs, direct SSH backends, Frappe SSH connections, or Docker containers |
-| **Multi-Channel Gateways** | Connect agents directly to Email/Gmail, Telegram, Slack, WhatsApp, and Webhooks |
-| **Knowledge Grounding** | Hybrid search via FTS5 BM25, ChromaDB vector, pgvector (PostgreSQL), and custom Data Tables |
+| **Execution Profiles & Sandboxing** | Execute code tools safely through execution profiles: local Python, SSH, Docker (local or remote), E2B, or microVM providers |
+| **Multi-Channel Gateways** | Connect agents directly to WhatsApp, Messenger, Instagram, Telegram, Slack, Email, Google Chat, Microsoft Teams, and SMS, and trigger them from webhooks |
+| **Knowledge Grounding** | 16 knowledge backends, including SQLite FTS5 (BM25), SQLite vector and hybrid, ChromaDB, pgvector (PostgreSQL), Qdrant, Weaviate, Pinecone, Elasticsearch and OpenSearch, plus custom Data Tables |
 | **Skills & Apps Ecosystem** | Package agent capabilities, prompt templates, tools, and MCP servers into reusable skills and Huf Apps |
 | **Event-Driven Automation** | Trigger agents on document lifecycle events, cron schedules, or inbound webhooks |
 | **Visual Flow Builder** | Design complex multi-step workflows with React Flow / XYFlow, router nodes, and Human-in-the-Loop (HITL) approval gates |
@@ -138,7 +138,7 @@ Create AI agents with tailored instructions, tool access, execution profiles, an
 
 Safely run Python code tools and commands with environment isolation and strict security controls:
 
-- **Pluggable Execution Profiles** — Choose between Local Python, Isolated Venv, Direct SSH, Frappe SSH Connection, or Docker container runners
+- **Pluggable Execution Profiles** — Choose a provider per profile: Local Python, SSH, Docker (local or remote), E2B, microVM, or Desktop, with an isolation tier (Trusted, Restricted, Untrusted)
 - **Hardened Code Sandbox** — Import allowlisting and AST inspection prevent unauthorized system access or unsafe imports
 - **Remote Host Execution** — Run long-running analysis or heavy data tasks on remote SSH hosts or containerized execution backends
 - **Execution Management UI** — View, create, test, and audit execution profiles and SSH connections directly from the UI
@@ -161,7 +161,7 @@ Organize AI capabilities into modular, reusable packages:
 
 Connect your agents to inbound and outbound communication channels:
 
-- **Supported Channels** — Gmail / Email, Telegram, Slack, WhatsApp, and custom HTTP Webhooks
+- **Supported Channels** — WhatsApp, Messenger, Instagram, Telegram, Slack, Email, Google Chat, Microsoft Teams and SMS (depth varies by channel; Telegram and WhatsApp are the most complete). Flows and triggers also accept custom HTTP webhooks
 - **Access & Binding Rules** — Control which users or external senders can invoke specific agents or flows
 
 #### Telegram
@@ -186,8 +186,8 @@ Connect your agents to inbound and outbound communication channels:
 
 Ground AI responses in real business knowledge and structured databases:
 
-- **Multi-Backend Search** — Full-text search (SQLite FTS5 / BM25), semantic vector search (ChromaDB), and PostgreSQL vector search (pgvector)
-- **Input Sources** — Raw files, text snippets, web URLs, Frappe DocTypes, and custom Data Tables
+- **Multi-Backend Search** — 16 backends: SQLite FTS5 / BM25, SQLite vector and hybrid, ChromaDB, pgvector, Redis, Zvec, FAISS, Qdrant, Weaviate, Pinecone, Couchbase, Elasticsearch, OpenSearch, and external HTTP or MCP backends. External backends need their own service, and Couchbase needs an optional extra
+- **Input Sources** — Files, text snippets and web URLs, with bulk import from upload, zip, server folder, S3/R2/MinIO and SFTP
 - **Automatic Chunking** — Intelligent document segmentation with configurable chunk sizes and overlap
 
 ### Data Tables
@@ -277,35 +277,43 @@ Upcoming capabilities in active development:
 | Capability | What it enables |
 |------------|-----------------|
 | **Frappe Cloud Self-Provisioning** | Automated bench and site lifecycle management for deploying HUF on Frappe Cloud |
-| **Desk AI Super-Assistant** | In-desk AI assistant for Frappe/ERPNext forms, navigation, and automated document actions |
-| **Voice & Realtime Audio** | Native streaming voice capabilities for real-time conversational agents |
-| **File-Based Agent Declaration** | Declarative YAML/JSON agent configuration for app developers |
 | **Advanced Multi-Agent Swarms** | Autonomous graph routing and parallel agent dispatching |
 
 ---
 
 ## Quick Start
 
+### Requirements
+
+- Frappe **v16** is the tested target. It needs **Python 3.14** (`>=3.14,<3.15`), Node 24, MariaDB and Redis. The `huf` package declares `requires-python >=3.10`, but that is only the package minimum; Frappe v16 is what sets the Python you need.
+- The examples below install the **v1.0.0-beta.12** release tag. Replace it to install another release.
+
 ### Try with Docker
 
 ```bash
-git clone https://github.com/tridz-dev/huf.git
+git clone --branch v1.0.0-beta.12 https://github.com/tridz-dev/huf.git
 cd huf/docker
 docker compose up
 ```
 
-Open http://localhost:8000 and login:
+The first run is a one-time setup that takes 5 to 8 minutes. Then open http://localhost:8000 and login:
 - **User:** Administrator
-- **Password:** admin
+- **Password:** huf_dev_admin
+
+These are development defaults from `docker/init.sh`. Override them with `ADMIN_PW` and `MYSQL_ROOT_PASSWORD`, and pick other versions with `HUF_BRANCH` (default `v1.0.0-beta.12`) and `FRAPPE_BRANCH` (default `v16.25.0`), for example `HUF_BRANCH=develop docker compose up`. Do not expose this setup to the internet with the defaults.
 
 ### Install on Existing Bench
 
+On a Frappe v16 bench (Python 3.14):
+
 ```bash
-bench get-app git@github.com:tridz-dev/huf.git
-bench install-app huf
+bench get-app https://github.com/tridz-dev/huf.git --branch v1.0.0-beta.12
+bench --site your-site.local install-app huf
 bench setup requirements
 bench restart
 ```
+
+To track development instead of a release, use `--branch develop`. After upgrading to a newer tag, run `bench --site your-site.local migrate`.
 
 ---
 
@@ -352,11 +360,11 @@ bench restart
 
 | Layer | Technology |
 |-------|------------|
-| **Backend** | Frappe Framework, Python 3.10+ |
+| **Backend** | Frappe Framework v16 (the tested target), Python 3.14 (required by Frappe v16; the `huf` package itself declares `>=3.10`) |
 | **AI Integration & Routing** | LiteLLM (cloud providers + local models) |
-| **Execution Sandboxing** | Local Python, Isolated Venv, Direct SSH, Frappe SSH, Docker Containers |
-| **Multi-Channel Gateways** | Email/Gmail, Telegram, Slack, WhatsApp, Webhooks |
-| **Knowledge & Search** | SQLite FTS5 (BM25), ChromaDB (Vector), pgvector (PostgreSQL Vector) |
+| **Execution Sandboxing** | Local Python, SSH, Docker (local or remote), E2B, microVM |
+| **Multi-Channel Gateways** | WhatsApp, Messenger, Instagram, Telegram, Slack, Email, Google Chat, Microsoft Teams, SMS; webhooks |
+| **Knowledge & Search** | 16 backends, including SQLite FTS5 (BM25), ChromaDB, pgvector, Qdrant, Weaviate, Pinecone |
 | **Frontend** | React 18, TypeScript, Tailwind CSS, Vite |
 | **Flow Builder** | React Flow / XYFlow |
 | **Database** | MariaDB |
@@ -405,7 +413,7 @@ Upstream incident thread: https://github.com/BerriAI/litellm/issues/24518
 
 ## License
 
-MIT License — see [LICENSE](./LICENSE) for details.
+GNU Affero General Public License v3.0 (AGPL-3.0) — see [LICENSE](./LICENSE) for details.
 
 ---
 

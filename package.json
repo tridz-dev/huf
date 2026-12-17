@@ -4,6 +4,7 @@
     "name": "huf",
     "version": "0.0.1",
     "description": "Open-source AI infrastructure for any app: multi-agent solutions, deterministic workflows and self-hosted data control.",
+    "license": "AGPL-3.0-only",
     "scripts": {
       "dev": "cd frontend && yarn dev",
       "install": "cd frontend && yarn install",

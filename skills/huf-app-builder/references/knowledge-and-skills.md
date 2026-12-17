@@ -9,7 +9,7 @@ Availability: **[available]** on the build read for this page. Everything is **I
 ## 1. Knowledge: seed SQLite FTS only
 
 - Seed file `<myapp>/huf/knowledge/<id>.json`, keyed on `source_name` (loader: `upsert_knowledge`, huf/ai/app_seeding/loaders.py:172). Template: `templates/target1/knowledge.json.template`.
-- Use `knowledge_type: "sqlite_fts"` with `storage_mode: "Frappe File"`. The loader also maps the older `"SQLite (FTS)"` spelling to that pair, and defaults `knowledge_type` to `sqlite_fts` when empty. `knowledge_type` options on this build: sqlite_fts, sqlite_vec, sqlite_hybrid, chroma, pgvector, redis, zvec, weaviate, faiss, pinecone.
+- Use `knowledge_type: "sqlite_fts"` with `storage_mode: "Frappe File"`. The loader also maps the older `"SQLite (FTS)"` spelling to that pair, and defaults `knowledge_type` to `sqlite_fts` when empty. `knowledge_type` options on this build (16): sqlite_fts, sqlite_vec, sqlite_hybrid, chroma, pgvector, redis, zvec, weaviate, faiss, pinecone, qdrant, couchbase, elasticsearch, opensearch, external_http, external_mcp.
 - Seed only content the user supplied (SKILL.md Hard Constraints). Never seed private data into an app meant for other people.
 - Vector backends (Chroma host, pgvector host and `pgvector_password` Password field, Pinecone and similar) belong to the owner: hosts, credentials and embedding providers are entered by a human in the UI. The skill does not write them, print them or put them in files. Use `test_connection` only after the owner has set them up.
 

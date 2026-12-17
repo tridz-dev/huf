@@ -5,6 +5,7 @@ authors = [
 ]
 description = "Build and run smart AI agents with tools, chat, and automation directly in the Frappe ecosystem."
 requires-python = ">=3.10"
+license = { text = "AGPL-3.0-only" }
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
