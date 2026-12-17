@@ -291,7 +291,7 @@ Upcoming capabilities in active development:
 ### Try with Docker
 
 ```bash
-git clone --branch v1.0.0-beta.12 https://github.com/tridz-dev/huf.git
+git clone https://github.com/tridz-dev/huf.git
 cd huf/docker
 docker compose up
 ```
@@ -301,6 +301,8 @@ The first run is a one-time setup that takes 5 to 8 minutes. Then open http://lo
 - **Password:** huf_dev_admin
 
 These are development defaults from `docker/init.sh`. Override them with `ADMIN_PW` and `MYSQL_ROOT_PASSWORD`, and pick other versions with `HUF_BRANCH` (default `v1.0.0-beta.12`) and `FRAPPE_BRANCH` (default `v16.25.0`), for example `HUF_BRANCH=develop docker compose up`. Do not expose this setup to the internet with the defaults.
+
+The Docker files inside the `v1.0.0-beta.12` tag predate these version pins: a checkout of that tag installs `develop` with an unpinned Frappe and ignores `HUF_BRANCH`, so run `docker compose up` from the default branch as shown above.
 
 ### Install on Existing Bench
 
