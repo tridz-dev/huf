@@ -62,6 +62,7 @@ app_include_css = [
 	_versioned("/assets/huf/css/deskai_picker.css"),
 	_versioned("/assets/huf/css/deskai_composer.css"),
 	_versioned("/assets/huf/css/deskai_history.css"),
+	_versioned("/assets/huf/css/deskai_result.css"),
 	_versioned("/assets/huf/css/deskai_header.css"),
 	_versioned("/assets/huf/css/huf_generated_workspace.css"),
 ]
@@ -72,6 +73,7 @@ app_include_js = [
 	_versioned("/assets/huf/js/deskai/element_picker.js"),
 	_versioned("/assets/huf/js/deskai/dialog_watcher.js"),
 	_versioned("/assets/huf/js/deskai/history_panel.js"),
+	_versioned("/assets/huf/js/deskai/result_card.js"),
 	_versioned("/assets/huf/js/huf_deskai.bundle.js"),
 	_versioned("/assets/huf/js/huf_primary_action_guard.js"),
 	_versioned("/assets/huf/js/huf_generated_workspace.js"),
