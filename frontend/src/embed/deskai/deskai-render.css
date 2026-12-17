@@ -1,0 +1,103 @@
+/* DeskAI message renderer. Everything is scoped under .huf-dsr (or the overlay) and reads the
+   host panel's CSS variables with fallbacks, so it follows Desk light/dark. */
+.huf-dsr {
+  --dsr-text: var(--text-color, var(--fg-color, #1f272e));
+  --dsr-muted: var(--text-muted, #6c7680);
+  --dsr-border: var(--border-color, #d1d8dd);
+  --dsr-bg: var(--control-bg, var(--bg-color, #f4f5f6));
+  --dsr-surface: var(--card-bg, var(--fg-color, #fff));
+  --dsr-accent: var(--primary, #2490ef);
+  display: block; min-width: 0; max-width: 100%; color: var(--dsr-text);
+  font-size: 13px; line-height: 1.55; overflow-wrap: anywhere;
+}
+.huf-dsr > div, .huf-dsr [data-streamdown] { max-width: 100%; }
+.huf-dsr > div > :first-child { margin-top: 0; }
+.huf-dsr > div > :last-child { margin-bottom: 0; }
+.huf-dsr p, .huf-dsr ul, .huf-dsr ol, .huf-dsr blockquote, .huf-dsr pre, .huf-dsr table { margin: 0 0 .6em; }
+.huf-dsr ul, .huf-dsr ol { padding-left: 1.4em; }
+.huf-dsr ul { list-style: disc; } .huf-dsr ol { list-style: decimal; }
+.huf-dsr li { margin: .15em 0; }
+.huf-dsr h1, .huf-dsr h2, .huf-dsr h3, .huf-dsr h4 { margin: .8em 0 .35em; line-height: 1.3; font-weight: 600; color: var(--dsr-text); }
+.huf-dsr h1 { font-size: 1.25em; } .huf-dsr h2 { font-size: 1.15em; } .huf-dsr h3, .huf-dsr h4 { font-size: 1.05em; }
+.huf-dsr a { color: var(--dsr-accent); text-decoration: underline; }
+.huf-dsr blockquote { border-left: 3px solid var(--dsr-border); padding-left: .8em; color: var(--dsr-muted); }
+.huf-dsr hr { border: 0; border-top: 1px solid var(--dsr-border); margin: .8em 0; }
+.huf-dsr :not(pre) > code { background: var(--dsr-bg); border-radius: 4px; padding: .1em .35em; font-size: .92em; }
+.huf-dsr .huf-dsr-media, .huf-dsr img, .huf-dsr video { max-width: 100%; height: auto; border-radius: 6px; }
+.huf-dsr video { display: block; }
+
+.huf-dsr .huf-dsr-block { position: relative; max-width: 100%; margin: 0 0 .6em; }
+.huf-dsr .huf-dsr-block.has-expand:hover .huf-dsr-expand-btn,
+.huf-dsr .huf-dsr-block.has-expand:focus-within .huf-dsr-expand-btn { opacity: 1; }
+.huf-dsr .huf-dsr-expand-btn {
+  position: absolute; top: 4px; right: 4px; z-index: 2; width: 26px; height: 26px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  border: 1px solid var(--dsr-border); border-radius: 6px; background: var(--dsr-surface); color: var(--dsr-text);
+  font-size: 14px; line-height: 1; opacity: .75; transition: opacity .15s;
+}
+.huf-dsr .huf-dsr-expand-btn:hover, .huf-dsr .huf-dsr-expand-btn:focus-visible { opacity: 1; border-color: var(--dsr-accent); }
+
+/* tables scroll horizontally inside the panel */
+.huf-dsr div[data-streamdown="table-wrapper"], .huf-dsr div[data-streamdown="table-wrapper"] > div, .huf-dsr .huf-dsr-scroll { overflow-x: auto; max-width: 100%; }
+.huf-dsr table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: .95em; }
+.huf-dsr th, .huf-dsr td { border: 1px solid var(--dsr-border); padding: 4px 8px; text-align: left; vertical-align: top; }
+.huf-dsr th { background: var(--dsr-bg); font-weight: 600; }
+
+/* code */
+.huf-dsr pre { max-width: 100%; overflow: auto; background: var(--dsr-bg); border: 1px solid var(--dsr-border); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+.huf-dsr pre code { background: none; padding: 0; white-space: pre; font-size: inherit; }
+.huf-dsr [data-streamdown="code-block"] { position: relative; margin: 0 0 .6em; border: 1px solid var(--dsr-border); border-radius: 8px; background: var(--dsr-bg); overflow: hidden; }
+.huf-dsr [data-streamdown="code-block"] pre { border: 0; margin: 0; background: transparent; }
+.huf-dsr [data-streamdown="code-block-header"] { display: flex; justify-content: space-between; padding: 4px 8px; font-size: 11px; color: var(--dsr-muted); border-bottom: 1px solid var(--dsr-border); }
+.huf-dsr [data-streamdown="code-block-header"] { padding-right: 34px; align-items: center; }
+.huf-dsr [data-streamdown="code-block-header"] > div { display: flex; gap: 4px; }
+.huf-dsr [data-streamdown="code-block-body"] code > span { display: block; }
+.huf-dsr [data-streamdown="strong"] { font-weight: 600; }
+.huf-dsr [data-streamdown="code-block"] svg, .huf-dsr [data-streamdown="mermaid-block"] button svg { width: 14px; height: 14px; }
+.huf-dsr [data-streamdown="code-block-copy-button"], .huf-dsr [data-streamdown="code-block-download-button"] {
+  cursor: pointer; background: transparent; border: 0; color: var(--dsr-muted); padding: 2px 4px; border-radius: 4px; }
+.huf-dsr [data-streamdown="code-block-copy-button"]:hover { color: var(--dsr-text); background: var(--dsr-surface); }
+.huf-dsr [data-streamdown="mermaid-block"] { overflow: auto; text-align: center; padding: 8px; border: 1px solid var(--dsr-border); border-radius: 8px; background: var(--dsr-surface); margin: 0 0 .6em; }
+.huf-dsr [data-streamdown="mermaid-block"] svg { max-width: 100%; height: auto; }
+.huf-dsr .huf-dsr-code-copy {
+  position: absolute; top: 4px; right: 36px; z-index: 2; height: 26px; padding: 0 8px; cursor: pointer;
+  border: 1px solid var(--dsr-border); border-radius: 6px; background: var(--dsr-surface); color: var(--dsr-text); font-size: 11px; opacity: .75; }
+.huf-dsr .huf-dsr-code-copy:hover, .huf-dsr .huf-dsr-code-copy:focus-visible { opacity: 1; }
+.huf-dsr .huf-dsr-blocked-image { cursor: pointer; }
+
+/* expand dialog */
+.huf-dsr-overlay {
+  --dsr-text: var(--text-color, var(--fg-color, #1f272e)); --dsr-border: var(--border-color, #d1d8dd);
+  --dsr-bg: var(--control-bg, var(--bg-color, #f4f5f6)); --dsr-surface: var(--card-bg, var(--fg-color, #fff));
+  --dsr-accent: var(--primary, #2490ef);
+  position: fixed; inset: 0; z-index: 2147483000; background: rgba(0,0,0,.6);
+  display: flex; align-items: stretch; justify-content: stretch; padding: max(8px, env(safe-area-inset-top)) 8px 8px;
+  box-sizing: border-box; color: var(--dsr-text); font: 13px/1.5 system-ui, sans-serif;
+}
+.huf-dsr-overlay *, .huf-dsr-overlay *::before, .huf-dsr-overlay *::after { box-sizing: border-box; }
+.huf-dsr-dialog { display: flex; flex-direction: column; width: 100%; min-width: 0; background: var(--dsr-surface); border: 1px solid var(--dsr-border); border-radius: 10px; overflow: hidden; outline: none; }
+.huf-dsr-dialog-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--dsr-border); }
+.huf-dsr-dialog-title { margin: 0; font-size: 14px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.huf-dsr-dialog-tools { display: flex; gap: 4px; }
+.huf-dsr-btn { min-width: 30px; height: 30px; padding: 0 8px; cursor: pointer; border: 1px solid var(--dsr-border); border-radius: 6px; background: var(--dsr-surface); color: var(--dsr-text); font-size: 13px; }
+.huf-dsr-btn:hover, .huf-dsr-btn:focus-visible { border-color: var(--dsr-accent); }
+.huf-dsr-dialog-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+.huf-dsr-dialog-body table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.huf-dsr-dialog-body th, .huf-dsr-dialog-body td { border: 1px solid var(--dsr-border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.huf-dsr-dialog-body th { background: var(--dsr-bg); }
+.huf-dsr-dialog-body pre { margin: 0; padding: 10px; background: var(--dsr-bg); border: 1px solid var(--dsr-border); border-radius: 8px; overflow: auto; font-size: 12.5px; }
+.huf-dsr-zoom-body { display: flex; }
+.huf-dsr-stage { margin: auto; max-width: 100%; max-height: 100%;  }
+.huf-dsr-stage.is-zoomed { max-width: none; max-height: none; margin: 0;  }
+.huf-dsr-stage img, .huf-dsr-stage svg { display: block; max-width: 100%; max-height: calc(100vh - 110px); width: auto; height: auto; }
+.huf-dsr-stage.is-zoomed img, .huf-dsr-stage.is-zoomed svg { max-width: none; max-height: none; }
+@media (min-width: 700px) { .huf-dsr-overlay { padding: 24px; } }
+
+/* math: native MathML only (the KaTeX stylesheet is not shipped in this bundle) */
+.huf-dsr .katex-html { display: none; }
+.huf-dsr .katex-display { display: block; overflow-x: auto; margin: .5em 0; }
+
+/* dark Desk: Shiki ships a --shiki-dark colour per token, applied through a Tailwind dark: variant that is not loaded here */
+:root[data-theme="dark"] .huf-dsr [data-streamdown="code-block-body"] span[style*="--shiki-dark"] { color: var(--shiki-dark) !important; }
+.huf-dsr [data-streamdown="code-block"] { content-visibility: visible !important; }
+.huf-dsr [data-streamdown="mermaid-block"] button { display: none; }

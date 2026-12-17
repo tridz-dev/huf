@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node node_modules/typescript/bin/tsc -b && node node_modules/vite/bin/vite.js build --base=/assets/huf/frontend/ && node node_modules/vite/bin/vite.js build -c vite.embed.config.ts && node scripts/copy-html-entry.mjs",
+    "build": "node node_modules/typescript/bin/tsc -b && node node_modules/vite/bin/vite.js build --base=/assets/huf/frontend/ && node node_modules/vite/bin/vite.js build -c vite.embed.config.ts && npm run build:deskai-render && node scripts/copy-html-entry.mjs",
     "lint": "eslint .",
     "check:design": "node scripts/check-design-parity.mjs",
     "check:design:strict": "node scripts/check-design-parity.mjs --strict",
@@ -20,7 +20,8 @@
     "test:e2e:chat": "playwright test -c e2e/chat-e2e/playwright.config.ts smoke",
     "test:e2e:chat:shots": "playwright test -c e2e/chat-e2e/playwright.config.ts baseline-screenshots",
     "test:e2e:report": "playwright show-report e2e-report",
-    "copy-html-entry": "node scripts/copy-html-entry.mjs"
+    "copy-html-entry": "node scripts/copy-html-entry.mjs",
+    "build:deskai-render": "node scripts/clean-deskai-render.mjs && node node_modules/vite/bin/vite.js build -c vite.deskai.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
