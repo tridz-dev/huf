@@ -1,0 +1,49 @@
+/* DeskAI header, context bar and empty state: one compact row, ghost icon controls. Loads after deskai_history.css. */
+#huf-deskai-root .huf-deskai-header {
+	align-items: center; border-bottom: 1px solid var(--hc-line, var(--border-color, #e2e5e9)); display: flex; gap: 2px;
+	height: 48px; min-height: 48px; padding: 0 10px 0 16px; flex-wrap: nowrap;
+}
+#huf-deskai-root .huf-deskai-title-block { flex: 1 1 auto; min-width: 0; }
+#huf-deskai-root .huf-deskai-header h2 {
+	color: var(--text-color, #20252b); font-size: 15px; font-weight: 600; letter-spacing: -.01em; line-height: 20px; margin: 0;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#huf-deskai-root .huf-dh-actions { margin-left: 0; }
+#huf-deskai-root .huf-dh-btn { height: 28px; min-width: 28px; width: 28px; }
+#huf-deskai-root .huf-dh-btn svg { height: 16px; width: 16px; }
+
+/* Layout switcher: three ghost icons, the active one tinted, no sliding track. */
+#huf-deskai-root .huf-deskai-mode-switch { background: transparent; border-radius: 0; gap: 2px; margin-inline: 0 2px; padding: 0; }
+#huf-deskai-root .huf-deskai-mode-thumb { display: none; }
+#huf-deskai-root .huf-deskai-mode-btn {
+	border-radius: 50%; height: 28px; min-height: 0; min-width: 0; width: 28px;
+	color: var(--hc-muted, #6b7280); transition: background-color var(--hc-ease, 150ms), color var(--hc-ease, 150ms);
+}
+#huf-deskai-root .huf-deskai-mode-btn:hover { background: var(--hc-hover, rgb(0 0 0 / 7%)); color: var(--text-color, #20252b); }
+#huf-deskai-root .huf-deskai-mode-btn.active { background: var(--hc-hover, rgb(0 0 0 / 7%)); color: var(--text-color, #20252b); }
+#huf-deskai-root .huf-deskai-mode-btn:focus-visible, #huf-deskai-root .huf-deskai-close:focus-visible { outline: 2px solid var(--hc-accent, #2563eb); outline-offset: 1px; }
+#huf-deskai-root .huf-deskai-mode-btn svg { height: 15px; width: 15px; }
+#huf-deskai-root .huf-deskai-close {
+	align-items: center; background: transparent; border: 0; border-radius: 50%; color: var(--hc-muted, #6b7280); cursor: pointer;
+	display: inline-flex; flex: none; height: 28px; justify-content: center; min-height: 0; min-width: 0; padding: 0; width: 28px;
+	transition: background-color var(--hc-ease, 150ms), color var(--hc-ease, 150ms);
+}
+#huf-deskai-root .huf-deskai-close:hover { background: var(--hc-hover, rgb(0 0 0 / 7%)); color: var(--text-color, #20252b); }
+
+/* Context bar: one slim muted line. */
+#huf-deskai-root .huf-deskai-context {
+	align-items: center; background: transparent; border-bottom: 1px solid var(--hc-line, var(--border-color, #e2e5e9)); color: var(--hc-muted, #6b7280);
+	display: flex; flex-wrap: nowrap; font-size: 12px; gap: 6px; line-height: 16px; min-height: 28px; padding: 6px 16px;
+}
+#huf-deskai-root .huf-deskai-context-label { align-items: center; display: inline-flex; flex: none; letter-spacing: 0; opacity: .8; }
+#huf-deskai-root .huf-deskai-context-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Empty state: one muted line and compact chips. */
+#huf-deskai-root .huf-deskai-empty .huf-deskai-intro { color: var(--hc-muted, #6b7280); font-size: 13px; line-height: 18px; margin: 0 0 12px; }
+#huf-deskai-root .huf-deskai-prompts { gap: 6px; margin: 0 0 12px; }
+#huf-deskai-root .huf-deskai-prompt {
+	background: transparent; border: 1px solid var(--hc-line, #e2e5e9); border-radius: 999px; color: var(--text-color, #20252b);
+	font-size: 13px; line-height: 18px; min-height: 28px; padding: 4px 12px; transition: background-color var(--hc-ease, 150ms), border-color var(--hc-ease, 150ms);
+}
+#huf-deskai-root .huf-deskai-prompt:hover { background: var(--hc-hover, rgb(0 0 0 / 7%)); }
+#huf-deskai-root .huf-deskai-prompt:focus-visible { outline: 2px solid var(--hc-accent, #2563eb); outline-offset: 1px; }

@@ -270,17 +270,22 @@
 		panel.hidden = true;
 		const header = element('header', 'huf-deskai-header');
 		const titleBlock = element('div', 'huf-deskai-title-block');
-		titleBlock.append(element('span', 'huf-deskai-eyebrow', 'DESK ASSISTANT'), element('h2', '', 'Huf assistant'));
-		const close = element('button', 'huf-deskai-close', 'Close');
+		titleBlock.append(element('h2', '', 'Huf AI'));
+		const close = element('button', 'huf-deskai-close', '');
 		close.type = 'button';
-		close.setAttribute('aria-label', 'Close Huf assistant');
+		close.title = 'Close';
+		close.setAttribute('aria-label', 'Close');
+		close.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 		header.append(titleBlock, close);
 
 		const context = element('div', 'huf-deskai-context');
 		const record = bootstrap.context.doctype && bootstrap.context.docname
 			? `${bootstrap.context.doctype} · ${bootstrap.context.docname}`
 			: 'Current Desk page';
-		context.append(element('span', 'huf-deskai-context-label', 'CONTEXT'), element('span', '', record));
+		const contextIcon = element('span', 'huf-deskai-context-label', '');
+		contextIcon.setAttribute('aria-hidden', 'true');
+		contextIcon.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+		context.append(contextIcon, element('span', 'huf-deskai-context-text', record));
 		const body = element('div', 'huf-deskai-body');
 		body.append(element('p', 'huf-deskai-intro', 'Your Desk context is ready.'));
 		const status = element('div', 'huf-deskai-status', 'Messaging is not available yet. This assistant will open when its action policy is ready.');
@@ -2624,7 +2629,7 @@
 			studio: ['Rewrite the page heading', 'Suggest a clearer intro', 'What would you improve on this page?'],
 		}[kind];
 		const wrap = element('div', 'huf-deskai-empty');
-		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun}, or have me draft a change. Nothing is saved until you press Apply.`));
+		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun} or draft a change \u2014 nothing saves until you Apply.`));
 		const chips = element('div', 'huf-deskai-prompts');
 		chips.setAttribute('role', 'group');
 		chips.setAttribute('aria-label', 'Suggested prompts');

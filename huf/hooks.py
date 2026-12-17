@@ -62,6 +62,7 @@ app_include_css = [
 	_versioned("/assets/huf/css/deskai_picker.css"),
 	_versioned("/assets/huf/css/deskai_composer.css"),
 	_versioned("/assets/huf/css/deskai_history.css"),
+	_versioned("/assets/huf/css/deskai_header.css"),
 	_versioned("/assets/huf/css/huf_generated_workspace.css"),
 ]
 app_include_js = [
