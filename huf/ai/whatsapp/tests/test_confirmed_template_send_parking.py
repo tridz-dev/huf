@@ -33,6 +33,7 @@ class FakeGraphResponse:
 class TestConfirmedTemplateSendParking(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
+		self._ensure_whatsapp_tool_row()
 		self.post = MagicMock(return_value=FakeGraphResponse())
 		patches = [
 			patch.object(whatsapp.requests, "post", self.post),
@@ -50,6 +51,14 @@ class TestConfirmedTemplateSendParking(IntegrationTestCase):
 		for p in patches:
 			p.start()
 			self.addCleanup(p.stop)
+
+	@staticmethod
+	def _ensure_whatsapp_tool_row():
+		"""Approve re-checks the registry row; another module may have removed it, so sync it back."""
+		if not frappe.db.exists("Agent Tool Function", {"tool_name": "whatsapp"}):
+			from huf.ai.tools import registry
+
+			registry.sync_discovered_tools(use_cache=False)
 
 	@staticmethod
 	def _execute(doc, args):
