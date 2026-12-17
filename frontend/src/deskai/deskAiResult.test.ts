@@ -67,8 +67,17 @@ describe('renderCard', () => {
     const set_route = vi.fn();
     (window as any).frappe = { set_route };
     api().renderCard(host(), { status: 'Completed', title: 'C', done: 1, total: 1, artefacts: [{ kind: 'doctype', name: 'Lab Test' }] });
-    (host().querySelector('.huf-dr-row a') as HTMLAnchorElement).click();
+    (host().querySelector('.huf-dr-primary') as HTMLAnchorElement).click();
     expect(set_route).toHaveBeenCalledWith('lab-test');
+  });
+  it('shows a human title, not the slug, and never repeats the primary Open in its own row', () => {
+    api().renderCard(host(), { status: 'Completed', title: 'Roster', done: 1, total: 1, artefacts: [{ kind: 'studio_page', app_name: 'roster-app', page_name: 'roster-40696', name: 'roster-40696' }] });
+    expect(host().querySelector('.huf-dr-primary')!.textContent).toBe('Open Roster');
+    expect(host().querySelector('.huf-dr-item')!.textContent).toBe('Roster');
+    const links = Array.from(host().querySelectorAll('.huf-dr-row a')).map((a) => a.textContent);
+    expect(links).toEqual(['Open in new tab']);
+    api().renderCard(host(), { status: 'Completed', title: 'x', done: 1, total: 1, artefacts: [{ kind: 'studio_page', app_name: 'a', page_name: 'p', name: 'p', title: 'Student roster' }] });
+    expect(host().querySelector('.huf-dr-primary')!.textContent).toBe('Open Student roster');
   });
   it('partial: unfinished artefact has no links and a note', () => {
     api().renderCard(host(), { status: 'Completed', title: 'Clinic', done: 3, total: 4, artefacts: [{ kind: 'doctype', name: 'Patient', status: 'done' }, { kind: 'report', name: 'Visits', status: 'failed' }] });

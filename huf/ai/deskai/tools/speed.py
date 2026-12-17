@@ -245,6 +245,8 @@ def _summarize(result: dict[str, Any]) -> str | None:
 		if isinstance(result.get("summary"), str) and result["summary"]:
 			return f"Opened {result['summary']}."
 		return f"Opening {fields.get('route') or 'the requested view'}."
+	if status == "plan_proposed" and result.get("ends_run"):
+		return "Plan ready for your review. Nothing will be built until you approve it."
 	if status != "proposed":
 		return None
 	kind = artifact.get("kind")

@@ -351,6 +351,11 @@ async def invoke_tool(
 	if (blocked := gate_tool_call(tool_name, args, _gate_run_context(ctx), tool_type)) is not None:
 		return ToolResult(success=True, result=json.loads(blocked))  # eval sandbox: not executed
 
+	from huf.ai.deskai.modes.plan_gate import generic_refusal
+
+	if refused := generic_refusal(getattr(ctx, "conversation_id", None), tool_name, args, tool_type):
+		return ToolResult(success=False, error=refused, denied=True)  # DeskAI plan-first gate is still closed
+
 	handler = get_function_from_name(function_path, tool_type=tool_type)
 	if not handler:
 		return ToolResult(success=False, error=f"Handler function not found: {function_path}")

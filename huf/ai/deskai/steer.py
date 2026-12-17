@@ -41,13 +41,26 @@ def _user() -> str | None:
 	return None if not user or user == "Guest" else user
 
 
+CHAT_CHANNEL = "deskai"
+
+
+def _conversation(conversation_id: Any) -> Any:
+	if not isinstance(conversation_id, str) or not conversation_id:
+		return None
+	return frappe.db.get_value("Agent Conversation", conversation_id, ["owner", "channel"], as_dict=True)
+
+
 def _owns_run(run_id: str, user: str) -> bool:
+	"""The caller owns this run and it belongs to a DeskAI conversation (guidance is DeskAI-only)."""
 	row = frappe.db.get_value("Agent Run", run_id, ["owner", "conversation"], as_dict=True)
 	if not row:
 		return False
+	conversation = _conversation(row.conversation)
+	if not conversation or conversation.channel != CHAT_CHANNEL:
+		return False
 	if row.owner == user:
 		return True
-	return bool(row.conversation) and frappe.db.get_value("Agent Conversation", row.conversation, "owner") == user
+	return conversation.owner == user
 
 
 def enqueue(run_id: Any, text: Any) -> dict[str, Any]:
@@ -115,9 +128,20 @@ def guidance_message(notes: list[str]) -> dict[str, str]:
 	}
 
 
+def _is_deskai(conversation_id: Any) -> bool:
+	"""True only for a DeskAI conversation, so the hook is a no-op for every other run. Never raises."""
+	try:
+		conversation = _conversation(conversation_id)
+		return bool(conversation) and conversation.channel == CHAT_CHANNEL
+	except Exception:  # noqa: BLE001
+		return False
+
+
 def apply_at_round_boundary(context: Any, messages: list) -> int:
 	"""Drain queued guidance into ``messages`` and announce it. No-op (0) when nothing is queued."""
 	run_id = context.get("agent_run_id") if isinstance(context, dict) else None
+	if not run_id or not _is_deskai(context.get("conversation_id")):
+		return 0
 	notes = drain(run_id)
 	if not notes:
 		return 0
@@ -133,6 +157,7 @@ def apply_at_round_boundary(context: Any, messages: list) -> int:
 					"agent_run_id": run_id,
 					"count": len(notes),
 				},
+				user=_conversation(conversation_id).owner,
 				after_commit=False,
 			)
 		except Exception:  # noqa: BLE001

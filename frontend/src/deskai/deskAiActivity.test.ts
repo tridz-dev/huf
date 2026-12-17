@@ -67,9 +67,29 @@ describe('grouping', () => {
     A().renderTimeline(host, A().groupCalls(calls), { now: 100 });
     expect((host.querySelector('details.huf-dsa-group-details') as HTMLDetailsElement).open).toBe(true);
     expect(host.querySelector('.huf-dsa-json pre')?.textContent).toContain('"x": 1');
-    expect(host.querySelector('.huf-dsa-group-sum .huf-dsa-dur')?.textContent).toBe('40ms');
-    expect(host.querySelector('.huf-dsa-call .huf-dsa-dur')?.textContent).toBe('10ms');
+    expect(host.querySelector('.huf-dsa-group-sum .huf-dsa-dur')?.textContent).toBe('<1s');
+    expect(host.querySelector('.huf-dsa-call .huf-dsa-dur')?.textContent).toBe('<1s');
     expect(host.querySelector('.huf-dsa-error')?.textContent).toBe('bad');
+  });
+});
+
+describe('status label follows the timeline', () => {
+  it('formats sub-second durations as <1s', () => {
+    expect(A().formatDuration(0)).toBe('<1s');
+    expect(A().formatDuration(999)).toBe('<1s');
+    expect(A().formatDuration(1500)).toBe('1.5s');
+  });
+  it('never says Understanding once a tool call exists, even when only polled rows arrived', () => {
+    const { tracker } = clockTracker();
+    tracker.applyPolled([{ name: 'tc1', tool: 'deskai_get_context', status: 'Completed' }], null);
+    expect(tracker.phase().label).not.toMatch(/Understanding/);
+  });
+  it('the bar does not repeat the running tool name that the timeline row already shows', () => {
+    const { c, tracker } = clockTracker();
+    const bar = A().renderStatusBar(tracker, { now: () => c.t, tick: false });
+    tracker.applyEvent(started('1', 'create_doctype'));
+    expect(bar.el.querySelector('.huf-dsa-label')!.textContent).toBe('Working · step 1…');
+    expect(bar.el.querySelector('.huf-dsa-label')!.textContent).not.toContain('DocType');
   });
 });
 

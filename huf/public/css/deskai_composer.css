@@ -173,3 +173,20 @@
 /* The working block stacks the status bar above the tool timeline. */
 #huf-deskai-root .huf-deskai-working { display: block; }
 #huf-deskai-root .huf-deskai-working .huf-dsa-timeline { margin-top: 6px; }
+
+/* ---- Plan mode ---- */
+#huf-deskai-root .huf-deskai-planfirst { align-items: center; display: inline-flex; gap: 5px; }
+#huf-deskai-root .huf-deskai-planfirst-check { display: none; font-size: 11px; font-weight: 700; }
+#huf-deskai-root .huf-deskai-composer .huf-deskai-composer-bar .huf-deskai-planfirst.is-on {
+	background: var(--hc-accent); border-color: var(--hc-accent); color: var(--hc-accent-ink); font-weight: 600;
+}
+#huf-deskai-root .huf-deskai-planfirst.is-on .huf-deskai-planfirst-check { display: inline; }
+#huf-deskai-root .huf-deskai-planmode {
+	background: color-mix(in srgb, var(--hc-accent) 12%, transparent); border-bottom: 1px solid var(--hc-line); color: var(--hc-text, inherit);
+	font-size: 12px; font-weight: 600; margin: 0 0 6px; padding: 5px 10px; border-radius: 8px;
+}
+#huf-deskai-root .huf-deskai-plan-retry { margin-top: 8px; border-radius: 8px; cursor: pointer; min-height: 32px; padding: 0 14px; }
+
+/* Finished tool timeline: collapsed behind a one-line summary. */
+#huf-deskai-root .huf-dsa-finished { margin: 6px 0; }
+#huf-deskai-root .huf-dsa-finished-sum { color: var(--hc-muted); cursor: pointer; font-size: 12.5px; padding: 2px 0; }

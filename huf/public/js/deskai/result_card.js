@@ -129,6 +129,17 @@
 		return 'Nothing already created is lost. Ask DeskAI to continue the build, or open what is ready below.';
 	}
 
+	/* A person-readable name: the item's own title, else its slug as words ("roster-40696" -> "Roster"). */
+	function humanName(item) {
+		var title = typeof item.title === 'string' ? item.title.trim() : '';
+		if (title) return title;
+		var raw = String(item.name == null ? '' : item.name).trim();
+		if (!/^[a-z0-9]+([-_][a-z0-9]+)+$|^[a-z0-9_-]+$/.test(raw) || raw.indexOf(' ') >= 0) return raw;
+		var words = raw.split(/[-_]+/).filter(Boolean);
+		while (words.length > 1 && /^\d+$/.test(words[words.length - 1])) words.pop();
+		return words.map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ') || raw;
+	}
+
 	function primary(rows) {
 		var best = null;
 		rows.forEach(function (row) {
@@ -174,7 +185,7 @@
 		var main = primary(rows);
 		if (main) {
 			var wrap = el('div', 'huf-dr-main');
-			var button = anchor('huf-dr-primary', 'Open ' + main.item.name, main.route, false);
+			var button = anchor('huf-dr-primary', 'Open ' + humanName(main.item), main.route, false);
 			wrap.appendChild(button);
 			card.appendChild(wrap);
 		}
@@ -185,19 +196,22 @@
 				var li = el('li', 'huf-dr-row');
 				li.appendChild(svg(KIND_ICON[row.item.kind] || 'doc'));
 				var text = el('div', 'huf-dr-text');
-				text.appendChild(el('div', 'huf-dr-item', row.item.name || row.item.kind));
+				text.appendChild(el('div', 'huf-dr-item', humanName(row.item) || row.item.kind));
 				var sub = KIND_LABEL[row.item.kind] || 'Item';
 				if (row.item.status && row.item.status !== 'done') sub += ' (not finished)';
 				text.appendChild(el('div', 'huf-dr-kind', sub));
 				li.appendChild(text);
 				var actions = el('div', 'huf-dr-actions');
 				if (row.ready) {
-					var label = row.item.name || sub;
-					var open = anchor('huf-dr-link', 'Open', row.route, false);
-					open.setAttribute('aria-label', 'Open ' + label);
+					var label = humanName(row.item) || sub;
+					// The primary button above already opens this item in the same tab.
+					if (!main || main.item !== row.item) {
+						var open = anchor('huf-dr-link', 'Open', row.route, false);
+						open.setAttribute('aria-label', 'Open ' + label);
+						actions.appendChild(open);
+					}
 					var tab = anchor('huf-dr-link', 'Open in new tab', row.route, true);
 					tab.setAttribute('aria-label', 'Open ' + label + ' in new tab');
-					actions.appendChild(open);
 					actions.appendChild(tab);
 				}
 				if (row.item.undo && typeof build.onUndo === 'function') {

@@ -33,6 +33,8 @@ OWNER = "owner@example.test"
 OTHER = "other@example.test"
 RUN = "RUN-1"
 CONV = "CONV-1"
+OTHER_RUN = "RUN-2"
+OTHER_CONV = "CONV-2"  # a non-DeskAI (plain chat) conversation owned by the same user
 
 
 class FakeCache:
@@ -67,11 +69,14 @@ def make_frappe(user=OWNER):
 
 	def get_value(doctype, name, fields=None, as_dict=False, **kw):
 		if doctype == "Agent Run":
-			return SimpleNamespace(owner=OWNER, conversation=CONV) if name == RUN else None
+			if name == RUN:
+				return SimpleNamespace(owner=OWNER, conversation=CONV)
+			return SimpleNamespace(owner=OWNER, conversation=OTHER_CONV) if name == OTHER_RUN else None
 		if doctype == "Agent Conversation":
-			if name != CONV:
+			if name not in (CONV, OTHER_CONV):
 				return None
-			return SimpleNamespace(owner=OWNER, channel="deskai") if as_dict else OWNER
+			channel = "deskai" if name == CONV else "chat"
+			return SimpleNamespace(owner=OWNER, channel=channel) if as_dict else OWNER
 		return None
 
 	return SimpleNamespace(
@@ -160,6 +165,19 @@ def test_round_boundary_injects_user_message_and_publishes(world):
 	event = fake.publish_realtime.call_args.kwargs
 	assert event["event"] == f"conversation:{CONV}"
 	assert event["message"]["type"] == "guidance_applied" and event["message"]["count"] == 1
+	assert event["user"] == OWNER  # scoped to the conversation owner, never the whole site room
+
+
+def test_guidance_is_deskai_only(world):
+	fake, cache = world()
+	with pytest.raises(PermissionDenied):
+		steer.enqueue(OTHER_RUN, "steer a plain chat")  # a non-DeskAI run cannot be steered
+	# even a note that got into the queue by another route is never injected into a non-DeskAI run
+	cache.rpush(steer._key(OTHER_RUN), json.dumps({"text": "sneaky", "user": OWNER}))
+	messages = [{"role": "user", "content": "hi"}]
+	assert steer.apply_at_round_boundary({"agent_run_id": OTHER_RUN, "conversation_id": OTHER_CONV}, messages) == 0
+	assert messages == [{"role": "user", "content": "hi"}]
+	fake.publish_realtime.assert_not_called()
 
 
 def test_round_boundary_is_a_noop_without_queued_guidance(world):
@@ -172,9 +190,32 @@ def test_round_boundary_is_a_noop_without_queued_guidance(world):
 	fake.publish_realtime.assert_not_called()
 
 
-def test_provider_loops_call_the_hook_at_both_round_boundaries():
-	source = (Path(steer.__file__).parents[2] / "ai" / "providers" / "litellm.py").read_text()
-	assert source.count("apply_at_round_boundary(context, messages)") == 2
+def test_both_provider_round_loops_apply_guidance_before_the_model_call():
+	"""Each tool loop (sync and streaming) calls the hook inside its round loop, before any budget/model work."""
+	import ast
+
+	tree = ast.parse((Path(steer.__file__).parents[2] / "ai" / "providers" / "litellm.py").read_text())
+	loops = [
+		n
+		for n in ast.walk(tree)
+		if isinstance(n, ast.For) and isinstance(n.target, ast.Name) and n.target.id == "round_num"
+	]
+	assert len(loops) == 2
+
+	def hook_index(loop):
+		for index, node in enumerate(loop.body):
+			if any(
+				isinstance(c, ast.Call) and getattr(c.func, "id", "") == "apply_at_round_boundary"
+				for c in ast.walk(node)
+			):
+				return index
+		return None
+
+	for loop in loops:
+		hook = hook_index(loop)
+		assert hook is not None and hook <= 4, "guidance must be applied at the top of the round"
+		before = ast.dump(ast.Module(body=loop.body[:hook], type_ignores=[]))
+		assert "get_current_budget" not in before
 
 
 # --------------------------------------------------------------------------- plan first
@@ -185,8 +226,12 @@ def test_provider_loops_call_the_hook_at_both_round_boundaries():
 		"please plan it first",
 		"Show me the plan before you start",
 		"Before you do anything, plan how you will do this",
-		"Can you give me a plan for this?",
 		"Propose a plan and wait for my OK",
+		"First, show me the plan, then build it",
+		"Don't build it yet, show me the plan",
+		"Show me the plan before you build anything.",
+		"Draft a plan and wait for my approval",
+		"Do not change anything until I approve the plan",
 	],
 )
 def test_detect_plan_first_positive(prompt):
@@ -195,7 +240,19 @@ def test_detect_plan_first_positive(prompt):
 
 @pytest.mark.parametrize(
 	"prompt",
-	["Create a Student list page", "What is the floor plan field?", "Show me the student records", "", None, 42],
+	[
+		"Create a Student list page",
+		"What is the floor plan field?",
+		"Show me the student records",
+		"Write a plan for the product launch",
+		"Can you give me a plan for this?",
+		"Give me a plan to learn Spanish",
+		"Draft a plan of the new office",
+		"Create a plan doctype",
+		"",
+		None,
+		42,
+	],
 )
 def test_detect_plan_first_negative(prompt):
 	assert not plan_gate.detect_plan_first(prompt)
@@ -276,3 +333,75 @@ def test_plan_tool_is_declared_and_exposed():
 	assert "deskai_propose_plan" in declarations.TOOL_NAMES
 	assert callable(propose_tools.deskai_propose_plan)
 	assert json.dumps(plan_gate.PLAN_TOOL)
+
+
+def test_approval_is_one_shot_across_three_turns(world, monkeypatch):
+	"""plan -> approve -> build -> the next normal turn writes freely and the toggle is off."""
+	world()
+	monkeypatch.setattr(session, "_active_context", lambda conversation_id: {})
+	# turn 1: the user asks for a plan first; writes are refused, the plan is stored
+	assert plan_gate.note_prompt(CONV, "Plan first, then build a page")["status"] == "needed"
+	assert call_tool()["status"] == "error"
+	plan_gate.store_plan(CONV, "1. Make the page")
+	assert plan_gate.get_plan_state(CONV)["status"] == "proposed"
+	# turn 2: approval opens the gate for the go-ahead run, and the switch goes off server-side
+	view = plan_gate.approve_plan(CONV)
+	assert view["status"] == "approved" and view["plan_first"] is False
+	assert call_tool()["status"] == "proposed"
+	# turn 3: a normal prompt neither re-arms the gate nor reports the toggle on
+	view = plan_gate.note_prompt(CONV, "Now add a search box")
+	assert view["plan_first"] is False
+	assert call_tool()["status"] == "proposed"
+	assert plan_gate.get_plan_state(CONV)["plan_first"] is False
+	# a fresh request for a plan works again and does not resurrect the old plan
+	view = plan_gate.note_prompt(CONV, "Plan first please")
+	assert view["status"] == "needed" and view["plan"] == ""
+	assert call_tool()["status"] == "error"
+
+
+def test_same_plan_again_is_idempotent_per_revision(world):
+	fake, _ = world()
+	plan_gate.set_plan_first(CONV, True)
+	first = plan_gate.store_plan(CONV, "1. Do it")
+	again = plan_gate.store_plan(CONV, "1. Do it")
+	assert again["revision"] == first["revision"]
+	assert fake.publish_realtime.call_count == 1
+	assert plan_gate.store_plan(CONV, "1. Do it\n2. More")["revision"] == first["revision"] + 1
+
+
+def test_plan_tool_result_ends_the_deskai_run():
+	from huf.ai.deskai.tools import speed
+
+	result = {"status": "plan_proposed", "ends_run": True, "plan": "1. x"}
+	items = [
+		SimpleNamespace(
+			type="tool_call_output_item",
+			raw_item={"name": "deskai_propose_plan", "output": json.dumps(result), "id": "c1"},
+		)
+	]
+	text = speed.tool_final(items, 1, ["c1"])
+	assert text and "Nothing will be built until you approve" in text
+
+
+def test_generic_write_tools_are_refused_while_the_gate_is_closed(world, monkeypatch):
+	world()
+	monkeypatch.setattr(
+		"huf.ai.evals.sandbox.side_effect_for",
+		lambda name, args=None, tool_type=None, ctx=None: "read" if name.startswith("get_") else "write",
+	)
+	assert plan_gate.generic_refusal(CONV, "create_document") is None  # no gate yet
+	plan_gate.set_plan_first(CONV, True)
+	assert "plan-first" in plan_gate.generic_refusal(CONV, "create_document")
+	assert plan_gate.generic_refusal(CONV, "get_document") is None  # reads still work
+	assert plan_gate.generic_refusal(CONV, "deskai_get_context") is None  # DeskAI tools have their own gate
+	assert plan_gate.generic_refusal(OTHER_CONV, "create_document") is None  # other runs are untouched
+	assert plan_gate.generic_refusal(None, "create_document") is None
+	plan_gate.store_plan(CONV, "1. x")
+	plan_gate.approve_plan(CONV)
+	assert plan_gate.generic_refusal(CONV, "create_document") is None
+
+
+def test_dispatchers_consult_the_generic_gate():
+	root = Path(steer.__file__).parents[1]
+	assert "generic_refusal" in (root / "tools" / "invocation.py").read_text()
+	assert "generic_refusal" in (root / "mcp_support" / "call_gate.py").read_text()

@@ -104,3 +104,20 @@
 :root[data-theme="dark"] .huf-dsr [data-streamdown="code-block-body"] span[style*="--shiki-dark"] { color: var(--shiki-dark) !important; }
 .huf-dsr [data-streamdown="code-block"] { content-visibility: visible !important; }
 .huf-dsr [data-streamdown="mermaid-block"] button { display: none; }
+
+/* dark Desk: inline code (incl. inside tables) and diagrams must stay readable, and the Expand dialog
+   gets explicit dark tokens instead of relying on Desk variables that may be unset. */
+:root[data-theme="dark"] .huf-dsr, :root[data-theme="dark"] .huf-dsr-overlay {
+  --dsr-text: var(--text-color, #e6e9ed); --dsr-muted: var(--text-muted, #aab2bb); --dsr-border: var(--border-color, #3a4048);
+  --dsr-bg: var(--control-bg, #262b31); --dsr-surface: var(--card-bg, #1c2025); --dsr-accent: var(--primary, #6aa9ff);
+}
+:root[data-theme="dark"] .huf-dsr :not(pre) > code, :root[data-theme="dark"] .huf-dsr td code, :root[data-theme="dark"] .huf-dsr th code {
+  background: rgb(255 255 255 / 10%) !important; color: #f0c987 !important;
+}
+:root[data-theme="dark"] .huf-dsr-overlay svg .flowchart-link, :root[data-theme="dark"] .huf-dsr-overlay svg .messageLine0,
+:root[data-theme="dark"] .huf-dsr-overlay svg .messageLine1, :root[data-theme="dark"] .huf-dsr-overlay svg .relation { stroke: #cbd5e1 !important; }
+:root[data-theme="dark"] .huf-dsr-overlay svg marker path, :root[data-theme="dark"] .huf-dsr-overlay svg .arrowheadPath { fill: #cbd5e1 !important; stroke: #cbd5e1 !important; }
+:root[data-theme="dark"] .huf-dsr-overlay svg .edgeLabel, :root[data-theme="dark"] .huf-dsr-overlay svg .edgeLabel span { background-color: #262b31 !important; color: #e6e9ed !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .huf-dsr :not(pre) > code { background: rgb(255 255 255 / 10%) !important; color: #f0c987 !important; }
+}

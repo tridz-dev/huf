@@ -25,14 +25,19 @@ MAX_PLAN_CHARS = 12_000
 CHAT_CHANNEL = "deskai"
 PLAN_TOOL = "deskai_propose_plan"
 WRITE_PREFIX = "deskai_propose_"
+# Plan-first is asked for with an explicit "first / before building / don't build yet / show the plan"
+# phrase. A plain request to write or give a plan ("write a plan for the launch") is not one.
 PLAN_FIRST_RE = re.compile(
 	r"\b(?:"
-	r"plan\s+(?:it\s+|this\s+|that\s+)?first"
-	r"|(?:show|give|send|write|draft|let)\s+(?:me\s+)?(?:see\s+)?(?:the|a|your)\s+plan"
-	r"|before\s+(?:you\s+)?(?:do|doing|start|starting|build|building|change|changing|make|making)\b[^.\n]{0,40}\bplan"
-	r"|(?:propose|present|outline)\s+(?:a|the|your)\s+plan"
-	r"|plan\s+before\s+(?:you\s+)?(?:do|build|start|chang|mak|act)"
-	r"|don'?t\s+(?:do|build|change|apply)\s+anything\s+(?:until|before)[^.\n]{0,40}\bplan"
+	r"plan\s+(?:it\s+|this\s+|that\s+|things\s+|everything\s+)?first"
+	r"|first[,\s]+(?:show|give|send|present|propose|outline|draft|write)\s+(?:me\s+)?(?:the|a|your)\s+plan"
+	r"|(?:show|give|send|present|propose|outline|draft|write|let\s+me\s+see)\s+(?:me\s+)?(?:the|a|your)\s+plan"
+	r"[^.\n]{0,40}\b(?:before|first|and\s+wait|for\s+(?:my\s+)?(?:approval|ok|review))"
+	r"|before\s+(?:you\s+)?(?:do|doing|start|starting|build|building|change|changing|make|making|create|creating)\b"
+	r"[^.\n]{0,40}\bplan"
+	r"|plan\s+before\s+(?:you\s+)?(?:do|build|start|chang|mak|act|creat)"
+	r"|(?:don'?t|do\s+not)\s+(?:build|do|change|apply|create|make)\s+(?:it\s+|anything\s+)?"
+	r"(?:yet\b|(?:until|before)\b[^.\n]{0,40}\bplan)"
 	r")",
 	re.IGNORECASE,
 )
@@ -83,11 +88,40 @@ def _client_view(state: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def status_of(state: Mapping[str, Any]) -> str:
+	if state.get("approved") and state.get("plan"):
+		return "approved"
 	if not state.get("plan_first"):
 		return "off"
-	if state.get("approved"):
-		return "approved"
 	return "proposed" if state.get("plan") else "needed"
+
+
+def _gate_closed(state: Mapping[str, Any]) -> bool:
+	return bool(state.get("plan_first")) and not state.get("approved")
+
+
+def generic_refusal(conversation_id: Any, tool_name: Any, args: Any = None, tool_type: Any = None) -> str | None:
+	"""Refusal for any non-DeskAI tool that changes or sends something while the gate is closed.
+
+	Only conversations that asked for plan-first have gate state, so every other run pays one cache read
+	and is untouched. DeskAI's own tools are handled by :func:`refusal`. Fails open on bookkeeping trouble.
+	"""
+	if not isinstance(tool_name, str) or not tool_name or tool_name.startswith("deskai_"):
+		return None
+	try:
+		if not _gate_closed(_load(conversation_id)):
+			return None
+		from huf.ai.evals.sandbox import side_effect_for
+
+		effect = side_effect_for(tool_name, args if isinstance(args, dict) else None, tool_type)
+	except Exception:  # noqa: BLE001
+		return None
+	if effect not in ("write", "external"):
+		return None
+	return (
+		f"This conversation is in plan-first mode and the plan has not been approved yet, so {tool_name} "
+		f"(which changes or sends something) is blocked. Call {PLAN_TOOL} with a short markdown plan, then "
+		"stop and wait for the user to approve it."
+	)
 
 
 def refusal(conversation_id: Any, tool_name: Any) -> str | None:
@@ -98,7 +132,7 @@ def refusal(conversation_id: Any, tool_name: Any) -> str | None:
 		state = _load(conversation_id)
 	except Exception:  # noqa: BLE001 - bookkeeping trouble must not break chats that never asked for a plan
 		return None
-	if not state.get("plan_first") or state.get("approved"):
+	if not _gate_closed(state):
 		return None
 	if state.get("plan"):
 		return (
@@ -135,6 +169,8 @@ def store_plan(conversation_id: str, plan: Any) -> dict[str, Any]:
 		raise ValueError("plan must be non-empty markdown")
 	user = _user()
 	state = _load(conversation_id)
+	if state.get("plan_first") and not state.get("approved") and state.get("plan") == text[:MAX_PLAN_CHARS]:
+		return _client_view(state)  # the same plan again (a retried tool call) changes nothing
 	state.update(
 		plan_first=True,
 		approved=False,
@@ -161,9 +197,10 @@ def set_plan_first(conversation: str | None = None, enabled: Any = True) -> dict
 	conversation = _owned_conversation(conversation)
 	on = enabled not in (False, 0, "0", "false", "False", "off", "")
 	state = _load(conversation)
+	was_approved = bool(state.get("approved"))
 	state.update(plan_first=on, approved=False, user=_user())
-	if not on:
-		state.pop("plan", None)
+	if not on or was_approved:
+		state.pop("plan", None)  # a finished (approved) plan never comes back as a pending one
 	_save(conversation, state)
 	return _client_view(state)
 
@@ -190,7 +227,9 @@ def approve_plan(conversation: str | None = None) -> dict[str, Any]:
 	state = _load(conversation)
 	if not state.get("plan_first") or not state.get("plan"):
 		frappe.throw("There is no plan to approve", frappe.ValidationError)
-	state["approved"] = True
+	# One-shot: approval opens the gate for the go-ahead run and the plan-first switch goes off with it,
+	# so later turns write normally unless the user (or a new "plan first" request) turns it on again.
+	state.update(approved=True, plan_first=False)
 	_save(conversation, state)
 	return _client_view(state)
 

@@ -99,7 +99,7 @@
 
   function formatDuration(ms) {
     if (ms == null || ms < 0 || isNaN(ms)) return '';
-    if (ms < 1000) return ms + 'ms';
+    if (ms < 1000) return '<1s';
     var s = ms / 1000;
     if (s < 60) return (s < 10 ? s.toFixed(1) : Math.round(s)) + 's';
     var m = Math.floor(s / 60);
@@ -161,6 +161,12 @@
     var listeners = [];
     if (opts.onChange) listeners.push(opts.onChange);
 
+    // Once any tool has started the status can no longer say "Understanding": the work is past that.
+    function settlePhase() {
+      if (calls.length && phase.phase === 'understanding' && !phase.done) {
+        phase = { phase: 'planning', label: PHASE_NAMES.planning, toolName: '', startedAt: clock(), done: false };
+      }
+    }
     function changed() { listeners.forEach(function (fn) { try { fn(api); } catch (e) { /* listener errors never break the stream */ } }); }
     function touch() { lastEventAt = clock(); }
 
@@ -211,6 +217,7 @@
       }
       var next = reducePhase(phase, ev, t);
       if (next !== phase) { phase = next; dirty = true; }
+      settlePhase();
       touch();
       if (dirty) changed();
       return dirty;
@@ -244,6 +251,7 @@
         phase = reducePhase(phase, { type: 'agent_run_status', status: run.status }, t);
         dirty = true;
       }
+      settlePhase();
       if (dirty) { touch(); changed(); }
       return dirty;
     }
@@ -389,6 +397,7 @@
     announcer.setAttribute('aria-live', 'polite');
     bar.append(dot, label, stall, clockEl, announcer);
     var lastLabel = null;
+    var lastAnnounced = null;
     var timer = null;
 
     function update() {
@@ -396,7 +405,15 @@
       bar.dataset.phase = p.phase;
       bar.classList.toggle('is-done', !!p.done);
       bar.classList.toggle('is-failed', p.outcome === 'Failed');
-      if (p.label !== lastLabel) { lastLabel = p.label; label.textContent = p.label; announcer.textContent = p.label; }
+      // The timeline row already names the running tool, so the bar only says which step is in flight.
+      var shown = p.label;
+      if (!p.done && (p.phase === 'running_tool' || p.phase === 'calling_api') && opts.dedupe !== false) {
+        var all = tracker.calls();
+        var running = all.filter(function (c) { return c.status === 'running'; });
+        if (running.length) shown = (p.phase === 'calling_api' ? 'Calling API' : 'Working') + ' · step ' + (all.indexOf(running[running.length - 1]) + 1) + '…';
+      }
+      if (shown !== lastLabel) { lastLabel = shown; label.textContent = shown; }
+      if (p.label !== lastAnnounced) { lastAnnounced = p.label; announcer.textContent = p.label; }
       var s = tracker.stall();
       bar.classList.toggle('is-stalled', s.stalled);
       stall.hidden = !s.stalled;
