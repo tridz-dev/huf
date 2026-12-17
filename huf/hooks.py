@@ -72,6 +72,7 @@ app_include_js = [
 	_versioned("/assets/huf/js/deskai/element_picker.js"),
 	_versioned("/assets/huf/js/deskai/dialog_watcher.js"),
 	_versioned("/assets/huf/js/deskai/history_panel.js"),
+	_versioned("/assets/huf/js/deskai/steer_client.js"),
 	_versioned("/assets/huf/js/huf_deskai.bundle.js"),
 	_versioned("/assets/huf/js/huf_primary_action_guard.js"),
 	_versioned("/assets/huf/js/huf_generated_workspace.js"),
