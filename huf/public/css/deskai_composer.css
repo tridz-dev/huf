@@ -70,19 +70,18 @@
 }
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-menu[hidden] { display: none; }
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item {
-	align-items: start; border: 0; border-radius: 10px; column-gap: 8px; grid-template-columns: 1fr 16px; min-height: 0; padding: 9px 12px; row-gap: 3px;
+	align-content: start; border: 0; border-radius: 10px; grid-template-columns: 1fr; min-height: 0; padding: 9px 34px 9px 12px; position: relative; row-gap: 3px;
 	transition: background-color var(--hc-ease);
 }
-#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item strong { font-size: 13px; font-weight: 600; grid-column: 1; }
-#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item .huf-deskai-help { color: var(--hc-muted); font-size: 12px; grid-column: 1; line-height: 1.4; }
+#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item strong { font-size: 13px; font-weight: 600; }
+#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item .huf-deskai-help { color: var(--hc-muted); font-size: 12px; line-height: 1.4; }
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item:hover:not(:disabled),
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item:focus-visible { background: var(--hc-hover); outline: 0; }
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item[aria-checked="true"] { background: color-mix(in srgb, var(--hc-accent) 10%, transparent); }
-#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item[aria-checked="true"] strong::after {
-	content: ""; background: var(--hc-accent); display: block; grid-column: 2; grid-row: 1; height: 14px; justify-self: end; margin-top: -2px;
-	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
-	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
-	width: 14px;
+#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item[aria-checked="true"] strong::after { content: none; }
+#huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item[aria-checked="true"]::after {
+	content: ""; background: var(--hc-accent); height: 14px; position: absolute; right: 12px; top: 11px; width: 14px;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 #huf-deskai-root .huf-deskai-composer-card .huf-deskai-mode-item:last-child { border-bottom: 0; }
 @keyframes hc-pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
