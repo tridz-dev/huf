@@ -11,7 +11,7 @@
 #huf-deskai-root .huf-dh-sheet {
 	animation: hc-pop 150ms cubic-bezier(.2, .7, .3, 1); background: var(--hc-card, #fff); border: 1px solid var(--hc-line, #e2e5e9);
 	border-radius: 16px; box-shadow: 0 12px 36px rgb(16 24 32 / 18%); display: flex; flex-direction: column; left: 12px; max-height: min(420px, 60%);
-	overflow: hidden; position: absolute; right: 12px; top: 64px; z-index: 5;
+	overflow: hidden; position: absolute; right: 12px; top: 80px; z-index: 5;
 }
 #huf-deskai-root .huf-dh-sheet[hidden] { display: none; }
 #huf-deskai-root .huf-dh-search {
