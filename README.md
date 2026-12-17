@@ -8,9 +8,34 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 
 <br/>
 
+### Knowledge & agents
+
 <table>
-<tr><td width="33%" align="center" valign="top"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/05-ask-citations.png" alt="Ask your documents, with page citations" /></a><br/><sub><b>Ask your documents, with page citations</b></sub></td><td width="33%" align="center" valign="top"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/04-import-progress.png" alt="Bulk import from Upload, Zip, Folder, S3/R2, SFTP" /></a><br/><sub><b>Bulk import from Upload, Zip, Folder, S3/R2, SFTP</b></sub></td><td width="33%" align="center" valign="top"><a href="#visual-flow-builder"><img src="./docs/screenshots/flows/03-builder-steps.png" alt="Visual flow builder with agents and approvals" /></a><br/><sub><b>Visual flow builder with agents and approvals</b></sub></td></tr>
-<tr><td width="33%" align="center" valign="top"><a href="#data-tables"><img src="./docs/screenshots/tables/03-builder.png" alt="Data tables your agents can read and write" /></a><br/><sub><b>Data tables your agents can read and write</b></sub></td><td width="33%" align="center" valign="top"><a href="#agent-system--scoped-memory"><img src="./docs/screenshots/agents/04-tools.png" alt="Agents with tools, knowledge and memory" /></a><br/><sub><b>Agents with tools, knowledge and memory</b></sub></td><td width="33%" align="center" valign="top"><a href="#multi-channel-gateways"><img src="./docs/screenshots/whatsapp/01-setup.png" alt="Multi-channel gateways (WhatsApp and more)" /></a><br/><sub><b>Multi-channel gateways (WhatsApp and more)</b></sub></td></tr>
+<tr>
+<td align="center" width="33%"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/05-ask-citations.png" width="280" alt="Ask with citations"></a><br><sub><b>1. Ask with citations</b> — answers from your documents, with page citations</sub></td>
+<td align="center" width="33%"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/04-import-progress.png" width="280" alt="Bulk import"></a><br><sub><b>2. Bulk import</b> — Upload, Zip, Folder, S3/R2 and SFTP sources</sub></td>
+<td align="center" width="33%"><a href="#agent-system--scoped-memory"><img src="./docs/screenshots/agents/04-tools.png" width="280" alt="Agent tools"></a><br><sub><b>3. Agent tools</b> — tools, knowledge and memory per agent</sub></td>
+</tr>
+</table>
+
+### Flows, data & channels
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="#visual-flow-builder"><img src="./docs/screenshots/flows/03-builder-steps.png" width="280" alt="Flow builder"></a><br><sub><b>1. Flow builder</b> — agents, conditions and human approvals on a canvas</sub></td>
+<td align="center" width="33%"><a href="#data-tables"><img src="./docs/screenshots/tables/03-builder.png" width="280" alt="Table builder"></a><br><sub><b>2. Table builder</b> — typed tables your agents can read and write</sub></td>
+<td align="center" width="33%"><a href="#multi-channel-gateways"><img src="./docs/screenshots/whatsapp/01-setup.png" width="280" alt="WhatsApp setup"></a><br><sub><b>3. WhatsApp setup</b> — gateway setup, shown without a connected account</sub></td>
+</tr>
+</table>
+
+### Governance & cost
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="#core-capabilities"><img src="./docs/screenshots/governance/01-dashboard.png" width="280" alt="Dashboard"></a><br><sub><b>1. Dashboard</b> — runs, success rate, runtime and cost</sub></td>
+<td align="center" width="33%"><a href="#core-capabilities"><img src="./docs/screenshots/governance/02-executions.png" width="280" alt="Executions"></a><br><sub><b>2. Executions</b> — every agent run with status, cost and duration</sub></td>
+<td align="center" width="33%"><a href="#core-capabilities"><img src="./docs/screenshots/governance/03-roles.png" width="280" alt="Roles & access"></a><br><sub><b>3. Roles & access</b> — what each role can use or manage</sub></td>
+</tr>
 </table>
 
 <br/>
