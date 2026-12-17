@@ -8,7 +8,9 @@ SITE_NAME=${SITE_NAME:-huf.localhost}
 DB_ROOT_PW=${DB_ROOT_PW:-huf_dev_mysql_root}
 ADMIN_PW=${ADMIN_PW:-huf_dev_admin}
 HUF_REPO=${HUF_REPO:-https://github.com/tridz-dev/huf.git}
-HUF_BRANCH=${HUF_BRANCH:-develop}
+HUF_BRANCH=${HUF_BRANCH:-v1.0.0-beta.12}
+FRAPPE_REPO=${FRAPPE_REPO:-https://github.com/frappe/frappe.git}
+FRAPPE_BRANCH=${FRAPPE_BRANCH:-v16.25.0}
 
 cd /home/frappe
 
@@ -28,7 +30,8 @@ echo "This may take 3–6 minutes on first run..."
 export PATH="${NVM_DIR}/versions/node/v${NODE_VERSION_DEVELOP}/bin/:${PATH}"
 
 # Initialize bench (heavy step)
-bench init --skip-redis-config-generation frappe-bench
+bench init --skip-redis-config-generation \
+  --frappe-path "${FRAPPE_REPO}" --frappe-branch "${FRAPPE_BRANCH}" frappe-bench
 cd /home/frappe/frappe-bench
 
 # Configure container service hosts
