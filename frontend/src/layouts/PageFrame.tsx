@@ -1,6 +1,7 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
 import { usePageChrome } from './UnifiedLayout';
+import { SectionTabs } from '@/components/nav/SectionTabs';
 
 interface PageFrameProps {
   /** Page-head title — apple-quiet system font, sentence case h1. Named once, here. */
@@ -100,6 +101,8 @@ export function PageFrame({
             )}
           </div>
         )}
+
+        <SectionTabs />
 
         {tabs && (
           <div className={cn('shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-6 pb-1', !filters && 'border-b border-line')} data-testid="page-frame-tabs">

@@ -29,11 +29,11 @@ export default function KnowledgePlaygroundPage() {
 
   const label = source?.source_name || id;
   return (
-    <UnifiedLayout breadcrumbs={[{ label: 'Knowledge', href: '/knowledge' }, { label: 'Test' }]}>
+    <UnifiedLayout breadcrumbs={[{ label: 'Documents', href: '/knowledge' }, { label: 'Test' }]}>
       <PageFrame title={label} tabs={<SourceTabs knowledgeSource={id} active="test" />}>
         {failed ? (
           <p role="alert" className="text-ui-text text-steel">
-            We could not load this source. <Link className="text-signal-ink underline" to="/knowledge">Back to Knowledge</Link>
+            We could not load this source. <Link className="text-signal-ink underline" to="/knowledge">Back to Documents</Link>
           </p>
         ) : (
           <KnowledgePlayground knowledgeSource={id} sourceLabel={label} initialQuery={params.get('q') ?? ''} canWrite={access.canWrite} />

@@ -8,11 +8,10 @@ import { useNavigate } from "react-router-dom"
 import { usePermissions } from "@/contexts/PermissionsContext"
 import { useKeyboardShortcut } from "@/lib/shortcuts/useKeyboardShortcut"
 import {
-  dashboardNavItems,
   useNavItems,
   buildNavItems,
-  libraryNavItems,
-  operateNavItems,
+  knowledgeNavItems,
+  observeNavItems,
   settingsNavGroups,
   filterItemsByCapability,
 } from "@/components/app-sidebar"
@@ -57,23 +56,16 @@ export function CommandPalette() {
     )
 
     return [
-      {
-        label: "General",
-        items: filterItemsByCapability(dashboardNavItems, hasCapability, isLoading),
-      },
       { label: "Use", items: filterItemsByCapability(useNavItems, hasCapability, isLoading) },
       { label: "Build", items: filterItemsByCapability(buildNavItems, hasCapability, isLoading) },
-      { label: "Library", items: filterItemsByCapability(libraryNavItems, hasCapability, isLoading) },
-      {
-        label: "Monitor",
-        items: filterItemsByCapability(operateNavItems, hasCapability, isLoading),
-      },
+      { label: "Knowledge", items: filterItemsByCapability(knowledgeNavItems, hasCapability, isLoading) },
+      { label: "Observe", items: filterItemsByCapability(observeNavItems, hasCapability, isLoading) },
       { label: "Settings", items: settingsItems },
     ].filter((group) => group.items.length > 0)
   }, [hasCapability, isLoading])
 
   const canSeeKnowledge = useMemo(
-    () => filterItemsByCapability(libraryNavItems, hasCapability, isLoading).some((i) => i.url === "/knowledge"),
+    () => filterItemsByCapability(knowledgeNavItems, hasCapability, isLoading).some((i) => i.url === "/knowledge"),
     [hasCapability, isLoading],
   )
   const knowledgeAccess = useResourceAccess("knowledge")
@@ -118,6 +110,7 @@ export function CommandPalette() {
                     key={item.url}
                     value={item.title}
                     onSelect={() => handleSelect(item.url)}
+                    className="gap-2"
                   >
                     <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.6} />
                     <span>{item.title}</span>

@@ -18,6 +18,8 @@ export function NavMain({
     title: string
     url: string
     icon?: LucideIcon
+    /** Route prefixes that keep this item active (a grouped section's tabs and their detail pages). */
+    matchPaths?: string[]
     count?: number
     badge?: string
     /** Red count pill for things that need action (distinct from the muted `count`). */
@@ -39,8 +41,10 @@ export function NavMain({
       {label && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
       <SidebarMenu>
         {items.map((item) => {
-          const isActive = location.pathname === item.url ||
-            (item.url !== '/' && location.pathname.startsWith(item.url))
+          const isActive = item.matchPaths
+            ? item.matchPaths.some((p) => location.pathname === p || location.pathname.startsWith(p + '/'))
+            : location.pathname === item.url ||
+              (item.url !== '/' && location.pathname.startsWith(item.url))
 
           return (
             <SidebarMenuItem key={item.title}>

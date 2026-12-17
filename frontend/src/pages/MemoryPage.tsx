@@ -34,8 +34,9 @@ export default function MemoryPage() {
 
   return (
     <PageFrame
-      title="Intelligence"
+      title="Memory"
       badge={<ExperimentalBadge />}
+      meta="What your agents have learned from conversations"
     >
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
         <TabsList>

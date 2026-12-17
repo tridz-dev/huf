@@ -93,7 +93,7 @@ function KnowledgeSourcesPage() {
 
   return (
     <PageFrame
-      title="Knowledge"
+      title="Documents"
       tabs={<KnowledgeTabs />}
       filters={
         <FilterBar

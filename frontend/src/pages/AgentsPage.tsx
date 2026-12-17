@@ -154,7 +154,9 @@ function AgentsPage() {
   return (
     <PageFrame
       title="Agents"
-      actions={canCreate ? <Button onClick={() => navigate('/agents/new')}>New agent</Button> : undefined}
+      actions={
+        canCreate ? <Button onClick={() => navigate('/agents/new')}>New agent</Button> : undefined
+      }
       filters={
         <FilterBar
           searchPlaceholder="Search agents..."

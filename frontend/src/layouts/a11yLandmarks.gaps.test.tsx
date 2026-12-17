@@ -39,10 +39,10 @@ describe('pageTitle', () => {
 		['/', 'Dashboard'], ['/agents/x', 'Agent'], ['/flows', 'Flows'], ['/procedures/1', 'Procedures'], ['/data', 'Data'],
 		['/providers', 'AI providers & models'], ['/integration-services', 'Integration catalog'], ['/integrations', 'Integrations'],
 		['/gateways', 'Gateways'], ['/telegram', 'Telegram'], ['/settings', 'Settings'], ['/playground', 'Playground'], ['/console', 'Playground'],
-		['/help', 'Help'], ['/chat/1', 'Chat'], ['/executions', 'Executions'], ['/knowledge/x', 'Knowledge'], ['/mcp', 'MCP servers'],
+		['/help', 'Help'], ['/chat/1', 'Chat'], ['/executions', 'Executions'], ['/knowledge/x', 'Documents'], ['/mcp', 'MCP servers'],
 		['/prompts', 'Prompts'], ['/summary-prompts', 'Prompts'], ['/members', 'Members'], ['/users', 'Users'], ['/roles', 'Roles'],
 		['/models', 'AI providers & models'], ['/execution-profiles', 'Code execution'], ['/ssh-connections', 'SSH connections'],
-		['/apps', 'Apps'], ['/memory', 'Intelligence'], ['/skills', 'Skills'], ['/ssh', 'SSH execution'], ['/nowhere', 'HufAI'],
+		['/apps', 'Apps'], ['/memory', 'Memory'], ['/skills', 'Skills'], ['/ssh', 'SSH execution'], ['/nowhere', 'HufAI'],
 	])('%s -> %s', (path, title) => {
 		expect(getPageTitle(path)).toBe(title);
 	});
@@ -138,8 +138,8 @@ describe('shell wiring', () => {
 	it('UnifiedLayout: h1 falls back to the route title, and the header shows the same title', async () => {
 		render(<MemoryRouter initialEntries={['/knowledge/x']}><UnifiedLayout><div>body</div></UnifiedLayout></MemoryRouter>);
 		const h = await screen.findAllByRole('heading', { level: 1 });
-		expect(h.map((x) => x.textContent)).toContain('Knowledge');
-		expect(screen.getAllByText('Knowledge').length).toBeGreaterThan(1); // header title + sr-only h1
+		expect(h.map((x) => x.textContent)).toContain('Documents');
+		expect(screen.getAllByText('Documents').length).toBeGreaterThan(1); // header title + sr-only h1
 	});
 	it('WorkSurfaceFrame renders no landmark of its own', () => {
 		render(<SidebarProvider><WorkSurfaceFrame title="T"><p>x</p></WorkSurfaceFrame></SidebarProvider>);

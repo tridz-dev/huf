@@ -13,7 +13,7 @@ export function KnowledgeTabs() {
         Overview
       </NavLink>
       <NavLink to="/knowledge" end className={tab}>
-        Sources
+        All documents
       </NavLink>
       <NavLink to="/knowledge/needs-attention" className={tab}>
         Needs attention

@@ -9,6 +9,7 @@ import { NavUser } from "@/components/nav-user"
 import { AppSidebarHeader } from "@/components/app-sidebar-header"
 import { usePermissions } from "@/contexts/PermissionsContext"
 import { PAGE_ACCESS } from "@/lib/permissions/pageAccess"
+import { NAV_SECTIONS, visibleTabs } from "@/lib/nav/sections"
 import { fetchDocCountQuiet } from "@/services/utilsApi"
 import { doctype } from "@/data/doctypes"
 import { useProblemCount } from "@/components/knowledge/problems/useProblems"
@@ -26,31 +27,21 @@ import {
 } from "@/components/ui/sidebar"
 
 /**
+ * The arrays below list every individual destination, grouped by the pillars the command palette shows (Use, Build,
+ * Knowledge, Observe). The sidebar shows one item per destination, except Agents and Flows, which each stand for
+ * several link tabs (see NAV_SECTIONS in lib/nav/sections.ts).
+ *
  * Each nav item may declare an optional `capability` string or list.
  * If present the item is hidden from users who don't have that capability
  * (a list means any-of: one matching capability is enough).
- * Items with capability === null are always visible (e.g. Dashboard).
+ * Items with capability === null are always visible.
  */
-export const dashboardNavItems = [
+export const useNavItems = [
   {
     title: "Hub",
     url: "/",
     icon: Home,
     capability: PAGE_ACCESS.hub as unknown as string[],
-  },
-]
-
-/**
- * The "Use" side of the platform: end-user HUF Apps discovered from
- * installed provider apps. Build/Library/Monitor remain the manage side.
- */
-export const useNavItems = [
-  {
-    title: "Apps",
-    url: "/apps",
-    icon: LayoutGrid,
-    capability: "agent.use",
-    badge: "Experimental",
   },
   {
     title: "Chat",
@@ -59,10 +50,16 @@ export const useNavItems = [
     capability: "chat.use",
   },
   {
-    title: SOLUTIONS_WORD,
-    url: "/solutions",
-    icon: Boxes,
-    capability: "system.integrations.manage",
+    title: "Automations",
+    url: "/automations",
+    icon: Clock,
+    capability: "agent.use",
+  },
+  {
+    title: "Apps",
+    url: "/apps",
+    icon: LayoutGrid,
+    capability: "agent.use",
   },
 ]
 
@@ -74,55 +71,11 @@ export const buildNavItems = [
     capability: "agent.use",
   },
   {
-    title: "Flows",
-    url: "/flows",
-    icon: Workflow,
-    capability: "flows.use",
-    badge: "Experimental",
-  },
-  {
-    title: "Procedures",
-    url: "/procedures",
-    icon: Layers,
-    capability: "flows.use",
-    badge: "Experimental",
-  },
-  {
-    title: "Decisions",
-    url: "/decisions",
-    icon: SquareChevronRight,
-    capability: "decision.author",
-    badge: "Experimental",
-  },
-  {
-    title: "Intelligence",
-    url: "/memory",
-    icon: Brain,
-    capability: "agent.use",
-    badge: "Experimental",
-  },
-  {
     title: "Skills",
     url: "/skills",
     icon: Sparkles,
     capability: "agent.use",
-    badge: "Experimental",
   },
-  {
-    title: "Automations",
-    url: "/automations",
-    icon: Clock,
-    capability: "agent.use",
-    badge: "Experimental",
-  },
-]
-
-/**
- * Library surfaces live in a flat "Library" label group: Prompts for reusable
- * prompt templates, Sources for retrieval knowledge stores backed by any
- * vector/FTS backend (RAG), Tables for structured/relational data.
- */
-export const libraryNavItems = [
   {
     title: "Prompts",
     url: "/prompts",
@@ -130,16 +83,40 @@ export const libraryNavItems = [
     capability: "agent.use",
   },
   {
-    title: "Knowledge",
+    title: "Flows",
+    url: "/flows",
+    icon: Workflow,
+    capability: "flows.use",
+  },
+  {
+    title: "Procedures",
+    url: "/procedures",
+    icon: Layers,
+    capability: "flows.use",
+  },
+  {
+    title: "Decisions",
+    url: "/decisions",
+    icon: SquareChevronRight,
+    capability: "decision.author",
+  },
+  {
+    title: "Playground",
+    url: "/playground",
+    icon: Terminal,
+    capability: "agent.use",
+  },
+]
+
+/**
+ * Knowledge: the documents, tables and memory agents draw on.
+ */
+export const knowledgeNavItems = [
+  {
+    title: "Documents",
     url: "/knowledge",
     icon: BookOpen,
     capability: "agent.use",
-  },
-  {
-    title: "Providers",
-    url: "/providers",
-    icon: Cpu,
-    capability: "system.providers.manage",
   },
   {
     title: "Tables",
@@ -151,28 +128,27 @@ export const libraryNavItems = [
       "data.records.view_all",
     ],
   },
+  {
+    title: "Memory",
+    url: "/memory",
+    icon: Brain,
+    capability: "agent.use",
+  },
 ]
 
-export const operateNavItems = [
-	{
-		title: "Dashboard",
-		url: "/dashboard",
-		icon: ChartColumnIncreasing,
-		capability: PAGE_ACCESS.dashboard,
-	},
-	{
-		title: "Executions",
-		url: "/executions",
-		icon: Activity,
-		capability: "agent.use",
-		badge: "Experimental",
-	},
-	{
-		title: "Playground",
-		url: "/playground",
-		icon: Terminal,
-		capability: "agent.use",
-	},
+export const observeNavItems = [
+  {
+    title: "Executions",
+    url: "/executions",
+    icon: Activity,
+    capability: "agent.use",
+  },
+  {
+    title: "Dashboard",
+    url: "/dashboard",
+    icon: ChartColumnIncreasing,
+    capability: PAGE_ACCESS.dashboard,
+  },
 ]
 
 /**
@@ -191,6 +167,7 @@ export const settingsNavGroups: Array<{ label?: string; items: Array<{ title: st
       { title: "Channels", url: "/channels", icon: MessageCircle, capability: "system.integrations.manage" },
       { title: "Telegram", url: "/telegram", icon: Send, capability: "system.integrations.manage" },
       { title: "Integrations", url: "/integrations", icon: Link2, capability: "system.integrations.manage" },
+      { title: SOLUTIONS_WORD, url: "/solutions", icon: Boxes, capability: "system.integrations.manage" },
       { title: "Code execution", url: "/execution-profiles", icon: SquareChevronRight, capability: "agent.use" },
       { title: "SSH connections", url: "/ssh-connections", icon: ChevronsLeftRightEllipsis, capability: "agent.use" },
       { title: "Subscription runtimes", url: "/subscription-runtimes", icon: Cpu, capability: "agent.use" },
@@ -228,6 +205,20 @@ export function filterItemsByCapability<T extends { capability: string | string[
 	})
 }
 
+/** Extra route prefixes that keep a single-page sidebar item active (sibling list routes of the same area). */
+const EXTRA_MATCH_PATHS: Record<string, string[]> = {
+  "/decisions": ["/decision-policies", "/decision-evals"],
+}
+
+type SidebarItem = {
+  title: string
+  url: string
+  icon: LucideIcon
+  matchPaths?: string[]
+  count?: number
+  alert?: number
+}
+
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const location = useLocation()
   const { hasCapability, isLoading } = usePermissions()
@@ -257,16 +248,50 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
 	// While permissions are loading show only uncapability-gated items so the
 	// sidebar doesn't flash/jump once capabilities resolve.
-	const dashboardItems = filterItemsByCapability(dashboardNavItems, hasCapability, isLoading)
-	const useItems = filterItemsByCapability(useNavItems, hasCapability, isLoading)
-	const buildItems = filterItemsByCapability(buildNavItems, hasCapability, isLoading).map((item) =>
-		item.title === "Agents" ? { ...item, count: agentCount } : item
-	)
 	const knowledgeProblems = useProblemCount(hasCapability("agent.use"))
-	const libraryItems = filterItemsByCapability(libraryNavItems, hasCapability, isLoading).map((item) =>
-		item.title === "Knowledge" ? { ...item, alert: knowledgeProblems } : item
+
+	// One sidebar item per destination. Agents and Flows stand for their link tabs: they link to the first tab the
+	// person may open and stay active on every tab route. Hidden when none of their routes is accessible.
+	const toItems = (items: typeof useNavItems | typeof buildNavItems): SidebarItem[] =>
+		filterItemsByCapability(items as Array<(typeof items)[number] & { capability: string | string[] | null }>, hasCapability, isLoading)
+			.flatMap((item) => {
+				const section = NAV_SECTIONS.find((s) => s.tabs[0].url === item.url)
+				if (section) {
+					const tabs = visibleTabs(section, hasCapability, isLoading)
+					if (tabs.length === 0) return []
+					return [{
+						title: section.title,
+						url: tabs[0].url,
+						icon: item.icon,
+						matchPaths: [...section.tabs.map((t) => t.url), ...(section.alsoActiveOn ?? [])],
+						count: section.id === "agents" ? agentCount : undefined,
+					}]
+				}
+				// Skills, Prompts and Procedures are tabs of the Agents and Flows items, not items of their own.
+				if (NAV_SECTIONS.some((s) => s.tabs.some((t) => t.url === item.url))) return []
+				return [{
+					title: item.title,
+					url: item.url,
+					icon: item.icon,
+					matchPaths: [item.url, ...(EXTRA_MATCH_PATHS[item.url] ?? [])],
+				}]
+			})
+	const withAlert = (items: SidebarItem[]) =>
+		items.map((item) => (item.url === "/knowledge" ? { ...item, alert: knowledgeProblems } : item))
+	const useItems = toItems(useNavItems)
+	const buildItems = toItems(buildNavItems)
+	const knowledgeItems = withAlert(
+		filterItemsByCapability(knowledgeNavItems as Array<(typeof knowledgeNavItems)[number] & { capability: string | string[] | null }>, hasCapability, isLoading)
+			.map((item) => ({ title: item.title, url: item.url, icon: item.icon, matchPaths: [item.url] })),
 	)
-	const operateItems = filterItemsByCapability(operateNavItems, hasCapability, isLoading)
+	const observeItems = filterItemsByCapability(observeNavItems, hasCapability, isLoading)
+		.map((item) => ({ title: item.title, url: item.url, icon: item.icon, matchPaths: [item.url] }))
+	const mainGroups: Array<{ label?: string; items: SidebarItem[] }> = [
+		{ items: useItems },
+		{ label: "Build", items: buildItems },
+		{ label: "Knowledge", items: knowledgeItems },
+		{ label: "Observe", items: observeItems },
+	].filter((group) => group.items.length > 0)
   const settingsGroups = settingsNavGroups
     .map((group) => ({
       ...group,
@@ -315,11 +340,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </>
         ) : (
           <>
-            {dashboardItems.length > 0 && <NavMain items={dashboardItems} />}
-            {useItems.length > 0 && <NavMain items={useItems} />}
-            {buildItems.length > 0 && <NavMain items={buildItems} label="Build" />}
-            {libraryItems.length > 0 && <NavMain items={libraryItems} label="Library" />}
-            {operateItems.length > 0 && <NavMain items={operateItems} label="Monitor" />}
+            {mainGroups.map((group) => (
+              <NavMain key={group.label ?? "use"} items={group.items} label={group.label} />
+            ))}
           </>
         )}
       </SidebarContent>
