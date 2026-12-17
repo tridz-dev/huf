@@ -111,6 +111,17 @@ def test_enqueue_then_drain_in_order_and_sanitized(world):
 	assert steer.drain(RUN) == []
 
 
+def test_guidance_status_reports_pending_for_the_owner_only(world):
+	world()
+	steer.enqueue(RUN, "one")
+	assert steer.guidance_status(RUN) == {"pending": 1}
+	steer.drain(RUN)
+	assert steer.guidance_status(RUN) == {"pending": 0}
+	world(user=OTHER)
+	with pytest.raises(PermissionDenied):
+		steer.guidance_status(RUN)
+
+
 def test_only_the_run_owner_may_enqueue(world):
 	world(user=OTHER)
 	with pytest.raises(PermissionDenied):

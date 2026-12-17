@@ -2505,6 +2505,7 @@
 			const run = runs?.[0];
 			const ended = run?.name === runId && ['Success', 'Failed'].includes(run.status);
 			chat.activity?.applyPolled(calls, ended ? run : null);
+			if (!ended && !chat.activity?.isLive?.()) void window.hufDeskaiSteer?.pollApplied?.(runId);
 			if (ended) {
 				const finalCalls = await chatToolCallList(runId);
 				if (!chatTurnIsCurrent(token, turnContext)) return { stale: true };

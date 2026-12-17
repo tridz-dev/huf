@@ -52,6 +52,7 @@
 		chips.push(chip);
 		notify();
 		return call(API + 'send_guidance', { run_id: runId, text: clean }).then(function (res) {
+			chip.sent = true;
 			return res;
 		}, function (err) {
 			chip.state = 'failed';
@@ -81,6 +82,17 @@
 			return true;
 		}
 		return false;
+	}
+
+	/* Without realtime, ask the server how much guidance is still queued and mark the difference applied. */
+	function pollApplied(runId) {
+		var queued = pending(runId).filter(function (c) { return c.sent; }).length;
+		if (!queued) return Promise.resolve(0);
+		return call(API + 'guidance_status', { run_id: runId }).then(function (res) {
+			var gone = queued - Math.max(0, Number(res && res.pending) || 0);
+			if (gone > 0) handleEvent({ type: 'guidance_applied', agent_run_id: runId, count: gone });
+			return Math.max(0, gone);
+		}, function () { return 0; });
 	}
 
 	/* A finished or cancelled run can no longer apply anything still queued. */
@@ -121,7 +133,7 @@
 	function reset() { chips = []; plan = pickPlan({}); listeners = []; seq = 0; }
 
 	window.hufDeskaiSteer = {
-		sendGuidance: sendGuidance, handleEvent: handleEvent, runEnded: runEnded,
+		sendGuidance: sendGuidance, handleEvent: handleEvent, pollApplied: pollApplied, runEnded: runEnded,
 		getChips: getChips, pending: pending, getPlan: getPlan, subscribe: subscribe,
 		approvePlan: approvePlan, editPlan: editPlan, rejectPlan: rejectPlan,
 		setPlanFirst: setPlanFirst, notePrompt: notePrompt, loadPlan: loadPlan, reset: reset,

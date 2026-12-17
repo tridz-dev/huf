@@ -33,6 +33,17 @@ describe('hufDeskaiSteer guidance chips', () => {
     expect(api().getChips()[0].state).toBe('applied');
   });
 
+  it('without realtime, polls how much guidance is still queued and marks the rest applied', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => ok({ queued: true })));
+    await api().sendGuidance('RUN1', 'one');
+    await api().sendGuidance('RUN1', 'two');
+    const fetchMock = vi.fn(() => ok({ pending: 1 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await api().pollApplied('RUN1')).toBe(1);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/method/huf.ai.deskai.steer.guidance_status');
+    expect(api().getChips().map((c: any) => c.state)).toEqual(['applied', 'queued']);
+  });
+
   it('applies chips oldest first and only for the matching run', async () => {
     vi.stubGlobal('fetch', vi.fn(() => ok({ queued: true })));
     await api().sendGuidance('RUN1', 'one');

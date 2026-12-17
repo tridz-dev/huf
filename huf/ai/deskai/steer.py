@@ -146,3 +146,12 @@ def apply_at_round_boundary(context: Any, messages: list) -> int:
 def send_guidance(run_id: str | None = None, text: str | None = None) -> dict[str, Any]:
 	"""Queue guidance for the caller's own running DeskAI run; it is applied at the next round."""
 	return enqueue(run_id, text)
+
+
+@frappe.whitelist(methods=["POST"])
+def guidance_status(run_id: str | None = None) -> dict[str, Any]:
+	"""How much guidance is still waiting for the caller's run; lets a client without realtime see what was applied."""
+	user = _user()
+	if not user or not isinstance(run_id, str) or not run_id or not _owns_run(run_id, user):
+		frappe.throw("Not permitted", frappe.PermissionError)
+	return {"pending": int(frappe.cache().llen(_key(run_id)) or 0)}
