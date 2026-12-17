@@ -2736,6 +2736,9 @@
 			}
 			decide('Approved. Starting the build…');
 			card.classList.add('is-approved');
+			// Approval is one-shot: later turns are not gated again unless the switch is turned back on.
+			chat.planFirst = false;
+			chat.planView?.sync();
 			// A short turn tells the agent to go ahead; wait out a turn that is still finishing.
 			for (let i = 0; i < 40 && chat.busy; i += 1) await new Promise((resolve) => setTimeout(resolve, 500));
 			chat.approving = true;
