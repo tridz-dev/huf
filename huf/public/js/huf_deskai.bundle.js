@@ -2628,7 +2628,7 @@
 		for (const text of prompts) {
 			const chip = actionButton(text);
 			chip.className = 'huf-deskai-prompt';
-			chip.addEventListener('click', () => { input.value = text; input.focus(); });
+			chip.addEventListener('click', () => { input.value = text; input.dispatchEvent(new Event('input')); input.focus(); });
 			chips.append(chip);
 		}
 		wrap.append(chips);
@@ -2643,14 +2643,21 @@
 	const MODE_TERM = 'Approval mode';
 	const MODE_TERM_LOWER = 'approval mode';
 	const MODE_TEXT = {
-		ask: { label: 'Ask every time', help: 'Every change shows an approval card.' },
-		auto: { label: 'Auto-apply drafts', help: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.' },
-		full: { label: 'Auto-apply drafts and publishing', help: 'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.' },
+		ask: { short: 'Ask', label: 'Ask every time', help: 'Every change shows an approval card.' },
+		auto: { short: 'Auto drafts', label: 'Auto-apply drafts', help: 'Reversible changes (drafts, edits) apply automatically. Everything else still asks.' },
+		full: { short: 'Auto all', label: 'Auto-apply drafts and publishing', help: 'Reversible and risky changes (including publishing) apply automatically. Destructive ones still ask.' },
 	};
 	const MODE_LOCKED = 'Turned off by your admin.';
 	const MODE_STAMP = 'huf.ai.deskai.modes.approval_modes.set_conversation_mode';
 	const MODE_READ = 'huf.ai.deskai.modes.approval_modes.get_conversation_mode';
+	const SHIELD = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>';
+	const CHEVRON = '<svg class="huf-deskai-mode-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 	const modeLocked = (mode) => MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(chat.ceiling);
+	// The chip sits in the composer toolbar, before the Send button.
+	function modePlace(bar, wrap) {
+		const send = bar.querySelector('.huf-deskai-send');
+		if (send) send.before(wrap); else bar.prepend(wrap);
+	}
 	function mountModePicker(composer, settings) {
 		if (!composer || composer.querySelector('.huf-deskai-mode')) return;
 		chat.ceiling = MODE_ORDER.includes(settings?.max_approval_mode) ? settings.max_approval_mode : 'ask';
@@ -2660,10 +2667,13 @@
 		const wrap = element('div', 'huf-deskai-mode');
 		if (chat.ceiling === 'ask') {
 			// Only one mode is allowed: plain text, no control.
-			const fixed = element('span', 'huf-deskai-mode-chip is-static', `${MODE_TERM}: ${MODE_TEXT.ask.label}`);
-			fixed.title = MODE_TEXT.ask.help;
+			const fixed = element('span', 'huf-deskai-mode-chip is-static', '');
+			fixed.innerHTML = `${SHIELD}<span class="huf-deskai-mode-label"></span>`;
+			fixed.lastChild.textContent = MODE_TEXT.ask.short;
+			fixed.title = `${MODE_TERM}: ${MODE_TEXT.ask.label}. ${MODE_TEXT.ask.help}`;
+			fixed.setAttribute('aria-label', `${MODE_TERM}: ${MODE_TEXT.ask.label}`);
 			wrap.append(fixed);
-			composer.prepend(wrap);
+			modePlace(composer, wrap);
 			return;
 		}
 		const chip = element('button', 'huf-deskai-mode-chip', '');
@@ -2671,6 +2681,7 @@
 		chip.setAttribute('aria-haspopup', 'menu');
 		chip.setAttribute('aria-expanded', 'false');
 		const note = element('p', 'huf-deskai-help huf-deskai-mode-note', '');
+		note.hidden = true;
 		const menu = element('div', 'huf-deskai-mode-menu');
 		menu.setAttribute('role', 'menu');
 		menu.setAttribute('aria-label', MODE_TERM);
@@ -2694,7 +2705,9 @@
 			menu.append(item);
 		}
 		function render(message = '', invalid = false) {
-			chip.textContent = `${MODE_TERM}: ${MODE_TEXT[chat.mode].label} ▾`;
+			chip.innerHTML = `${SHIELD}<span class="huf-deskai-mode-label"></span>${CHEVRON}`;
+			chip.querySelector('.huf-deskai-mode-label').textContent = MODE_TEXT[chat.mode].short;
+			chip.title = `${MODE_TERM}: ${MODE_TEXT[chat.mode].label}. ${MODE_TEXT[chat.mode].help}`;
 			chip.setAttribute('aria-label', `${MODE_TERM}: ${MODE_TEXT[chat.mode].label}. Change`);
 			chip.classList.toggle('is-active', chat.mode !== 'ask');
 			for (const mode of MODE_ORDER) {
@@ -2704,7 +2717,8 @@
 				items[mode].lastChild.textContent = locked ? `${MODE_TEXT[mode].help} ${MODE_LOCKED}` : MODE_TEXT[mode].help;
 			}
 			if (invalid) chip.setAttribute('aria-invalid', 'true'); else chip.removeAttribute('aria-invalid');
-			note.textContent = message || (chat.mode !== chat.syncedMode ? 'Applies from your next message.' : MODE_TEXT[chat.mode].help);
+			note.textContent = message || (chat.mode !== chat.syncedMode ? 'Applies from your next message.' : '');
+			note.hidden = !note.textContent;
 			note.classList.toggle('is-error', invalid);
 			if (invalid) note.setAttribute('role', 'alert'); else note.removeAttribute('role');
 		}
@@ -2727,8 +2741,9 @@
 		});
 		chat.closeModeMenu = () => { if (menu.hidden) return false; close(true); return true; };
 		chat.modeView = { render };
-		wrap.append(chip, menu, note);
-		composer.prepend(wrap);
+		wrap.append(chip, menu);
+		modePlace(composer, wrap);
+		composer.parentElement?.append(note);
 		render();
 		if (chat.conversationId) void refreshMode();
 	}
@@ -2769,12 +2784,28 @@
 		}
 		body.prepend(chat.log);
 		const form = element('form', 'huf-deskai-composer');
+		const card = element('div', 'huf-deskai-composer-card');
 		const input = element('textarea', '', '');
 		input.setAttribute('aria-label', 'Message the Huf assistant');
-		input.placeholder = 'Ask the assistant';
-		const send = element('button', 'huf-deskai-send', 'Send');
+		input.placeholder = 'Ask anything\u2026';
+		input.rows = 1;
+		const bar = element('div', 'huf-deskai-composer-bar');
+		const send = element('button', 'huf-deskai-send is-empty', '');
 		send.type = 'submit';
-		form.append(input, send);
+		send.title = 'Send (Enter)';
+		send.setAttribute('aria-label', 'Send');
+		send.innerHTML = '<svg class="huf-deskai-send-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="huf-deskai-send-spin" aria-hidden="true"></span>';
+		bar.append(send);
+		card.append(input, bar);
+		form.append(card);
+		// Grow with the text: one line to about eight, then scroll.
+		const grow = () => {
+			input.style.height = 'auto';
+			const lh = parseFloat(getComputedStyle(input).lineHeight) || 21;
+			input.style.height = `${Math.min(input.scrollHeight, Math.round(lh * 8))}px`;
+			send.classList.toggle('is-empty', !input.value.trim());
+		};
+		input.addEventListener('input', grow);
 		const picker = window.hufDeskaiPicker;
 		if (picker) {
 			const chips = element('div', 'huf-deskai-chips');
@@ -2782,10 +2813,10 @@
 			pick.type = 'button';
 			pick.title = 'Point at a field or element on the page';
 			pick.setAttribute('aria-label', 'Pick an element on the page');
-			pick.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';
+			pick.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg>';
 			pick.addEventListener('click', () => { picker.toggle(); });
-			form.insertBefore(chips, input);
-			send.after(pick);
+			card.insertBefore(chips, input);
+			bar.prepend(pick);
 			const renderPicks = () => {
 				const count = picker.getRefs().length;
 				pick.setAttribute('aria-pressed', String(picker.isActive()));
@@ -2798,7 +2829,7 @@
 			chat.unsubPicker = picker.onChange(renderPicks);
 			renderPicks();
 		}
-		mountModePicker(form, bootstrap.settings);
+		mountModePicker(bar, bootstrap.settings);
 		chat.empty = emptyState(bootstrap.context, input);
 		chat.empty.hidden = !!chat.log.children.length;
 		body.prepend(chat.empty);
@@ -2806,6 +2837,7 @@
 			const text = input.value;
 			if (!text.trim() || chat.busy) return;
 			input.value = '';
+			grow();
 			chatSend(text);
 		};
 		form.addEventListener('submit', (event) => { event.preventDefault(); submit(); });
@@ -2814,6 +2846,8 @@
 		});
 		chat.view = { sync: () => {
 			send.disabled = chat.busy;
+			send.classList.toggle('is-busy', !!chat.busy);
+			send.title = chat.busy ? 'Working\u2026' : 'Send (Enter)';
 			window.hufDeskaiLauncher?.setBusy?.(chat.launcher, chat.busy);
 			window.hufDeskaiDialogs?.setRunActive?.(chat.busy);
 		} };

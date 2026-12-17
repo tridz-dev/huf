@@ -705,7 +705,7 @@ describe('DeskAI failed run message', () => {
     it('lists every mode with a description and disables the ones above the ceiling', async () => {
       setup(() => [], ['Form', 'Note', 'n1'], { max_approval_mode: 'auto' });
       await vi.waitFor(() => expect(chip()).toBeTruthy());
-      expect(chip().textContent).toContain('Approval mode: Ask every time');
+      expect(chip().getAttribute('aria-label')).toContain('Approval mode: Ask every time');
       const full = root().querySelector('.huf-deskai-mode-item[data-mode="full"]') as HTMLButtonElement;
       expect(full.disabled).toBe(true);
       expect(full.textContent).toContain('Turned off by your admin');
@@ -725,7 +725,7 @@ describe('DeskAI failed run message', () => {
       await say('hi');
       await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
       pick('full');
-      await vi.waitFor(() => expect(chip().textContent).toMatch(/Auto-apply drafts ▾/));
+      await vi.waitFor(() => expect(chip().getAttribute('aria-label')).toMatch(/Approval mode: Auto-apply drafts\./));
       expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toMatch(/Your admin limits this to Auto-apply drafts(?! and)/);
       expect((root().querySelector('.huf-deskai-mode-item[data-mode="full"]') as HTMLButtonElement).disabled).toBe(true);
     });
@@ -737,7 +737,7 @@ describe('DeskAI failed run message', () => {
       await vi.waitFor(() => expect(calls.some((c) => c.method === 'run_agent_sync_chat')).toBe(true));
       pick('auto');
       await vi.waitFor(() => expect(root().querySelector('.huf-deskai-mode-note')!.textContent).toContain("Couldn't change approval mode. Still on Ask every time."));
-      expect(chip().textContent).toContain('Approval mode: Ask every time');
+      expect(chip().getAttribute('aria-label')).toContain('Approval mode: Ask every time');
       expect(chip().getAttribute('aria-invalid')).toBe('true');
     });
   });

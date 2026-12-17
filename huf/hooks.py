@@ -41,6 +41,7 @@ app_include_css = [
 	"/assets/huf/css/deskai_layout.css",
 	"/assets/huf/css/deskai_launcher.css",
 	"/assets/huf/css/deskai_picker.css",
+	"/assets/huf/css/deskai_composer.css",
 	"/assets/huf/css/huf_generated_workspace.css",
 ]
 app_include_js = [
