@@ -2837,6 +2837,17 @@
 		node.remove();
 	}
 
+	async function discoverRun(conversationId, active) {
+		while (active()) {
+			try {
+				const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name'], filters: { conversation: conversationId, status: ['not in', ['Success', 'Failed', 'Cancelled']] }, order_by: 'creation desc', limit_page_length: 1 });
+				if (rows?.[0]?.name) return rows[0].name;
+			} catch { /* keep looking until the call itself answers */ }
+			await new Promise((resolve) => setTimeout(resolve, 400));
+		}
+		return null;
+	}
+
 	async function chatSend(prompt) {
 		const settings = chat.settings;
 		if (chat.busy || !prompt.trim() || !settings?.default_agent) return;
@@ -2883,15 +2894,24 @@
 			}
 			await syncPlanGate(prompt);
 			if (!chatTurnIsCurrent(token, turnContext)) return;
-			const queued = await call(CHAT_RUN, {
+			// Some agents run inside the request, so the call can return only when the run is over. The run
+			// is therefore found by polling the conversation while the call is still in flight; status,
+			// timeline and guidance work during the run instead of after it.
+			const sending = call(CHAT_RUN, {
 				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
 				conversation_id: chat.conversationId, now: false,
 			});
+			let settled = false;
+			sending.then(() => { settled = true; }, () => { settled = true; });
+			const found = discoverRun(chat.conversationId, () => !settled && chatTurnIsCurrent(token, turnContext));
+			const first = await Promise.race([sending.then((queued) => queued.agent_run_id), found]);
+			const runId = first || (await sending).agent_run_id;
+			sending.catch(() => {}); // a late failure shows up as the run's own Failed status
 			window.hufDeskaiPicker?.clear?.();
 			if (!chatTurnIsCurrent(token, turnContext)) return;
-			chat.runId = queued.agent_run_id;
+			chat.runId = runId;
 			chat.view?.sync();
-			void chatFinishRun(queued.agent_run_id, token, turnContext, waiting, CHAT_SOFT_TIMEOUT_MS);
+			void chatFinishRun(runId, token, turnContext, waiting, CHAT_SOFT_TIMEOUT_MS);
 		} catch (failure) {
 			if (chatTurnIsCurrent(token, turnContext)) {
 				stopWorking(waiting);
