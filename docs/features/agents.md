@@ -10,41 +10,32 @@ The Agents page lists your agents as cards with badges for what each one has swi
 
 ## The editor
 
-Open an agent (`/agents/:id`) to edit it. The form is split into tabs:
+Open an agent (`/agents/:id`) to edit it. The form has five tabs, with a **Try it** panel beside them so you can test changes as you make them:
 
 | Tab | What it holds |
 |---|---|
-| General | Name, description, provider, model and the main instructions |
-| Behavior | How the agent runs |
-| Voice | Voice settings (voice engine, greeting, TTS and STT models) |
-| Embed | Embedding the agent on another site (publishable key, allowed origins) |
-| Automations | Triggers that start the agent: document events, schedules, webhooks |
-| Tools & MCP | Tools the agent may call, including MCP servers |
-| Knowledge | Knowledge sources the agent can search |
-| Skills | Reusable skills attached to the agent |
-| Procedures | Procedures attached to the agent |
-| Permissions | Who may use it (all users, guests, specific users or roles), code execution and its execution profile, SSH connections, desktop access |
-| Advanced settings | Context strategy, summary model and prompts, history limit and similar |
+| Setup | Instructions (written here or linked from a reusable prompt), name, provider and model |
+| Abilities | Knowledge sources the agent can search, plus its actions: tools and connected MCP servers |
+| Channels | Where the agent is reachable (chat, WhatsApp, embed and similar) |
+| Access | Who may use it (all users, guests, specific users or roles) |
+| Advanced | Context strategy, history limit and other tuning |
 
-![Agent editor](../screenshots/agents/02-editor.png)
+![Setup tab with the Try it panel](../screenshots/agents/11-setup.png)
 
-### Knowledge tab
+### Abilities tab
 
-The Knowledge tab lists the knowledge sources attached to the agent. Add an existing source, or create a new one from there. Sources themselves are managed on the Knowledge page; see [knowledge.md](knowledge.md).
+The Abilities tab lists the knowledge sources attached to the agent, with a knowledge budget per answer. Add an existing source, or create a new one from there. Sources themselves are managed on the Knowledge page; see [knowledge.md](knowledge.md).
 
-![Agent knowledge tab](../screenshots/agents/03-knowledge-tab.png)
+![Abilities tab: knowledge and actions](../screenshots/agents/12-abilities.png)
 
-### Tools tab
+Under Actions you attach tools and connect tool servers (MCP). Tools that need a person's approval say so. Data table tools created from a table's **Agent access** setting appear here too; see [tables.md](tables.md).
 
-The Tools & MCP tab lists the tools the agent may use. Here the Order Tracker has the View and Edit tools for the Orders data table (Get Document, Get List and Update Document), created from the table's **Agent access** setting. See [tables.md](tables.md).
-
-![Agent tools tab](../screenshots/agents/04-tools.png)
+![Abilities tab with a connected MCP server](../screenshots/agents/13-abilities-mcp.png)
 
 ## Limits and notes
 
 - Which tabs and actions you see depends on your Huf permissions; read-only users cannot edit agents.
-- Code execution, SSH and desktop access are off unless turned on in Permissions.
-- The Agent form is being redesigned in beta.8. The tabs and screenshots here describe the current form and may change.
+- Code execution, SSH and desktop access are off unless turned on in Access.
 
 ## Deeper docs
 

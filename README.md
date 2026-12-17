@@ -12,9 +12,14 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 
 <table>
 <tr>
-<td align="center" width="33%"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/05-ask-citations.png" width="280" alt="Ask with citations"></a><br><sub><b>1. Ask with citations</b> — answers from your documents, with page citations</sub></td>
-<td align="center" width="33%"><a href="#knowledge-grounding"><img src="./docs/screenshots/knowledge/04-import-progress.png" width="280" alt="Bulk import"></a><br><sub><b>2. Bulk import</b> — Upload, Zip, Folder, S3/R2 and SFTP sources</sub></td>
-<td align="center" width="33%"><a href="#agent-system--scoped-memory"><img src="./docs/screenshots/agents/04-tools.png" width="280" alt="Agent tools"></a><br><sub><b>3. Agent tools</b> — tools, knowledge and memory per agent</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/knowledge/07-test-panel.png"><img src="./docs/screenshots/knowledge/07-test-panel.png" width="280" alt="RAG test panel"></a><br><sub><b>1. RAG test panel</b> — scored passages and exactly what is sent to the agent</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/knowledge/04-import-progress.png"><img src="./docs/screenshots/knowledge/04-import-progress.png" width="280" alt="Bulk import"></a><br><sub><b>2. Bulk import</b> — Upload, Zip, Folder, S3/R2 and SFTP sources</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/agents/01-list.png"><img src="./docs/screenshots/agents/01-list.png" width="280" alt="Agents"></a><br><sub><b>3. Agents</b> — provider, model, runs and last run per agent</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/agents/11-setup.png"><img src="./docs/screenshots/agents/11-setup.png" width="280" alt="Agent setup"></a><br><sub><b>4. Agent setup</b> — instructions with a live Try it panel</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/agents/12-abilities.png"><img src="./docs/screenshots/agents/12-abilities.png" width="280" alt="Abilities"></a><br><sub><b>5. Abilities</b> — knowledge sources and tools per agent</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/agents/13-abilities-mcp.png"><img src="./docs/screenshots/agents/13-abilities-mcp.png" width="280" alt="Connected MCP server"></a><br><sub><b>6. Connected MCP server</b> — tools and tool servers attached to an agent</sub></td>
 </tr>
 </table>
 
@@ -22,19 +27,38 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 
 <table>
 <tr>
-<td align="center" width="33%"><a href="#visual-flow-builder"><img src="./docs/screenshots/flows/03-builder-steps.png" width="280" alt="Flow builder"></a><br><sub><b>1. Flow builder</b> — agents, conditions and human approvals on a canvas</sub></td>
-<td align="center" width="33%"><a href="#data-tables"><img src="./docs/screenshots/tables/03-builder.png" width="280" alt="Table builder"></a><br><sub><b>2. Table builder</b> — typed tables your agents can read and write</sub></td>
-<td align="center" width="33%"><a href="#multi-channel-gateways"><img src="./docs/screenshots/whatsapp/01-setup.png" width="280" alt="WhatsApp setup"></a><br><sub><b>3. WhatsApp setup</b> — gateway setup, shown without a connected account</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/flows/04-canvas-approval.png"><img src="./docs/screenshots/flows/04-canvas-approval.png" width="280" alt="Flow with approval"></a><br><sub><b>1. Flow with approval</b> — webhook, condition, human approval and an AI router on a canvas</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/flows/05-approval-step.png"><img src="./docs/screenshots/flows/05-approval-step.png" width="280" alt="Approval step"></a><br><sub><b>2. Approval step</b> — who can approve, and what the approver sees</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/flows/06-step-test.png"><img src="./docs/screenshots/flows/06-step-test.png" width="280" alt="Step test"></a><br><sub><b>3. Step test</b> — run one step on sample data and see its result</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/tables/03-builder.png"><img src="./docs/screenshots/tables/03-builder.png" width="280" alt="Table builder"></a><br><sub><b>4. Table builder</b> — typed tables your agents can read and write</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/tables/11-data-table.png"><img src="./docs/screenshots/tables/11-data-table.png" width="280" alt="Data table"></a><br><sub><b>5. Data table</b> — editable rows with filters, per-agent access and activity</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/whatsapp/04-test-gateway.png"><img src="./docs/screenshots/whatsapp/04-test-gateway.png" width="280" alt="WhatsApp gateway"></a><br><sub><b>6. WhatsApp gateway</b> — status and activity of a test gateway</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/whatsapp/05-conversations.png"><img src="./docs/screenshots/whatsapp/05-conversations.png" width="280" alt="WhatsApp conversations"></a><br><sub><b>7. WhatsApp conversations</b> — AI-handled, handed-off and closed conversations</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/mcp/01-servers.png"><img src="./docs/screenshots/mcp/01-servers.png" width="280" alt="MCP servers"></a><br><sub><b>8. MCP servers</b> — connect external tool servers</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/developer/01-create-key.png"><img src="./docs/screenshots/developer/01-create-key.png" width="280" alt="API key"></a><br><sub><b>9. API key</b> — scope a key to selected agents and permissions</sub></td>
 </tr>
 </table>
 
-### Governance & cost
+### Governance, cost & more
 
 <table>
 <tr>
-<td align="center" width="33%"><a href="#core-capabilities"><img src="./docs/screenshots/governance/01-dashboard.png" width="280" alt="Dashboard"></a><br><sub><b>1. Dashboard</b> — runs, success rate, runtime and cost</sub></td>
-<td align="center" width="33%"><a href="#core-capabilities"><img src="./docs/screenshots/governance/02-executions.png" width="280" alt="Executions"></a><br><sub><b>2. Executions</b> — every agent run with status, cost and duration</sub></td>
-<td align="center" width="33%"><a href="#core-capabilities"><img src="./docs/screenshots/governance/03-roles.png" width="280" alt="Roles & access"></a><br><sub><b>3. Roles & access</b> — what each role can use or manage</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/governance/01-dashboard.png"><img src="./docs/screenshots/governance/01-dashboard.png" width="280" alt="Dashboard"></a><br><sub><b>1. Dashboard</b> — runs, success rate, runtime and cost</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/governance/02-executions.png"><img src="./docs/screenshots/governance/02-executions.png" width="280" alt="Executions"></a><br><sub><b>2. Executions</b> — every agent run with status, cost and duration</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/governance/04-run-detail.png"><img src="./docs/screenshots/governance/04-run-detail.png" width="280" alt="Run detail"></a><br><sub><b>3. Run detail</b> — tokens, cost and how the cost was calculated</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/governance/05-run-trace.png"><img src="./docs/screenshots/governance/05-run-trace.png" width="280" alt="Run trace"></a><br><sub><b>4. Run trace</b> — each tool call and model call in a run</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/governance/03-roles.png"><img src="./docs/screenshots/governance/03-roles.png" width="280" alt="Roles & access"></a><br><sub><b>5. Roles & access</b> — what each role can use or manage</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/evaluations/01-run-detail.png"><img src="./docs/screenshots/evaluations/01-run-detail.png" width="280" alt="Evaluations"></a><br><sub><b>6. Evaluations</b> — pass rate and per-case results for an agent</sub></td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/meetings/01-meeting.png"><img src="./docs/screenshots/meetings/01-meeting.png" width="280" alt="Meeting"></a><br><sub><b>7. Meeting</b> — summary, key points and action items from a transcript</sub></td>
+<td align="center" width="33%" valign="top"><a href="./docs/screenshots/artifacts/01-document-export.png"><img src="./docs/screenshots/artifacts/01-document-export.png" width="280" alt="Artifact export"></a><br><sub><b>8. Artifact export</b> — document artifacts with PDF, DOCX and PNG export</sub></td>
 </tr>
 </table>
 
@@ -146,7 +170,7 @@ Use HUF to **embed AI capabilities directly into products** without building cus
 
 ### Agent System & Scoped Memory
 
-[![Agent editor](./docs/screenshots/agents/02-editor.png)](./docs/features/agents.md)
+[![Agent setup](./docs/screenshots/agents/12-abilities.png)](./docs/features/agents.md)
 
 *Configure instructions, model, tools and knowledge per agent.* [Read more](./docs/features/agents.md)
 
@@ -238,9 +262,9 @@ Run agents automatically based on real-time events:
 
 ### Visual Flow Builder
 
-[![Flow builder](./docs/screenshots/flows/03-builder-steps.png)](./docs/features/flows.md)
+[![Flow builder](./docs/screenshots/flows/05-approval-step.png)](./docs/features/flows.md)
 
-*A webhook flow with a condition, an agent step, a human approval and a saved result, with the agent step's settings open.* [Read more](./docs/features/flows.md)
+*A webhook flow with a condition, a human approval and an AI router, with the approval step's settings open.* [Read more](./docs/features/flows.md)
 
 Design complex workflows through a modern React Flow / XYFlow visual canvas:
 

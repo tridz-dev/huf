@@ -12,11 +12,15 @@ Each card shows the name, a description, a **Draft** or **Live** status, what st
 
 The canvas has a header with Save, Runs (history), Settings, Run (one real run with JSON input), and Publish or Unpublish. Fields have an **Insert data** button for using the trigger's data (`input`) and earlier steps' results.
 
-![Flow builder](../screenshots/flows/02-builder.png)
+![Flow builder with a human approval step](../screenshots/flows/04-canvas-approval.png)
 
-Click a step to set it up in the panel on the right. A step with everything it needs shows a green dot; one that still needs something is marked. This flow checks the order status, asks the Order Tracker agent for an update, waits for a human approval and saves the result:
+Click a step to set it up in the panel on the right. A step with everything it needs shows a green dot; one that still needs something is marked. This flow takes a web request, checks the order amount, waits for a manager approval on large orders and lets an AI step pick the fulfilment team for the rest:
 
-![Flow builder with a step open](../screenshots/flows/03-builder-steps.png)
+![Human approval step settings](../screenshots/flows/05-approval-step.png)
+
+Every step has a Test tab. Here the AI choice step ran against a sample order and picked the wholesale path:
+
+![Testing one step](../screenshots/flows/06-step-test.png)
 
 **Triggers:** Webhook (secret sent in the `X-Huf-Secret` header, limited to 60 calls a minute), Schedule, When a document changes (created, changed, deleted, submitted, cancelled), and A chat message (WhatsApp, Telegram or another connected channel).
 
