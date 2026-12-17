@@ -575,7 +575,7 @@ describe('DeskAI inline conversation cards', () => {
     setup(() => []);
     await vi.waitFor(() => expect(root()).toBeTruthy());
     expect(root().querySelector('.huf-deskai-empty')!.textContent)
-      .toContain('Ask about this Note, or have me draft a change. Nothing is saved until you press Apply.');
+      .toContain('Ask about this Note or draft a change \u2014 nothing saves until you Apply.');
     const chips = [...root().querySelectorAll('.huf-deskai-prompt')] as HTMLButtonElement[];
     expect(chips.length).toBeGreaterThanOrEqual(2);
     expect(chips.length).toBeLessThanOrEqual(3);
