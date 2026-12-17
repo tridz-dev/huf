@@ -120,7 +120,7 @@ def validate_context(payload: Any) -> dict[str, Any]:
 		payload,
 		"context",
 		{"version", "context_id", "site", "user", "route", "doctype", "docname", "modified"},
-		{"selection"},
+		{"selection", "elements", "dialogs"},
 	)
 	_version(data)
 	for field in ("context_id", "site", "user", "route"):
@@ -145,6 +145,14 @@ def validate_context(payload: Any) -> dict[str, Any]:
 		if "start" in selection and selection["end"] < selection["start"]:
 			raise ContractError("context.selection end must not precede start")
 		data["selection"] = selection
+	if "elements" in data:
+		from huf.ai.deskai.tools.element_context import sanitize_elements
+
+		data["elements"] = sanitize_elements(data["elements"])
+	if "dialogs" in data:
+		from huf.ai.deskai.tools.element_context import sanitize_dialogs
+
+		data["dialogs"] = sanitize_dialogs(data["dialogs"])
 	return data
 
 

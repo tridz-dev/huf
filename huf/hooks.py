@@ -38,9 +38,17 @@ add_to_apps_screen = [
 
 app_include_css = [
 	"/assets/huf/css/huf_deskai.bundle.css",
+	"/assets/huf/css/deskai_layout.css",
+	"/assets/huf/css/deskai_launcher.css",
+	"/assets/huf/css/deskai_picker.css",
 	"/assets/huf/css/huf_generated_workspace.css",
 ]
 app_include_js = [
+	"/assets/huf/js/deskai/layout_modes.js",
+	"/assets/huf/js/deskai/launcher_icon.js",
+	"/assets/huf/js/deskai/element_refs.js",
+	"/assets/huf/js/deskai/element_picker.js",
+	"/assets/huf/js/deskai/dialog_watcher.js",
 	"/assets/huf/js/huf_deskai.bundle.js",
 	"/assets/huf/js/huf_primary_action_guard.js",
 	"/assets/huf/js/huf_generated_workspace.js",

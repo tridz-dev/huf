@@ -1,0 +1,82 @@
+/* Huf DeskAI layout modes (float | dock | focus). Uses Frappe CSS vars with fallbacks. */
+:root { --huf-deskai-dock-w: 400px; --huf-deskai-rail-w: 44px; }
+
+/* Segmented switcher with sliding thumb */
+.huf-deskai-mode-switch {
+	position: relative; display: inline-flex; align-items: center; margin-inline: 8px;
+	background: var(--control-bg, #eef0ec); border-radius: 10px; padding: 3px; flex: none;
+}
+.huf-deskai-mode-thumb {
+	position: absolute; top: 3px; left: 3px; width: 34px; height: 30px; border-radius: 8px;
+	background: var(--card-bg, #fff); box-shadow: 0 1px 4px rgba(0, 0, 0, .14); pointer-events: none;
+	transform: translateX(calc(var(--huf-deskai-thumb-i, 0) * 34px));
+	transition: transform .28s cubic-bezier(.4, 0, .2, 1);
+}
+#huf-deskai-root .huf-deskai-mode-btn {
+	position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
+	width: 34px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent;
+	color: var(--text-muted, #6b7580); cursor: pointer; transition: color .2s ease;
+}
+#huf-deskai-root .huf-deskai-mode-btn:hover, #huf-deskai-root .huf-deskai-mode-btn.active { color: var(--text-color, #20252b); }
+.huf-deskai-mode-btn svg { width: 15px; height: 15px; pointer-events: none; }
+
+/* Rail + dock edge + resize grip */
+.huf-deskai-rail {
+	position: fixed; top: 0; right: 0; bottom: 0; width: var(--huf-deskai-rail-w); z-index: 1030;
+	display: flex; align-items: flex-start; justify-content: center; padding-top: 16px;
+	background: var(--card-bg, #fbfcfa); color: var(--text-color, #20252b);
+	border: 0; border-left: 1px solid var(--border-color, #cdd2d6); cursor: pointer;
+}
+.huf-deskai-rail[hidden] { display: none; }
+.huf-deskai-rail:hover { background: var(--control-bg, #eef0ec); }
+.huf-deskai-rail svg { width: 20px; height: 20px; }
+.huf-deskai-dock-edge {
+	display: none; position: absolute; left: -14px; top: 50%; width: 14px; height: 48px; transform: translateY(-50%);
+	padding: 0; border: 1px solid var(--border-color, #cdd2d6); border-right: 0; border-radius: 8px 0 0 8px;
+	background: var(--card-bg, #fbfcfa); color: var(--text-muted, #6b7580); cursor: pointer; line-height: 1;
+}
+.huf-deskai-dock-grip {
+	display: none; position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2;
+}
+.huf-deskai-dock-grip:hover, .huf-deskai-resizing .huf-deskai-dock-grip { background: var(--primary, #2490ef); opacity: .35; }
+.huf-deskai-resizing { user-select: none; }
+
+/* Mode classes are only set while the panel is open. The root itself never intercepts the page; only its
+   children do. Dock and focus sit below Bootstrap's modal (1050) and backdrop (1040) so Frappe dialogs paint over. */
+#huf-deskai-root.huf-deskai-mode-dock, #huf-deskai-root.huf-deskai-mode-focus { pointer-events: none; z-index: 1030; }
+#huf-deskai-root.huf-deskai-mode-dock > *, #huf-deskai-root.huf-deskai-mode-focus > * { pointer-events: auto; }
+
+/* Dock: fixed to the right edge, full height; Desk reflows via body margin */
+#huf-deskai-root.huf-deskai-mode-dock { top: 0; right: 0; bottom: 0; left: auto; }
+#huf-deskai-root.huf-deskai-mode-dock .huf-deskai-panel {
+	position: fixed; top: 0; right: 0; bottom: 0; margin: 0; height: 100vh; max-height: none;
+	width: var(--huf-deskai-dock-w); border-width: 0 0 0 1px; box-shadow: -4px 0 18px rgba(16, 24, 32, .08);
+}
+#huf-deskai-root.huf-deskai-mode-dock:not(.huf-deskai-collapsed) .huf-deskai-dock-edge,
+#huf-deskai-root.huf-deskai-mode-dock:not(.huf-deskai-collapsed) .huf-deskai-dock-grip { display: block; }
+#huf-deskai-root.huf-deskai-mode-dock.huf-deskai-collapsed .huf-deskai-panel { display: none; }
+body.huf-deskai-docked { margin-right: var(--huf-deskai-dock-w); transition: margin-right .25s ease; }
+body.huf-deskai-docked-rail { margin-right: var(--huf-deskai-rail-w); transition: margin-right .25s ease; }
+/* Frappe's fixed navbar ignores body margin */
+body.huf-deskai-docked .navbar.sticky-top, body.huf-deskai-docked .navbar-fixed-top { margin-right: var(--huf-deskai-dock-w); }
+body.huf-deskai-docked-rail .navbar.sticky-top { margin-right: var(--huf-deskai-rail-w); }
+body.huf-deskai-docked #huf-deskai-root .huf-deskai-launcher, body.huf-deskai-docked-rail #huf-deskai-root .huf-deskai-launcher { display: none; }
+
+/* Focus: full screen overlay */
+#huf-deskai-root.huf-deskai-mode-focus { top: 0; right: 0; bottom: 0; left: 0; }
+#huf-deskai-root.huf-deskai-mode-focus .huf-deskai-panel {
+	position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-height: none; border: 0; box-shadow: none;
+}
+#huf-deskai-root.huf-deskai-mode-focus .huf-deskai-body,
+#huf-deskai-root.huf-deskai-mode-focus .huf-deskai-composer { width: min(820px, 100%); margin-inline: auto; }
+body.huf-deskai-focus { overflow: hidden; }
+
+@media (max-width: 639px) {
+	.huf-deskai-mode-btn[data-mode="dock"] { display: none; }
+	.huf-deskai-mode-thumb { display: none; }
+	#huf-deskai-root .huf-deskai-mode-btn.active { background: var(--card-bg, #fff); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.huf-deskai-mode-thumb, .huf-deskai-mode-btn, body.huf-deskai-docked, body.huf-deskai-docked-rail { transition: none !important; }
+}

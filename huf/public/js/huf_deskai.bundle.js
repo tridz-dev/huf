@@ -258,8 +258,9 @@
 		launcher.setAttribute('aria-expanded', 'false');
 		launcher.setAttribute('aria-controls', 'huf-deskai-panel');
 		launcher.setAttribute('aria-label', 'Open Huf assistant');
-		const mark = element('span', 'huf-deskai-mark', 'H');
+		const mark = window.hufDeskaiLauncher?.mark?.() || element('span', 'huf-deskai-mark', 'H');
 		mark.setAttribute('aria-hidden', 'true');
+		chat.launcher = launcher;
 		launcher.append(mark);
 
 		const panel = element('section', 'huf-deskai-panel');
@@ -324,11 +325,16 @@
 			panel.hidden = !open;
 			launcher.setAttribute('aria-expanded', String(open));
 			root.classList.toggle('open', open);
+			if (!open) window.hufDeskaiPicker?.disarm?.();
 			if (!focus) return;
 			if (open) close.focus();
 			else launcher.focus();
 		}
 		launcher.addEventListener('click', () => setOpen(panel.hidden));
+		window.hufDeskaiLayout?.init?.(root, panel, { headerEl: header });
+		if (bootstrap.settings.enabled) window.hufDeskaiDialogs?.start?.();
+		else window.hufDeskaiDialogs?.stop?.();
+		chat.layout = window.hufDeskaiLayout;
 		// Frappe's own "not permitted" / error page replaces the view; the assistant has nothing to act on there.
 		const watchErrors = setInterval(() => {
 			if (!root.isConnected) { clearInterval(watchErrors); return; }
@@ -350,7 +356,17 @@
 		close.addEventListener('click', () => setOpen(false));
 		composer.addEventListener('submit', (event) => event.preventDefault());
 		panel.addEventListener('keydown', (event) => {
-			if (event.key === 'Escape') setOpen(false);
+			if (event.key !== 'Escape') return;
+			// Innermost first: picker, mode menu, focus layout, then the panel itself. Whichever step
+			// consumes the key stops it, so Frappe's own Escape handlers do not also act on it.
+			if (window.hufDeskaiPicker?.handleEscape?.()
+				|| chat.closeModeMenu?.()
+				|| window.hufDeskaiLayout?.handleEscape?.()) {
+				event.stopPropagation();
+				return;
+			}
+			event.stopPropagation();
+			setOpen(false);
 		});
 		return setOpen;
 	}
@@ -386,9 +402,15 @@
 			&& (requestedContext?.route === context?.route || chat.conversationId);
 		const restoreFocus = previous?.contains(document.activeElement);
 		previous?.remove();
+		// The picker never survives a remount: it is disarmed, and picks from another route are dropped.
+		window.hufDeskaiPicker?.disarm?.();
+		if (requestedContext?.route !== context?.route) window.hufDeskaiPicker?.clear?.();
+		chat.unsubPicker?.();
+		chat.unsubPicker = null;
 		requestedContext = context;
-		if (!context) return;
+		let mounted = false;
 		try {
+			if (!context) return;
 			const response = await call(API, { context });
 			if (!response || response.available === false) return;
 			if (response?.settings?.version !== 1 || response.context?.context_id !== context.context_id) return;
@@ -396,9 +418,17 @@
 			const cards = response.settings.enabled ? actionCardsFor(response) : [];
 			if (requestedContext !== context || !sameContext(context, currentContext())) return;
 			const setOpen = mount(response, studio, cards);
+			mounted = true;
 			if (stayOpen) setOpen?.(true, restoreFocus);
 		} catch {
 			console.debug('DeskAI bootstrap unavailable; launcher not mounted.');
+		} finally {
+			// No remount followed: release the docked margin and stop watching dialogs. A newer start()
+			// owns the layout when it has superseded this one.
+			if (!mounted && requestedContext === context) {
+				window.hufDeskaiLayout?.destroy?.();
+				window.hufDeskaiDialogs?.stop?.();
+			}
 		}
 	}
 
@@ -1781,6 +1811,11 @@
 		}
 		const text = String(window.getSelection?.()?.toString?.() || '').trim().slice(0, 2000);
 		if (text) context.selection = { kind: 'text', text };
+		const elements = window.hufDeskaiPicker?.getRefs?.() || [];
+		if (elements.length) context.elements = elements.slice(0, 5);
+		// Open Desk dialogs travel as sanitized context (untrusted data), never inside the prompt.
+		const dialogs = (window.hufDeskaiDialogs?.getOpenDialogs?.() || []).slice(0, 3);
+		if (dialogs.length) context.dialogs = dialogs;
 		return context;
 	}
 
@@ -2556,6 +2591,7 @@
 				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
 				conversation_id: chat.conversationId, now: false,
 			});
+			window.hufDeskaiPicker?.clear?.();
 			if (!chatTurnIsCurrent(token, turnContext)) return;
 			void chatFinishRun(queued.agent_run_id, token, turnContext, waiting, CHAT_SOFT_TIMEOUT_MS);
 		} catch (failure) {
@@ -2687,8 +2723,9 @@
 			items[chat.mode]?.focus();
 		});
 		menu.addEventListener('keydown', (event) => {
-			if (event.key === 'Escape') { event.preventDefault(); close(true); }
+			if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
 		});
+		chat.closeModeMenu = () => { if (menu.hidden) return false; close(true); return true; };
 		chat.modeView = { render };
 		wrap.append(chip, menu, note);
 		composer.prepend(wrap);
@@ -2738,6 +2775,29 @@
 		const send = element('button', 'huf-deskai-send', 'Send');
 		send.type = 'submit';
 		form.append(input, send);
+		const picker = window.hufDeskaiPicker;
+		if (picker) {
+			const chips = element('div', 'huf-deskai-chips');
+			const pick = element('button', 'huf-deskai-pick', '');
+			pick.type = 'button';
+			pick.title = 'Point at a field or element on the page';
+			pick.setAttribute('aria-label', 'Pick an element on the page');
+			pick.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';
+			pick.addEventListener('click', () => { picker.toggle(); });
+			form.insertBefore(chips, input);
+			send.after(pick);
+			const renderPicks = () => {
+				const count = picker.getRefs().length;
+				pick.setAttribute('aria-pressed', String(picker.isActive()));
+				pick.classList.toggle('is-active', picker.isActive());
+				chips.hidden = !count;
+				picker.renderChips(chips);
+				window.hufDeskaiLauncher?.badge?.(chat.launcher, count);
+			};
+			chat.unsubPicker?.();
+			chat.unsubPicker = picker.onChange(renderPicks);
+			renderPicks();
+		}
 		mountModePicker(form, bootstrap.settings);
 		chat.empty = emptyState(bootstrap.context, input);
 		chat.empty.hidden = !!chat.log.children.length;
@@ -2752,7 +2812,11 @@
 		input.addEventListener('keydown', (event) => {
 			if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit(); }
 		});
-		chat.view = { sync: () => { send.disabled = chat.busy; } };
+		chat.view = { sync: () => {
+			send.disabled = chat.busy;
+			window.hufDeskaiLauncher?.setBusy?.(chat.launcher, chat.busy);
+			window.hufDeskaiDialogs?.setRunActive?.(chat.busy);
+		} };
 		chat.view.sync();
 		return form;
 	}
