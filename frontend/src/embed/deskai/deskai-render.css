@@ -91,6 +91,9 @@
 .huf-dsr-stage.is-zoomed { max-width: none; max-height: none; margin: 0;  }
 .huf-dsr-stage img, .huf-dsr-stage svg { display: block; max-width: 100%; max-height: calc(100vh - 110px); width: auto; height: auto; }
 .huf-dsr-stage.is-zoomed img, .huf-dsr-stage.is-zoomed svg { max-width: none; max-height: none; }
+/* A diagram svg has only a viewBox: give it a real width so it is not collapsed to 0x0. */
+.huf-dsr-stage:has(> svg) { width: min(100%, 1200px); }
+.huf-dsr-stage > svg { width: 100%; max-width: none !important; }
 @media (min-width: 700px) { .huf-dsr-overlay { padding: 24px; } }
 
 /* math: native MathML only (the KaTeX stylesheet is not shipped in this bundle) */

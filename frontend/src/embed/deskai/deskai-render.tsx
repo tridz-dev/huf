@@ -83,7 +83,8 @@ function findTargets(host: HTMLElement, codeLines: number): Target[] {
     out.push({ el, kind: 'table', source: el.querySelector('table') ?? el, label: 'table' });
   });
   host.querySelectorAll<HTMLElement>('[data-streamdown="mermaid-block"]').forEach((el) => {
-    const svg = el.querySelector('svg');
+    // The block also holds toolbar icons (download, copy): the diagram is the svg outside any button.
+    const svg = Array.from(el.querySelectorAll('svg')).find((node) => !node.closest('button'));
     if (svg) out.push({ el, kind: 'diagram', source: svg, label: 'diagram' });
   });
   host.querySelectorAll<HTMLImageElement>('img').forEach((img) => {

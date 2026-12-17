@@ -73,7 +73,8 @@ export function openExpand(opts: ExpandOptions): () => void {
 
   const clone = opts.source.cloneNode(true) as Element;
   clone.querySelectorAll('.huf-dsr-expand-btn').forEach((n) => n.remove());
-  clone.removeAttribute('id');
+  // A diagram's styles are scoped to its id, so the clone keeps it (CSS matches both copies).
+  if (opts.kind !== 'diagram') clone.removeAttribute('id');
 
   const zoomable = opts.kind === 'image' || opts.kind === 'diagram';
   if (zoomable) {
