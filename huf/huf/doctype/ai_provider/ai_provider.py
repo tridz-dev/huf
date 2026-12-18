@@ -55,7 +55,10 @@ class AIProvider(Document):
 
 	def validate_provider_name(self):
 		# The provider name becomes the LiteLLM model routing prefix
-		# (<provider>/<model>), so it must be a single word.
+		# (<provider>/<model>), so it must be a single word. HUF Inference is
+		# exempt: its model ids are sent whole (see providers/litellm.py).
+		if self.provider_brand == "huf-inference":
+			return
 		if self.provider_name and any(c.isspace() for c in self.provider_name):
 			if self.is_new():
 				frappe.throw(_("Provider name becomes the model routing prefix — use a single word, e.g. 'Ollama'."))
@@ -82,6 +85,9 @@ class AIProvider(Document):
 		invalidate_price_caches_after_commit()
 
 	def validate_api_key(self):
+		if self.provider_brand == "huf-inference":
+			# Disconnect clears the key but keeps the row and its synced models.
+			return
 		if self.provider_mode == "Subscription CLI":
 			# Subscription CLI providers are driven entirely by the linked
 			# Subscription Runtime (a local/SSH/Docker CLI session) — they

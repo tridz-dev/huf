@@ -32,5 +32,12 @@ export function friendlyModelName(id: string | null | undefined, label?: string 
   const words = lower
     .split(/[-_:]/)
     .filter((t) => t && !NOISE.has(t) && !/^\d{3,}$/.test(t));
-  return words.length ? words.map(titleWord).join(' ') : raw;
+  // Version digits split by the id's dashes read as one version: `5-5` -> `5.5`.
+  const merged: string[] = [];
+  for (const w of words) {
+    const prev = merged[merged.length - 1];
+    if (/^\d{1,2}$/.test(w) && prev !== undefined && /^\d{1,2}$/.test(prev)) merged[merged.length - 1] = `${prev}.${w}`;
+    else merged.push(w);
+  }
+  return merged.length ? merged.map(titleWord).join(' ') : raw;
 }

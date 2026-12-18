@@ -41,6 +41,8 @@ import { DesktopPermissionModeControl } from "./desktop/DesktopPermissionModeCon
 import { linkRoutes } from '@/lib/link-routes';
 
 import { AgentSwitcher } from "./header/AgentSwitcher";
+import { BalanceWidget } from "@/components/hufInference/BalanceWidget";
+import { getConnectionStatus } from "@/services/hufInferenceApi";
 interface ChatWindowHeaderProps {
     chatId?: string | null;
     onToggleSidebar?: () => void;
@@ -81,6 +83,8 @@ export function ChatWindowHeader({
     const chatId = chatIdProp ?? (routeChatId && routeChatId !== 'new' ? routeChatId : null);
 
     const [agent, setAgent] = useState<AgentDoc | null>(null);
+    const [hufConnected, setHufConnected] = useState(false);
+    useEffect(() => { getConnectionStatus().then((s) => setHufConnected(s.connected)); }, []);
     const [conversationModel, setConversationModel] = useState<string | null>(null);
     const [conversationTitle, setConversationTitle] = useState<string | null>(null);
     // Spec §9/§22: switching agents starts a new conversation rather than
@@ -321,6 +325,7 @@ export function ChatWindowHeader({
                     </button>
                 </AgentSwitcher>
                 <span className="flex-1" />
+                {hufConnected && <BalanceWidget compact />}
                 <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
                 <ArtifactPaneToggle open={artifactPaneOpen} onToggle={onToggleArtifactPane} />
             </header>
@@ -352,6 +357,7 @@ export function ChatWindowHeader({
                 )}
                 {conversationHost && <DesktopHostBadge host={conversationHost} compact />}
                 <span className="flex-1" />
+                {hufConnected && <BalanceWidget compact />}
                 <AnalyticsPaneToggle open={analyticsPaneOpen} onToggle={onToggleAnalyticsPane} />
                 <ArtifactPaneToggle open={artifactPaneOpen} onToggle={onToggleArtifactPane} />
             </header>

@@ -1,6 +1,7 @@
 import { FlaskConical, type LucideIcon } from "lucide-react"
 import { NavLink, useLocation } from "react-router-dom"
 
+import { Badge } from "@/components/ui/badge"
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -20,6 +21,10 @@ export function NavMain({
     icon?: LucideIcon
     count?: number
     badge?: string
+    /** Info pill shown next to the title (e.g. "Wallet"). */
+    tag?: string
+    /** Extra path prefixes that also mark this item active. */
+    matchPrefixes?: string[]
     /** Red count pill for things that need action (distinct from the muted `count`). */
     alert?: number
   }[]
@@ -40,7 +45,10 @@ export function NavMain({
       <SidebarMenu>
         {items.map((item) => {
           const isActive = location.pathname === item.url ||
-            (item.url !== '/' && location.pathname.startsWith(item.url))
+            (item.url !== '/' && location.pathname.startsWith(item.url)) ||
+            !!item.matchPrefixes?.some(
+              (p) => location.pathname === p || location.pathname.startsWith(p + '/'),
+            )
 
           return (
             <SidebarMenuItem key={item.title}>
@@ -58,8 +66,11 @@ export function NavMain({
                   <span className="font-body text-[13.5px] group-data-[collapsible=icon]:hidden">
                     {item.title}
                   </span>
-                  {(item.badge || typeof item.count === 'number' || !!item.alert) && (
+                  {(item.badge || item.tag || typeof item.count === 'number' || !!item.alert) && (
                     <div className="ml-auto flex items-center gap-1.5 group-data-[collapsible=icon]:hidden">
+                      {item.tag && (
+                        <Badge variant="pill-info" size="sm">{item.tag}</Badge>
+                      )}
                       {item.badge && (
                         <span
                           title={item.badge}

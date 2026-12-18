@@ -310,7 +310,8 @@ def get_provider_status():
 
     Returns:
         list[dict]: name, provider_name, provider_brand, configured,
-        is_local_llm, model_count.
+        is_local_llm, model_count. The HUF Inference row also carries
+        huf_inference: {connected, balance_usd}.
 
     Requires: authenticated user with Agent read access. Read-only.
     """
@@ -337,7 +338,25 @@ def get_provider_status():
         })
 
     rows.sort(key=lambda r: (not r["configured"], (r["provider_name"] or "").lower()))
+    for row in rows:
+        if row["name"] == "HUF Inference":
+            row["huf_inference"] = _huf_inference_status(row["configured"])
     return rows
+
+
+def _huf_inference_status(connected: bool) -> dict:
+    """{connected, balance_usd}; balance is None when not connected or the gateway is unreachable."""
+    balance = None
+    if connected:
+        from huf.ai.huf_inference.api import _client
+        from huf.ai.huf_inference.client import HufInferenceError
+
+        try:
+            micros = _client().get_balance().get("balance_usd_micros")
+            balance = micros / 1e6 if micros is not None else None
+        except HufInferenceError:
+            pass
+    return {"connected": connected, "balance_usd": balance}
 
 
 @frappe.whitelist()

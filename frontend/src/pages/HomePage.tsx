@@ -22,6 +22,8 @@ import { getAgents } from '../services/agentApi';
 import { getProviders } from '../services/providerApi';
 import type { AgentDoc, AIProvider } from '../types/agent.types';
 import { settleAll } from '@/lib/utils';
+import { ConnectCard } from '@/components/hufInference/ConnectCard';
+import { AdvancedByokDisclosure } from '@/components/hufInference/AdvancedByokDisclosure';
 
 interface DashboardMetrics {
   totalRuns: number | undefined;
@@ -102,6 +104,7 @@ function HomePage() {
   const [flowsLoading, setFlowsLoading] = useState(true);
   const [providers, setProviders] = useState<AIProvider[]>([]);
   const [providersLoading, setProvidersLoading] = useState(true);
+  const [hufConnected, setHufConnected] = useState(false);
 
   useEffect(() => {
     async function fetchAllData() {
@@ -221,54 +224,59 @@ function HomePage() {
           />
         </GaugeRow>
 
-        {/* Empty state card when no AI providers exist */}
-        {!providersLoading && providers.length === 0 && (
-          <Card className="border-primary/20 bg-primary/5">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-primary">
-                  <Sparkles className="h-4 w-4" />
-                  <CardTitle className="text-base">Get started with AI</CardTitle>
+        {/* Empty state when no AI providers exist: HUF Inference first, own keys under Advanced */}
+        {!providersLoading && providers.length === 0 && !hufConnected && (
+          <div className="space-y-1">
+            <ConnectCard variant="hero" onConnected={() => setHufConnected(true)} />
+            <AdvancedByokDisclosure>
+            <Card className="border-primary/20 bg-primary/5">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-primary">
+                    <Sparkles className="h-4 w-4" />
+                    <CardTitle className="text-base">Get started with AI</CardTitle>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="font-body text-[13px] font-medium text-steel hover:text-ink hover:bg-transparent pr-1"
+                    onClick={() => navigate('/providers')}
+                  >
+                    View all providers
+                    <ChevronRight className="w-[11px] h-[11px] ml-0.5" strokeWidth={2} />
+                  </Button>
                 </div>
+                <CardDescription>
+                  No AI providers connected yet. Connect a provider to start creating and running agents. Pick a quick-start path or add custom provider credentials.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 sm:flex-row">
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  className="font-body text-[13px] font-medium text-steel hover:text-ink hover:bg-transparent pr-1"
-                  onClick={() => navigate('/providers')}
+                  variant="outline"
+                  className="h-auto flex-1 justify-between whitespace-normal text-left p-4"
+                  onClick={() => navigate('/providers?starter=openrouter')}
                 >
-                  View all providers
-                  <ChevronRight className="w-[11px] h-[11px] ml-0.5" strokeWidth={2} />
+                  <div>
+                    <span className="block font-medium">Try OpenRouter Free</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">openrouter/free · Zero-cost router for free models</span>
+                  </div>
+                  <ArrowRight className="ml-3 h-4 w-4 shrink-0" />
                 </Button>
-              </div>
-              <CardDescription>
-                No AI providers connected yet. Connect a provider to start creating and running agents. Pick a quick-start path or add custom provider credentials.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3 sm:flex-row">
-              <Button
-                variant="outline"
-                className="h-auto flex-1 justify-between whitespace-normal text-left p-4"
-                onClick={() => navigate('/providers?starter=openrouter')}
-              >
-                <div>
-                  <span className="block font-medium">Try OpenRouter Free</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">openrouter/free · Zero-cost router for free models</span>
-                </div>
-                <ArrowRight className="ml-3 h-4 w-4 shrink-0" />
-              </Button>
-              <Button
-                variant="outline"
-                className="h-auto flex-1 justify-between whitespace-normal text-left p-4"
-                onClick={() => navigate('/providers?starter=google')}
-              >
-                <div>
-                  <span className="block font-medium">Try Gemini with Google AI Studio</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">gemini-3.5-flash · Fast and intelligent model</span>
-                </div>
-                <ArrowRight className="ml-3 h-4 w-4 shrink-0" />
-              </Button>
-            </CardContent>
-          </Card>
+                <Button
+                  variant="outline"
+                  className="h-auto flex-1 justify-between whitespace-normal text-left p-4"
+                  onClick={() => navigate('/providers?starter=google')}
+                >
+                  <div>
+                    <span className="block font-medium">Try Gemini with Google AI Studio</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">gemini-3.5-flash · Fast and intelligent model</span>
+                  </div>
+                  <ArrowRight className="ml-3 h-4 w-4 shrink-0" />
+                </Button>
+              </CardContent>
+            </Card>
+            </AdvancedByokDisclosure>
+          </div>
         )}
 
         {/* Tabbed Interface */}

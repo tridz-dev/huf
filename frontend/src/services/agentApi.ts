@@ -168,6 +168,7 @@ export async function getAIModels(): Promise<AIModelItem[]> {
     const [models, providerResult] = await Promise.all([
       db.getDocList(doctype['AI Model'], {
         fields: ['name', 'model_name', 'provider', 'modalities'],
+        filters: [['disabled', '=', 0]],
         limit: 1000,
         orderBy: { field: 'modified', order: 'desc' },
       }),

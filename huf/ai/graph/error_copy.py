@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 
 from huf.ai.graph.validation.format_hints import format_hint
+from huf.ai.providers.errors import gateway_message
 
 NODE_TYPE_LABELS: dict[str, str] = {
 	"trigger.webhook": "Webhook Trigger",
@@ -496,3 +497,8 @@ def approval_timeout_message(graph: dict | None, node_id: str | None) -> str:
 		f'No one answered "{_title_in(graph, node_id)}" in time, so the run was stopped. '
 		"Ask the approvers to answer sooner, or connect a path for time-outs."
 	)
+
+
+def describe_gateway_error(code: str) -> str | None:
+	"""Product copy for a HUF Inference gateway error code, or None when the code has no copy."""
+	return gateway_message(code)

@@ -31,3 +31,13 @@ class TestAIProvider(IntegrationTestCase):
 	def test_extra_headers_rejects_credentials(self):
 		with self.assertRaises(frappe.ValidationError):
 			self._provider(extra_headers='{"Authorization": "Bearer x"}').validate_extra_headers()
+
+	def test_spaced_name_rejected_except_for_huf_inference(self):
+		doc = self._provider(provider_name="Two Words")
+		setattr(doc, "__islocal", 1)
+		with self.assertRaises(frappe.ValidationError):
+			doc.validate_provider_name()
+		hufi = self._provider(provider_name="HUF Inference", provider_brand="huf-inference", api_key="")
+		setattr(hufi, "__islocal", 1)
+		hufi.validate_provider_name()
+		hufi.validate_api_key()
