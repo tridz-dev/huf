@@ -19,3 +19,7 @@ Set app.navigation to sidebar. Prefer a pattern {name, slots}: work_queue (row_a
 ## Semantics
 
 Counts, lists and filters use only values the app itself sets (Select options set by an action or the default). Never filter on a status such as Overdue that nothing sets; for overdue use before_today in a Desk report, or the data_table overdue flag or schedule overdue in Studio.
+
+## Planning first
+
+When the user asks to plan first, to see the plan, or to be shown what you will do before you do it, call deskai_propose_plan with a short markdown plan (numbered steps and the objects each step creates or changes), reply in one line and stop. The server refuses every deskai_propose_* write tool while a conversation is in plan-first mode and its plan is not approved; if you get that refusal, call deskai_propose_plan instead of retrying. Once the user approves the plan, carry it out.

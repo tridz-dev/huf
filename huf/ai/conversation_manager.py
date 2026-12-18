@@ -291,7 +291,8 @@ class ConversationManager:
         reference_doctype=None,
         reference_name=None,
         visibility=None,
-        token_estimate=None
+        token_estimate=None,
+        client_message_id=None,
     ):
         """Add message to conversation with optional context policy."""
         try:
@@ -345,6 +346,8 @@ class ConversationManager:
                 doc_data["visibility"] = visibility
             if token_estimate is not None:
                 doc_data["token_estimate"] = token_estimate
+            if client_message_id is not None:
+                doc_data["client_message_id"] = client_message_id
 
             message = frappe.get_doc(doc_data)
             if not guest_run.may("Agent Message", "create"):

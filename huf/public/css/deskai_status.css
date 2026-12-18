@@ -1,0 +1,37 @@
+/* DeskAI build-time activity: sticky status bar and tool timeline. Loads after deskai_header.css. */
+#huf-deskai-root .huf-dsa-bar {
+	align-items: center; background: var(--hc-card, var(--card-bg, #fff)); border-bottom: 1px solid var(--hc-line, var(--border-color, #e2e5e9));
+	color: var(--text-color, #20252b); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 8px; padding: 8px 14px; position: sticky; top: 0; z-index: 2;
+}
+#huf-deskai-root .huf-dsa-dot { background: var(--hc-accent, #2563eb); border-radius: 50%; flex: none; height: 8px; width: 8px; animation: huf-dsa-pulse 1.4s ease-in-out infinite; }
+#huf-deskai-root .huf-dsa-bar.is-stalled .huf-dsa-dot { background: var(--yellow-500, #d97706); }
+#huf-deskai-root .huf-dsa-bar.is-done .huf-dsa-dot { animation: none; background: var(--green-500, #16a34a); }
+#huf-deskai-root .huf-dsa-bar.is-failed .huf-dsa-dot { background: var(--red-500, #dc2626); }
+#huf-deskai-root .huf-dsa-label { flex: 1 1 auto; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-dsa-stall { color: var(--hc-muted, #6b7280); flex: 1 1 100%; order: 3; }
+#huf-deskai-root .huf-dsa-clock, #huf-deskai-root .huf-dsa-dur { color: var(--hc-muted, #6b7280); font-variant-numeric: tabular-nums; margin-left: auto; }
+#huf-deskai-root .huf-dsa-sr { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+@keyframes huf-dsa-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(37 99 235 / 45%); } 50% { box-shadow: 0 0 0 6px rgb(37 99 235 / 0%); } }
+@media (prefers-reduced-motion: reduce) { #huf-deskai-root .huf-dsa-dot, #huf-deskai-root .huf-dsa-icon.is-running { animation: none; } }
+
+#huf-deskai-root .huf-dsa-timeline { font-size: 12.5px; margin: 6px 0; }
+#huf-deskai-root .huf-dsa-list { list-style: none; margin: 0; padding: 0; }
+#huf-deskai-root .huf-dsa-call, #huf-deskai-root .huf-dsa-group { border-bottom: 1px solid var(--hc-line, var(--border-color, #e2e5e9)); padding: 5px 0; }
+#huf-deskai-root .huf-dsa-group .huf-dsa-list { padding-left: 14px; }
+#huf-deskai-root .huf-dsa-call-head, #huf-deskai-root .huf-dsa-group-sum { align-items: center; display: flex; gap: 8px; }
+#huf-deskai-root .huf-dsa-group-sum { cursor: pointer; }
+#huf-deskai-root .huf-dsa-call-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-dsa-fail-count, #huf-deskai-root .huf-dsa-error { color: var(--red-500, #dc2626); }
+#huf-deskai-root .huf-dsa-error { margin: 2px 0 2px 24px; overflow-wrap: anywhere; }
+#huf-deskai-root .huf-dsa-icon {
+	align-items: center; border-radius: 50%; display: inline-flex; flex: none; font-size: 10px; font-weight: 700; height: 16px; justify-content: center; width: 16px;
+}
+#huf-deskai-root .huf-dsa-icon.is-done { background: var(--green-500, #16a34a); color: #fff; }
+#huf-deskai-root .huf-dsa-icon.is-failed { background: var(--red-500, #dc2626); color: #fff; }
+#huf-deskai-root .huf-dsa-icon.is-running { animation: huf-dsa-spin .9s linear infinite; border: 2px solid var(--hc-line, #e2e5e9); border-top-color: var(--hc-accent, #2563eb); }
+@keyframes huf-dsa-spin { to { transform: rotate(360deg); } }
+#huf-deskai-root .huf-dsa-json { margin: 3px 0 0 24px; }
+#huf-deskai-root .huf-dsa-json summary { color: var(--hc-muted, #6b7280); cursor: pointer; }
+#huf-deskai-root .huf-dsa-json pre {
+	background: var(--hc-hover, rgb(0 0 0 / 5%)); border-radius: 6px; color: var(--text-color, #20252b); font-size: 11.5px; margin: 3px 0 0; max-height: 200px; overflow: auto; padding: 6px 8px; white-space: pre-wrap; word-break: break-word;
+}

@@ -2500,7 +2500,11 @@ def _execute_agent_run_impl(
         client_side_tool_calls = []
         tool_call_message_map = {}  # call_id -> Agent Message name
 
-        for item in new_items:
+        from huf.ai.deskai.steer import write_deferred as _write_guidance
+
+        for _item_offset, item in enumerate(new_items):
+            # Guidance applied before this item goes in first, so the stored order matches what the model saw.
+            _write_guidance(context, _item_offset)
             if item.type == "tool_call_item":
                 raw = item.raw_item
                 tool_call_id = log_tool_call(run_doc, conversation, raw, is_output=False)
@@ -2836,6 +2840,7 @@ def _execute_agent_run_impl(
                 "pricing_snapshot": cost_info["snapshot_json"],
             })
 
+        _write_guidance(context)  # guidance applied after the last tool round, before the final answer
         from huf.ai.orchestration.cancel import finish_if_cancelled
         if stopped := finish_if_cancelled(run_doc, conversation):
             return stopped

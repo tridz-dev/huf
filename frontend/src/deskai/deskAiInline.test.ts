@@ -453,8 +453,8 @@ describe('DeskAI inline conversation cards', () => {
     await say('hello');
     await vi.waitFor(() => expect(root().querySelector('.huf-deskai-working')).toBeTruthy());
     const working = root().querySelector('.huf-deskai-working') as HTMLElement;
-    expect(working.getAttribute('role')).toBe('status');
-    expect(working.textContent).toContain('Working…');
+    expect(working.querySelector('[role="status"]')).toBeTruthy();
+    expect(working.textContent).toContain('Understanding your request…');
     expect(working.querySelector('.huf-deskai-spinner')!.getAttribute('aria-hidden')).toBe('true');
     expect(working.querySelector('.huf-deskai-elapsed')!.textContent).toBe('0s');
     release();
@@ -488,8 +488,8 @@ describe('DeskAI inline conversation cards', () => {
   it('ignores poll responses after the Desk route changes', async () => {
     let releaseRunRead: (value: any) => void = () => {};
     setup(() => []);
-    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call'
-      ? []
+    handlers['frappe.client.get_list'] = (b) => (b.doctype === 'Agent Tool Call' || (b.doctype === 'Agent Run' && !b.filters.status)
+      ? [] // the pre-send listing of the conversation's earlier runs
       : new Promise((resolve) => { releaseRunRead = resolve; }));
     await say('hello');
     await vi.waitFor(() => expect(calls.some((c) => c.method === 'get_list')).toBe(true));

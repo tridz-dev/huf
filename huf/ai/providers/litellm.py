@@ -1707,6 +1707,12 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
         for round_num in range(MAX_ROUNDS):
             if is_run_cancelled(run_id):
                 break  # Stop pressed: the caller finalizes the run as cancelled.
+            # DeskAI steering: apply queued user guidance before the next model call.
+            if run_id:
+                from huf.ai.deskai.steer import apply_at_round_boundary
+
+                # Rows for this run are written after the loop, so the note is stored at this item offset.
+                apply_at_round_boundary(context, messages, position=len(all_new_items))
             _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
@@ -2772,6 +2778,11 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
 
         for round_num in range(MAX_ROUNDS):
             last_round_used_tools = False
+            _steer_run_id = context.get("agent_run_id") if isinstance(context, dict) else None
+            if _steer_run_id:
+                from huf.ai.deskai.steer import apply_at_round_boundary
+
+                apply_at_round_boundary(context, messages, live=True)
             _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:

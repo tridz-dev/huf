@@ -21,6 +21,25 @@ from huf.ai.deskai.tools.session import (
 
 
 # --------------------------------------------------------------------------- propose tools
+@_tool(("plan",))
+def deskai_propose_plan(context, conversation_id, plan=None):
+	"""Store a markdown plan for the user to review; the run then stops until they approve it."""
+	from huf.ai.deskai.modes import plan_gate
+
+	if not isinstance(plan, str) or not plan.strip():
+		raise ToolError("Supply the plan as non-empty markdown")
+	state = plan_gate.store_plan(conversation_id, plan)
+	return {
+		"version": state["version"],
+		"status": "plan_proposed",
+		"applied": False,
+		"ends_run": True,
+		"plan": state["plan"],
+		"notice": "The plan is shown to the user for approval. Reply with a one-line summary and stop: "
+		"do not call write tools until the user approves it.",
+	}
+
+
 @_tool(("blueprint",))
 def deskai_propose_app_blueprint(context, conversation_id, blueprint=None):
 	"""Propose creating native forms, lists, reports and a workspace together."""

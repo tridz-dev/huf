@@ -12,6 +12,7 @@ from typing import Any
 import frappe
 
 from huf.ai.api_support import require_permission
+from huf.ai.deskai.steer import is_guidance_row
 
 CHANNEL = "deskai"
 CONTEXT_ITEM = "deskai_context"
@@ -55,6 +56,17 @@ def _parse(raw: Any) -> Any:
 		except ValueError:
 			return None
 	return raw
+
+
+def _guidance_notes(row: Any) -> list[str]:
+	payload = _parse(getattr(row, "raw_payload", None))
+	notes = payload.get("guidance") if isinstance(payload, dict) else None
+	if isinstance(notes, list) and notes:
+		return [str(n) for n in notes if str(n).strip()]
+	# Fall back to the bullets of the stored model message.
+	return [line[2:].strip() for line in str(row.content or "").splitlines() if line.startswith("- ")] or [
+		str(row.content or "").strip()
+	]
 
 
 def _title(text: str | None) -> str:
@@ -143,7 +155,7 @@ def get_history(conversation_id: str) -> dict[str, Any]:
 	messages = frappe.get_all(
 		"Agent Message",
 		filters={"conversation": conversation_id, "role": ["in", ["user", "agent"]], "kind": "Message"},
-		fields=["name", "role", "content", "creation"],
+		fields=["name", "role", "content", "creation", "client_message_id", "raw_payload", "agent_run"],
 		order_by="creation asc",
 		limit_page_length=MAX_ITEMS,
 	)
@@ -154,11 +166,22 @@ def get_history(conversation_id: str) -> dict[str, Any]:
 		order_by="creation asc",
 		limit_page_length=TOOL_LIMIT,
 	)
-	items = [
-		{"type": "message", "role": m.role, "content": m.content, "creation": m.creation}
-		for m in messages
-		if (m.content or "").strip()
-	]
+	items = []
+	for m in messages:
+		if not (m.content or "").strip():
+			continue
+		if m.role == "user" and is_guidance_row(getattr(m, "client_message_id", None)):
+			# Mid-run guidance is stored as a user row for the model's context; the panel shows it as a chip.
+			items.append(
+				{
+					"type": "guidance",
+					"notes": _guidance_notes(m),
+					"run": getattr(m, "agent_run", None),
+					"creation": m.creation,
+				}
+			)
+			continue
+		items.append({"type": "message", "role": m.role, "content": m.content, "creation": m.creation})
 	for call in calls:
 		result = _parse(call.tool_result)
 		if isinstance(result, dict):

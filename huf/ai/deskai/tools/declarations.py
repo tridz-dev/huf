@@ -32,6 +32,18 @@ STUDIO_PATCH = "huf.ai.deskai.tools.studio_patch_tools"
 
 DESKAI_TOOLS = [
 	{
+		"tool_name": "deskai_propose_plan",
+		"description": "Show the user a markdown plan (numbered steps, what will be created or changed) for approval "
+		"BEFORE any change. Call it when the user asks to plan first, or when a conversation is in plan-first mode "
+		"(write tools are refused until the plan is approved). After calling it, reply in one line and stop.",
+		"function_path": f"{PROPOSE}.deskai_propose_plan",
+		"category": TOOL_CATEGORY,
+		"side_effect": "write",
+		"parameters": [
+			_p("plan", required=True, description="The plan as markdown: short numbered steps and the objects affected."),
+		],
+	},
+	{
 		"tool_name": "deskai_propose_studio_page",
 		"description": "Propose ONE Studio page (list, form, dashboard, board, calendar or master-detail) from a small "
 		"parameter object; the server builds the plan, binds the fields and validates it. Prefer this for a single "
