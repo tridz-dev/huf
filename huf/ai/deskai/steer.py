@@ -137,8 +137,79 @@ def _is_deskai(conversation_id: Any) -> bool:
 		return False
 
 
-def apply_at_round_boundary(context: Any, messages: list) -> int:
-	"""Drain queued guidance into ``messages`` and announce it. No-op (0) when nothing is queued."""
+ID_PREFIX = "guidance:"
+
+
+def is_guidance_row(client_message_id: Any) -> bool:
+	return isinstance(client_message_id, str) and client_message_id.startswith(ID_PREFIX)
+
+
+def persist_guidance(context: Any, notes: list[str]) -> bool:
+	"""Store one applied guidance batch as a user Agent Message of the run, so a reload, the History view
+	and the next turn's rebuilt context all still have it. Idempotent per (run, ordinal); never raises."""
+	try:
+		run_id = context.get("agent_run_id")
+		conversation_id = context.get("conversation_id")
+		if not (run_id and conversation_id and notes):
+			return False
+		existing = frappe.get_all(
+			"Agent Message",
+			filters={"conversation": conversation_id, "agent_run": run_id, "client_message_id": ["like", f"{ID_PREFIX}%"]},
+			pluck="client_message_id",
+			limit_page_length=500,
+		)
+		content = guidance_message(notes)["content"]
+		key = f"{ID_PREFIX}{run_id}:{len(existing)}"
+		if key in existing:
+			return False
+		from types import SimpleNamespace
+
+		from huf.ai.conversation_manager import ConversationManager
+		from huf.ai.transaction import transaction_checkpoint
+
+		manager = ConversationManager(agent_name=context.get("agent_name"), channel=CHAT_CHANNEL)
+		manager.add_message(
+			SimpleNamespace(name=conversation_id),
+			"user",
+			content,
+			None,
+			None,
+			context.get("agent_name"),
+			run_name=run_id,
+			raw_payload={"guidance": notes},
+			client_message_id=key,
+		)
+		transaction_checkpoint(reason="deskai_guidance")
+		return True
+	except Exception:  # noqa: BLE001 - history is best effort; the run itself must not fail
+		try:
+			frappe.log_error(title="DeskAI guidance persist", message=frappe.get_traceback())
+		except Exception:  # noqa: BLE001
+			pass
+		return False
+
+
+def write_deferred(context: Any, upto: int | None = None) -> int:
+	"""Persist guidance batches the provider recorded for this run at item offset <= ``upto`` (all when None).
+
+	The non-streaming path writes a run's tool rows only after the provider loop ends, so each batch waits
+	here until the writer reaches its offset; that keeps the row between the tool results of the round
+	before it and the tool call of the round after it."""
+	pending = context.get("_guidance_applied") if isinstance(context, dict) else None
+	if not pending:
+		return 0
+	due = [b for b in pending if upto is None or b["position"] <= upto]
+	context["_guidance_applied"] = [b for b in pending if b not in due]
+	return sum(1 for batch in due if persist_guidance(context, batch["notes"]))
+
+
+def apply_at_round_boundary(
+	context: Any, messages: list, position: int | None = None, live: bool = False
+) -> int:
+	"""Drain queued guidance into ``messages`` and announce it. No-op (0) when nothing is queued.
+
+	``live`` stores the Agent Message row now (the streaming path writes its rows as they happen);
+	``position`` (the count of run items so far) defers the write to ``write_deferred``."""
 	run_id = context.get("agent_run_id") if isinstance(context, dict) else None
 	if not run_id or not _is_deskai(context.get("conversation_id")):
 		return 0
@@ -146,6 +217,10 @@ def apply_at_round_boundary(context: Any, messages: list) -> int:
 	if not notes:
 		return 0
 	messages.append(guidance_message(notes))
+	if live:
+		persist_guidance(context, notes)
+	elif position is not None:
+		context.setdefault("_guidance_applied", []).append({"position": position, "notes": notes})
 	conversation_id = context.get("conversation_id")
 	if conversation_id:
 		try:
@@ -156,6 +231,7 @@ def apply_at_round_boundary(context: Any, messages: list) -> int:
 					"conversation_id": conversation_id,
 					"agent_run_id": run_id,
 					"count": len(notes),
+					"notes": notes,
 				},
 				user=_conversation(conversation_id).owner,
 				after_commit=False,

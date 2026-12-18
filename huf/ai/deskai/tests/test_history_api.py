@@ -129,3 +129,27 @@ def test_get_history_merges_messages_and_tool_results_in_order(use):
 		("tool", "deskai_get_context"),
 		("message", "agent"),
 	]
+
+
+def test_get_history_returns_applied_guidance_as_chips_not_user_prompts(use):
+	guidance = row(
+		conversation="C1", name="g1", role="user", creation="2026-01-01 10:00:07",
+		content="[User guidance]\nThe user sent this while you were working.\n- use blue\n- add a footer",
+		client_message_id="guidance:RUN-1:0", raw_payload=json.dumps({"guidance": ["use blue", "add a footer"]}), agent_run="RUN-1",
+	)
+	use(
+		messages=[msg("C1", "user", "build it", "2026-01-01 10:00:00"), guidance, msg("C1", "agent", "done", "2026-01-01 10:00:09")],
+		calls=[row(name="T1", tool="deskai_get_context", tool_result='{"status": "ok"}', status="Success", creation="2026-01-01 10:00:05")],
+	)
+	items = api.get_history("C1")["items"]
+	assert [i["type"] for i in items] == ["message", "tool", "guidance", "message"]
+	assert items[2] == {"type": "guidance", "notes": ["use blue", "add a footer"], "run": "RUN-1", "creation": "2026-01-01 10:00:07"}
+	assert [i["role"] for i in items if i["type"] == "message"] == ["user", "agent"]
+
+
+def test_guidance_notes_fall_back_to_the_stored_bullets(use):
+	use(messages=[row(
+		conversation="C1", name="g1", role="user", creation="1", content="[User guidance]\nx\n- only this",
+		client_message_id="guidance:R:0", raw_payload=None, agent_run="R",
+	)])
+	assert api.get_history("C1")["items"][0]["notes"] == ["only this"]

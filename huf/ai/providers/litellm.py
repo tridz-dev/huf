@@ -1711,7 +1711,8 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             if run_id:
                 from huf.ai.deskai.steer import apply_at_round_boundary
 
-                apply_at_round_boundary(context, messages)
+                # Rows for this run are written after the loop, so the note is stored at this item offset.
+                apply_at_round_boundary(context, messages, position=len(all_new_items))
             _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:
@@ -2781,7 +2782,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
             if _steer_run_id:
                 from huf.ai.deskai.steer import apply_at_round_boundary
 
-                apply_at_round_boundary(context, messages)
+                apply_at_round_boundary(context, messages, live=True)
             _round_t0, round_cost = time.time(), None
             # Check deadline at the top of each round (ST-09.3)
             try:

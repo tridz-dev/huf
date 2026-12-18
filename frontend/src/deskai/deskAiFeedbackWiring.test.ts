@@ -318,6 +318,52 @@ describe('DeskAI plan gate and run discovery regressions', () => {
     expect(finished.querySelector('summary')!.textContent).toMatch(/1 step/);
   });
 
+  describe('persisted guidance in history', () => {
+    const history = (items: unknown[]) => ({ conversation: 'c1', items });
+    const stored = [
+      { type: 'message', role: 'user', content: 'build a thing', creation: '1' },
+      { type: 'guidance', notes: ['use blue', 'add a footer'], run: 'r1', creation: '2' },
+      { type: 'message', role: 'agent', content: 'done', creation: '3' },
+    ];
+
+    it('shows stored guidance as applied chips, never as the person\'s own prompts', async () => {
+      localStorage.setItem('huf_deskai_conversation:u@example.com', 'c1');
+      setup({ 'huf.ai.deskai.history.api.get_history': () => history(stored) });
+      await vi.waitFor(() => expect(root().querySelectorAll('.huf-deskai-guidance')).toHaveLength(2));
+      const chips = [...root().querySelectorAll('.huf-deskai-guidance')] as HTMLElement[];
+      expect(chips.map((c) => c.querySelector('.huf-deskai-guidance-text')!.textContent)).toEqual(['use blue', 'add a footer']);
+      for (const chip of chips) {
+        expect(chip.dataset.state).toBe('applied');
+        expect(chip.querySelector('.huf-deskai-guidance-label')!.textContent).toBe('Guidance');
+        expect(chip.querySelector('.huf-deskai-guidance-state')!.textContent).toBe('Applied');
+        expect(chip.dataset.run).toBe('r1');
+      }
+      const mine = [...root().querySelectorAll('.huf-deskai-voice-turn.you')].map((n) => n.textContent);
+      expect(mine).toEqual(['You: build a thing']);
+      expect(root().textContent).not.toContain('[User guidance]');
+      localStorage.clear();
+    });
+
+    it('opening a stored thread over a live one leaves one chip per note, not a live copy plus a stored copy', async () => {
+      setup({
+        'huf.ai.deskai.history.api.get_history': () => history(stored),
+        'huf.ai.deskai.history.api.list_history': () => ({ items: [{ name: 'c2', title: 'Earlier chat', last_activity: '2026-01-01 10:00:00' }] }),
+      });
+      await submit('build a thing');
+      await vi.waitFor(() => expect(area()!.placeholder).toContain('Guide'));
+      await submit('use blue');
+      realtime['conversation:c1']({ type: 'guidance_applied', agent_run_id: 'r1', count: 1 });
+      await vi.waitFor(() => expect((root().querySelector('.huf-deskai-guidance') as HTMLElement).dataset.state).toBe('applied'));
+      (root().querySelector('.huf-dh-open') as HTMLElement).click();
+      await vi.waitFor(() => expect(root().querySelector('.huf-dh-item')).toBeTruthy());
+      (root().querySelector('.huf-dh-item') as HTMLElement).click();
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-guidance.is-history')).toBeTruthy());
+      const texts = [...root().querySelectorAll('.huf-deskai-guidance-text')].map((n) => n.textContent);
+      expect(texts).toEqual(['use blue', 'add a footer']);
+      expect((window as any).hufDeskaiSteer.getChips()).toHaveLength(0);
+    });
+  });
+
   it('starting a new chat releases the running turn: activity stopped, chips and plan state reset', async () => {
     setup();
     await submit('build a thing');

@@ -218,6 +218,164 @@ def test_both_provider_round_loops_apply_guidance_before_the_model_call():
 		assert "get_current_budget" not in before
 
 
+# --------------------------------------------------------------------------- persisted guidance
+class FakeStore:
+	"""Agent Message rows of one run as the persist helper sees them."""
+
+	def __init__(self):
+		self.rows, self.events = [], []
+
+	def get_all(self, doctype, filters=None, **kw):
+		prefix = filters["client_message_id"][1].rstrip("%")
+		return [r["client_message_id"] for r in self.rows if r["client_message_id"].startswith(prefix)]
+
+	def add_message(self, manager, conversation, role, content, provider, model, agent, **kw):
+		self.rows.append(
+			{"role": role, "content": content, "conversation": conversation.name, **kw}
+		)
+		self.events.append(("guidance", kw["client_message_id"]))
+
+
+@pytest.fixture
+def store(world, monkeypatch):
+	fake, cache = world()
+	db = FakeStore()
+	fake.get_all = db.get_all
+	fake.log_error = MagicMock()
+	fake.get_traceback = lambda: ""
+	from huf.ai import conversation_manager as cm_module
+	from huf.ai import transaction
+
+	monkeypatch.setattr(cm_module.ConversationManager, "__init__", lambda self, *a, **k: None)
+	monkeypatch.setattr(cm_module.ConversationManager, "add_message", lambda self, *a, **k: db.add_message(self, *a, **k))
+	monkeypatch.setattr(transaction, "transaction_checkpoint", lambda **k: None)
+	return fake, db
+
+
+CTX = {"agent_run_id": RUN, "conversation_id": CONV, "agent_name": "DeskAI"}
+
+
+def test_live_mode_writes_one_user_row_with_the_exact_injected_text(store):
+	_, db = store
+	steer.enqueue(RUN, "prefer the Student doctype")
+	messages = [{"role": "tool", "content": "ok"}]
+	assert steer.apply_at_round_boundary(dict(CTX), messages, live=True) == 1
+	assert len(db.rows) == 1
+	row = db.rows[0]
+	assert row["role"] == "user" and row["content"] == messages[-1]["content"]
+	assert row["client_message_id"] == f"guidance:{RUN}:0" and row["run_name"] == RUN
+	assert row["raw_payload"] == {"guidance": ["prefer the Student doctype"]}
+	assert row["conversation"] == CONV
+
+
+def test_nothing_is_written_when_no_guidance_is_queued_or_run_is_not_deskai(store):
+	_, db = store
+	steer.apply_at_round_boundary(dict(CTX), [], live=True)
+	steer.apply_at_round_boundary({"agent_run_id": OTHER_RUN, "conversation_id": OTHER_CONV}, [], live=True)
+	assert db.rows == []
+
+
+def test_deferred_batches_wait_for_their_item_offset_and_keep_order(store):
+	_, db = store
+	ctx = dict(CTX)
+	steer.enqueue(RUN, "first")
+	steer.apply_at_round_boundary(ctx, [], position=2)  # after one call+result pair
+	steer.enqueue(RUN, "second")
+	steer.apply_at_round_boundary(ctx, [], position=4)
+	assert db.rows == []  # the run's own rows are not written yet, so neither is guidance
+	items = ["call1", "out1", "call2", "out2", "call3", "out3"]
+	trace = []
+	for offset, item in enumerate(items):
+		before = len(db.events)
+		steer.write_deferred(ctx, offset)
+		trace += [e[0] for e in db.events[before:]]
+		trace.append(item)
+	steer.write_deferred(ctx)
+	assert trace == ["call1", "out1", "guidance", "call2", "out2", "guidance", "call3", "out3"]
+	assert [r["raw_payload"]["guidance"] for r in db.rows] == [["first"], ["second"]]
+	assert [r["client_message_id"] for r in db.rows] == [f"guidance:{RUN}:0", f"guidance:{RUN}:1"]
+
+
+def test_guidance_after_the_last_round_is_flushed_once_before_the_final_answer(store):
+	_, db = store
+	ctx = dict(CTX)
+	steer.enqueue(RUN, "wrap up")
+	steer.apply_at_round_boundary(ctx, [], position=2)
+	for offset in range(2):
+		steer.write_deferred(ctx, offset)
+	assert db.rows == []
+	assert steer.write_deferred(ctx) == 1
+	assert steer.write_deferred(ctx) == 0  # a second flush (retry) adds nothing
+	assert len(db.rows) == 1
+
+
+def test_persisting_the_same_ordinal_twice_is_a_noop(store):
+	_, db = store
+	db.rows.append({"client_message_id": f"guidance:{RUN}:0"})
+	steer.persist_guidance(dict(CTX), ["again"])
+	assert [r["client_message_id"] for r in db.rows] == [f"guidance:{RUN}:0", f"guidance:{RUN}:1"]
+
+
+def test_a_failing_write_never_breaks_the_run(store, monkeypatch):
+	fake, db = store
+	fake.get_all = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down"))
+	steer.enqueue(RUN, "x")
+	messages = []
+	assert steer.apply_at_round_boundary(dict(CTX), messages, live=True) == 1
+	assert messages and fake.log_error.called
+
+
+def test_the_deferred_writer_is_wired_in_the_sync_runner_in_order():
+	source = (Path(steer.__file__).parents[2] / "ai" / "agent" / "integration.py").read_text()
+	loop = source.index("for _item_offset, item in enumerate(new_items):")
+	assert source.index("_write_guidance(context, _item_offset)") > loop
+	final = source.index('agent_message = conv_manager.add_message(conversation, "agent", final_output')
+	assert source.index("_write_guidance(context)  #") < final
+
+
+def test_stored_guidance_rebuilds_into_the_next_turn_after_the_tool_results_it_followed():
+	import json as _json
+
+	from huf.ai.conversation_manager import ConversationManager
+
+	def row(role, content, index, **kw):
+		base = {
+			"name": f"M{index}", "role": role, "kind": "Message", "content": content, "context_policy": None,
+			"context_summary": None, "reference_doctype": None, "reference_name": None, "record_kind": None,
+			"tool_call": None, "tool_call_id": None, "tool_calls": None, "agent_run": RUN, "creation": index,
+		}
+		base.update(kw)
+		return base
+
+	def tool(cid):
+		call = [{"id": cid, "type": "function", "function": {"name": "t", "arguments": "{}"}}]
+		return row(
+			"agent", f"Requesting Tool: t\nArguments: {{}}\n\n**Tool Result:**\nres-{cid}", int(cid[1:]),
+			kind="Tool Result", tool_call="L" + cid, tool_call_id=cid, record_kind="tool_result", tool_calls=_json.dumps(call),
+		)
+
+	guidance = steer.guidance_message(["use blue"])["content"]
+	rows = [
+		row("user", "build it", 1), tool("c2"), row("user", guidance, 3, client_message_id=f"guidance:{RUN}:0"), tool("c4"),
+		row("agent", "done", 5),
+	]
+	manager = ConversationManager("a", channel="deskai", external_id="1")
+	import frappe as _frappe
+
+	original = _frappe.get_all
+	_frappe.get_all = lambda *a, **k: list(reversed(rows))
+	try:
+		out = manager.get_conversation_history("C", limit=50)
+	finally:
+		_frappe.get_all = original
+	assert [m["role"] for m in out] == ["user", "assistant", "tool", "user", "assistant", "tool", "assistant"]
+	assert out[3]["content"] == guidance
+	# never between an assistant tool_calls message and its tool result
+	for i, m in enumerate(out):
+		if m["role"] == "assistant" and m.get("tool_calls"):
+			assert out[i + 1]["role"] == "tool" and out[i + 1]["tool_call_id"] == m["tool_calls"][0]["id"]
+
+
 # --------------------------------------------------------------------------- plan first
 @pytest.mark.parametrize(
 	"prompt",

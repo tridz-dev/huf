@@ -3363,6 +3363,23 @@
 		return null;
 	}
 
+	// A stored guidance note is an applied chip, never one of the person's own prompts. A chip already on
+	// screen for the same run and text (live, from this session) is not drawn a second time.
+	function liveGuidanceShows(run, text) {
+		return (window.hufDeskaiSteer?.getChips() || []).some((chip) => {
+			const node = chat.guidanceNodes.get(chip.id);
+			return !!node?.isConnected && chip.text === text && (!run || chip.runId === run);
+		});
+	}
+
+	function historyGuidanceNode(text, run) {
+		const node = guidanceNode({ text, state: 'applied' });
+		node.classList.add('is-history');
+		if (run) node.dataset.run = run;
+		paintGuidance({ state: 'applied' }, node);
+		return node;
+	}
+
 	function renderHistoryItems(items) {
 		for (const item of items || []) {
 			if (item.type === 'message') {
@@ -3372,6 +3389,10 @@
 					row.prepend(element('strong', '', 'You: '));
 					chat.log.append(row);
 				} else chat.log.append(assistantMessage(item.content));
+			} else if (item.type === 'guidance') {
+				for (const note of item.notes || []) {
+					if (!liveGuidanceShows(item.run, note)) chat.log.append(historyGuidanceNode(note, item.run));
+				}
 			} else if (item.type === 'tool') {
 				const node = historyToolNode(item);
 				if (node) chat.log.append(node);
