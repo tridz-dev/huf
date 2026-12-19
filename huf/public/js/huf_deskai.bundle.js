@@ -287,6 +287,8 @@
 		root.id = ROOT_ID;
 		const launcher = element('button', 'huf-deskai-launcher', launcherStyle === 'Icon + Label' ? 'Huf assistant' : '');
 		launcher.type = 'button';
+		if (launcherStyle === 'Icon + Label') launcher.classList.add('huf-deskai-launcher--label');
+		else launcher.dataset.tip = 'Ask Huf';
 		launcher.setAttribute('aria-expanded', 'false');
 		launcher.setAttribute('aria-controls', 'huf-deskai-panel');
 		launcher.setAttribute('aria-label', 'Open Huf assistant');

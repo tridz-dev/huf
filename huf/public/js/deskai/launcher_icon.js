@@ -33,6 +33,11 @@
 			class: 'huf-deskai-icon-spark',
 			d: 'M12 5.2L13.5 9.5L17.8 11L13.5 12.5L12 16.8L10.5 12.5L6.2 11L10.5 9.5Z',
 		}));
+		// small secondary spark, upper right
+		svg.appendChild(svgEl('path', {
+			class: 'huf-deskai-icon-spark-sm',
+			d: 'M16.4 4.6L17 6.2L18.6 6.8L17 7.4L16.4 9L15.8 7.4L14.2 6.8L15.8 6.2Z',
+		}));
 		wrap.appendChild(svg);
 		return wrap;
 	}

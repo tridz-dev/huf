@@ -20,6 +20,11 @@ describe('hufDeskaiLauncher', () => {
     expect(a.querySelector('linearGradient')?.id).not.toBe(b.querySelector('linearGradient')?.id);
     expect(a.textContent).toBe('');
   });
+  it('mark() carries both sparks for the animated glyph', () => {
+    const m = api().mark();
+    expect(m.querySelector('.huf-deskai-icon-spark')).toBeTruthy();
+    expect(m.querySelector('.huf-deskai-icon-spark-sm')).toBeTruthy();
+  });
   it('badge() creates, caps and hides', () => {
     const btn = document.createElement('button');
     api().badge(btn, 3);
@@ -46,5 +51,8 @@ describe('hufDeskaiLauncher', () => {
     expect(text).toContain('prefers-reduced-motion: reduce');
     expect(text).toContain('[data-theme="dark"]');
     expect(text).toContain('.huf-deskai-badge');
+    expect(text).toContain('env(safe-area-inset-bottom');
+    expect(text).toContain('.huf-deskai-busy');
+    expect(text).toContain(':focus-visible');
   });
 });
