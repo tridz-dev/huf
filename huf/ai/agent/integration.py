@@ -2491,6 +2491,16 @@ def _execute_agent_run_impl(
 
         try:
             result = _run_async_safely(_run_with_mcp_pool())
+        except BaseException:
+            # Provider failure or cancel: the model already saw guidance applied before it stopped,
+            # so store it now (best effort) instead of losing it with the deferred list.
+            try:
+                from huf.ai.deskai.steer import write_deferred as _write_guidance_on_stop
+
+                _write_guidance_on_stop(context)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
         finally:
             # New snapshot: rows committed during the call would otherwise fail later writes (1020).
             safe_commit()

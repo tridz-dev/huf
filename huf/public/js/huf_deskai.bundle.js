@@ -243,6 +243,8 @@
 	// Lucide glyphs (24px grid, 2px round stroke), drawn inline so they follow the text colour.
 	const ICONS = {
 		'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+		clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+		'alert-triangle': '<path d="m10.3 3.9-8.5 14.7A2 2 0 0 0 3.5 21.6h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
 		'mic-off': '<line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/>',
 		'wifi-off': '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
 		'alert-circle': '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
@@ -1945,13 +1947,19 @@
 				&& ['string', 'number', 'boolean'].includes(typeof value) && value !== '')
 			.map(([key, value]) => [titleCase(key), safeRecordText(value)]).slice(0, 12);
 	}
+	// A row with no label, or an empty "items" field, adds nothing the person can read.
+	function hasRowContent([label, value]) {
+		const empty = value == null || value === '' || (Array.isArray(value) && !value.length) || value === '[]';
+		const name = String(label ?? '').trim();
+		return !!name && !(empty && /^items?$/i.test(name));
+	}
 	const INLINE = {
 		studio_app_draft_create: {
 			rows: ({ blueprint = {} }) => [
 				['Studio app', (blueprint.app || blueprint).title],
 				['Preview route', `/dev/${(blueprint.app || blueprint).slug}`],
 				...(blueprint.pages || []).flatMap((page) => [
-					[`${page.title} · ${page.route}`, page.intro],
+					[page.route && page.route !== '/' ? `${page.title} · ${page.route}` : page.title, page.intro],
 					...(page.sections || []).map((section) => [section.heading, section.body]),
 					...(page.layout || []).map((block) => [block.text || block.label || block.binding, '']),
 				]),
@@ -2083,7 +2091,7 @@
 			card.append(heading, details);
 		} else {
 			const details = element('dl', 'huf-deskai-diff');
-			for (const [label, value] of spec.rows(result.review || {}, result)) {
+			for (const [label, value] of spec.rows(result.review || {}, result).filter(hasRowContent)) {
 				details.append(element('dt', '', label), element('dd', '', String(value ?? '')));
 			}
 			card.append(heading, details);
@@ -2098,8 +2106,9 @@
 		}
 		const note = element('p', 'huf-deskai-review-note');
 		note.hidden = true;
-		const expiry = element('p', 'huf-deskai-review-note');
-		expiry.setAttribute('role', 'status');
+		const expiry = element('p', 'huf-deskai-review-note huf-deskai-expiry');
+		expiry.setAttribute('role', 'timer');
+		expiry.setAttribute('aria-live', 'off'); // a ticking countdown must not be read out every second
 		const apply = actionButton(typeof KIND_CONFIRM[result.kind] === 'function'
 			? KIND_CONFIRM[result.kind](result.review || {}) : KIND_CONFIRM[result.kind]);
 		apply.classList.add('huf-deskai-apply');
@@ -2128,10 +2137,11 @@
 			const remaining = remainingSeconds();
 			if (remaining === null) return;
 			if (remaining > 0) {
-				expiry.textContent = `Approval expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}.`;
+				expiry.replaceChildren(icon('clock'), ` Approval expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}.`);
 				return;
 			}
-			expiry.textContent = 'Approval has expired. Review again to renew it.';
+			expiry.replaceChildren(icon('alert-triangle'), ' Expired: approval has expired. Review again to renew it.');
+			expiry.setAttribute('role', 'status');
 			apply.disabled = true;
 			again.hidden = false;
 		}
@@ -2141,7 +2151,7 @@
 				if (!card.isConnected) return window.clearInterval(countdown);
 				showExpiry();
 			}, 1000);
-			card.addEventListener('deskai:applied', () => window.clearInterval(countdown), { once: true });
+			card.addEventListener('deskai:applied', () => { window.clearInterval(countdown); expiry.remove(); }, { once: true });
 		}
 		apply.addEventListener('click', async () => {
 			if (pending || used) return;
@@ -2171,8 +2181,11 @@
 				status.lastChild.append(element('strong', '', 'Applied'), element('span', '', spec.success(outcome)));
 				card.classList.add('is-applied');
 				const link = spec.link?.(outcome);
-				const built = outcome.status === 'queued' ? null : resultCard({ status: 'Completed', title: KIND_DONE[result.kind] || 'Change applied', artefacts: studioResultItems(outcome) });
+				note.remove();
+				const built = outcome.status === 'queued' ? null : resultCard({ status: 'Completed', title: KIND_DONE[result.kind] || 'Change applied', summary: spec.success(outcome), artefacts: studioResultItems(outcome) });
 				if (built && studioResultItems(outcome).length) {
+					// One block shows the outcome: the result card carries the Applied summary itself.
+					status.hidden = true;
 					linkSlot.replaceChildren(built);
 				} else if (link?.href) {
 					const anchor = element('a', 'huf-deskai-studio-link', link.label);
@@ -2705,7 +2718,9 @@
 		const card = element('section', 'huf-deskai-plan');
 		card.setAttribute('aria-label', 'Proposed plan');
 		const head = element('div', 'huf-deskai-plan-head');
-		head.append(element('strong', '', 'Proposed plan'), element('span', 'huf-deskai-plan-note', 'Nothing is built until you approve.'));
+		const title = element('h3', 'huf-deskai-plan-title', 'Proposed plan');
+		title.tabIndex = -1;
+		head.append(title, element('span', 'huf-deskai-plan-note', 'Nothing is built until you approve.'));
 		const body = markdownBody(state.plan);
 		const editor = element('textarea', 'huf-deskai-plan-editor');
 		editor.setAttribute('aria-label', 'Edit the plan');
@@ -2803,7 +2818,7 @@
 	}
 
 	// One live plan card: a revised plan updates it in place; a decided one is never reopened.
-	function showPlan(state) {
+	function showPlan(state, { focus = true } = {}) {
 		const text = String(state?.plan || '').trim();
 		if (!text) return null;
 		const live = chat.planCard;
@@ -2816,6 +2831,11 @@
 		}
 		if (live?.isConnected && live.dataset.plan === text) return null;
 		chat.planCard = planCardNode({ plan: text });
+		if (focus) {
+			// The card is appended by the caller; move keyboard and screen reader focus to it once it is there.
+			const card = chat.planCard;
+			window.setTimeout(() => card.isConnected && card.querySelector('.huf-deskai-plan-title')?.focus({ preventScroll: true }), 0);
+		}
 		chat.planFirst = true;
 		chat.planView?.sync();
 		return chat.planCard;
@@ -2828,7 +2848,7 @@
 			const state = await steer.loadPlan(chat.conversationId);
 			chat.planFirst = planFirstOf(state);
 			chat.planView?.sync();
-			if (state.status === 'proposed') { const node = showPlan(state); if (node) addEntry(node); }
+			if (state.status === 'proposed') { const node = showPlan(state, { focus: false }); if (node) addEntry(node); }
 		} catch { /* no plan state for this chat */ }
 	}
 
@@ -2892,19 +2912,20 @@
 		node.remove();
 	}
 
-	// Runs already on the conversation before this send; the new turn's run is never one of them.
-	async function knownRunIds(conversationId) {
+	// The newest run already on the conversation before this send (its server-side creation time). The new
+	// turn's run is created after it, so discovery filters by creation instead of excluding a capped list of ids.
+	async function latestRunCreation(conversationId) {
 		try {
-			const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name'], filters: { conversation: conversationId }, order_by: 'creation desc', limit_page_length: 100 });
-			return (rows || []).map((row) => row.name).filter(Boolean);
-		} catch { return []; }
+			const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name', 'creation'], filters: { conversation: conversationId }, order_by: 'creation desc', limit_page_length: 1 });
+			return rows?.[0]?.creation || null;
+		} catch { return null; }
 	}
 
-	async function discoverRun(conversationId, active, before = []) {
+	async function discoverRun(conversationId, active, since = null) {
 		while (active()) {
 			try {
 				const filters = { conversation: conversationId, status: ['not in', ['Success', 'Failed', 'Cancelled']] };
-				if (before.length) filters.name = ['not in', before];
+				if (since) filters.creation = ['>', since];
 				const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name'], filters, order_by: 'creation desc', limit_page_length: 1 });
 				if (rows?.[0]?.name) return rows[0].name;
 			} catch { /* keep looking until the call itself answers */ }
@@ -2963,7 +2984,7 @@
 			// Some agents run inside the request, so the call can return only when the run is over. The run
 			// is therefore found by polling the conversation while the call is still in flight; status,
 			// timeline and guidance work during the run instead of after it.
-			const before = await knownRunIds(chat.conversationId);
+			const since = await latestRunCreation(chat.conversationId);
 			if (!chatTurnIsCurrent(token, turnContext)) return;
 			const sending = call(CHAT_RUN, {
 				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
@@ -2971,7 +2992,7 @@
 			});
 			let settled = false;
 			sending.then(() => { settled = true; }, () => { settled = true; });
-			const found = discoverRun(chat.conversationId, () => !settled && chatTurnIsCurrent(token, turnContext), before);
+			const found = discoverRun(chat.conversationId, () => !settled && chatTurnIsCurrent(token, turnContext), since);
 			const first = await Promise.race([sending.then((queued) => queued.agent_run_id), found]);
 			const runId = first || (await sending).agent_run_id;
 			sending.catch(() => {}); // a late failure shows up as the run's own Failed status
@@ -3353,6 +3374,11 @@
 			return notice;
 		}
 		if (result.status === 'proposed') {
+			// A still-valid approval keeps the actionable card; otherwise the line says to ask again.
+			if (item.proposal_live) {
+				const card = inlineCard(result, '');
+				if (card) return card;
+			}
 			const heading = KIND_HEADING[result.kind] || 'Change';
 			return element('div', 'huf-deskai-chip huf-deskai-history-note', `Proposed earlier: ${heading}. Ask again to apply it.`);
 		}
@@ -3365,11 +3391,15 @@
 
 	// A stored guidance note is an applied chip, never one of the person's own prompts. A chip already on
 	// screen for the same run and text (live, from this session) is not drawn a second time.
-	function liveGuidanceShows(run, text) {
-		return (window.hufDeskaiSteer?.getChips() || []).some((chip) => {
-			const node = chat.guidanceNodes.get(chip.id);
-			return !!node?.isConnected && chip.text === text && (!run || chip.runId === run);
+	// Keyed by (run, text, index): each live chip hides at most one stored note, so the same note
+	// sent twice still shows two chips after a reload.
+	function liveGuidanceShows(run, text, claimed = new Set()) {
+		const chip = (window.hufDeskaiSteer?.getChips() || []).find((c) => {
+			const node = chat.guidanceNodes.get(c.id);
+			return !claimed.has(c.id) && !!node?.isConnected && c.text === text && (!run || c.runId === run);
 		});
+		if (chip) claimed.add(chip.id);
+		return !!chip;
 	}
 
 	function historyGuidanceNode(text, run) {
@@ -3380,22 +3410,44 @@
 		return node;
 	}
 
+	// The assistant line that sent the person to "the card" must not point at a card that is not there.
+	const CARD_PROMPT = /[^.!?\n]*\b(?:review|check|look at)\b[^.!?\n]*\b(?:card|proposal)\b[^.!?\n]*\b(?:apply|approve|confirm)\b[^.!?\n]*[.!?]?|[^.!?\n]*\b(?:press|click|tap|use)\b[^.!?\n]*\bApply\b[^.!?\n]*[.!?]?/gi;
+	function withoutCardPrompt(text) {
+		const kept = String(text ?? '').replace(CARD_PROMPT, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+		return `${kept}${kept ? '\n\n' : ''}That proposal is no longer active. Ask again to get a fresh one to apply.`;
+	}
+	// True when this assistant message follows a proposal (in the same stretch, before the next person
+	// message) whose approval can no longer be applied.
+	function deadProposalAhead(items, index) {
+		for (let i = index - 1; i >= 0; i -= 1) {
+			const item = items[i];
+			if (item.type === 'message' && item.role === 'user') return false;
+			if (item.type === 'tool' && item.result?.status === 'proposed') return !item.proposal_live;
+		}
+		return false;
+	}
+
 	function renderHistoryItems(items) {
-		for (const item of items || []) {
+		const claimed = new Set();
+		const list = items || [];
+		for (const [index, item] of list.entries()) {
 			if (item.type === 'message') {
 				const mine = item.role === 'user';
 				if (mine) {
 					const row = element('p', 'huf-deskai-voice-turn you', String(item.content));
 					row.prepend(element('strong', '', 'You: '));
 					chat.log.append(row);
-				} else chat.log.append(assistantMessage(item.content));
+				} else chat.log.append(assistantMessage(deadProposalAhead(list, index) ? withoutCardPrompt(item.content) : item.content));
 			} else if (item.type === 'guidance') {
 				for (const note of item.notes || []) {
-					if (!liveGuidanceShows(item.run, note)) chat.log.append(historyGuidanceNode(note, item.run));
+					if (!liveGuidanceShows(item.run, note, claimed)) chat.log.append(historyGuidanceNode(note, item.run));
 				}
 			} else if (item.type === 'tool') {
 				const node = historyToolNode(item);
 				if (node) chat.log.append(node);
+				if (item.result?.status === 'proposed' && item.proposal_live && node?.classList?.contains('huf-deskai-inline-card')) {
+					node.dataset.restored = 'true';
+				}
 			}
 		}
 		if (chat.empty) chat.empty.hidden = !!chat.log.children.length;

@@ -34,3 +34,5 @@
 }
 @media (max-width: 480px) { #huf-deskai-root .huf-dr-actions { width: 100%; } }
 @media (prefers-reduced-motion: no-preference) { #huf-deskai-root .huf-dr-primary, #huf-deskai-root .huf-dr-btn { transition: filter 150ms; } }
+
+.huf-dr-summary { color: var(--hc-muted, #6b7280); font-size: 13px; line-height: 1.4; margin: 2px 0 8px; overflow-wrap: anywhere; }

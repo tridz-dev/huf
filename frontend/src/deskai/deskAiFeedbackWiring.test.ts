@@ -239,28 +239,24 @@ describe('DeskAI plan gate and run discovery regressions', () => {
       'huf.ai.chat_api.run_agent_sync_chat': () => new Promise(() => {}), // the server answers late
     });
     const runLists: any[] = [];
+    const RUNS = [{ name: 'old-run', creation: '2026-01-01 10:00:00.000001' }, { name: 'new-run', creation: '2026-01-01 10:05:00.000001' }];
     handlers['frappe.client.get_list'] = (b) => {
       if (b.doctype === 'Agent Tool Call') return [];
-      if (b.fields?.length === 1 && b.doctype === 'Agent Run') {
+      if (b.doctype === 'Agent Run' && b.fields?.includes('creation')) return [RUNS[0]]; // pre-send: the newest existing run
+      if (b.doctype === 'Agent Run' && b.fields?.length === 1) {
         runLists.push(b.filters);
-        const excluded: string[] = b.filters.name?.[1] ?? [];
-        return ['old-run', 'new-run'].filter((n) => !excluded.includes(n) && (b.filters.name || n === 'old-run' ? true : true)).map((name) => ({ name }));
+        const after = b.filters.creation?.[1];
+        // the old run is still unfinished; only a creation filter keeps it from being picked
+        return RUNS.filter((r) => !after || r.creation > after).map((r) => ({ name: r.name }));
       }
       return [{ name: 'new-run', status: 'Running', response: '' }];
-    };
-    // the conversation already has an unfinished old run; the first listing (pre-send) records it
-    let first = true;
-    const original = handlers['frappe.client.get_list'];
-    handlers['frappe.client.get_list'] = (b) => {
-      if (b.doctype === 'Agent Run' && b.fields?.length === 1 && !b.filters.status && first) { first = false; return [{ name: 'old-run' }]; }
-      return original(b);
     };
     await submit('build it');
     await vi.waitFor(() => expect(area()!.placeholder).toContain('Guide'));
     await submit('use blue');
     await vi.waitFor(() => expect(used('send_guidance')).toHaveLength(1));
     expect(used('send_guidance')[0].body.run_id).toBe('new-run');
-    expect(runLists.some((f) => Array.isArray(f.name?.[1]) && f.name[1].includes('old-run'))).toBe(true);
+    expect(runLists.some((f) => f.creation?.[0] === '>' && f.creation[1] === RUNS[0].creation)).toBe(true);
   });
 
   it('a go-ahead that cannot start (assistant still busy) offers Retry instead of vanishing', async () => {
@@ -344,6 +340,17 @@ describe('DeskAI plan gate and run discovery regressions', () => {
       localStorage.clear();
     });
 
+    it('shows the same note sent twice as two chips', async () => {
+      localStorage.setItem('huf_deskai_conversation:u@example.com', 'c1');
+      const twice = [
+        { type: 'guidance', notes: ['use blue'], run: 'r1', creation: '2' },
+        { type: 'guidance', notes: ['use blue'], run: 'r1', creation: '3' },
+      ];
+      setup({ 'huf.ai.deskai.history.api.get_history': () => history(twice) });
+      await vi.waitFor(() => expect(root().querySelectorAll('.huf-deskai-guidance')).toHaveLength(2));
+      localStorage.clear();
+    });
+
     it('opening a stored thread over a live one leaves one chip per note, not a live copy plus a stored copy', async () => {
       setup({
         'huf.ai.deskai.history.api.get_history': () => history(stored),
@@ -362,6 +369,53 @@ describe('DeskAI plan gate and run discovery regressions', () => {
       expect(texts).toEqual(['use blue', 'add a footer']);
       expect((window as any).hufDeskaiSteer.getChips()).toHaveLength(0);
     });
+  });
+
+  describe('reloaded proposals', () => {
+    const proposed = {
+      version: 1, status: 'proposed', applied: false, kind: 'web_page_create', approval_id: 'ap2',
+      review: { title: 'Hello', route: 'hello', published: false, values: {} },
+      confirm: { method: 'huf.ai.deskai.webpage_action_api.confirm_web_page_create', payload: { approval_id: 'ap2' } },
+    };
+    const thread = (live: boolean) => ({
+      conversation: 'c1',
+      items: [
+        { type: 'message', role: 'user', content: 'make a page', creation: '1' },
+        { type: 'tool', tool: 'deskai_propose', name: 't1', creation: '2', proposal_live: live,
+          result: live ? proposed : { ...proposed, confirm: undefined, approval_id: undefined } },
+        { type: 'message', role: 'agent', content: 'I drafted the page. Review the card and press Apply to create it.', creation: '3' },
+      ],
+    });
+
+    it('restores the actionable card while the approval is still valid', async () => {
+      localStorage.setItem('huf_deskai_conversation:u@example.com', 'c1');
+      setup({ 'huf.ai.deskai.history.api.get_history': () => thread(true) });
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-inline-card')).toBeTruthy());
+      expect(btn(/Create unpublished/)).toBeTruthy();
+      expect(root().textContent).not.toContain('Ask again to apply it');
+      localStorage.clear();
+    });
+
+    it('points at the re-ask, not at a card that is not there, once the approval is gone', async () => {
+      localStorage.setItem('huf_deskai_conversation:u@example.com', 'c1');
+      setup({ 'huf.ai.deskai.history.api.get_history': () => thread(false) });
+      await vi.waitFor(() => expect(root().querySelector('.huf-deskai-history-note')).toBeTruthy());
+      expect(root().querySelector('.huf-deskai-inline-card')).toBeNull();
+      expect(root().textContent).toContain('Ask again to apply it');
+      expect(root().textContent).not.toMatch(/Review the card|press Apply/i);
+      expect(root().textContent).toContain('I drafted the page');
+      localStorage.clear();
+    });
+  });
+
+  it('moves focus to the plan heading when a plan appears', async () => {
+    setup();
+    await submit('plan a thing');
+    await vi.waitFor(() => expect(area()!.placeholder).toContain('Guide'));
+    realtime['conversation:c1']({ type: 'plan_proposed', plan: '1. Do it', status: 'proposed', plan_first: true, approved: false, revision: 1 });
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-plan')).toBeTruthy());
+    await vi.waitFor(() => expect(document.activeElement?.className).toContain('huf-deskai-plan-title'));
+    expect(document.activeElement?.tagName).toBe('H3');
   });
 
   it('starting a new chat releases the running turn: activity stopped, chips and plan state reset', async () => {

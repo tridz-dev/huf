@@ -6,9 +6,10 @@
  * Built by vite.deskai.config.ts to huf/public/embed/deskai-render.js; loaded lazily by
  * public/js/deskai/render_loader.js (window.hufDeskaiRender.render).
  */
-import { createElement, useEffect, useRef, type ComponentProps } from 'react';
+import { createElement, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MessageResponse } from '@/components/ai-elements/message';
+import { MermaidError } from '@/components/ai-elements/markdown/MermaidError';
 import { isAllowedImageSrc } from '@/components/ai-elements/markdown/markdownImages';
 import { openExpand, closeExpand, type ExpandKind } from './expand';
 import css from './deskai-render.css?inline';
@@ -140,9 +141,35 @@ function addCopy(box: HTMLElement, pre: Element): void {
   box.appendChild(b);
 }
 
+/** Desk dark mode: an explicit data-theme wins, otherwise the OS preference. */
+export function isDarkTheme(doc: Document = document): boolean {
+  const explicit = doc.documentElement.getAttribute('data-theme');
+  if (explicit === 'dark') return true;
+  if (explicit === 'light') return false;
+  return !!doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches;
+}
+
+export const MERMAID_LIGHT = { errorComponent: MermaidError, config: { theme: 'default' } } as const;
+export const MERMAID_DARK = { errorComponent: MermaidError, config: { theme: 'dark' } } as const;
+
+/** Tracks the Desk theme so diagrams re-render when it is switched. */
+function useDark(): boolean {
+  const [dark, setDark] = useState(() => isDarkTheme());
+  useEffect(() => {
+    const update = () => setDark(isDarkTheme());
+    const mo = new MutationObserver(update);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    mq?.addEventListener?.('change', update);
+    return () => { mo.disconnect(); mq?.removeEventListener?.('change', update); };
+  }, []);
+  return dark;
+}
+
 function Message({ markdown, opts }: { markdown: string; opts: RenderOptions }) {
   const ref = useRef<HTMLDivElement>(null);
   const lines = opts.codeExpandLines ?? 12;
+  const dark = useDark();
   useEffect(() => {
     const host = ref.current;
     if (!host) return;
@@ -155,7 +182,7 @@ function Message({ markdown, opts }: { markdown: string; opts: RenderOptions }) 
   }, [markdown, lines, opts]);
   return (
     <div ref={ref} className="huf-dsr-inner">
-      <MessageResponse components={COMPONENTS}>{markdown}</MessageResponse>
+      <MessageResponse key={dark ? 'dark' : 'light'} components={COMPONENTS} mermaid={(dark ? MERMAID_DARK : MERMAID_LIGHT) as never}>{markdown}</MessageResponse>
     </div>
   );
 }

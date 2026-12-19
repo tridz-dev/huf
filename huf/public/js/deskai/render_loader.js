@@ -152,11 +152,30 @@
 			if (li) {
 				var ordered = /\d/.test(li[2].charAt(0));
 				var list = node(ordered ? 'ol' : 'ul');
-				while (i < lines.length && (li = LIST_ITEM.exec(lines[i])) && /\d/.test(li[2].charAt(0)) === ordered) {
-					var item = node('li');
-					inline(item, li[3]);
-					list.appendChild(item);
-					i++;
+				if (ordered) {
+					var first = parseInt(li[2], 10);
+					if (first !== 1) list.setAttribute('start', String(first));
+				}
+				var lastItem = null;
+				while (i < lines.length && (li = LIST_ITEM.exec(lines[i]))) {
+					var itemOrdered = /\d/.test(li[2].charAt(0));
+					if (itemOrdered === ordered) {
+						lastItem = node('li');
+						inline(lastItem, li[3]);
+						list.appendChild(lastItem);
+						i++;
+						continue;
+					}
+					// A bullet group inside a numbered list is nested in the item above, so the numbering carries on.
+					if (!ordered || !lastItem) break;
+					var nested = node('ul');
+					while (i < lines.length && (li = LIST_ITEM.exec(lines[i])) && !/\d/.test(li[2].charAt(0))) {
+						var sub = node('li');
+						inline(sub, li[3]);
+						nested.appendChild(sub);
+						i++;
+					}
+					lastItem.appendChild(nested);
 				}
 				frag.appendChild(list);
 				continue;
