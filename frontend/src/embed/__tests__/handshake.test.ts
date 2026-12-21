@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { postToHost } from '../bridge';
 import { initEmbedTheme } from '../theme';
+import { EMBED_CONTRACT } from '../contract';
 
 const A = 'https://a.example';
 const B = 'https://b.example';
@@ -21,6 +22,7 @@ it('sends guest.ready to each allowed origin, then only to the host.init origin'
 
   const stop = initEmbedTheme();
   expect(postMessage.mock.calls.map(([m, o]) => [m.type, o])).toEqual([['guest.ready', A], ['guest.ready', B]]);
+  expect(postMessage.mock.calls[0][0].payload).toEqual({ contract: EMBED_CONTRACT });
 
   const event = new MessageEvent('message', { data: { ns: 'huf.flow.embed', v: 1, type: 'host.init', payload: {} }, origin: B });
   Object.defineProperty(event, 'source', { value: parent });

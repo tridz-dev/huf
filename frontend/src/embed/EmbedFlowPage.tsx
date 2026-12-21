@@ -162,10 +162,14 @@ function EmbedEditor({ version, policy }: { version: number; policy: EmbedPolicy
 
   return (
     <div className="flex h-svh max-h-svh flex-col overflow-hidden" data-testid="embed-flow-editor">
-      <header className="flex min-h-[46px] shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-4">
-        <span className="min-w-0 flex-1 truncate text-ui-text font-medium text-ink" data-testid="flow-name">
-          {activeFlow?.name}
-        </span>
+      <header className="flex min-h-[46px] shrink-0 flex-wrap items-center justify-end gap-2 border-b border-line bg-panel px-4 py-1.5">
+        {/* An app-owned flow is named by the host page (its title), so the toolbar gets the whole row. A Huf flow keeps
+            its name, with room for it: the toolbar wraps below rather than cutting the name to a few letters. */}
+        {!policy && (
+          <span className="min-w-[12rem] flex-1 basis-48 truncate text-ui-text font-medium text-ink" title={activeFlow?.name} data-testid="flow-name">
+            {activeFlow?.name}
+          </span>
+        )}
         {policy ? <EmbedToolbar policy={policy} /> : <FlowsHeaderActions />}
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">

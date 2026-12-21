@@ -135,7 +135,7 @@ Guest to host:
 
 | type | payload | when |
 |---|---|---|
-| `guest.ready` | `{}` | Script is listening. |
+| `guest.ready` | `{ contract: string }` | Script is listening. `contract` is the embed contract version (`major.minor`, section 7.1); frames before 1.1 send `{}`. |
 | `guest.loaded` | `{ flow_id: string, version: number, status: 'Draft'\|'Active', can_write: boolean }` | Flow is on screen. |
 | `guest.dirty` | `{ flow_id: string, dirty: boolean }` | Unsaved state changes. |
 | `guest.saved` | `{ flow_id: string, version: number, unfinished: number }` | Save succeeded. `unfinished` is a count only. |
@@ -148,7 +148,8 @@ Leaving links (H-W7-10): `/huf/executions/<run>` and `/app/agent-flow-run/<run>`
 ```ts
 type ErrorCode =
   | 'session_expired' | 'not_permitted' | 'not_found' | 'unknown_app'
-  | 'load_failed' | 'save_failed' | 'publish_refused';
+  | 'load_failed' | 'save_failed' | 'publish_refused'
+  | 'contract_mismatch';  // from the mount package only (section 7.1), never from the frame
 ```
 
 ### 4.3 No PII (G4)
@@ -175,6 +176,7 @@ The host sends names from this closed set; Huf maps each to its own CSS variable
 | `success` | `--good` | colour |
 | `warning` | `--warning` | colour |
 | `danger` | `--destructive` | colour |
+| `ring` | `--ring` | colour (focus ring, contract 1.1) |
 | `radius` | `--r` | length |
 | `radius-sm` | `--r-sm` | length |
 | `font-body` | `--body` | font list |
@@ -215,12 +217,19 @@ Unsaved changes: the guest keeps the browser's `beforeunload` protection if pres
 <huf-flow-builder flow="welcome-journey" app="happiol" mode="light" theme='{"accent":"#2563eb"}'></huf-flow-builder>
 ```
 
-- Attributes: `flow` (required), `app` (required), `src-origin` (default: current origin), `mode`, `theme` (JSON), `run`.
-- Changing `flow`, `app`, `src-origin` or `run` reloads the frame. Changing `mode` or `theme` sends `host.theme`.
+- Attributes: `flow` (required), `app` (required), `src-origin` (default: current origin), `mode`, `theme` (JSON), `run`, `contract` (section 7.1).
+- Changing `flow`, `app`, `src-origin`, `run` or `contract` reloads the frame. Changing `mode` or `theme` sends `host.theme`.
 - DOM events, with the validated payload as `detail`: `ready`, `loaded`, `dirty`, `saved`, `publish-state`, `navigate`, `error`.
 - `navigate` validation: `target` is one of the section 4.2 values; `run_id` is a string, present exactly when `target` is `run`. Anything else is dropped.
 - The element fills its parent; the host gives it a height. No auto-resize.
 - The bundle has a stable file name and no dependency on React, so hosts can include it directly. It needs its own build entry.
+
+### 7.1 Build and contract version
+
+- `yarn build` (which `bench build` runs for Huf) builds `huf/public/embed/huf-flow-builder.js` and `manifest.json` (`{ element, file, contract }`) and fails when either is missing (`frontend/scripts/check-embed-bundle.mjs`). `yarn build-embed` in the app root builds only the embed files.
+- The contract version is `EMBED_CONTRACT` (`frontend/src/embed/contract.ts`), `major.minor`. The minor grows when something is added that a host may use; the major changes when hosts must change.
+- Hosts can read it before mounting from `customElements.get('huf-flow-builder').contract` or `/assets/huf/embed/manifest.json`. With a `contract` attribute, the element accepts a frame only when its `guest.ready` version has the same major and a minor at least as new (a frame without a version counts as `1.0`); otherwise it replaces the frame with "The flow editor version does not match this page." (no Retry) and fires `error` with `contract_mismatch`. `ready` carries `{ contract }`.
+- App-owned flows (with a policy) show no flow name in the frame toolbar: the host page names the flow.
 
 ## 8. What the host (Happiol) must provide
 

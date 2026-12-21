@@ -1,3 +1,5 @@
+import { contractSatisfies } from './contract';
+
 /**
  * Host side of the embedded flow builder (docs/flow/BUILDER_EMBED.md, sections 4 and 7): creates the iframe, relays
  * the guest's messages and sends appearance. No framework imports: this is bundled on its own for host pages.
@@ -11,6 +13,8 @@ export interface MountOptions {
   mode?: 'light' | 'dark';
   tokens?: Record<string, string>;
   run?: string;
+  /** Contract version the host was written for (`major.minor`); a frame that does not satisfy it is refused. */
+  contract?: string;
 }
 
 export type MountEvent = 'ready' | 'loaded' | 'dirty' | 'saved' | 'publish-state' | 'navigate' | 'error';
@@ -35,7 +39,8 @@ const optional = (check: Check): Check => (v) => v === undefined || check(v);
 
 /** Guest message type -> [DOM event, the exact payload keys and their checks]. */
 const GUEST_MESSAGES: Record<string, [MountEvent, Record<string, Check>]> = {
-  'guest.ready': ['ready', {}],
+  // Frames before contract 1.1 send no version.
+  'guest.ready': ['ready', { contract: optional(text) }],
   'guest.loaded': ['loaded', { flow_id: text, version: count, status, can_write: flag }],
   'guest.dirty': ['dirty', { flow_id: text, dirty: flag }],
   'guest.saved': ['saved', { flow_id: text, version: count, unfinished: count }],
@@ -45,7 +50,7 @@ const GUEST_MESSAGES: Record<string, [MountEvent, Record<string, Check>]> = {
     run_id: optional(text),
   }],
   'guest.error': ['error', {
-    code: oneOf('session_expired', 'not_permitted', 'not_found', 'unknown_app', 'load_failed', 'save_failed', 'publish_refused'),
+    code: oneOf('session_expired', 'not_permitted', 'not_found', 'unknown_app', 'load_failed', 'save_failed', 'publish_refused', 'contract_mismatch'),
     flow_id: optional(text),
   }],
 };
@@ -89,7 +94,7 @@ export function buildFrameUrl({ flow, app, srcOrigin, mode, tokens, run }: Mount
   return url;
 }
 
-const frameKey = ({ flow, app, srcOrigin, run }: MountOptions) => JSON.stringify([flow, app, srcOrigin, run]);
+const frameKey = ({ flow, app, srcOrigin, run, contract }: MountOptions) => JSON.stringify([flow, app, srcOrigin, run, contract]);
 
 export function mountFlowBuilder(
   container: HTMLElement | ShadowRoot,
@@ -117,19 +122,24 @@ export function mountFlowBuilder(
     frame?.contentWindow?.postMessage({ ns: NAMESPACE, v: 1, type, payload }, origin);
   };
 
-  const showFailure = () => {
+  const showFailure = (code: 'load_failed' | 'contract_mismatch' = 'load_failed') => {
     clear();
     fallback = document.createElement('div');
     fallback.setAttribute('role', 'alert');
     const message = document.createElement('p');
-    message.textContent = 'The flow editor could not be loaded.';
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.textContent = 'Retry';
-    retry.addEventListener('click', load);
-    fallback.append(message, retry);
+    message.textContent = code === 'contract_mismatch'
+      ? 'The flow editor version does not match this page. Update Huf or this app.'
+      : 'The flow editor could not be loaded.';
+    fallback.append(message);
+    if (code === 'load_failed') {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.addEventListener('click', load);
+      fallback.append(retry);
+    }
     container.append(fallback);
-    emit('error', { code: 'load_failed' });
+    emit('error', { code });
   };
 
   function load() {
@@ -141,7 +151,7 @@ export function mountFlowBuilder(
     frame.src = url.href;
     frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
     container.append(frame);
-    timer = setTimeout(showFailure, READY_TIMEOUT_MS);
+    timer = setTimeout(() => showFailure(), READY_TIMEOUT_MS);
   }
 
   const onMessage = (event: MessageEvent) => {
@@ -150,8 +160,15 @@ export function mountFlowBuilder(
     if (!message) return;
     if (message.event === 'ready') {
       clearTimeout(timer);
+      const offered = typeof message.detail.contract === 'string' ? message.detail.contract : '1.0';
+      if (options.contract && !contractSatisfies(offered, options.contract)) {
+        showFailure('contract_mismatch');
+        return;
+      }
       ready = true;
       send('host.init');
+      emit('ready', { contract: offered });
+      return;
     }
     emit(message.event, message.detail);
   };
