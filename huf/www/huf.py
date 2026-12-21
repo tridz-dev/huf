@@ -102,8 +102,14 @@ def get_embed_frame_ancestors() -> list[str]:
 def _site_origin() -> str | None:
 	"""The origin the browser used for this request (TLS may end at a proxy)."""
 	request = frappe.local.request
-	forwarded = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip()
-	return _normalize_origin(f"{forwarded or request.scheme}://{request.host}", allow_http=True)
+	forwarded = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+	scheme = forwarded if forwarded in ("http", "https") else request.scheme
+	# A site configured with an https host_name is served over TLS even when the
+	# proxy does not forward the scheme.
+	host_name = str(frappe.conf.get("host_name") or "").strip().lower()
+	if scheme == "http" and host_name.startswith("https://"):
+		scheme = "https"
+	return _normalize_origin(f"{scheme}://{request.host}", allow_http=True)
 
 
 def _embed_path_segments() -> list[str] | None:
