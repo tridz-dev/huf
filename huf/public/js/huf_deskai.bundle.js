@@ -1868,9 +1868,20 @@
 	const ASK_PLACEHOLDER = 'Ask anything\u2026';
 	const askPlaceholder = () => agentDisplay(chat.settings).placeholder || ASK_PLACEHOLDER;
 	const PENDING_RESOLVE = 'huf.ai.deskai.pending_actions.resolve';
+	const PENDING_STATE = 'huf.ai.deskai.pending_actions.state';
+	const PENDING_EXPIRED = 'This approval has expired. Ask the assistant again.';
 
 	// A tool asked for a human approval (huf.ai.deskai.pending_actions): Approve runs the stored
 	// action once on the server; the chat text is never the approval.
+	function outcomeText(out) {
+		const kind = out?.status || 'done';
+		const result = out?.result;
+		const detail = result && typeof result === 'object' ? (result.message || result.summary || (result.name ? `${result.doctype || 'Record'} ${result.name}` : '')) : '';
+		return kind === 'done' ? `Done.${detail ? ' ' + detail : ''}`
+			: kind === 'cancelled' ? 'Cancelled. Nothing was changed.'
+				: out?.message || 'The action failed.';
+	}
+
 	function pendingActionCard(result) {
 		const action = result.pending_action || {};
 		const card = element('div', 'huf-deskai-pending-card');
@@ -1900,21 +1911,27 @@
 				const out = await call(PENDING_RESOLVE, { action_id: action.id, decision, conversation_id: conversationId });
 				const kind = out?.status || 'done';
 				card.dataset.state = kind;
-				const result = out?.result;
-				const detail = result && typeof result === 'object' ? (result.message || result.summary || (result.name ? `${result.doctype || 'Record'} ${result.name}` : '')) : '';
-				status.textContent = kind === 'done' ? `Done.${detail ? ' ' + detail : ''}`
-					: kind === 'cancelled' ? 'Cancelled. Nothing was changed.'
-						: kind === 'already_resolved' ? 'This approval was already used.'
-							: out?.message || 'The action failed.';
+				status.textContent = kind === 'already_resolved' ? (out?.outcome ? outcomeText(out.outcome) : 'This approval was already used.') : outcomeText(out);
 				bar.hidden = true;
 			} catch (failure) {
-				card.dataset.state = 'failed';
-				status.textContent = failure.serverMessage || 'The approval could not be completed.';
+				const expired = Number(action.expires_at || 0) * 1000 < Date.now();
+				card.dataset.state = expired ? 'expired' : 'failed';
+				status.textContent = expired ? PENDING_EXPIRED : 'The approval could not be completed. Ask the assistant again.';
 				bar.hidden = true;
 			}
 		};
 		approve.addEventListener('click', () => decide('approve'));
 		cancel.addEventListener('click', () => decide('cancel'));
+		// A card re-rendered from history: ask the server whether it is still pending before offering live buttons.
+		bar.hidden = true;
+		call(PENDING_STATE, { action_id: action.id, conversation_id: conversationId }).then((st) => {
+			if (st?.status === 'pending') { bar.hidden = false; return; }
+			card.dataset.state = st?.status === 'resolved' ? (st.outcome?.status || 'done') : 'expired';
+			status.textContent = st?.status === 'resolved' ? outcomeText(st.outcome || {}) : PENDING_EXPIRED;
+		}).catch(() => {
+			if (Number(action.expires_at || 0) * 1000 > Date.now()) bar.hidden = false;
+			else { card.dataset.state = 'expired'; status.textContent = PENDING_EXPIRED; }
+		});
 		return card;
 	}
 	const GUIDE_PLACEHOLDER = 'Guide the agent while it works\u2026';

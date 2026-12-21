@@ -362,14 +362,10 @@ async def invoke_tool(
 
 	args_dict = dict(args) if args else {}
 	_merge_run_context(args_dict, ctx)
-	from huf.ai.tools.support.run_context_args import is_pinned_tool_path
+	from huf.ai.tools.support.run_context_args import is_pinned_tool_path, pin_run_identity
 
 	if is_pinned_tool_path(function_path):
-		# Server-pinned tools: the run context's ids overwrite whatever the caller passed.
-		for key in ("conversation_id", "agent_run_id", "agent_name"):
-			value = getattr(ctx, key, None)
-			if value:
-				args_dict[key] = value
+		pin_run_identity(args_dict, ctx)  # the run context's ids, None when absent: never the model's
 
 	extra_args = build_extra_args(tool_doc)
 	if extra_args:

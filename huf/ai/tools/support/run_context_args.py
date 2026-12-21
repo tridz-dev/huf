@@ -31,6 +31,17 @@ def is_pinned_tool_path(function_path: str | None) -> bool:
 	return bool(function_path) and str(function_path).startswith(pinned_tool_prefixes())
 
 
+PINNED_RUN_KEYS = ("conversation_id", "agent_run_id", "agent_name")
+
+
+def pin_run_identity(args_dict: dict, ctx) -> dict:
+	"""Server-pinned tools: the run context's ids always replace whatever the caller (the model) passed. A run without one
+	(no conversation, a flow or scheduled run) gets None, so a model-supplied id never gets through."""
+	for key in PINNED_RUN_KEYS:
+		args_dict[key] = getattr(ctx, key, None) or None
+	return args_dict
+
+
 def drop_injected_marker(args_dict: dict, handler) -> dict:
 	"""Remove the harness marker from args unless the handler is a CRUD handler.
 
