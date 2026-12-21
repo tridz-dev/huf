@@ -3,6 +3,7 @@
  * Contract: docs/flow/BUILDER_EMBED.md, sections 4.1, 4.2 and 5.
  */
 import { setHostColorMode, type HostColorMode } from '../lib/personalization';
+import { EMBED_CONTRACT } from './contract';
 import { embedBoot, isEmbedPath, postToHost, setHostOrigin } from './bridge';
 
 type TokenKind = 'colour' | 'length' | 'font';
@@ -23,6 +24,8 @@ export const HOST_THEME_TOKENS = {
   success: ['--good', 'colour'],
   warning: ['--warning', 'colour'],
   danger: ['--destructive', 'colour'],
+  /** Focus ring (contract 1.1). */
+  ring: ['--ring', 'colour'],
   radius: ['--r', 'length'],
   'radius-sm': ['--r-sm', 'length'],
   'font-body': ['--body', 'font'],
@@ -156,6 +159,6 @@ export function initEmbedTheme(): () => void {
     applyHostAppearance(appearance);
   };
   window.addEventListener('message', onMessage);
-  postToHost('guest.ready', {});
+  postToHost('guest.ready', { contract: EMBED_CONTRACT });
   return () => window.removeEventListener('message', onMessage);
 }

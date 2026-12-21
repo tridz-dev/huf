@@ -15,12 +15,15 @@ export type NavigatePayload = { target: Exclude<NavigateTarget, 'run'> } | { tar
 
 export type ErrorCode =
   | 'session_expired' | 'not_permitted' | 'not_found' | 'unknown_app'
-  | 'load_failed' | 'save_failed' | 'publish_refused';
+  | 'load_failed' | 'save_failed' | 'publish_refused'
+  /** Sent by `<huf-flow-builder>` only: the frame's contract does not satisfy the host's `contract` attribute. */
+  | 'contract_mismatch';
 
 export type FlowStatusName = 'Draft' | 'Active';
 
 type GuestMessage = {
-  'guest.ready': Record<string, never>;
+  /** `contract`: EMBED_CONTRACT of this build (contract 1.1). */
+  'guest.ready': { contract: string };
   'guest.loaded': { flow_id: string; version: number; status: FlowStatusName; can_write: boolean };
   'guest.dirty': { flow_id: string; dirty: boolean };
   'guest.saved': { flow_id: string; version: number; unfinished: number };

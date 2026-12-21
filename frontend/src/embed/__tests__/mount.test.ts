@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../huf-flow-builder';
+import { contractSatisfies, EMBED_CONTRACT, parseContract } from '../contract';
 
 const ORIGIN = 'https://huf.example';
 const msg = (type: string, payload: object, extra: object = {}) => ({ ns: 'huf.flow.embed', v: 1, type, payload, ...extra });
@@ -43,12 +44,39 @@ describe('<huf-flow-builder>', () => {
 
   it('answers guest.ready and later theme changes at the frame origin only', () => {
     const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
-    send(msg('guest.ready', {}));
+    send(msg('guest.ready', { contract: '1.1' }));
     element.setAttribute('mode', 'dark');
     expect(post.mock.calls).toEqual([
       [msg('host.init', { mode: undefined, tokens: { accent: '#2563eb' } }), ORIGIN],
       [msg('host.theme', { mode: 'dark', tokens: { accent: '#2563eb' } }), ORIGIN],
     ]);
+  });
+
+  it('reports the frame contract in ready; a frame without one is 1.0', () => {
+    send(msg('guest.ready', { contract: '1.1' }));
+    send(msg('guest.ready', {}));
+    expect(events).toEqual([['ready', { contract: '1.1' }], ['ready', { contract: '1.0' }]]);
+  });
+
+  it('refuses a frame that does not satisfy the host contract, without Retry', () => {
+    element.setAttribute('contract', '1.1');
+    const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
+    send(msg('guest.ready', {}));
+    expect(post).not.toHaveBeenCalled();
+    expect(element.querySelector('iframe')).toBeNull();
+    expect(element.querySelector('[role=alert]')!.textContent).toContain('does not match');
+    expect(element.querySelector('button')).toBeNull();
+    expect(events).toEqual([['error', { code: 'contract_mismatch' }]]);
+  });
+
+  it('accepts a newer minor of the same major', () => {
+    element.setAttribute('contract', '1.0');
+    send(msg('guest.ready', { contract: '1.1' }));
+    expect(events).toEqual([['ready', { contract: '1.1' }]]);
+  });
+
+  it('exposes its contract on the element class', () => {
+    expect((customElements.get('huf-flow-builder') as unknown as { contract: string }).contract).toBe(EMBED_CONTRACT);
   });
 
   it('ignores foreign, malformed and oversize messages', () => {
@@ -78,5 +106,21 @@ describe('<huf-flow-builder>', () => {
     expect(events).toEqual([['error', { code: 'load_failed' }]]);
     element.querySelector('button')!.click();
     expect(frame()).toBeTruthy();
+  });
+});
+
+describe('embed contract', () => {
+  it('parses major.minor only', () => {
+    expect(parseContract('1.1')).toEqual([1, 1]);
+    expect(parseContract('1')).toBeNull();
+    expect(parseContract('1.1.0')).toBeNull();
+    expect(parseContract(2)).toBeNull();
+  });
+  it('needs the same major and a minor at least as new', () => {
+    expect(contractSatisfies('1.1', '1.0')).toBe(true);
+    expect(contractSatisfies('1.1', '1.1')).toBe(true);
+    expect(contractSatisfies('1.0', '1.1')).toBe(false);
+    expect(contractSatisfies('2.0', '1.1')).toBe(false);
+    expect(contractSatisfies('x', '1.0')).toBe(false);
   });
 });

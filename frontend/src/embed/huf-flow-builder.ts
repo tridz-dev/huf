@@ -1,4 +1,5 @@
 /** `<huf-flow-builder>`: the custom element host pages use. A wrapper around `mountFlowBuilder`. */
+import { EMBED_CONTRACT } from './contract';
 import { mountFlowBuilder, type MountHandle, type MountOptions } from './mount';
 
 function parseTokens(raw: string | null): Record<string, string> | undefined {
@@ -12,7 +13,9 @@ function parseTokens(raw: string | null): Record<string, string> | undefined {
 }
 
 class HufFlowBuilder extends HTMLElement {
-  static observedAttributes = ['flow', 'app', 'src-origin', 'mode', 'theme', 'run'];
+  /** The embed contract this bundle and its frame speak; hosts check it before mounting. */
+  static readonly contract = EMBED_CONTRACT;
+  static observedAttributes = ['flow', 'app', 'src-origin', 'mode', 'theme', 'run', 'contract'];
   private handle: MountHandle | null = null;
 
   connectedCallback() {
@@ -45,6 +48,7 @@ class HufFlowBuilder extends HTMLElement {
       mode: mode === 'light' || mode === 'dark' ? mode : undefined,
       tokens: parseTokens(this.getAttribute('theme')),
       run: this.getAttribute('run') || undefined,
+      contract: this.getAttribute('contract') || undefined,
     };
     if (this.handle) this.handle.update(options);
     else {

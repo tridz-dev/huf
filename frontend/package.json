@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node node_modules/typescript/bin/tsc -b && node node_modules/vite/bin/vite.js build --base=/assets/huf/frontend/ && node node_modules/vite/bin/vite.js build -c vite.embed.config.ts && npm run build:deskai-render && node scripts/copy-html-entry.mjs",
+    "build": "node node_modules/typescript/bin/tsc -b && node node_modules/vite/bin/vite.js build --base=/assets/huf/frontend/ && npm run build:embed && node scripts/copy-html-entry.mjs",
+    "build:embed": "node node_modules/vite/bin/vite.js build -c vite.embed.config.ts && npm run build:deskai-render && node scripts/check-embed-bundle.mjs",
     "lint": "eslint .",
     "check:design": "node scripts/check-design-parity.mjs",
     "check:design:strict": "node scripts/check-design-parity.mjs --strict",
