@@ -40,6 +40,7 @@ function setup(toolRows: () => any[], route: string[] = ['Form', 'Note', 'n1']) 
     'frappe.client.insert': () => ({ name: 'c1' }),
     'huf.ai.chat_api.run_agent_sync_chat': () => ({ conversation_id: 'c1', agent_run_id: 'r1' }),
     'huf.ai.deskai.tools.session.set_conversation_context': () => ({}),
+    'huf.ai.deskai.pending_actions.state': () => ({ status: 'pending' }),
     'huf.ai.deskai.pending_actions.resolve': (b) => (b.decision === 'approve' ? { status: 'done', result: { message: 'Journey JRN-1 is live.' } } : { status: 'cancelled' }),
     'frappe.client.get_list': (b) => (b.doctype === 'Agent Tool Call'
       ? toolRows()
@@ -74,6 +75,19 @@ async function sendAndGetCard() {
   input.value = 'make it live';
   (root().querySelector('.huf-deskai-composer') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
   await vi.waitFor(() => expect(root().querySelector('.huf-deskai-pending-card')).toBeTruthy());
+  const card = root().querySelector('.huf-deskai-pending-card') as HTMLElement;
+  await vi.waitFor(() => expect(card.dataset.state || (card.querySelector('.huf-deskai-pending-actions') as HTMLElement).hidden === false).toBeTruthy());
+  return card;
+}
+
+async function cardWithState(state: unknown) {
+  setup(() => [PENDING]);
+  handlers['huf.ai.deskai.pending_actions.state'] = () => state;
+  await vi.waitFor(() => expect(root()).toBeTruthy());
+  const input = root().querySelector('.huf-deskai-composer textarea') as HTMLTextAreaElement;
+  input.value = 'make it live';
+  (root().querySelector('.huf-deskai-composer') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }));
+  await vi.waitFor(() => expect(root().querySelector('.huf-deskai-pending-card')?.getAttribute('data-state')).toBeTruthy());
   return root().querySelector('.huf-deskai-pending-card') as HTMLElement;
 }
 
@@ -116,5 +130,20 @@ describe('DeskAI pending action card', () => {
     (card.querySelector('.huf-deskai-pending-cancel') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(card.dataset.state).toBe('cancelled'));
     expect(calls.filter((c) => c.method === 'resolve').map((c) => c.body.decision)).toEqual(['cancel']);
+  });
+
+  it('a card already resolved shows its outcome and no live buttons (re-rendered from history)', async () => {
+    const card = await cardWithState({ status: 'resolved', outcome: { status: 'done', result: { message: 'Journey JRN-1 is live.' } } });
+    expect(card.dataset.state).toBe('done');
+    expect(card.textContent).toContain('Journey JRN-1 is live.');
+    expect((card.querySelector('.huf-deskai-pending-actions') as HTMLElement).hidden).toBe(true);
+    expect(calls.filter((c) => c.method === 'resolve')).toEqual([]);
+  });
+
+  it('an expired card says so instead of offering buttons', async () => {
+    const card = await cardWithState({ status: 'expired' });
+    expect(card.dataset.state).toBe('expired');
+    expect(card.textContent).toContain('This approval has expired. Ask the assistant again.');
+    expect((card.querySelector('.huf-deskai-pending-actions') as HTMLElement).hidden).toBe(true);
   });
 });
