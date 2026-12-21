@@ -103,6 +103,14 @@ describe('DeskAI pending action card', () => {
     expect((card.querySelector('.huf-deskai-pending-actions') as HTMLElement).hidden).toBe(true);
   });
 
+  it('shows a refusal from the action as failed, not done', async () => {
+    const card = await sendAndGetCard();
+    handlers['huf.ai.deskai.pending_actions.resolve'] = () => ({ status: 'failed', message: 'This caller may not use this action.' });
+    (card.querySelector('.huf-deskai-pending-approve') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(card.dataset.state).toBe('failed'));
+    expect(card.textContent).toContain('This caller may not use this action.');
+  });
+
   it('cancel sends a cancel decision and runs nothing', async () => {
     const card = await sendAndGetCard();
     (card.querySelector('.huf-deskai-pending-cancel') as HTMLButtonElement).click();

@@ -164,7 +164,7 @@ def resolve(action_id: str | None = None, decision: str | None = None, conversat
 			frappe.throw("Pending action handler is no longer registered", frappe.PermissionError)
 		try:
 			result = frappe.get_attr(record["handler"])(**record["args"])
-			outcome = {"status": "done", "result": result}
+			outcome = _outcome(result)
 		except Exception as exc:
 			frappe.db.rollback()
 			frappe.log_error(title=f"DeskAI pending action failed: {record['handler']}")
@@ -172,6 +172,15 @@ def resolve(action_id: str | None = None, decision: str | None = None, conversat
 	frappe.cache.set_value(_DONE.format(action_id), json.dumps(outcome, default=str), expires_in_sec=MAX_TTL)
 	_note_in_conversation(record, outcome)
 	return outcome
+
+
+def _outcome(result: Any) -> dict[str, Any]:
+	"""A handler refuses by returning ``{"ok": False, "message": ...}`` (or ``success: False``) instead of raising."""
+	if isinstance(result, dict) and (result.get("ok") is False or result.get("success") is False):
+		err = result.get("error") if isinstance(result.get("error"), dict) else {}
+		message = result.get("message") or err.get("message") or "The action was refused."
+		return {"status": "failed", "message": str(message)[:300], "result": result}
+	return {"status": "done", "result": result}
 
 
 def _note_in_conversation(record: dict[str, Any], outcome: dict[str, Any]) -> None:

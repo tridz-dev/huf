@@ -132,3 +132,12 @@ def test_pinned_tool_prefix_hook():
 		assert run_context_args.is_pinned_tool_path("myapp.tools.make_live")
 		assert run_context_args.is_pinned_tool_path("huf.ai.deskai.tools.read_tools.x")
 		assert not run_context_args.is_pinned_tool_path("other.tools.x")
+
+
+def test_handler_refusal_reports_failed_not_done():
+	stack, _, _ = _env(handler=Mock(return_value={"ok": False, "message": "This caller may not use this action."}))
+	with stack:
+		action_id = _request()["pending_action"]["id"]
+		out = pa.resolve(action_id, "approve", "C-1")
+	assert out["status"] == "failed"
+	assert out["message"] == "This caller may not use this action."
