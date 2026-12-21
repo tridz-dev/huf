@@ -110,7 +110,7 @@ CASES = [
 	("url bad example", _spec(buttons=[{**URLB, "example": "https://y.example/9"}]), ("buttons[0].example", "invalid_example")),
 	("url not http", _spec(buttons=[{"type": "URL", "text": "u", "url": "ftp://x"}]), ("buttons[0].url", "invalid_url")),
 	("url > 2000", _spec(buttons=[{"type": "URL", "text": "u", "url": "https://x.example/" + "a" * 2000}]), ("buttons[0].url", "too_long")),
-	("button bad type", _spec(buttons=[{"type": "FLOW", "text": "x"}]), ("buttons[0].type", "invalid_type")),
+	("button bad type", _spec(buttons=[{"type": "CATALOG", "text": "x"}]), ("buttons[0].type", "invalid_type")),
 	# category / ttl
 	("category utility", _spec(category="UTILITY"), None),
 	("category marketing", _spec(category="MARKETING"), None),
@@ -273,3 +273,29 @@ class TestAuthentication(unittest.TestCase):
 			self.assertTrue(errors)
 		_, errors = wt.build_send_components(spec, ["12-3456789012345678"])
 		self.assertNotIn("12-3456789012345678", repr(errors))
+
+
+class TestFlowButton(unittest.TestCase):
+	"""FLOW buttons: a published flow id, navigate or data_exchange, one per template, built into the Meta payload."""
+
+	def _flow(self, **extra):
+		btn = {"type": "FLOW", "text": "Book now", "flow_id": "1234567890", "flow_action": "navigate", "navigate_screen": "WELCOME"}
+		btn.update(extra)
+		return btn
+
+	def test_valid_flow_button_builds_meta_component(self):
+		spec, errors = wt.validate_template_spec(_spec(category="MARKETING", buttons=[self._flow()]))
+		self.assertEqual(errors, [])
+		buttons = next(c for c in wt.build_meta_payload(spec)["components"] if c["type"] == "BUTTONS")["buttons"]
+		self.assertEqual(buttons, [{"type": "FLOW", "text": "Book now", "flow_id": "1234567890", "flow_action": "navigate", "navigate_screen": "WELCOME"}])
+
+	def test_flow_button_needs_numeric_id_and_known_action(self):
+		_, errors = wt.validate_template_spec(_spec(buttons=[self._flow(flow_id="", flow_action="jump")]))
+		self.assertEqual({e["field"] for e in errors}, {"buttons[0].flow_id", "buttons[0].flow_action"})
+
+	def test_data_exchange_drops_screen_and_only_one_flow(self):
+		spec, errors = wt.validate_template_spec(_spec(buttons=[self._flow(flow_action="data_exchange")]))
+		self.assertEqual(errors, [])
+		self.assertNotIn("navigate_screen", spec["buttons"][0])
+		_, errors = wt.validate_template_spec(_spec(buttons=[self._flow(), self._flow(text="Again")]))
+		self.assertIn("too_many_flow_buttons", [e["code"] for e in errors])
