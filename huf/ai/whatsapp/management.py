@@ -585,6 +585,41 @@ def delete_template(name: str | None = None, acknowledge_shared: Any = 0) -> dic
 	return bridge.delete_template(name)
 
 
+@frappe.whitelist()
+@rate_limit(limit=20, seconds=60)
+@_bridge_guard
+def get_template_analytics(gateway_name: str | None = None, account: str | None = None, days: Any = 30) -> dict[str, Any]:
+	"""Template performance from Meta for one account: per template sent, delivered, read and button clicks over ``days`` (max 90).
+
+	Read only. Meta refuses until template analytics are switched on for the business account (``analytics_not_enabled``)."""
+	if not bridge.is_available():
+		return {"success": False, "error": "bridge_unavailable"}
+	_has_doctype_permission("WhatsApp Templates", "read")
+	account_name = _read_account(gateway_name, account)
+	if isinstance(account_name, dict):
+		return account_name
+	acct = bridge.resolve_account(account_name)
+	if not acct or acct.get("error"):
+		return _error("no_account")
+	rows = frappe.get_all("WhatsApp Templates", filters={"whatsapp_account": account_name, "id": ["is", "set"]},
+		fields=["name", "template_name", "actual_name", "language_code", "id", "status"])
+	from huf.ai.gateway_adapters.whatsapp_template_parts import analytics as wt_analytics
+
+	try:
+		pages = wt_analytics.fetch(acct, [r.id for r in rows], frappe.utils.cint(days) or 30, bridge._default_get)
+	except Exception as exc:
+		detail = bridge._graph_err("analytics_failed", exc)
+		if "not enabled" in str(detail.get("message") or "").lower() or "insights" in str(detail.get("message") or "").lower():
+			return {**detail, "error": "analytics_not_enabled"}
+		return detail
+	sums = wt_analytics.aggregate(pages)
+	out = []
+	for r in rows:
+		s = sums.get(str(r.id)) or {"sent": 0, "delivered": 0, "read": 0, "clicked": 0, "clicks": []}
+		out.append({"name": r.name, "template_name": r.actual_name or r.template_name, "language_code": r.language_code, "template_id": r.id, "status": r.status, **s})
+	return {"success": True, "days": frappe.utils.cint(days) or 30, "templates": out}
+
+
 @frappe.whitelist(methods=["POST"])
 @_bridge_guard
 def sync_templates(account: str | None = None, gateway_name: str | None = None) -> dict[str, Any]:

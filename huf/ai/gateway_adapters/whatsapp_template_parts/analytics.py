@@ -1,0 +1,63 @@
+# Copyright (c) 2026, Huf and contributors
+# For license information, please see license.txt
+
+"""Template performance from Meta: sent, delivered, read and button clicks per template (``GET /{waba}/template_analytics``).
+
+Read only. Meta answers per template id and day; :func:`aggregate` sums the days into one row per template. Meta takes at most
+10 template ids per call (verified: https://developers.facebook.com/docs/whatsapp/business-management-api/analytics#template-analytics),
+so :func:`fetch` batches. Template analytics must be switched on for the WABA once (``is_enabled_for_insights``); until then Meta
+refuses and the caller gets ``analytics_not_enabled``.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Callable
+
+MAX_IDS_PER_CALL = 10
+MAX_DAYS = 90
+METRICS = ("SENT", "DELIVERED", "READ", "CLICKED")
+
+
+def aggregate(pages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+	"""{template_id: {sent, delivered, read, clicked, clicks: [{type, button_content, count}]}} summed over every data point."""
+	out: dict[str, dict[str, Any]] = {}
+	for page in pages:
+		for series in page.get("data") or []:
+			for point in series.get("data_points") or []:
+				tid = str(point.get("template_id") or "")
+				if not tid:
+					continue
+				row = out.setdefault(tid, {"sent": 0, "delivered": 0, "read": 0, "clicked": 0, "clicks": {}})
+				for key in ("sent", "delivered", "read"):
+					row[key] += int(point.get(key) or 0)
+				for click in point.get("clicked") or []:
+					label = (str(click.get("type") or ""), str(click.get("button_content") or ""))
+					row["clicks"][label] = row["clicks"].get(label, 0) + int(click.get("count") or 0)
+					row["clicked"] += int(click.get("count") or 0)
+	for row in out.values():
+		row["clicks"] = [{"type": t, "button_content": b, "count": n} for (t, b), n in sorted(row["clicks"].items())]
+	return out
+
+
+def fetch(acct: dict[str, Any], template_ids: list[str], days: int, http_get: Callable[..., Any], timeout: int = 15, now: float | None = None) -> list[dict[str, Any]]:
+	"""Raw Meta pages for ``template_ids`` over the last ``days`` days (raises on an HTTP error; the caller maps it)."""
+	end = int(now if now is not None else time.time())
+	start = end - max(1, min(int(days or 30), MAX_DAYS)) * 86400
+	url = f"{acct['url']}/{acct['version']}/{acct['business_id']}/template_analytics"
+	headers = {"Authorization": f"Bearer {acct['token']}"}
+	pages = []
+	ids = [str(t) for t in template_ids if t]
+	for i in range(0, len(ids), MAX_IDS_PER_CALL):
+		params = {"start": start, "end": end, "granularity": "DAILY", "metric_types": json.dumps(list(METRICS)),
+			"template_ids": json.dumps(ids[i : i + MAX_IDS_PER_CALL])}
+		next_url: str | None = url
+		while next_url:
+			resp = http_get(next_url, headers=headers, params=params, timeout=timeout)
+			resp.raise_for_status()
+			data = resp.json()
+			pages.append(data)
+			next_url = ((data.get("paging") or {}).get("next")) or None
+			params = None  # the next link carries its own query
+	return pages
