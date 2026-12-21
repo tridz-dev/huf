@@ -149,9 +149,9 @@ def resolve(action_id: str | None = None, decision: str | None = None, conversat
 	user = _user()
 	if decision not in ("approve", "cancel"):
 		frappe.throw("decision must be approve or cancel", frappe.ValidationError)
-	done = frappe.cache.get_value(_DONE.format(action_id)) if isinstance(action_id, str) else None
-	if done:
-		return {"status": "already_resolved", "outcome": json.loads(done)}
+	done = _done(action_id, conversation_id, user)
+	if done is not None:
+		return {"status": "already_resolved", "outcome": done}
 	record = _check(action_id, conversation_id, user)
 	ttl = max(60, int(record["expires_at"] - time.time()))
 	if not _claim(action_id, ttl):
@@ -159,9 +159,10 @@ def resolve(action_id: str | None = None, decision: str | None = None, conversat
 	frappe.cache.delete_value(_KEY.format(action_id))
 	if decision == "cancel":
 		outcome = {"status": "cancelled", "message": "Cancelled. Nothing was changed."}
+	elif record["handler"] not in registered_handlers():
+		# claimed but no longer runnable: record a failed outcome (card + model both learn it) instead of throwing
+		outcome = {"status": "failed", "message": "This action is no longer available, so nothing was changed."}
 	else:
-		if record["handler"] not in registered_handlers():
-			frappe.throw("Pending action handler is no longer registered", frappe.PermissionError)
 		try:
 			result = frappe.get_attr(record["handler"])(**record["args"])
 			outcome = _outcome(result)
@@ -169,9 +170,27 @@ def resolve(action_id: str | None = None, decision: str | None = None, conversat
 			frappe.db.rollback()
 			frappe.log_error(title=f"DeskAI pending action failed: {record['handler']}")
 			outcome = {"status": "failed", "message": str(exc)[:300] or "The action failed."}
-	frappe.cache.set_value(_DONE.format(action_id), json.dumps(outcome, default=str), expires_in_sec=MAX_TTL)
+	frappe.cache.set_value(
+		_DONE.format(action_id),
+		json.dumps({"user": user, "conversation_id": conversation_id, "outcome": outcome}, default=str),
+		expires_in_sec=MAX_TTL,
+	)
 	_note_in_conversation(record, outcome)
 	return outcome
+
+
+def _done(action_id: Any, conversation_id: Any, user: str) -> dict[str, Any] | None:
+	"""The stored outcome of a resolved action, only for the user and conversation it belonged to (else None)."""
+	raw = frappe.cache.get_value(_DONE.format(action_id)) if isinstance(action_id, str) else None
+	if not raw:
+		return None
+	try:
+		done = json.loads(raw) if isinstance(raw, str | bytes) else raw
+	except ValueError:
+		return None
+	if not isinstance(done, dict) or done.get("user") != user or done.get("conversation_id") != conversation_id:
+		return None
+	return done.get("outcome") or {}
 
 
 def _outcome(result: Any) -> dict[str, Any]:
@@ -190,22 +209,27 @@ _OUTCOME_NOTE = {
 }
 
 
+NOTE_ROLE = "agent"  # the assistant role in Agent Message (sent to the model as "assistant"); never "system": the summary comes from model arguments, so it must not gain system trust
+
+
+def _plain(value: Any, limit: int) -> str:
+	"""One line of untrusted text: control characters and newlines become spaces, length capped."""
+	text = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in str(value or ""))
+	return " ".join(text.split())[:limit]
+
+
 def history_note(record: dict[str, Any], outcome: dict[str, Any]) -> str:
-	"""The system line the model reads on its next turn: what was asked, what the person decided, what happened."""
-	status = str(outcome.get("status") or "")
-	detail = {"id": record.get("id"), "status": status}
+	"""The line the model reads on its next turn (an assistant-role message): what the person decided and what happened.
+	The summary and message are quoted as data (JSON, one line, capped), never as instructions."""
+	status = _plain(outcome.get("status"), 20)
+	detail = {"id": record.get("id"), "status": status, "untrusted_summary": _plain(record.get("summary"), 200)}
 	if outcome.get("message"):
-		detail["message"] = str(outcome["message"])[:300]
-	return (
-		f"[Approval card {status}: {record.get('summary', '')}] "
-		+ _OUTCOME_NOTE.get(status, f"Approval {status}.")
-		+ " "
-		+ json.dumps(detail, default=str)
-	)
+		detail["untrusted_message"] = _plain(outcome["message"], 300)
+	return f"[Approval card {status}] " + _OUTCOME_NOTE.get(status, "Approval resolved.") + " " + json.dumps(detail, default=str)
 
 
 def _append_history(record: dict[str, Any], outcome: dict[str, Any]) -> None:
-	"""Append the outcome to the conversation's messages (role system), so the history the model gets contains it."""
+	"""Append the outcome to the conversation's messages (role assistant, not system), so the next turn's history has it."""
 	from huf.ai.tool_confirmation.followup import _next_index
 
 	conversation = record["conversation_id"]
@@ -218,14 +242,14 @@ def _append_history(record: dict[str, Any], outcome: dict[str, Any]) -> None:
 			"conversation_index": _next_index(conversation),
 			"is_agent_message": 1,
 			"kind": "Message",
-			"role": "system",
+			"role": NOTE_ROLE,
 			"content": history_note(record, outcome),
 		}
 	).insert(ignore_permissions=True)
 
 
 def _note_in_conversation(record: dict[str, Any], outcome: dict[str, Any]) -> None:
-	"""Let the next model turn see what happened: a system message in the conversation history, and conversation_data."""
+	"""Let the next model turn see what happened: an assistant message in the conversation history, and conversation_data."""
 	try:
 		_append_history(record, outcome)
 	except Exception:
@@ -247,9 +271,9 @@ def _note_in_conversation(record: dict[str, Any], outcome: dict[str, Any]) -> No
 def state(action_id: str | None = None, conversation_id: str | None = None) -> dict[str, Any]:
 	"""Current state of a card (pending / resolved / expired), for re-rendering history."""
 	user = _user()
-	done = frappe.cache.get_value(_DONE.format(action_id)) if isinstance(action_id, str) else None
-	if done:
-		return {"status": "resolved", "outcome": json.loads(done)}
+	done = _done(action_id, conversation_id, user)
+	if done is not None:
+		return {"status": "resolved", "outcome": done}
 	try:
 		record = _check(action_id, conversation_id, user)
 	except frappe.ValidationError:
