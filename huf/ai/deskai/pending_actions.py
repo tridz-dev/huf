@@ -183,8 +183,53 @@ def _outcome(result: Any) -> dict[str, Any]:
 	return {"status": "done", "result": result}
 
 
+_OUTCOME_NOTE = {
+	"done": "The person approved and the action was carried out. Do not run it again.",
+	"failed": "The person approved but the action did NOT complete. Do not retry automatically; tell the person what went wrong.",
+	"cancelled": "The person cancelled. Nothing was changed. Do not run it again unless they ask.",
+}
+
+
+def history_note(record: dict[str, Any], outcome: dict[str, Any]) -> str:
+	"""The system line the model reads on its next turn: what was asked, what the person decided, what happened."""
+	status = str(outcome.get("status") or "")
+	detail = {"id": record.get("id"), "status": status}
+	if outcome.get("message"):
+		detail["message"] = str(outcome["message"])[:300]
+	return (
+		f"[Approval card {status}: {record.get('summary', '')}] "
+		+ _OUTCOME_NOTE.get(status, f"Approval {status}.")
+		+ " "
+		+ json.dumps(detail, default=str)
+	)
+
+
+def _append_history(record: dict[str, Any], outcome: dict[str, Any]) -> None:
+	"""Append the outcome to the conversation's messages (role system), so the history the model gets contains it."""
+	from huf.ai.tool_confirmation.followup import _next_index
+
+	conversation = record["conversation_id"]
+	if not frappe.db.exists("Agent Conversation", conversation):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "Agent Message",
+			"conversation": conversation,
+			"conversation_index": _next_index(conversation),
+			"is_agent_message": 1,
+			"kind": "Message",
+			"role": "system",
+			"content": history_note(record, outcome),
+		}
+	).insert(ignore_permissions=True)
+
+
 def _note_in_conversation(record: dict[str, Any], outcome: dict[str, Any]) -> None:
-	"""Let the next model turn see what happened (conversation_data, best effort)."""
+	"""Let the next model turn see what happened: a system message in the conversation history, and conversation_data."""
+	try:
+		_append_history(record, outcome)
+	except Exception:
+		frappe.log_error(title="DeskAI pending action: history note failed")
 	try:
 		from huf.ai.conversation_data_tools import api_set_conversation_data
 

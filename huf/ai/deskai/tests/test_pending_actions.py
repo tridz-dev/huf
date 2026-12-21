@@ -1,5 +1,6 @@
 # ruff: noqa: S101
 import json
+import sys
 import time
 from contextlib import ExitStack
 from types import SimpleNamespace
@@ -141,3 +142,36 @@ def test_handler_refusal_reports_failed_not_done():
 		out = pa.resolve(action_id, "approve", "C-1")
 	assert out["status"] == "failed"
 	assert out["message"] == "This caller may not use this action."
+
+
+def _record():
+	return {"id": "PA-1", "conversation_id": "C-1", "summary": "Make JRN-1 live."}
+
+
+def test_outcome_is_appended_to_the_conversation_history_as_a_system_message():
+	inserted = []
+	doc = Mock()
+	doc.insert = Mock(side_effect=lambda **k: inserted.append(k))
+	with patch.object(pa.frappe, "db", SimpleNamespace(exists=Mock(return_value=True)), create=True), \
+		patch.object(pa.frappe, "get_doc", return_value=doc) as get_doc, \
+		patch.dict(sys.modules, {"huf.ai.tool_confirmation.followup": SimpleNamespace(_next_index=lambda c: 7),
+			"huf.ai.conversation_data_tools": SimpleNamespace(api_set_conversation_data=Mock())}):
+		pa._note_in_conversation(_record(), {"status": "failed", "message": "Not permitted."})
+	row = get_doc.call_args.args[0]
+	assert row["doctype"] == "Agent Message" and row["role"] == "system" and row["conversation"] == "C-1"
+	assert row["conversation_index"] == 7
+	assert "Make JRN-1 live." in row["content"] and "failed" in row["content"] and "Not permitted." in row["content"]
+	assert "Do not retry automatically" in row["content"]
+	assert inserted == [{"ignore_permissions": True}]
+
+
+def test_history_note_per_outcome():
+	assert "carried out" in pa.history_note(_record(), {"status": "done"})
+	assert "Nothing was changed" in pa.history_note(_record(), {"status": "cancelled"})
+
+
+def test_history_failure_never_breaks_the_resolve():
+	with patch.object(pa.frappe, "db", SimpleNamespace(exists=Mock(side_effect=RuntimeError("db"))), create=True), \
+		patch.object(pa.frappe, "log_error") as log:
+		pa._note_in_conversation(_record(), {"status": "done"})
+	log.assert_called()
