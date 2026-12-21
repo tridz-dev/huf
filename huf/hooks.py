@@ -83,6 +83,8 @@ app_include_js = [
 	_versioned("/assets/huf/js/huf_generated_workspace.js"),
 ]
 boot_session = "huf.ai.deskai.runtime_api.add_boot_info"
+# Apps may add `deskai_agent_resolvers = ["app.module.fn"]`: fn(context, user, default_agent) -> agent name or None
+# picks the DeskAI assistant per Desk context (e.g. the app's own assistant on its pages). See runtime_api.resolve_agent.
 
 # Legacy DeskAI launcher suppression (the legacy widget gates itself on this endpoint).
 override_whitelisted_methods = {"frappe.client.get_single_value": "huf.ai.deskai.suppression.get_single_value"}

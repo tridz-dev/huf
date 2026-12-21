@@ -79,6 +79,7 @@ def bootstrap(context: Any = None) -> dict[str, Any]:
 	validated_context = _authorize_context(context, user)
 	try:
 		settings = _runtime_settings()
+		settings["default_agent"] = resolve_agent(validated_context, user, settings["default_agent"])
 		if settings["default_agent"]:
 			_authorize_agent(settings["default_agent"], user)
 	except (frappe.PermissionError, frappe.ValidationError):
@@ -103,7 +104,8 @@ def start_conversation(payload: Any = None) -> dict[str, Any]:
 		raise ContractError("prompt must be a non-empty string")
 	_authorize_context(data["context"], user)
 	settings = _runtime_settings()
-	if data["agent_name"] != settings["default_agent"]:
+	context = validate_context(data["context"])
+	if data["agent_name"] != resolve_agent(context, user, settings["default_agent"]):
 		frappe.throw("DeskAI can only use the configured assistant", frappe.PermissionError)
 	_authorize_agent(data["agent_name"], user)
 	result = run_agent_sync_chat(
@@ -119,6 +121,35 @@ def start_conversation(payload: Any = None) -> dict[str, Any]:
 
 		stamp_context(result["conversation_id"], data["context"])
 	return result
+
+
+def resolve_agent(context: Mapping[str, Any], user: str, default_agent: str | None) -> str | None:
+	"""Pick the assistant for this Desk context.
+
+	Apps may register ``deskai_agent_resolvers`` hooks: dotted paths to
+	``fn(context, user, default_agent) -> agent_name | None``. The first resolver that names an agent
+	the user may use wins (for example an app's own assistant on that app's pages); otherwise the
+	configured default stays. A resolver that fails or names an agent the user cannot use is skipped,
+	so a resolver can never widen access.
+	"""
+	try:
+		paths = frappe.get_hooks("deskai_agent_resolvers") or []
+	except Exception:  # no site loaded (unit tests, scripts): nothing registered
+		paths = []
+	for path in paths:
+		try:
+			name = frappe.get_attr(path)(context=dict(context), user=user, default_agent=default_agent)
+		except Exception:
+			frappe.log_error(title=f"DeskAI agent resolver failed: {path}")
+			continue
+		if not isinstance(name, str) or not name.strip() or name == default_agent:
+			continue
+		try:
+			_authorize_agent(name, user)
+		except (frappe.PermissionError, frappe.ValidationError):
+			continue
+		return name
+	return default_agent
 
 
 def _authorize_agent(agent_name: str, user: str) -> None:
