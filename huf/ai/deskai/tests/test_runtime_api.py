@@ -100,3 +100,33 @@ def test_start_conversation_rejects_generic_execution_fields():
 			runtime_api.start_conversation(
 				{"version": 1, "agent_name": "agent", "prompt": "go", "context": _context(), "now": True}
 			)
+
+
+def test_resolver_hook_routes_context_to_an_app_assistant():
+	stack, authorize_agent = _authorized_runtime()
+	resolver = Mock(return_value="app-agent")
+	with stack, patch.object(runtime_api.frappe, "get_hooks", return_value=["app.resolver"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=resolver):
+		result = runtime_api.bootstrap(_context())
+	assert result["settings"]["default_agent"] == "app-agent"
+	resolver.assert_called_once()
+	assert resolver.call_args.kwargs["default_agent"] == "agent-1"
+	assert authorize_agent.call_args_list[-1].args == ("app-agent", "u@example.test")
+
+
+def test_resolver_naming_an_unusable_agent_keeps_the_default():
+	def authorize(name, user):
+		if name == "app-agent":
+			raise runtime_api.frappe.PermissionError("no")
+
+	with patch.object(runtime_api.frappe, "get_hooks", return_value=["app.resolver"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=Mock(return_value="app-agent")), \
+		patch.object(runtime_api, "_authorize_agent", side_effect=authorize):
+		assert runtime_api.resolve_agent(_context(), "u@example.test", "agent-1") == "agent-1"
+
+
+def test_failing_resolver_is_skipped():
+	with patch.object(runtime_api.frappe, "get_hooks", return_value=["app.bad"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=Mock(side_effect=ValueError("boom"))), \
+		patch.object(runtime_api.frappe, "log_error"):
+		assert runtime_api.resolve_agent(_context(), "u@example.test", "agent-1") == "agent-1"

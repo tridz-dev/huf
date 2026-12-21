@@ -3202,7 +3202,14 @@
 	}
 
 	function chatAttach(body, bootstrap) {
+		// An app may route this page to its own assistant (deskai_agent_resolvers): a chat with another
+		// assistant is not continued with this one.
+		const switched = chat.settings?.default_agent && chat.settings.default_agent !== bootstrap.settings.default_agent;
 		chat.settings = bootstrap.settings;
+		if (switched && chat.conversationId) {
+			resetChat();
+			saveConversationId(null);
+		}
 		if (!chat.log) {
 			chat.log = element('div', 'huf-deskai-chat-log');
 			chat.log.setAttribute('role', 'log');
