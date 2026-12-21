@@ -82,6 +82,7 @@ def bootstrap(context: Any = None) -> dict[str, Any]:
 		settings["default_agent"] = resolve_agent(validated_context, user, settings["default_agent"])
 		if settings["default_agent"]:
 			_authorize_agent(settings["default_agent"], user)
+		settings["agent_display"] = agent_display(settings["default_agent"])
 	except (frappe.PermissionError, frappe.ValidationError):
 		# Not configured or not allowed: reveal nothing (no settings, agent name or context).
 		return {"available": False}
@@ -162,3 +163,47 @@ def _authorize_agent(agent_name: str, user: str) -> None:
 	assert_agent_access(agent, user=user)
 	if not has_capability(user, "agent.use"):
 		frappe.throw("You are not authorized to use this agent", frappe.PermissionError)
+
+
+_DISPLAY_KEYS = ("title", "icon", "placeholder", "color")
+
+
+def agent_display(agent_name: str | None) -> dict[str, str]:
+	"""Panel branding for the resolved assistant: title, icon, composer placeholder, colour.
+
+	Defaults come from the Agent (``agent_name``, ``agent_icon``, ``agent_color``). Apps may register
+	``deskai_agent_display`` hooks: ``fn(agent_name) -> dict | None`` whose keys override the
+	defaults (first non-empty value per key wins). ``icon`` is a lucide icon name the panel knows.
+	"""
+	display = {"title": "Huf AI", "icon": "", "placeholder": "", "color": ""}
+	if not agent_name:
+		return display
+	try:
+		row = frappe.db.get_value("Agent", agent_name, ["agent_name", "agent_icon", "agent_color"], as_dict=True) or {}
+	except Exception:
+		row = {}
+	display.update(
+		{
+			"title": row.get("agent_name") or agent_name,
+			"icon": row.get("agent_icon") or "",
+			"color": row.get("agent_color") or "",
+		}
+	)
+	try:
+		paths = frappe.get_hooks("deskai_agent_display") or []
+	except Exception:
+		paths = []
+	overrides: dict[str, str] = {}
+	for path in paths:
+		try:
+			extra = frappe.get_attr(path)(agent_name=agent_name)
+		except Exception:
+			frappe.log_error(title=f"DeskAI agent display hook failed: {path}")
+			continue
+		if isinstance(extra, Mapping):
+			for key in _DISPLAY_KEYS:
+				value = extra.get(key)
+				if key not in overrides and isinstance(value, str) and value.strip():
+					overrides[key] = value.strip()[:120]
+	display.update(overrides)
+	return display

@@ -106,7 +106,8 @@ def test_resolver_hook_routes_context_to_an_app_assistant():
 	stack, authorize_agent = _authorized_runtime()
 	resolver = Mock(return_value="app-agent")
 	with stack, patch.object(runtime_api.frappe, "get_hooks", return_value=["app.resolver"]), \
-		patch.object(runtime_api.frappe, "get_attr", return_value=resolver):
+		patch.object(runtime_api.frappe, "get_attr", return_value=resolver), \
+		patch.object(runtime_api, "agent_display", return_value={"title": "App"}):
 		result = runtime_api.bootstrap(_context())
 	assert result["settings"]["default_agent"] == "app-agent"
 	resolver.assert_called_once()
@@ -130,3 +131,18 @@ def test_failing_resolver_is_skipped():
 		patch.object(runtime_api.frappe, "get_attr", return_value=Mock(side_effect=ValueError("boom"))), \
 		patch.object(runtime_api.frappe, "log_error"):
 		assert runtime_api.resolve_agent(_context(), "u@example.test", "agent-1") == "agent-1"
+
+
+def test_agent_display_defaults_from_agent_and_hook_overrides():
+	row = {"agent_name": "Shop Assistant", "agent_icon": "", "agent_color": "#123456"}
+	hook = Mock(return_value={"title": "Shop helper", "icon": "square-asterisk", "placeholder": "Ask the shop"})
+	with patch.object(runtime_api.frappe, "db", SimpleNamespace(get_value=Mock(return_value=row))), \
+		patch.object(runtime_api.frappe, "get_hooks", return_value=["app.display"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=hook):
+		display = runtime_api.agent_display("shop-agent")
+	assert display == {"title": "Shop helper", "icon": "square-asterisk", "placeholder": "Ask the shop", "color": "#123456"}
+	hook.assert_called_once_with(agent_name="shop-agent")
+
+
+def test_agent_display_without_agent_is_huf_default():
+	assert runtime_api.agent_display(None)["title"] == "Huf AI"

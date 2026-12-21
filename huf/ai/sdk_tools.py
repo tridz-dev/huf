@@ -36,6 +36,7 @@ from huf.ai.tools.invocation import (
 from huf.ai.tools.registry import PermissionAwareToolRegistry
 from huf.ai.tools.support.run_context import _frappe_run_context_dict, _pin_code_execution_identity
 from huf.ai.memory.subject import MEMORY_TOOL_TYPES, pin_memory_run_context
+from huf.ai.tools.support.run_context_args import is_pinned_tool_path
 from huf.ai.tools.support.guest_guard import guest_scope_error
 from huf.ai.tools import http_operation
 from huf.ai.tools.types import _GUEST_DOCTYPE_PINNED_TYPES, _GUEST_REPORT_PINNED_TYPES
@@ -928,7 +929,7 @@ def create_function_tool(
                     # whatever the model sent for it is discarded.
                     _pin_code_execution_identity(args_dict, ctx)
 
-                if tool_type in MEMORY_TOOL_TYPES or tool_name.startswith("huf.ai.deskai.tools."):
+                if tool_type in MEMORY_TOOL_TYPES or is_pinned_tool_path(tool_name):
                     pin_memory_run_context(args_dict, ctx)  # server-pinned: model cannot pick conversation/run/agent
 
                 if pin_run_context:

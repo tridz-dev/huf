@@ -10,6 +10,26 @@ if TYPE_CHECKING:
 
 INJECTED_KEYS_MARKER = "_huf_injected_keys"
 
+# Function-path prefixes whose tools always get conversation/run/agent from the server-side run
+# context (the model's values are overwritten). Apps add their own with the
+# ``huf_pinned_tool_prefixes`` hook (a list of dotted prefixes, e.g. "myapp.ai_tools.").
+_BUILTIN_PINNED_PREFIXES = ("huf.ai.deskai.tools.",)
+
+
+def pinned_tool_prefixes() -> tuple[str, ...]:
+	try:
+		import frappe
+
+		extra = frappe.get_hooks("huf_pinned_tool_prefixes") or []
+	except Exception:  # no site loaded (unit tests, scripts)
+		extra = []
+	return _BUILTIN_PINNED_PREFIXES + tuple(p for p in extra if isinstance(p, str) and p.strip())
+
+
+def is_pinned_tool_path(function_path: str | None) -> bool:
+	"""True when the tool's handler must receive run identity from the server, never the model."""
+	return bool(function_path) and str(function_path).startswith(pinned_tool_prefixes())
+
 
 def drop_injected_marker(args_dict: dict, handler) -> dict:
 	"""Remove the harness marker from args unless the handler is a CRUD handler.

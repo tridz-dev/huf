@@ -274,7 +274,38 @@
 		return match ? `Revision ${match[1]}` : 'Revision';
 	}
 
+	// Per-agent panel branding (settings.agent_display from bootstrap; apps set it with the
+	// deskai_agent_display hook). Only known lucide icons are drawn; anything else keeps the Huf mark.
+	const AGENT_ICONS = {
+		'square-asterisk': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v8"/><path d="m8.5 14 7-4"/><path d="m8.5 10 7 4"/>',
+		sparkles: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/>',
+	};
+
+	function agentDisplay(settings) {
+		const raw = settings?.agent_display || {};
+		const text = (value, fallback) => (typeof value === 'string' && value.trim() ? value.trim() : fallback);
+		const title = text(raw.title, 'Huf AI');
+		return {
+			title,
+			name: title === 'Huf AI' ? 'Huf assistant' : title,
+			icon: text(raw.icon, '').toLowerCase().replace(/([a-z])([A-Z])/g, '$1-$2').replace(/[\s_]+/g, '-'),
+			placeholder: text(raw.placeholder, ''),
+			color: /^#[0-9a-f]{3,8}$/i.test(raw.color || '') ? raw.color : '',
+		};
+	}
+
+	function agentMark(display) {
+		const paths = AGENT_ICONS[display.icon];
+		if (!paths) return null;
+		const mark = element('span', 'huf-deskai-mark huf-deskai-mark--agent');
+		mark.dataset.icon = display.icon;
+		mark.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+		if (display.color) mark.style.setProperty('--huf-deskai-agent-color', display.color);
+		return mark;
+	}
+
 	function mount(bootstrap, studio, cards = []) {
+		const display = agentDisplay(bootstrap.settings);
 		if (!bootstrap.settings.enabled || document.getElementById(ROOT_ID)) return;
 		const { launcher_position: launcherPosition, launcher_style: launcherStyle } = bootstrap.settings;
 		const position = {
@@ -285,24 +316,27 @@
 		const onList = String(bootstrap.context.route || '').startsWith('List/');
 		const root = element('div', `huf-deskai ${position}${onList ? ' compact' : ''}`);
 		root.id = ROOT_ID;
-		const launcher = element('button', 'huf-deskai-launcher', launcherStyle === 'Icon + Label' ? 'Huf assistant' : '');
+		const launcher = element('button', 'huf-deskai-launcher', launcherStyle === 'Icon + Label' ? display.name : '');
 		launcher.type = 'button';
 		launcher.setAttribute('aria-expanded', 'false');
 		launcher.setAttribute('aria-controls', 'huf-deskai-panel');
-		launcher.setAttribute('aria-label', 'Open Huf assistant');
-		const mark = window.hufDeskaiLauncher?.mark?.() || element('span', 'huf-deskai-mark', 'H');
+		launcher.setAttribute('aria-label', `Open ${display.name}`);
+		const mark = agentMark(display) || window.hufDeskaiLauncher?.mark?.() || element('span', 'huf-deskai-mark', 'H');
 		mark.setAttribute('aria-hidden', 'true');
 		chat.launcher = launcher;
 		launcher.append(mark);
 
 		const panel = element('section', 'huf-deskai-panel');
 		panel.id = 'huf-deskai-panel';
-		panel.setAttribute('aria-label', 'Huf assistant');
+		panel.setAttribute('aria-label', display.name);
 		panel.setAttribute('aria-modal', 'false');
 		panel.hidden = true;
 		const header = element('header', 'huf-deskai-header');
 		const titleBlock = element('div', 'huf-deskai-title-block');
-		titleBlock.append(element('h2', '', 'Huf AI'));
+		const avatar = agentMark(display);
+		if (avatar) { avatar.classList.add('huf-deskai-avatar'); titleBlock.append(avatar); }
+		titleBlock.append(element('h2', '', display.title));
+		if (display.icon) root.dataset.agentIcon = display.icon;
 		const close = element('button', 'huf-deskai-close', '');
 		close.type = 'button';
 		close.title = 'Close';
@@ -325,7 +359,7 @@
 		body.append(status);
 		const composer = element('form', 'huf-deskai-composer');
 		const input = element('textarea', '', '');
-		input.setAttribute('aria-label', 'Message the Huf assistant');
+		input.setAttribute('aria-label', `Message the ${display.name}`);
 		input.placeholder = 'Messaging is not available yet';
 		input.disabled = true;
 		const send = element('button', 'huf-deskai-send', 'Send');
@@ -1832,6 +1866,57 @@
 	const CHAT_STAMP = 'huf.ai.deskai.tools.session.set_conversation_context';
 	const CHAT_SOFT_TIMEOUT_MS = 120000;
 	const ASK_PLACEHOLDER = 'Ask anything\u2026';
+	const askPlaceholder = () => agentDisplay(chat.settings).placeholder || ASK_PLACEHOLDER;
+	const PENDING_RESOLVE = 'huf.ai.deskai.pending_actions.resolve';
+
+	// A tool asked for a human approval (huf.ai.deskai.pending_actions): Approve runs the stored
+	// action once on the server; the chat text is never the approval.
+	function pendingActionCard(result) {
+		const action = result.pending_action || {};
+		const card = element('div', 'huf-deskai-pending-card');
+		card.setAttribute('role', 'group');
+		card.dataset.pendingId = String(action.id || '');
+		card.append(element('p', 'huf-deskai-pending-title', String(action.title || 'Needs your approval')));
+		card.append(element('p', 'huf-deskai-pending-summary', String(action.summary || '')));
+		if (Array.isArray(action.details) && action.details.length) {
+			const list = element('dl', 'huf-deskai-pending-details');
+			for (const row of action.details) list.append(element('dt', '', String(row.label)), element('dd', '', String(row.value)));
+			card.append(list);
+		}
+		const bar = element('div', 'huf-deskai-pending-actions');
+		const approve = actionButton(String(action.approve_label || 'Approve'));
+		approve.classList.add('huf-deskai-pending-approve');
+		const cancel = actionButton('Cancel');
+		cancel.classList.add('huf-deskai-pending-cancel');
+		const status = element('p', 'huf-deskai-pending-status', '');
+		status.setAttribute('role', 'status');
+		bar.append(approve, cancel);
+		card.append(bar, status);
+		const conversationId = chat.conversationId;
+		const decide = async (decision) => {
+			approve.disabled = true; cancel.disabled = true;
+			status.textContent = decision === 'approve' ? 'Working\u2026' : 'Cancelling\u2026';
+			try {
+				const out = await call(PENDING_RESOLVE, { action_id: action.id, decision, conversation_id: conversationId });
+				const kind = out?.status || 'done';
+				card.dataset.state = kind;
+				const result = out?.result;
+				const detail = result && typeof result === 'object' ? (result.message || result.summary || (result.name ? `${result.doctype || 'Record'} ${result.name}` : '')) : '';
+				status.textContent = kind === 'done' ? `Done.${detail ? ' ' + detail : ''}`
+					: kind === 'cancelled' ? 'Cancelled. Nothing was changed.'
+						: kind === 'already_resolved' ? 'This approval was already used.'
+							: out?.message || 'The action failed.';
+				bar.hidden = true;
+			} catch (failure) {
+				card.dataset.state = 'failed';
+				status.textContent = failure.serverMessage || 'The approval could not be completed.';
+				bar.hidden = true;
+			}
+		};
+		approve.addEventListener('click', () => decide('approve'));
+		cancel.addEventListener('click', () => decide('cancel'));
+		return card;
+	}
 	const GUIDE_PLACEHOLDER = 'Guide the agent while it works\u2026';
 	const PLAN_PLACEHOLDER = 'Reply or edit the plan\u2026';
 	const chat = {
@@ -2452,6 +2537,7 @@
 		const result = parseResult(row.tool_result);
 		if (!result) return null;
 		if (result.status === 'error') return element('p', 'huf-deskai-publish-error', result.error || 'The assistant could not do that.');
+		if (result.status === 'confirmation_required' && result.pending_action?.id) return pendingActionCard(result);
 		if (result.status === 'auto_applied') return autoAppliedNotice(result);
 		if (result.status === 'plan_proposed') return showPlan(result);
 		if (result.status === 'proposed' && result.auto_approval?.applied === false) {
@@ -3219,8 +3305,8 @@
 		const form = element('form', 'huf-deskai-composer');
 		const card = element('div', 'huf-deskai-composer-card');
 		const input = element('textarea', '', '');
-		input.setAttribute('aria-label', 'Message the Huf assistant');
-		input.placeholder = ASK_PLACEHOLDER;
+		input.setAttribute('aria-label', `Message the ${agentDisplay(bootstrap.settings).name}`);
+		input.placeholder = askPlaceholder();
 		input.rows = 1;
 		const bar = element('div', 'huf-deskai-composer-bar');
 		const send = element('button', 'huf-deskai-send is-empty', '');
@@ -3296,7 +3382,7 @@
 			send.classList.toggle('is-guiding', guiding);
 			send.title = guiding ? 'Send guidance (Enter)' : chat.busy ? 'Starting\u2026' : 'Send (Enter)';
 			send.setAttribute('aria-label', guiding ? 'Send guidance' : 'Send');
-			input.placeholder = guiding ? GUIDE_PLACEHOLDER : (planPending() ? PLAN_PLACEHOLDER : ASK_PLACEHOLDER);
+			input.placeholder = guiding ? GUIDE_PLACEHOLDER : (planPending() ? PLAN_PLACEHOLDER : askPlaceholder());
 			guideHint.hidden = !guiding;
 			form.classList.toggle('is-guiding', guiding);
 			window.hufDeskaiLauncher?.setBusy?.(chat.launcher, chat.busy);
