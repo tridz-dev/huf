@@ -79,7 +79,11 @@ def bootstrap(context: Any = None) -> dict[str, Any]:
 	validated_context = _authorize_context(context, user)
 	try:
 		settings = _runtime_settings()
-		settings["default_agent"] = resolve_agent(validated_context, user, settings["default_agent"])
+		configured_agent = settings["default_agent"]
+		settings["default_agent"] = resolve_agent(validated_context, user, configured_agent)
+		if settings["default_agent"] and settings["default_agent"] != configured_agent:
+			# An app's own assistant answers here: the panel is titled with its name.
+			settings["assistant_title"] = settings["default_agent"]
 		if settings["default_agent"]:
 			_authorize_agent(settings["default_agent"], user)
 	except (frappe.PermissionError, frappe.ValidationError):
