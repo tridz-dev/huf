@@ -109,7 +109,6 @@ def test_resolver_hook_routes_context_to_an_app_assistant():
 		patch.object(runtime_api.frappe, "get_attr", return_value=resolver):
 		result = runtime_api.bootstrap(_context())
 	assert result["settings"]["default_agent"] == "app-agent"
-	assert result["settings"]["assistant_title"] == "app-agent"
 	resolver.assert_called_once()
 	assert resolver.call_args.kwargs["default_agent"] == "agent-1"
 	assert authorize_agent.call_args_list[-1].args == ("app-agent", "u@example.test")

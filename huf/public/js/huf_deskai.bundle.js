@@ -302,8 +302,7 @@
 		panel.hidden = true;
 		const header = element('header', 'huf-deskai-header');
 		const titleBlock = element('div', 'huf-deskai-title-block');
-		chat.title = element('h2', '', 'Huf AI');
-		titleBlock.append(chat.title);
+		titleBlock.append(element('h2', '', 'Huf AI'));
 		const close = element('button', 'huf-deskai-close', '');
 		close.type = 'button';
 		close.title = 'Close';
@@ -3207,7 +3206,6 @@
 		// assistant is not continued with this one.
 		const switched = chat.settings?.default_agent && chat.settings.default_agent !== bootstrap.settings.default_agent;
 		chat.settings = bootstrap.settings;
-		if (chat.title) chat.title.textContent = bootstrap.settings.assistant_title || 'Huf AI';
 		if (switched && chat.conversationId) {
 			resetChat();
 			saveConversationId(null);
