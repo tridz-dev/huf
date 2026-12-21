@@ -50,10 +50,41 @@ export function embedBoot(): { allowed_origins: string[] } | null {
   return { allowed_origins: origins.filter((o): o is string => typeof o === 'string' && o !== '*') };
 }
 
+/** The browser-reported parent origin (ancestorOrigins, else referrer), or null. */
+function parentOrigin(): string | null {
+  const ancestor = window.location.ancestorOrigins?.[0];
+  if (ancestor) return ancestor;
+  try {
+    return document.referrer ? new URL(document.referrer).origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Behind a TLS proxy the server may list `http://host` while the parent is `https://host`.
+ * Add the parent's origin only when it equals an allowed origin's host with an http->https upgrade.
+ */
+export function withParentOrigin(allowed: string[]): string[] {
+  const parent = parentOrigin();
+  if (!parent || allowed.includes(parent)) return allowed;
+  try {
+    const p = new URL(parent);
+    if (p.protocol !== 'https:') return allowed;
+    const upgraded = allowed.some((o) => {
+      const u = new URL(o);
+      return u.protocol === 'http:' && u.host === p.host;
+    });
+    return upgraded ? [...allowed, p.origin] : allowed;
+  } catch {
+    return allowed;
+  }
+}
+
 /** After `host.init`, post to that origin only; before it, to each allowed one (the browser drops mismatches). */
 export function postToHost<T extends keyof GuestMessage>(type: T, payload: GuestMessage[T]): void {
   if (window.parent === window) return;
-  const allowed = embedBoot()?.allowed_origins ?? [];
+  const allowed = withParentOrigin(embedBoot()?.allowed_origins ?? []);
   for (const origin of hostOrigin && allowed.includes(hostOrigin) ? [hostOrigin] : allowed) {
     window.parent.postMessage({ ns: 'huf.flow.embed', v: 1, type, payload }, origin);
   }
