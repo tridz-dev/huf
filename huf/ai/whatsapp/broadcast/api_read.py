@@ -117,7 +117,8 @@ def list_broadcast_recipients(broadcast: str | None = None, status: str | None =
 		skip = max(0, int(offset))
 	except (TypeError, ValueError):
 		skip = 0
-	masked = not _gateway_write_allowed(row.get("gateway"))
+	trusted = bool(row.get("gateway")) and row.get("gateway") == bridge.trusted_read_gateway()
+	masked = not (trusted or _gateway_write_allowed(row.get("gateway")))  # a trusted_read caller masks numbers itself
 	rows = frappe.get_all(
 		_BROADCAST_RECIPIENT, filters=filters,
 		fields=["name", "recipient", "status", "skip_reason", "wamid", "message_status", "attempts", "next_attempt_at",

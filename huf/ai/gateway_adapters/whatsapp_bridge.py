@@ -281,6 +281,36 @@ def _may_bypass(trusted: bool) -> bool:
 	return bool(trusted) or _run_bound.get()
 
 
+_trusted_read_gateway: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_read_gateway", default=None)
+
+
+@contextmanager
+def trusted_read(gateway_name: str):
+	"""Server-side scope (never whitelisted) for an app that already authorised the caller with its own roles: READ checks on
+	``gateway_name`` and its WhatsApp account pass without a Huf doctype grant. It never changes the session user and never
+	skips a write, create or send check. The caller masks numbers itself (Huf leaves recipient numbers unmasked here)."""
+	token = _trusted_read_gateway.set(str(gateway_name or "") or None)
+	try:
+		yield
+	finally:
+		_trusted_read_gateway.reset(token)
+
+
+def trusted_read_gateway() -> str | None:
+	"""The gateway of the active trusted_read scope, or None."""
+	return _trusted_read_gateway.get()
+
+
+def _trusted_read_account() -> str | None:
+	gateway = _trusted_read_gateway.get()
+	if not gateway:
+		return None
+	try:
+		return frappe.db.get_value("Gateway", gateway, "whatsapp_account") or None
+	except Exception:
+		return None
+
+
 def _refuse_if_disconnected(acct: dict[str, Any]) -> None:
 	from huf.ai.whatsapp import account_events as _ae
 
@@ -1539,7 +1569,8 @@ def list_templates(account_name: str | None = None, status: str | None = None) -
 	filters: dict[str, Any] = {"whatsapp_account": account_name}
 	if status:
 		filters["status"] = status
-	rows = frappe.get_list(
+	trusted = bool(account_name) and account_name == _trusted_read_account()
+	rows = (frappe.get_all if trusted else frappe.get_list)(
 		"WhatsApp Templates",
 		filters=filters,
 		fields=[
@@ -2832,11 +2863,14 @@ def get_template(name: str) -> dict[str, Any]:
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "read"):
+	trusted = _trusted_read_account()
+	if not trusted and not frappe.has_permission("WhatsApp Templates", "read"):
 		raise frappe.PermissionError("Not permitted to read WhatsApp Templates")
 	if not name or not frappe.db.exists("WhatsApp Templates", name):
 		return _err("not_found")
 	row = frappe.db.get_value("WhatsApp Templates", name, _ROW_FIELDS, as_dict=True)
+	if trusted and (row.get("whatsapp_account") or "") != trusted:
+		return _err("not_found")  # a trusted read sees only its own gateway's account
 	state = _state_row(name, row.get("whatsapp_account")) or {}
 	status = (state.get("status") or row.get("status") or "").upper()
 	quota = edit_quota(status, state.get("edit_log"), blocked_until=_edit_blocked_until(row.get("whatsapp_account"), name))

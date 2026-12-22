@@ -59,7 +59,12 @@ def _bridge_guard(fn):
 	return wrapper
 
 
+_TRUSTED_READ_DOCTYPES = frozenset({"WhatsApp Templates", "WhatsApp Message"})
+
+
 def _has_doctype_permission(doctype: str, ptype: str) -> None:
+	if ptype == "read" and doctype in _TRUSTED_READ_DOCTYPES and bridge.trusted_read_gateway():
+		return  # bridge.trusted_read: the reads stay on that gateway's account (_read_account / _log_gateway)
 	if not frappe.has_permission(doctype, ptype):
 		raise frappe.PermissionError(_("Not permitted to {0} {1}").format(ptype, doctype))
 
@@ -92,11 +97,17 @@ def _gateway_write_allowed(gateway_name: str) -> bool:
 
 
 def _gateway_read_allowed(gateway_name: str) -> bool:
+	trusted = bridge.trusted_read_gateway()
+	if trusted and gateway_name == trusted:
+		return True
 	return _can_manage_integrations() or bool(frappe.has_permission("Gateway", "read", doc=gateway_name))
 
 
 def _account_readable(account: str) -> bool:
 	"""Admins see every account; others only accounts of Gateways they can read."""
+	trusted = bridge.trusted_read_gateway()
+	if trusted and account and account == _gateway_whatsapp_account(trusted):
+		return True
 	if _can_manage_integrations():
 		return True
 	rows = frappe.get_list("Gateway", filters={"whatsapp_account": account}, pluck="name", limit_page_length=50)
