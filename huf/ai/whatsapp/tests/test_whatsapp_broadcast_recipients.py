@@ -11,6 +11,18 @@ from huf.ai.whatsapp.broadcast import recipients as br
 BC = "BCAST-00001"
 GW = "GW-BCAST"
 
+# The site config may carry a WhatsApp outbound allow-list (benches inject one); these tests cover intake,
+# not the allow-list, so treat it as absent for the whole module and restore it afterwards.
+_allowlist_patch = patch("huf.ai.whatsapp.outbound_policy.allowlist_numbers", return_value=None)
+
+
+def setUpModule():
+	_allowlist_patch.start()
+
+
+def tearDownModule():
+	_allowlist_patch.stop()
+
 
 def _broadcast(category="UTILITY", max_recipients=1000):
 	doc = MagicMock(name="broadcast")
