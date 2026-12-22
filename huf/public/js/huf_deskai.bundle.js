@@ -2667,10 +2667,47 @@
 	}
 
 	// The run's own error text, only when it reads like a short user-facing sentence (never a traceback or markup).
+	// ST2-3: setup failures (no key, no model, chat off) become a next step with a link; mirrors huf/ai/deskai/setup_help.py.
+	const SETUP_ROUTE = /^\/app\/[a-z0-9][a-z0-9/_-]{0,120}$/;
+	function setupHelp(text) {
+		const raw = String(text || '');
+		const own = agentDisplayRaw().setup_route;
+		const route = (fallback) => (typeof own === 'string' && SETUP_ROUTE.test(own) ? own : fallback);
+		const key = raw.match(/Password not found for AI Provider (.+?) api_key/);
+		if (key) {
+			const name = key[1].replace(/[^\w .@&()-]+/g, '').trim().slice(0, 80);
+			return { message: `The AI provider ${name} has no API key saved, so the assistant cannot answer yet. An administrator can add the key.`,
+				link: route('/app/ai-provider/' + encodeURIComponent(name)), link_label: 'Add the API key' };
+		}
+		if (/Agent model is not configured/i.test(raw)) {
+			const agent = chat.settings?.default_agent;
+			return { message: 'This assistant has no AI model yet, so it cannot answer. An administrator can choose a provider and model for it.',
+				link: route(agent ? '/app/agent/' + encodeURIComponent(agent) : '/app/agent'), link_label: 'Choose a model' };
+		}
+		if (/DeskAI is disabled/i.test(raw)) {
+			return { message: 'Desk chat is not switched on for this site. An administrator can turn it on in Huf DeskAI Settings.',
+				link: '/app/huf-deskai-settings', link_label: 'Open Huf DeskAI Settings' };
+		}
+		return null;
+	}
+	function agentDisplayRaw() { return chat.settings?.agent_display || {}; }
+	function setupHelpEntry(help) {
+		const box = element('p', 'huf-deskai-publish-error', String(help.message || ''));
+		if (typeof help.link === 'string' && SETUP_ROUTE.test(help.link)) {
+			const a = element('a', 'huf-deskai-setup-link', String(help.link_label || 'Open settings'));
+			a.href = help.link;
+			box.append(' ', a);
+		}
+		return box;
+	}
 	function runFailureText(run) {
 		const text = String(run?.error_message || '').replace(/\s+/g, ' ').trim();
-		if (!text || text.length > 300 || /Traceback|File "|<[^>]+>|\bat \S+:\d+/.test(text)) return 'The assistant could not finish this request.';
+		if (!text || text.length > 300 || /Traceback|File "|<[^>]+>|\bat \S+:\d+|Password not found|\b[A-Z]\w*(?:Error|Exception)\b/.test(text)) return 'The assistant could not finish this request.';
 		return text;
+	}
+	function runFailureEntry(run) {
+		const help = setupHelp(run?.error_message);
+		return help ? setupHelpEntry(help) : element('p', 'huf-deskai-publish-error', runFailureText(run));
 	}
 
 	async function chatFinishRun(runId, token, turnContext, waiting, softTimeoutMs) {
@@ -2679,7 +2716,7 @@
 			if (!chatTurnIsCurrent(token, turnContext)) { stopWorking(waiting); return; } // the chat moved on: release its timers and socket
 			stopWorking(waiting);
 			if (outcome.timedOut) addEntry(chatResumeButton(runId, token, turnContext));
-			else if (outcome.run?.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', runFailureText(outcome.run)));
+			else if (outcome.run?.status === 'Failed') addEntry(runFailureEntry(outcome.run));
 			else if (outcome.run && chat.cardThisTurn) {
 				const line = element('p', 'huf-deskai-voice-turn assistant', proposalLine(outcome.run.response));
 				line.prepend(element('strong', '', 'Assistant: '));
@@ -3099,7 +3136,8 @@
 		} catch (failure) {
 			if (chatTurnIsCurrent(token, turnContext)) {
 				stopWorking(waiting);
-				addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
+				const help = setupHelp(failure.serverMessage);
+				addEntry(help ? setupHelpEntry(help) : element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
 			}
 		} finally {
 			if (chatTurnIsCurrent(token, turnContext)) {
@@ -3332,6 +3370,13 @@
 			chat.log.setAttribute('aria-live', 'polite');
 		}
 		body.prepend(chat.log);
+		// ST2-3: an assistant that cannot answer yet says why before the first message (bootstrap setup_issue)
+		const issue = bootstrap.settings?.setup_issue;
+		if (issue && issue.message && !chat.log.querySelector('.huf-deskai-setup-issue')) {
+			const entry = setupHelpEntry(issue);
+			entry.classList.add('huf-deskai-setup-issue');
+			chat.log.append(entry);
+		}
 		const form = element('form', 'huf-deskai-composer');
 		const card = element('div', 'huf-deskai-composer-card');
 		const input = element('textarea', '', '');
