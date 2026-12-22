@@ -30,6 +30,12 @@ type GuestMessage = {
   'guest.publish_state': { flow_id: string; status: FlowStatusName };
   'guest.navigate': NavigatePayload;
   'guest.error': { code: ErrorCode; flow_id?: string };
+  /** Contract 1.2, host_ui `step_panel`: the selected step (null: none), with the fields a host panel may show. */
+  'guest.step_selected': { node_id: string | null; type?: string; config?: Record<string, string | number | boolean | null>; can_edit?: boolean };
+  /** Contract 1.2, host_ui `toast`: a plain editor toast for the host to show. */
+  'guest.toast': { kind: 'success' | 'error' | 'info' | 'warning'; title: string; description?: string };
+  /** Contract 1.2, host_ui `confirm`: the host asks and answers with `host.confirm_result`. */
+  'guest.confirm': { request_id: string; kind: 'delete_step' | 'delete_steps' | 'delete_connection'; count?: number };
 };
 
 /** The origin that answered with `host.init`; until then every allowed origin is tried. */

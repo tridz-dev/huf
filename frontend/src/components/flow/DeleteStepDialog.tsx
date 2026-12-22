@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { hostConfirm, hostHandles } from '../../embed/hostUi';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,6 +49,26 @@ export function DeleteStepDialog({ nodeId: nodeIdProp, nodeIds, onOpenChange }: 
 
   const isMiddle = followers.length > 0;
   const bridgeable = followers.length === 1;
+
+  // Embedded with a host that asks confirms (contract 1.2): a plain delete is asked by the host. A step with steps
+  // after it keeps this dialog, because it asks how to treat them.
+  const askKey = several ? several.join(',') : nodeId && !isMiddle ? nodeId : null;
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!askKey) { asked.current = null; return; }
+    if (asked.current === askKey) return;
+    const answer = several ? hostConfirm('delete_steps', several.length) : hostConfirm('delete_step');
+    if (!answer) return;
+    asked.current = askKey;
+    void answer.then((ok) => {
+      if (ok) {
+        if (several) deleteNodes(several, 'reconnect');
+        else if (nodeId) deleteNode(nodeId, 'reconnect');
+      }
+      onOpenChange(false);
+    });
+  }, [askKey, several, nodeId, deleteNode, deleteNodes, onOpenChange]);
+  if (askKey && hostHandles('confirm')) return null;
 
   return (
     <AlertDialog open={nodeId !== null || several !== null} onOpenChange={onOpenChange}>

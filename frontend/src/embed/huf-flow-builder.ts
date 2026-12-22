@@ -15,7 +15,7 @@ function parseTokens(raw: string | null): Record<string, string> | undefined {
 class HufFlowBuilder extends HTMLElement {
   /** The embed contract this bundle and its frame speak; hosts check it before mounting. */
   static readonly contract = EMBED_CONTRACT;
-  static observedAttributes = ['flow', 'app', 'src-origin', 'mode', 'theme', 'run', 'contract'];
+  static observedAttributes = ['flow', 'app', 'src-origin', 'mode', 'theme', 'run', 'contract', 'host-ui'];
   private handle: MountHandle | null = null;
 
   connectedCallback() {
@@ -31,6 +31,21 @@ class HufFlowBuilder extends HTMLElement {
 
   attributeChangedCallback(_name: string, before: string | null, after: string | null) {
     if (before !== after && this.isConnected) this.sync();
+  }
+
+  /** Contract 1.2 (`host-ui` has `step_panel`): show or stop showing the host's panel for a step. */
+  stepPanel(nodeId: string | null, owned: boolean) {
+    this.handle?.stepPanel(nodeId, owned);
+  }
+
+  /** Contract 1.2: change fields of a step in the unsaved flow. The user still saves in the editor. */
+  stepPatch(nodeId: string, config: Record<string, string | number | boolean | null>) {
+    this.handle?.stepPatch(nodeId, config);
+  }
+
+  /** Contract 1.2 (`host-ui` has `confirm`): answer a `confirm` event. */
+  confirmResult(requestId: string, ok: boolean) {
+    this.handle?.confirmResult(requestId, ok);
   }
 
   private sync() {
@@ -49,6 +64,7 @@ class HufFlowBuilder extends HTMLElement {
       tokens: parseTokens(this.getAttribute('theme')),
       run: this.getAttribute('run') || undefined,
       contract: this.getAttribute('contract') || undefined,
+      hostUi: (this.getAttribute('host-ui') || '').split(/\s+/).filter(Boolean),
     };
     if (this.handle) this.handle.update(options);
     else {

@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import type { Edge, Node } from 'reactflow';
+import { hostConfirm, hostHandles } from '../../../embed/hostUi';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +23,20 @@ export function EdgeDeleteDialog({
   onCancel: () => void;
   onConfirm: (edgeId: string) => void;
 }) {
+  // Embedded with a host that asks confirms (contract 1.2): the host asks; nothing is drawn in the frame.
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!edgeId) { asked.current = null; return; }
+    if (asked.current === edgeId) return;
+    const answer = hostConfirm('delete_connection');
+    if (!answer) return;
+    asked.current = edgeId;
+    void answer.then((ok) => {
+      if (ok) onConfirm(edgeId);
+      onCancel();
+    });
+  }, [edgeId, onCancel, onConfirm]);
+  if (edgeId && hostHandles('confirm')) return null;
   const edge = edges.find((ed) => ed.id === edgeId);
   const from = nodes.find((n) => n.id === edge?.source)?.data.label ?? 'the step';
   const to = nodes.find((n) => n.id === edge?.target)?.data.label ?? 'the next step';

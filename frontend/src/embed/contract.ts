@@ -3,7 +3,7 @@
  * something a host may rely on (a message field, a theme token); the major changes when a host must change.
  * The frame sends it in `guest.ready`; `<huf-flow-builder>` exposes it as `HufFlowBuilder.contract`.
  */
-export const EMBED_CONTRACT = '1.1';
+export const EMBED_CONTRACT = '1.2';
 
 const VERSION = /^(\d{1,3})\.(\d{1,3})$/;
 

@@ -15,14 +15,23 @@ export interface MountOptions {
   run?: string;
   /** Contract version the host was written for (`major.minor`); a frame that does not satisfy it is refused. */
   contract?: string;
+  /** Contract 1.2: editor UI the host shows itself (`toast`, `confirm`, `step_panel`), sent in `host.init`. */
+  hostUi?: string[];
 }
 
-export type MountEvent = 'ready' | 'loaded' | 'dirty' | 'saved' | 'publish-state' | 'navigate' | 'error';
+export type MountEvent = 'ready' | 'loaded' | 'dirty' | 'saved' | 'publish-state' | 'navigate' | 'error'
+  | 'step-selected' | 'toast' | 'confirm';
 
 export interface MountHandle {
   /** Changes of flow, app, srcOrigin or run reload the frame; mode and tokens are sent to it. */
   update(options: MountOptions): void;
   destroy(): void;
+  /** Contract 1.2 `step_panel`: the host shows (owned) or stops showing its panel for this step. */
+  stepPanel(nodeId: string | null, owned: boolean): void;
+  /** Contract 1.2 `step_panel`: changes fields of a step in the unsaved flow (the frame checks them; it never saves). */
+  stepPatch(nodeId: string, config: Record<string, string | number | boolean | null>): void;
+  /** Contract 1.2 `confirm`: the answer to a `confirm` event. */
+  confirmResult(requestId: string, ok: boolean): void;
 }
 
 const NAMESPACE = 'huf.flow.embed';
@@ -36,6 +45,9 @@ const flag: Check = (v) => typeof v === 'boolean';
 const oneOf = (...values: string[]): Check => (v) => typeof v === 'string' && values.includes(v);
 const status = oneOf('Draft', 'Active');
 const optional = (check: Check): Check => (v) => v === undefined || check(v);
+const shortText = (max: number): Check => (v) => typeof v === 'string' && v.length > 0 && v.length <= max;
+const scalars: Check = (v) => typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 30
+  && Object.values(v).every((x) => x === null || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 300));
 
 /** Guest message type -> [DOM event, the exact payload keys and their checks]. */
 const GUEST_MESSAGES: Record<string, [MountEvent, Record<string, Check>]> = {
@@ -52,6 +64,13 @@ const GUEST_MESSAGES: Record<string, [MountEvent, Record<string, Check>]> = {
   'guest.error': ['error', {
     code: oneOf('session_expired', 'not_permitted', 'not_found', 'unknown_app', 'load_failed', 'save_failed', 'publish_refused', 'contract_mismatch'),
     flow_id: optional(text),
+  }],
+  'guest.step_selected': ['step-selected', {
+    node_id: (v) => v === null || shortText(140)(v), type: optional(shortText(140)), config: optional(scalars), can_edit: optional(flag),
+  }],
+  'guest.toast': ['toast', { kind: oneOf('success', 'error', 'info', 'warning'), title: shortText(300), description: optional(shortText(300)) }],
+  'guest.confirm': ['confirm', {
+    request_id: shortText(40), kind: oneOf('delete_step', 'delete_steps', 'delete_connection'), count: optional(count),
   }],
 };
 
@@ -73,7 +92,7 @@ export function parseGuestMessage(data: unknown): { event: MountEvent; detail: R
   for (const [key, check] of Object.entries(shape)) {
     const value = data.payload[key];
     if (!check(value)) return null;
-    if (value !== undefined) detail[key] = value;
+    if (value !== undefined) detail[key] = value && typeof value === 'object' ? { ...value } : value;
   }
   // A run id comes only with the `run` target, and that target always has one.
   if (event === 'navigate' && (detail.target === 'run') !== (typeof detail.run_id === 'string' && detail.run_id !== '')) return null;
@@ -94,7 +113,7 @@ export function buildFrameUrl({ flow, app, srcOrigin, mode, tokens, run }: Mount
   return url;
 }
 
-const frameKey = ({ flow, app, srcOrigin, run, contract }: MountOptions) => JSON.stringify([flow, app, srcOrigin, run, contract]);
+const frameKey = ({ flow, app, srcOrigin, run, contract, hostUi }: MountOptions) => JSON.stringify([flow, app, srcOrigin, run, contract, hostUi ?? []]);
 
 export function mountFlowBuilder(
   container: HTMLElement | ShadowRoot,
@@ -117,9 +136,13 @@ export function mountFlowBuilder(
     ready = false;
   };
 
-  const send = (type: 'host.init' | 'host.theme') => {
-    const payload = { mode: options.mode, tokens: options.tokens ?? {} };
+  const post = (type: string, payload: Record<string, unknown>) => {
     frame?.contentWindow?.postMessage({ ns: NAMESPACE, v: 1, type, payload }, origin);
+  };
+  const send = (type: 'host.init' | 'host.theme') => {
+    const payload: Record<string, unknown> = { mode: options.mode, tokens: options.tokens ?? {} };
+    if (type === 'host.init' && options.hostUi?.length) payload.host_ui = [...options.hostUi];
+    post(type, payload);
   };
 
   const showFailure = (code: 'load_failed' | 'contract_mismatch' = 'load_failed') => {
@@ -187,6 +210,15 @@ export function mountFlowBuilder(
     destroy() {
       window.removeEventListener('message', onMessage);
       clear();
+    },
+    stepPanel(nodeId, owned) {
+      if (ready) post('host.step_panel', { node_id: nodeId, owned });
+    },
+    stepPatch(nodeId, config) {
+      if (ready) post('host.step_patch', { node_id: nodeId, config: { ...config } });
+    },
+    confirmResult(requestId, ok) {
+      if (ready) post('host.confirm_result', { request_id: requestId, ok });
     },
   };
 }
