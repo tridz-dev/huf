@@ -12,3 +12,9 @@ An app registers these in its `hooks.py`. Huf older than beta.13 ignores them, s
 | `whatsapp_broadcast_failover_guard` | dotted paths | The same check for the fallback (SMS or email) of a recipient whose WhatsApp send failed. Fails closed. |
 
 A broadcast marked with `send_guard_app` fails closed with `send_guard_missing` when that app is not installed or registers no handler.
+
+## SMS and India DLT (`send_sms`)
+
+For an SMS sent through Frappe SMS Settings with DLT ids, Huf sets `frappe.flags.sms_dlt` (template, entity and header ids) and calls Frappe's `send_sms`. Huf fails the send closed unless a `send_sms` hook ran and confirmed it by setting `frappe.flags.sms_dlt_applied`.
+
+Frappe runs only the LAST registered `send_sms` hook (`get_hooks("send_sms")[-1]`), in place of its own sender. Two apps that both register one conflict: whichever sorts last in the app order wins and the other is never called. If a later provider app replaces the DLT-aware handler, every DLT SMS fails with `SMS_DLT_NOT_APPLIED` (safe, but nothing is delivered); if the DLT-aware app sorts last, it replaces the provider's handler for all site SMS. A handler that takes over from another must add the DLT ids to its gateway request and set `frappe.flags.sms_dlt_applied` only after a request that carried the template id.
