@@ -17,6 +17,7 @@ import { embedBoot, embedPolicy, postToHost, type EmbedPolicy, type ErrorCode } 
 import { classifyEmbedHref, classifyEmbedNavigation, type EmbedNavigation } from './navigation';
 import { EmbedToolbar } from './EmbedToolbar';
 import { useEmbedLoad } from './useEmbedLoad';
+import { useHostStepPanel } from './useHostStepPanel';
 
 const FAILURES = {
   not_found: { testId: 'embed-not-found', message: 'This flow was not found.' },
@@ -159,6 +160,7 @@ function EmbedEditor({ version, policy }: { version: number; policy: EmbedPolicy
   const { activeFlow } = useFlowContext();
   useStayInEditor();
   useReportFlow(version);
+  const hostPanel = useHostStepPanel();
 
   return (
     <div className="flex h-svh max-h-svh flex-col overflow-hidden" data-testid="embed-flow-editor">
@@ -172,6 +174,11 @@ function EmbedEditor({ version, policy }: { version: number; policy: EmbedPolicy
         )}
         {policy ? <EmbedToolbar policy={policy} /> : <FlowsHeaderActions />}
       </header>
+      {hostPanel && (
+        <p className="shrink-0 border-b border-line bg-paper-deep px-4 py-1.5 text-ui-text text-ink-soft" role="status" data-testid="embed-host-panel-note">
+          More settings for this step are beside the editor.
+        </p>
+      )}
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <FlowCanvasPage />
       </main>
