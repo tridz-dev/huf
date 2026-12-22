@@ -2715,6 +2715,13 @@ def _existing_header_sample_url(extra: dict[str, Any], state: dict[str, Any]) ->
 	return value if wt.is_http_url(value) else ""
 
 
+def _row_sample_reference(value: Any) -> str:
+	"""The row's own stored header sample (an http(s) URL or a /files path) when Meta's components hold neither a handle
+	nor a URL, so an unchanged media header can still be uploaded again on edit; '' otherwise."""
+	value = str(value or "").strip()
+	return value if wt.is_http_url(value) or value.startswith(("/files/", "/private/files/")) else ""
+
+
 _ROUNDTRIP_SECTIONS = ("HEADER", "BODY", "FOOTER", "BUTTONS")
 _SECTION_RANK = {"HEADER": 0, "BODY": 1, "FOOTER": 3, "BUTTONS": 4}
 _SECTION_KEYS = {
@@ -2980,7 +2987,7 @@ def edit_template(
 		if handle:
 			merged["header_handle"] = handle
 		else:
-			url = _existing_header_sample_url(extra, state)
+			url = _existing_header_sample_url(extra, state) or _row_sample_reference(merged.get("sample"))
 			if not url:
 				return _err("media_header_edit_unsupported", message="The current media header cannot be re-sent; provide a new sample file.")
 			# imported header: only Meta's sample URL is known, which is not a handle: fetch and upload it again

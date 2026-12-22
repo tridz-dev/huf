@@ -589,6 +589,19 @@ class TestEditTemplate(LifecycleCase):
 		self.assertTrue(header["example"]["header_handle"][0].startswith("4:"))
 		self.assertNotIn("http", header["example"]["header_handle"][0])
 
+	def test_media_header_without_meta_example_reuploads_the_row_sample(self):
+		url = self.server.add_file("cdn/row.png", "image/png", fgc.PNG)
+		docname = self._seed_and_sync("lc_rowsample", [
+			{"type": "HEADER", "format": "IMAGE"},
+			{"type": "BODY", "text": "Big news"},
+		])
+		frappe.db.set_value("WhatsApp Templates", docname, "sample", url)
+		out = mgmt.edit_template(name=docname, payload=json.dumps({"body": "Bigger news"}))
+		self.assertTrue(out["success"], out)
+		self.assertEqual(len(self.server.requests_to("POST", "/uploads")), 1)
+		header = json.loads(self._edit_posts()[-1]["raw"])["components"][0]
+		self.assertTrue(header["example"]["header_handle"][0].startswith("4:"))
+
 	def test_imported_media_header_that_cannot_be_fetched_is_refused(self):
 		docname = self._seed_and_sync("lc_cdn2", [
 			{"type": "HEADER", "format": "IMAGE", "example": {"header_handle": [f"{self.server.url}/files/cdn/gone.png"]}},

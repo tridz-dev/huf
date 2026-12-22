@@ -192,3 +192,62 @@ class TestFailoverClaimOrder(FailoverCase):
 		self._fail()
 		_d, attempts = self._doc()
 		self.assertEqual([a["channel"] for a in attempts], ["sms", "whatsapp"])
+
+
+GUARD_CALLS: list[tuple[str, str]] = []
+
+
+def _refuse_sms(broadcast, recipient, channel, to, body_kind):
+	GUARD_CALLS.append((channel, to))
+	return {"refuse": "NO_SMS_CONSENT"} if channel == "sms" else None
+
+
+def _raises(**kw):
+	raise RuntimeError("guard down")
+
+
+class TestFailoverGuardHook(FailoverCase):
+	"""``whatsapp_broadcast_failover_guard``: an owning app is asked before every leg, fails closed."""
+
+	def setUp(self):
+		super().setUp()
+		GUARD_CALLS.clear()
+
+	def _with_paths(self, paths):
+		return patch.object(failover, "_guard_paths", return_value=paths)
+
+	def test_guard_refuses_one_leg_and_the_next_channel_is_tried(self):
+		self._row()
+		with self._with_paths([f"{__name__}._refuse_sms"]):
+			self._fail()
+		d, att = self._doc()
+		self.assertEqual([(a["channel"], a["status"], a.get("reason")) for a in att][:2], [("sms", "refused", "NO_SMS_CONSENT"), ("email", "sent", None)])
+		self.sms.assert_not_called()
+		self.assertEqual(d.channel_delivered, "email")
+		self.assertEqual([c for c, _to in GUARD_CALLS], ["sms", "email"])
+
+	def test_guard_that_raises_refuses_every_leg(self):
+		self._row()
+		with self._with_paths([f"{__name__}._raises"]):
+			self._fail()
+		d, att = self._doc()
+		self.assertEqual({(a["status"], a.get("reason")) for a in att}, {("refused", failover.GUARD_ERROR)})
+		self.sms.assert_not_called()
+		self.email.assert_not_called()
+		self.assertFalse(d.channel_delivered)
+
+	def test_owner_app_without_a_failover_handler_runs_no_chain(self):
+		self._row()
+		frappe.db.set_value(BC, B, "send_guard_app", "zz_missing_app", update_modified=False)
+		frappe.db.commit()
+		with self._with_paths([]):
+			self._fail()
+		d, att = self._doc()
+		self.assertEqual([(a["channel"], a["status"], a.get("reason")) for a in att], [("chain", "refused", failover.GUARD_MISSING)])
+		self.sms.assert_not_called()
+		self.email.assert_not_called()
+
+	def test_run_chain_guard_is_optional(self):
+		with patch("huf.ai.channels.channel_consent.has_consent", _consent()):
+			attempts, delivered = failover.run_chain(["sms"], phone="15550009999", email=None, body="x", senders=self.senders)
+		self.assertEqual(delivered, "sms")
