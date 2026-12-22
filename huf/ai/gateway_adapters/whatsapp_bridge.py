@@ -1594,23 +1594,27 @@ def _check_sample_reference(sample: str) -> dict[str, str] | None:
 	return None
 
 
-_SAMPLE_ATTACH_DOCTYPES = ("WhatsApp Templates", "WhatsApp Message", "WhatsApp Broadcast")
+# Inbound "WhatsApp Message" media is customer data and is never a template sample.
+_SAMPLE_ATTACH_DOCTYPES = ("WhatsApp Templates", "WhatsApp Broadcast")
 
 
 def _check_private_sample(sample: str) -> dict[str, str] | None:
-	"""A private file may be a header sample only when the caller can read that File and it is attached to a WhatsApp
-	media doctype; otherwise any private File of anyone could be uploaded to Meta."""
-	name = frappe.db.get_value("File", {"file_url": sample}, "name")
-	if not name:
+	"""A private file may be a header sample only when some File row with that URL is readable by the caller and
+	attached to a WhatsApp template or broadcast the caller can write; otherwise any private File could reach Meta.
+	Every row sharing the URL is checked, so a duplicate URL never picks an arbitrary row."""
+	names = frappe.get_all("File", filters={"file_url": sample}, pluck="name")
+	if not names:
 		return wt._e("sample", "sample_not_found", "No uploaded file matches this sample path.")
-	try:
-		file_doc = frappe.get_doc("File", name)
-		allowed = frappe.has_permission("File", "read", file_doc) and file_doc.attached_to_doctype in _SAMPLE_ATTACH_DOCTYPES
-	except Exception:
-		allowed = False
-	if not allowed:
-		return wt._e("sample", "sample_not_permitted", "You cannot use this private file as a sample.")
-	return None
+	for name in names:
+		try:
+			file_doc = frappe.get_doc("File", name)
+			if (file_doc.attached_to_doctype in _SAMPLE_ATTACH_DOCTYPES and file_doc.attached_to_name
+					and frappe.has_permission("File", "read", file_doc)
+					and frappe.has_permission(file_doc.attached_to_doctype, "write", file_doc.attached_to_name)):
+				return None
+		except Exception:
+			continue
+	return wt._e("sample", "sample_not_permitted", "You cannot use this private file as a sample.")
 
 
 def _is_private_host(host: str) -> bool:
