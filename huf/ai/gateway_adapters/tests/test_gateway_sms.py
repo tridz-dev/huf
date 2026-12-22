@@ -174,7 +174,9 @@ class TestSMSSend(unittest.TestCase):
 
 	def test_frappe_sms_status_unknown_and_id_unique(self):
 		a = SMSGatewayAdapter({"mode": "frappe_sms"})
-		with patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", create=True):
+		import types
+
+		with patch("frappe.flags", types.SimpleNamespace()), patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", create=True):
 			d1, d2 = a.send_reply(GatewayReply("+1", "hi")), a.send_reply(GatewayReply("+1", "hi"))
 		self.assertEqual(d1.provider_response["status"], "unknown")
 		self.assertNotEqual(d1.provider_message_id, d2.provider_message_id)
@@ -183,6 +185,57 @@ class TestSMSSend(unittest.TestCase):
 		with patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", side_effect=RuntimeError("x"), create=True):
 			with self.assertRaises(RuntimeError):
 				SMSGatewayAdapter({"mode": "frappe_sms"}).send_reply(GatewayReply("+1", "hi"))
+
+
+class TestFrappeSmsDltFailClosed(unittest.TestCase):
+	DLT = {"template_id": "T1", "entity_id": "E1"}
+
+	def setUp(self):
+		import types
+
+		import frappe
+
+		self.flags = types.SimpleNamespace()
+		p = patch.object(frappe, "flags", self.flags)
+		p.start()
+		self.addCleanup(p.stop)
+
+	def _send(self, hooks, applies, dlt=None, required=False):
+		flags = self.flags
+
+		def fake_send(**kw):
+			if applies:
+				flags.sms_dlt_applied = True
+
+		with patch("frappe.get_hooks", return_value=hooks), patch(
+			"frappe.core.doctype.sms_settings.sms_settings.send_sms", side_effect=fake_send, create=True
+		):
+			return send_sms_message({"mode": "frappe_sms"}, "+919876543210", "hi", dlt=dlt, dlt_required=required)
+
+	def test_consumer_confirms_is_sent(self):
+		self.assertTrue(self._send(["x.y"], True, self.DLT)["ok"])
+
+	def test_required_without_template_fails(self):
+		r = self._send(["x.y"], True, None, required=True)
+		self.assertFalse(r["ok"])
+		self.assertIn("SMS_DLT_TEMPLATE_MISSING", r["error"])
+
+	def test_no_consumer_registered_fails(self):
+		r = self._send([], True, self.DLT)
+		self.assertFalse(r["ok"])
+		self.assertIn("SMS_DLT_NO_CONSUMER", r["error"])
+
+	def test_consumer_not_confirming_fails(self):
+		r = self._send(["x.y"], False, self.DLT)
+		self.assertFalse(r["ok"])
+		self.assertIn("SMS_DLT_NOT_APPLIED", r["error"])
+
+	def test_flags_restored(self):
+		self._send(["x.y"], True, self.DLT)
+		self.assertIsNone(getattr(self.flags, "sms_dlt", None))
+
+	def test_no_dlt_not_required_sends_as_before(self):
+		self.assertTrue(self._send([], False, None)["ok"])
 
 
 class TestSendSmsMessage(unittest.TestCase):

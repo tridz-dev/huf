@@ -167,18 +167,31 @@ def _authorize_agent(agent_name: str, user: str) -> None:
 
 
 _DISPLAY_KEYS = ("title", "icon", "placeholder", "color")
-_HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+# A colour is a hex value (#rgb, #rgba, #rrggbb, #rrggbbaa), an rgb()/rgba()/hsl()/hsla() call with plain numeric
+# arguments, or a var(--name) reference; nothing else can reach the panel's CSS custom property.
+_CSS_COLOR = re.compile(
+	r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"
+	r"|(?:rgba?|hsla?)\([0-9.%, /a-z-]{1,60}\)"
+	r"|var\(--[A-Za-z0-9_-]{1,64}\)"
+)
 _ICON_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
 
 def _clean_display(key: str, value) -> str:
 	"""Branding text is data for the panel: one line, no control characters, capped; a colour must be a hex
-	value and an icon a plain lucide name, anything else is dropped (the panel falls back to its default)."""
+	colour (hex, rgb/hsl or var(--name)) and an icon a plain lucide name; anything else is dropped (the panel falls
+	back to its default) and a dropped colour is logged so an admin can see why the brand colour did not apply."""
 	if not isinstance(value, str):
 		return ""
 	text = " ".join("".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in value).split())[:120]
 	if key == "color":
-		return text if _HEX_COLOR.fullmatch(text) else ""
+		if not text or _CSS_COLOR.fullmatch(text):
+			return text
+		try:
+			frappe.logger("deskai").warning(f"DeskAI agent colour ignored, not a supported CSS colour: {text[:40]!r}")
+		except Exception:
+			pass
+		return ""
 	if key == "icon":
 		return text if _ICON_NAME.fullmatch(text) else ""
 	return text

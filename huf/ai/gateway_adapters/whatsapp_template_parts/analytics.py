@@ -52,8 +52,11 @@ def _same_host(base: str, other: str) -> bool:
 		return False
 
 
-def fetch(acct: dict[str, Any], template_ids: list[str], days: int, http_get: Callable[..., Any], timeout: int = 15, now: float | None = None) -> list[dict[str, Any]]:
-	"""Raw Meta pages for ``template_ids`` over the last ``days`` days (raises on an HTTP error; the caller maps it)."""
+def fetch(acct: dict[str, Any], template_ids: list[str], days: int, http_get: Callable[..., Any], timeout: int = 15, now: float | None = None, report: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+	"""Raw Meta pages for ``template_ids`` over the last ``days`` days (raises on an HTTP error; the caller maps it).
+
+	When ``report`` is given, ``report["partial"]`` is set True if any batch stopped before its last page
+	(the ``MAX_PAGES`` cap or an off-host next link), so the caller can tell the totals are incomplete."""
 	end = int(now if now is not None else time.time())
 	start = end - max(1, min(int(days or 30), MAX_DAYS)) * 86400
 	url = f"{acct['url']}/{acct['version']}/{acct['business_id']}/template_analytics"
@@ -73,6 +76,10 @@ def fetch(acct: dict[str, Any], template_ids: list[str], days: int, http_get: Ca
 			fetched += 1
 			next_url = ((data.get("paging") or {}).get("next")) or None
 			if next_url and not _same_host(url, next_url):
+				if report is not None:
+					report["partial"] = True
 				break  # never send the Bearer token to a host other than the one we called
 			params = None  # the next link carries its own query
+		if next_url and fetched >= MAX_PAGES and report is not None:
+			report["partial"] = True
 	return pages
