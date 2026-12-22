@@ -55,6 +55,9 @@ Intake (`add_broadcast_recipients`, only while the broadcast is `Draft`) process
    - `marketing_opted_out`: MARKETING template only; the contact stopped marketing (`account_events.is_marketing_allowed`).
    - `us_plus_one_marketing`: MARKETING template only; the number has 11 digits and starts with `1`. This also matches Canada and other NANP numbers (section 12).
 6. Otherwise the row is stored as `queued`.
+7. Before any row is written, every row (queued or skipped) is checked the way `Document.insert` would check it: required fields, column length (a value that is too long, such as a `consent_source` over 200 characters, is refused, never cut), Select values, a parseable `consent_at`, a valid `fallback_email` and existing fallback gateways (one lookup per gateway per call). A failing row goes to `invalid` with reason `invalid_field: <field> ...` and is not stored or counted.
+
+Rows are written in multi-row `INSERT` statements that tolerate only a duplicate key: a row another call wrote first is reported as `duplicate`; every other database error raises. The bulk write does not fire doc events for `WhatsApp Broadcast Recipient` (the `"*"` hooks: hooked agents, automations, doc-event flows, event aliases) or its controller `validate()`. This is on purpose: recipient rows are internal send state written only by the broadcast API, and per-row hooks on a 10k-row intake were a large part of its cost. There is no batch-level event; watch `WhatsApp Broadcast` (its counters are saved at the end of every intake call) instead of the recipient rows.
 
 Limits per call (all settings, defaults shown): at most `max_rows_per_request` 10000 recipients per request (`too_many_recipients`), CSV text at most `max_csv_mb` 2 MB (`csv_too_large`). The counters are recomputed at the end of every intake call. `skipped` and `invalid` in the response are capped at 200 entries each (`returned_list_limit`, internal); `skipped_total` and `invalid_total` are exact.
 
