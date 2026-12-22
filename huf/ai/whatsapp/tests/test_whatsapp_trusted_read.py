@@ -15,6 +15,9 @@ from huf.ai.whatsapp.broadcast import recipients as br
 
 
 class TestTrustedRead(unittest.TestCase):
+	def test_management_reexports_the_scope(self):
+		self.assertIs(m.trusted_read, bridge.trusted_read)
+
 	def test_scope_is_set_and_reset(self):
 		self.assertIsNone(bridge.trusted_read_gateway())
 		with bridge.trusted_read("GW-A"):

@@ -60,6 +60,7 @@ def _bridge_guard(fn):
 
 
 _TRUSTED_READ_DOCTYPES = frozenset({"WhatsApp Templates", "WhatsApp Message"})
+trusted_read = bridge.trusted_read  # an app's role-checked studio reads enter the scope from this read module (no send seam import)
 
 
 def _has_doctype_permission(doctype: str, ptype: str) -> None:
