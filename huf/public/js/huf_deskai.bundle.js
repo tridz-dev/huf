@@ -304,6 +304,16 @@
 		return mark;
 	}
 
+	/** What the context chip says: the record (doctype and name) or, off a record, the name of the Desk page. */
+	function contextLabel(context) {
+		if (context?.doctype && context?.docname) return `${context.doctype} \u00b7 ${context.docname}`;
+		const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+		const heading = clean(document.querySelector('.page-head:not(.hide) .title-text, .page-head .title-text')?.textContent);
+		if (heading) return heading;
+		const title = clean(document.title).split(/\s+[|\-\u2013]\s+/)[0];
+		return title && !/^frappe$/i.test(title) ? title : 'This Desk page';
+	}
+
 	function mount(bootstrap, studio, cards = []) {
 		const display = agentDisplay(bootstrap.settings);
 		if (!bootstrap.settings.enabled || document.getElementById(ROOT_ID)) return;
@@ -345,13 +355,15 @@
 		header.append(titleBlock, close);
 
 		const context = element('div', 'huf-deskai-context');
-		const record = bootstrap.context.doctype && bootstrap.context.docname
-			? `${bootstrap.context.doctype} · ${bootstrap.context.docname}`
-			: 'Current Desk page';
+		const record = contextLabel(bootstrap.context);
 		const contextIcon = element('span', 'huf-deskai-context-label', '');
 		contextIcon.setAttribute('aria-hidden', 'true');
 		contextIcon.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
-		context.append(contextIcon, element('span', 'huf-deskai-context-text', record));
+		const contextText = element('span', 'huf-deskai-context-text', record);
+		context.append(contextIcon, contextText);
+		// The chip names where the person is now: refresh when the panel opens and when Desk changes page.
+		const refreshContext = () => { contextText.textContent = contextLabel(currentContext() || bootstrap.context); };
+		window.frappe?.router?.on?.('change', refreshContext);
 		const body = element('div', 'huf-deskai-body');
 		body.append(element('p', 'huf-deskai-intro', 'Your Desk context is ready.'));
 		const status = element('div', 'huf-deskai-status', 'Messaging is not available yet. This assistant will open when its action policy is ready.');
@@ -397,6 +409,7 @@
 			panel.hidden = !open;
 			launcher.setAttribute('aria-expanded', String(open));
 			root.classList.toggle('open', open);
+			if (open) refreshContext();
 			if (!open) window.hufDeskaiPicker?.disarm?.();
 			if (!focus) return;
 			if (open) close.focus();
@@ -1750,7 +1763,7 @@
 		const section = element('section', 'huf-deskai-publish huf-deskai-voice');
 		section.setAttribute('aria-labelledby', 'huf-deskai-voice-heading');
 		const help = element('p', 'huf-deskai-voice-help', 'Talk instead of typing. Your browser will ask for microphone access.');
-		const heading = element('h3', '', `Voice · ${context.doctype ? `${context.doctype} · ${context.docname}` : 'Current Desk page'}`);
+		const heading = element('h3', '', `Voice · ${contextLabel(context)}`);
 		heading.id = 'huf-deskai-voice-heading';
 		const state = element('p', 'huf-deskai-voice-state');
 		const announcer = element('p', 'huf-deskai-sr');
@@ -2889,7 +2902,7 @@
 				return;
 			}
 			status.textContent = 'Approved. Starting the build…';
-			await chatSend('Plan approved — go ahead', { approving: true });
+			await chatSend('Plan approved, go ahead', { approving: true });
 		}
 		reject.addEventListener('click', async () => {
 			busy(true);
@@ -3111,7 +3124,7 @@
 			studio: ['Rewrite the page heading', 'Suggest a clearer intro', 'What would you improve on this page?'],
 		}[kind];
 		const wrap = element('div', 'huf-deskai-empty');
-		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun} or draft a change \u2014 nothing saves until you Apply.`));
+		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun} or draft a change. Nothing saves until you Apply.`));
 		const chips = element('div', 'huf-deskai-prompts');
 		chips.setAttribute('role', 'group');
 		chips.setAttribute('aria-label', 'Suggested prompts');
@@ -3275,7 +3288,7 @@
 		toggle.append(check, element('span', 'huf-deskai-planfirst-label', 'Plan first'));
 		toggle.type = 'button';
 		toggle.title = 'Ask for a plan and approve it before anything is built';
-		const banner = element('div', 'huf-deskai-planmode', 'Plan mode \u2014 nothing is built until you approve');
+		const banner = element('div', 'huf-deskai-planmode', 'Plan mode: nothing is built until you approve');
 		banner.setAttribute('role', 'status');
 		banner.hidden = true;
 		bar.parentNode?.prepend(banner);

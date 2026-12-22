@@ -26,7 +26,7 @@
 #huf-deskai-root button, #huf-deskai-root textarea { color: inherit; font: inherit; }
 #huf-deskai-root button:focus-visible, #huf-deskai-root textarea:focus-visible { outline: 3px solid var(--deskai-signal); outline-offset: 2px; }
 .huf-deskai-launcher {
-	align-items: center; background: #20252b; border: 1px solid var(--deskai-launcher-edge);
+	align-items: center; background: var(--deskai-launcher-bg, #20252b); border: 1px solid var(--deskai-launcher-edge);
 	border-radius: 28px; box-shadow: 0 5px 18px #10182030; color: #fff !important;
 	cursor: pointer; display: flex; font-weight: 600; gap: 10px; min-height: 52px;
 	padding: 7px 18px 7px 9px; transition: transform 140ms ease, box-shadow 140ms ease;
@@ -72,8 +72,9 @@
 .huf-deskai-composer button:disabled { border-color: var(--deskai-field-line); }
 #huf-deskai-root .huf-deskai-composer .huf-deskai-send:not(:disabled) { background: var(--deskai-primary); border-color: var(--deskai-primary); color: var(--deskai-on-primary); cursor: pointer; font-weight: 600; }
 @media (max-width: 600px) {
-	/* Phone: ride above Desk's bottom tab bar (Home, Search, Notifications, Profile) instead of covering it. */
-	#huf-deskai-root { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); right: 12px; }
+	/* Phone: ride above Desk's bottom tab bar (Home, Search, Notifications, Profile) instead of covering it.
+	   A host app raises --deskai-fab-offset on pages with a sticky footer so the launcher clears its primary action. */
+	#huf-deskai-root { bottom: calc(var(--deskai-fab-offset, 68px) + env(safe-area-inset-bottom, 0px)); right: 12px; }
 	#huf-deskai-root.left { left: 12px; }
 	.huf-deskai-panel { bottom: 0; height: 100dvh; left: 0; margin: 0; max-height: none; position: fixed; right: 0; width: 100vw; }
 	.huf-deskai-header { min-height: 64px; }
@@ -209,7 +210,7 @@
 @media (prefers-reduced-motion: reduce) { .huf-deskai-spinner { animation: none; border-color: var(--deskai-signal); } }
 
 /* Desk pages end clear of the floating launcher so the last list rows are never covered. */
-body.huf-deskai-active .page-body { padding-bottom: 88px; }
+body.huf-deskai-active .page-body { padding-bottom: calc(var(--deskai-fab-offset, 0px) + 88px); }
 /* Desk lists scroll inside .result-container, so give its end the same clearance. */
 body.huf-deskai-active .result-container { padding-bottom: 76px; }
 

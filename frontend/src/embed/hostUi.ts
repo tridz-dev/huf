@@ -11,7 +11,7 @@
  *
  * No host message saves, publishes or runs anything.
  */
-import { embedBoot, postToHost } from './bridge';
+import { postToHost, trustedHostOrigins } from './bridge';
 
 export type HostUiFeature = 'toast' | 'confirm' | 'step_panel';
 export type ConfirmKind = 'delete_step' | 'delete_steps' | 'delete_connection';
@@ -211,7 +211,7 @@ export function handleHostUiMessage(data: unknown): boolean {
 export function initEmbedHostUi(): () => void {
   if (window.parent === window) return () => {};
   const onMessage = (event: MessageEvent) => {
-    if (event.source !== window.parent || !embedBoot()?.allowed_origins.includes(event.origin)) return;
+    if (event.source !== window.parent || !trustedHostOrigins().includes(event.origin)) return;
     handleHostUiMessage(event.data);
   };
   window.addEventListener('message', onMessage);
