@@ -328,6 +328,10 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 		if cap is not None and active >= cap:
 			# Checked BEFORE policy-skipped rows are stored, so they cannot bypass the cap.
 			# Not stored: a later run with a higher max_recipients can still add this contact.
+			# Known limit (R7 U3): ``active`` is read once before the loop, so two concurrent adds to one Draft can each
+			# fill up to the cap and together exceed it (as before the bulk write); recount() stays exact. Rows are
+			# still exactly-once by primary key. A name cut at 140 characters can make two long BSUIDs collide; the
+			# second is reported as ``duplicate``.
 			skipped.append({"recipient": recipient, "reason": "max_recipients"})
 			continue
 		if total >= max_rows:
