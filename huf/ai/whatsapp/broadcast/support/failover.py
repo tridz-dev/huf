@@ -15,6 +15,11 @@ Single shared helper (the OTP SMS fallback reuses ``run_chain``). Rules:
   audited but triggers nothing.
 * ``has_consent`` is checked before each leg (denied -> leg skipped with an audit entry). Email is refused
   when ``fallback_body_kind == "otp"``.
+* ``whatsapp_broadcast_failover_guard`` (hook): an app that owns the broadcast's rules is asked before each leg, as
+  ``handler(broadcast=, recipient=, channel=, to=, body_kind=)`` returning ``None`` (no opinion) or
+  ``{"refuse": "<code>"}`` (leg refused and audited). Fails closed: a raise or a bad return refuses the leg with
+  ``send_guard_error``. A broadcast marked with ``send_guard_app`` (see ``send_hooks``) whose app registers no such
+  handler runs no chain at all (``send_guard_missing``).
 """
 
 from __future__ import annotations
@@ -32,6 +37,9 @@ BROADCAST = "WhatsApp Broadcast"
 RETRY_SAFE_CODES = frozenset({131026, 131030})
 SUPPORTED = ("sms", "email")
 ATTEMPTING = "attempting"
+GUARD_HOOK = "whatsapp_broadcast_failover_guard"
+GUARD_ERROR = "send_guard_error"
+GUARD_MISSING = "send_guard_missing"
 _FIELDS = ("fallback_channels", "fallback_body", "fallback_body_kind", "fallback_sms_gateway", "fallback_email_gateway")
 
 
@@ -91,6 +99,7 @@ def run_chain(
 	sms_gateway: str | None = None,
 	email_gateway: str | None = None,
 	senders: dict[str, Callable[..., dict[str, Any]]] | None = None,
+	guard: Callable[[str, str], str | None] | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
 	"""Try each channel in order until one accepts. Returns (audit entries, delivered channel or None).
 
@@ -111,6 +120,14 @@ def run_chain(
 		if not to:
 			attempts.append(_entry(channel, "skipped", reason="no_address"))
 			continue
+		if guard is not None:
+			try:
+				refused = guard(channel, to)
+			except Exception:  # noqa: BLE001 - fail closed
+				refused = GUARD_ERROR
+			if refused:
+				attempts.append(_entry(channel, "refused", reason=str(refused)[:140]))
+				continue
 		try:
 			ok, reason = has_consent(channel, to, purpose)
 		except Exception:  # noqa: BLE001 - fail closed
@@ -145,6 +162,47 @@ def _load_attempts(raw: Any) -> list[dict[str, Any]]:
 def _config(row: dict[str, Any]) -> dict[str, Any]:
 	bc = frappe.db.get_value(BROADCAST, row["broadcast"], list(_FIELDS), as_dict=True) or {}
 	return {k: (row.get(k) or bc.get(k) or "") for k in _FIELDS}
+
+
+def _guard_paths() -> list[str]:
+	raw = frappe.get_hooks(GUARD_HOOK)
+	if not raw:
+		return []
+	return [raw] if isinstance(raw, str) else list(raw)
+
+
+def _leg_guard(row: dict[str, Any], body_kind: str) -> tuple[str | None, Callable[[str, str], str | None] | None]:
+	"""(refusal for the whole chain or None, per-leg guard or None) from the ``whatsapp_broadcast_failover_guard`` hook."""
+	from huf.ai.whatsapp.broadcast import send_hooks
+
+	try:
+		gateway = frappe.db.get_value(BROADCAST, row["broadcast"], "gateway") or ""
+		app = send_hooks.required_app(row["broadcast"], gateway)
+		paths = _guard_paths()
+	except Exception:
+		frappe.log_error(title=f"{GUARD_HOOK} lookup failed", message=frappe.get_traceback())
+		return GUARD_ERROR, None
+	if app and (app not in frappe.get_installed_apps() or not any(str(p).split(".", 1)[0] == app for p in paths)):
+		return GUARD_MISSING, None
+	if not paths:
+		return None, None
+
+	def guard(channel: str, to: str) -> str | None:
+		for path in paths:
+			try:
+				verdict = frappe.get_attr(path)(broadcast=row["broadcast"], recipient=row["name"], channel=channel, to=to, body_kind=body_kind)
+			except Exception:
+				frappe.log_error(title=f"{GUARD_HOOK} failed", message=frappe.get_traceback())
+				return GUARD_ERROR
+			if verdict is None:
+				continue
+			if not isinstance(verdict, dict):
+				return GUARD_ERROR
+			if verdict.get("refuse"):
+				return str(verdict["refuse"])[:140]
+		return None
+
+	return None, guard
 
 
 def maybe_failover(recipient_name: str, error_code: int | None) -> bool:
@@ -187,6 +245,10 @@ def run_failover_job(recipient_name: str, senders: dict | None = None) -> bool:
 			RECIPIENT, recipient_name, "fallback_attempts", json.dumps([_entry("chain", ATTEMPTING)]), update_modified=False
 		)
 		frappe.db.commit()
+		blocked, guard = _leg_guard(row, str(cfg["fallback_body_kind"] or ""))
+		if blocked:
+			_finish(recipient_name, [_entry("chain", "refused", reason=blocked)], None)
+			return True
 		attempts, delivered = run_chain(
 			channels,
 			phone=row["recipient"],
@@ -196,6 +258,7 @@ def run_failover_job(recipient_name: str, senders: dict | None = None) -> bool:
 			sms_gateway=cfg["fallback_sms_gateway"] or None,
 			email_gateway=cfg["fallback_email_gateway"] or None,
 			senders=senders,
+			guard=guard,
 		)
 		_finish(recipient_name, attempts, delivered)
 		return True
