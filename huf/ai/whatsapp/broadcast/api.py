@@ -330,14 +330,20 @@ def add_broadcast_recipients(
 	result = None
 	try:
 		for attempt in range(policy.get("prepare_retries")):
+			savepoint = f"huf_bc_prepare_{attempt}"
+			frappe.db.savepoint(savepoint)
 			try:
 				result = br.prepare(broadcast, rows)
+				frappe.db.release_savepoint(savepoint)
 				break
-			except (frappe.QueryDeadlockError, frappe.DuplicateEntryError):
-				# G-3: a concurrent add can still collide on a key the bulk insert does not cover
-				frappe.db.rollback()  # the whole prepare is idempotent (duplicates are skipped), so redo it
-				if attempt < policy.get("prepare_retries") - 1:
-					time.sleep(random.uniform(0.05, 0.25))
+			except frappe.DuplicateEntryError:
+				# G-3: a concurrent add can still collide on a key the bulk insert does not cover. Undo only this prepare (R8 L4):
+				# the caller's earlier writes in the same transaction stay. prepare is idempotent (duplicates are skipped), so redo it.
+				frappe.db.rollback(save_point=savepoint)
+			except frappe.QueryDeadlockError:
+				frappe.db.rollback()  # InnoDB already rolled the whole transaction back on a deadlock; resync and redo
+			if attempt < policy.get("prepare_retries") - 1:
+				time.sleep(random.uniform(0.05, 0.25))
 	finally:
 		frappe.flags.in_broadcast_api = prev
 	if result is None:
