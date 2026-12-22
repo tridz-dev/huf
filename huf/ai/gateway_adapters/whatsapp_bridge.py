@@ -1587,8 +1587,29 @@ def _check_sample_reference(sample: str) -> dict[str, str] | None:
 		if parsed.scheme != "https" or _is_private_host(parsed.hostname or ""):
 			return wt._e("sample", "invalid_sample", "Sample URL must be a public https URL.")
 		return None
+	if sample.startswith("/private/files/"):
+		return _check_private_sample(sample)
 	if not frappe.db.exists("File", {"file_url": sample}):
 		return wt._e("sample", "sample_not_found", "No uploaded file matches this sample path.")
+	return None
+
+
+_SAMPLE_ATTACH_DOCTYPES = ("WhatsApp Templates", "WhatsApp Message", "WhatsApp Broadcast")
+
+
+def _check_private_sample(sample: str) -> dict[str, str] | None:
+	"""A private file may be a header sample only when the caller can read that File and it is attached to a WhatsApp
+	media doctype; otherwise any private File of anyone could be uploaded to Meta."""
+	name = frappe.db.get_value("File", {"file_url": sample}, "name")
+	if not name:
+		return wt._e("sample", "sample_not_found", "No uploaded file matches this sample path.")
+	try:
+		file_doc = frappe.get_doc("File", name)
+		allowed = frappe.has_permission("File", "read", file_doc) and file_doc.attached_to_doctype in _SAMPLE_ATTACH_DOCTYPES
+	except Exception:
+		allowed = False
+	if not allowed:
+		return wt._e("sample", "sample_not_permitted", "You cannot use this private file as a sample.")
 	return None
 
 
