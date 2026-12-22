@@ -122,6 +122,8 @@ def stamp_context(conversation_id: str, context: Any) -> dict[str, Any]:
 		data.pop("elements", None)
 	if not data.get("dialogs"):
 		data.pop("dialogs", None)
+	if not data.get("page"):
+		data.pop("page", None)
 	frappe.cache().set_value(
 		_stamp_key(conversation_id),
 		json.dumps({"user": user, "site": frappe.local.site, "context": data}),

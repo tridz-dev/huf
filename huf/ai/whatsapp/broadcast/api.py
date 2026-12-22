@@ -333,7 +333,8 @@ def add_broadcast_recipients(
 			try:
 				result = br.prepare(broadcast, rows)
 				break
-			except frappe.QueryDeadlockError:
+			except (frappe.QueryDeadlockError, frappe.DuplicateEntryError):
+				# G-3: a concurrent add can still collide on a key the bulk insert does not cover
 				frappe.db.rollback()  # the whole prepare is idempotent (duplicates are skipped), so redo it
 				if attempt < policy.get("prepare_retries") - 1:
 					time.sleep(random.uniform(0.05, 0.25))
@@ -354,6 +355,7 @@ def add_broadcast_recipients(
 	_broadcast_audit(
 		broadcast, "recipients_added",
 		added=result.get("added"), skipped=result.get("skipped_total"), invalid=result.get("invalid_total"),
+		capped=result.get("capped_count"),
 	)
 	return {"success": True, **result}
 

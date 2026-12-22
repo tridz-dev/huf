@@ -280,9 +280,25 @@ def record_user_preferences(gateway: str, items: Any) -> int:
 			if sender:
 				if _insert_consent(gateway, sender, MARKETING, item["value"], str(item.get("detail") or ""), item.get("timestamp")):
 					count += 1
+					_notify_marketing_preference(gateway, sender, item["value"], str(item.get("detail") or ""))
 				if item["value"] == "stop":
 					_skip_broadcast_rows(gateway, sender)
 	return count
+
+
+MARKETING_PREFERENCE_HOOK = "huf_gateway_marketing_preference"
+
+
+def _notify_marketing_preference(gateway: str, sender: str, value: str, detail: str) -> None:
+	"""Tell host apps a new marketing stop/resume was recorded (``user_preferences`` webhook, or Meta error 131050 on a
+	broadcast or a reply). Handlers get ``gateway, sender_id, category, value, detail`` (detail ``"131050"`` for the
+	error path). Fired once per newly stored row, so a Meta replay does not re-notify. Never raises."""
+	try:
+		from huf.ai.whatsapp.gateway_hooks import fire_hook
+
+		fire_hook(MARKETING_PREFERENCE_HOOK, gateway=gateway, sender_id=sender, category=MARKETING, value=value, detail=detail)
+	except Exception:
+		frappe.log_error(title="WhatsApp marketing preference hook failed", message=frappe.get_traceback())
 
 
 def _latest_consent(gateway: str, sender: str, category: str) -> str | None:

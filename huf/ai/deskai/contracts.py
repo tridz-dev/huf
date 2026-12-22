@@ -120,7 +120,7 @@ def validate_context(payload: Any) -> dict[str, Any]:
 		payload,
 		"context",
 		{"version", "context_id", "site", "user", "route", "doctype", "docname", "modified"},
-		{"selection", "elements", "dialogs"},
+		{"selection", "elements", "dialogs", "page"},
 	)
 	_version(data)
 	for field in ("context_id", "site", "user", "route"):
@@ -153,6 +153,10 @@ def validate_context(payload: Any) -> dict[str, Any]:
 		from huf.ai.deskai.tools.element_context import sanitize_dialogs
 
 		data["dialogs"] = sanitize_dialogs(data["dialogs"])
+	if "page" in data:
+		from huf.ai.deskai.tools.element_context import sanitize_page
+
+		data["page"] = sanitize_page(data["page"])
 	return data
 
 

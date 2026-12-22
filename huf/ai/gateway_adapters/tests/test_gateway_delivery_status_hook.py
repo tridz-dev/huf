@@ -95,3 +95,29 @@ class TestDeliveryStatusHook(IntegrationTestCase):
 			gateway_webhook._update_reply_status(GW, {"id": WAMID, "status": "delivered"})
 		self.assertEqual(store.row["reply_status"], "delivered")
 		self.assertTrue(log.called)
+
+
+class TestReplyMarketingStop(IntegrationTestCase):
+	"""131050 on a reply status records the marketing stop (which notifies host apps)."""
+
+	def _run(self, status):
+		from huf.ai.whatsapp import account_events
+
+		with (
+			patch.object(gateway_webhook.frappe, "db", _Store()),
+			patch.object(gateway_webhook, "fire_hook"),
+			patch.object(account_events, "record_user_preferences") as rec,
+		):
+			gateway_webhook._update_reply_status(GW, {"id": WAMID, **status})
+		return rec
+
+	def test_131050_records_stop_for_recipient(self):
+		rec = self._run({"status": "failed", "recipient_id": "15550001111", "errors": [{"code": 131050, "title": "stop"}]})
+		rec.assert_called_once()
+		gateway, items = rec.call_args.args
+		self.assertEqual(gateway, GW)
+		self.assertEqual(items, [{"category": "marketing_messages", "value": "stop", "wa_id": "15550001111", "detail": "131050"}])
+
+	def test_other_errors_record_nothing(self):
+		rec = self._run({"status": "failed", "recipient_id": "15550001111", "errors": [{"code": 131026, "title": "x"}]})
+		rec.assert_not_called()

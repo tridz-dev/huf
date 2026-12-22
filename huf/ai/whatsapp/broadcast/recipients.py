@@ -274,8 +274,8 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 	"""Validate and store recipient rows for ``broadcast``.
 
 	``rows`` is ``[{"recipient": ..., "params": {...}?, "consent_source"?, "consent_at"?}]``.
-	Returns ``{"added": n, "skipped": [{"recipient", "reason"}], "invalid": [{"recipient", "reason"}]}``
-	and recounts the broadcast counters. Does not commit; the caller owns the transaction.
+	Returns ``{"added": n, "skipped": [{"recipient", "reason"}], "invalid": [{"recipient", "reason"}],
+	"capped": bool, "capped_count": n, "cap": int | None}`` and recounts the broadcast counters. Does not commit; the caller owns the transaction.
 	"""
 	doc = _load_broadcast(broadcast)
 	is_marketing = str(doc.category or "").upper() == "MARKETING"
@@ -288,6 +288,7 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 	total = _total_count(broadcast)
 
 	added = 0
+	capped_count = 0  # rows refused by the recipient cap (G-2): callers must not read a silent partial add as success
 	skipped: list[dict[str, Any]] = []
 	invalid: list[dict[str, Any]] = []
 	pending: list[dict] = []  # rows to write, in order; written in bulk after the loop (ST-3 P1)
@@ -333,6 +334,7 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 			# still exactly-once by primary key. A name cut at 140 characters can make two long BSUIDs collide; the
 			# second is reported as ``duplicate``.
 			skipped.append({"recipient": recipient, "reason": "max_recipients"})
+			capped_count += 1
 			continue
 		if total >= max_rows:
 			skipped.append({"recipient": recipient, "reason": "row_ceiling"})
@@ -393,6 +395,9 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 		"skipped_total": len(skipped),
 		"invalid": invalid[:list_limit],
 		"invalid_total": len(invalid),
+		"capped": capped_count > 0,
+		"capped_count": capped_count,
+		"cap": cap,
 	}
 
 

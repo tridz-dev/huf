@@ -586,7 +586,7 @@ def build_meta_components(spec: dict[str, Any], media_header: dict[str, Any] | N
 			auth.append({"type": "FOOTER", "code_expiration_minutes": spec["code_expiration_minutes"]})
 		auth.append({
 			"type": "BUTTONS",
-			"buttons": [{"type": "OTP", "otp_type": "COPY_CODE", "text": spec.get("otp_button_text") or OTP_BUTTON_TEXT_DEFAULT}],
+			"buttons": [authentication.otp_button(spec, OTP_BUTTON_TEXT_DEFAULT)],
 		})
 		return auth
 	named = spec.get("parameter_format") == "NAMED"

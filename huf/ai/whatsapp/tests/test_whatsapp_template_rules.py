@@ -255,6 +255,44 @@ class TestAuthentication(unittest.TestCase):
 		self.assertEqual([c["type"] for c in comps], ["BODY", "BUTTONS"])
 		self.assertEqual(comps[1]["buttons"][0]["text"], "Copy")
 
+	APP = {"package_name": "com.example.app", "signature_hash": "K8a/AINcGX7"}
+
+	def test_one_tap_button_matches_meta_schema(self):
+		spec = self._auth(otp_type="one_tap", supported_apps=[self.APP], autofill_text="Autofill")
+		button = wt.build_meta_components(spec)[-1]["buttons"][0]
+		self.assertEqual(button, {
+			"type": "OTP", "otp_type": "ONE_TAP", "text": "Copy code", "autofill_text": "Autofill",
+			"supported_apps": [self.APP],
+		})
+
+	def test_zero_tap_needs_terms_and_sets_flag(self):
+		_, errors = wt.validate_template_spec({"category": "AUTHENTICATION", "otp_type": "ZERO_TAP", "supported_apps": [self.APP]})
+		self.assertIn(("zero_tap_terms_accepted", "required"), [(e["field"], e["code"]) for e in errors])
+		spec = self._auth(otp_type="ZERO_TAP", supported_apps=[self.APP], zero_tap_terms_accepted=True)
+		button = wt.build_meta_components(spec)[-1]["buttons"][0]
+		self.assertEqual(button["otp_type"], "ZERO_TAP")
+		self.assertIs(button["zero_tap_terms_accepted"], True)
+		self.assertEqual(button["supported_apps"], [self.APP])
+
+	def test_one_tap_rejects_missing_or_bad_apps(self):
+		cases = [
+			({"otp_type": "ONE_TAP"}, ("supported_apps", "required")),
+			({"otp_type": "ONE_TAP", "supported_apps": [{"package_name": "noperiod", "signature_hash": "K8a/AINcGX7"}]}, ("supported_apps[0].package_name", "invalid")),
+			({"otp_type": "ONE_TAP", "supported_apps": [{"package_name": "com.x.y", "signature_hash": "short"}]}, ("supported_apps[0].signature_hash", "invalid")),
+			({"otp_type": "ONE_TAP", "supported_apps": [self.APP] * 6}, ("supported_apps", "too_many")),
+			({"otp_type": "SMS"}, ("otp_type", "invalid")),
+			({"supported_apps": [self.APP]}, ("supported_apps", "not_allowed")),
+		]
+		for extra, expected in cases:
+			with self.subTest(extra=extra):
+				_, errors = wt.validate_template_spec({"category": "AUTHENTICATION", **extra})
+				self.assertIn(expected, [(e["field"], e["code"]) for e in errors])
+
+	def test_one_tap_send_components_unchanged(self):
+		comps, errors = wt.build_send_components(self._auth(otp_type="ONE_TAP", supported_apps=[self.APP]), ["123456"])
+		self.assertEqual(errors, [])
+		self.assertEqual(comps[1]["sub_type"], "url")
+
 	def test_send_components_from_spec_and_meta_list(self):
 		expected = [
 			{"type": "body", "parameters": [{"type": "text", "text": "123456"}]},
