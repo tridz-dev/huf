@@ -53,9 +53,17 @@ class _hooks:
 			p.stop()
 
 
+def _writes_then_boom(**kw):
+	CALLS.append(kw)
+	raise RuntimeError("half way")
+
+
 class TestAsk(unittest.TestCase):
 	def setUp(self):
 		CALLS.clear()
+		p = patch.object(send_hooks, "missing_guard", return_value=None)  # no owner app named (covered in TestOwner)
+		p.start()
+		self.addCleanup(p.stop)
 
 	def _ask(self, *names, rows=("r1", "r2", "r3"), phase="batch"):
 		with _hooks(*names), patch.object(send_hooks.frappe, "log_error"):
@@ -90,14 +98,64 @@ class TestAsk(unittest.TestCase):
 			self.assertEqual(send_hooks.check_batch("B1", "GW", ["r1"]), ("QUIET_HOURS", []))
 
 	def test_check_start_refusal(self):
-		with _hooks("_refuse"), patch.object(send_hooks, "pending_rows", return_value=["r1"]):
+		with _hooks("_refuse"):
 			self.assertEqual(send_hooks.check_start("B1", "GW", resuming=False), "QUIET_HOURS")
 		self.assertEqual(CALLS[-1]["phase"], "start")
 
-	def test_no_handlers_is_a_no_op(self):
-		with patch.object(send_hooks.frappe, "get_hooks", return_value=[]), patch.object(send_hooks, "pending_rows") as pr:
+	def test_start_is_broadcast_level_only(self):
+		"""R2 N2: the start phase sends no rows (a 20k audience must not be re-checked inside the web request)."""
+		with _hooks("_mixed"), patch.object(send_hooks, "apply") as apply:
 			self.assertIsNone(send_hooks.check_start("B1", "GW", resuming=True))
-		pr.assert_not_called()
+		self.assertEqual(CALLS[-1]["rows"], [])
+		self.assertEqual(CALLS[-1]["phase"], "resume")
+		apply.assert_not_called()
+
+	def test_no_handlers_is_a_no_op(self):
+		with patch.object(send_hooks.frappe, "get_hooks", return_value=[]):
+			self.assertIsNone(send_hooks.check_start("B1", "GW", resuming=True))
+			self.assertEqual(send_hooks.check_batch("B1", "GW", ["r1"]), (None, ["r1"]))
+
+	def test_raising_handler_rolls_back_its_writes(self):
+		"""R2 N1: a handler that raised after writing audit rows leaves none of them behind."""
+		db = MagicMock()
+		with _hooks("_writes_then_boom"), patch.object(send_hooks.frappe, "log_error"), patch.object(send_hooks.frappe, "db", db):
+			self.assertEqual(send_hooks.ask("B1", "GW", "batch", ["r1"])[0], send_hooks.ERROR)
+		db.savepoint.assert_called_once_with(send_hooks._SAVEPOINT)
+		db.rollback.assert_called_once_with(save_point=send_hooks._SAVEPOINT)
+
+
+class TestOwner(unittest.TestCase):
+	"""R2 N3: a broadcast whose owner app (send_guard_app on it or its gateway) has no handler fails closed."""
+
+	def _missing(self, app, installed=("frappe", "huf", "happiol"), hooks=("happiol.huf_adapter.send_guard.broadcast_send_guard",)):
+		with patch.object(send_hooks, "required_app", return_value=app), \
+				patch.object(send_hooks.frappe, "get_installed_apps", return_value=list(installed)), \
+				patch.object(send_hooks.frappe, "get_hooks", return_value=list(hooks)), \
+				patch.object(send_hooks.frappe, "log_error"):
+			return send_hooks.missing_guard("B1", "GW")
+
+	def test_unmarked_broadcast_needs_no_handler(self):
+		self.assertIsNone(self._missing(None, hooks=()))
+
+	def test_owner_with_handler_passes(self):
+		self.assertIsNone(self._missing("happiol"))
+
+	def test_owner_uninstalled_refuses(self):
+		self.assertEqual(self._missing("happiol", installed=("frappe", "huf")), send_hooks.MISSING)
+
+	def test_owner_without_handler_refuses(self):
+		self.assertEqual(self._missing("happiol", hooks=("other_app.guard.check",)), send_hooks.MISSING)
+		self.assertEqual(self._missing("happiol", hooks=()), send_hooks.MISSING)
+
+	def test_unreadable_owner_refuses(self):
+		with patch.object(send_hooks, "required_app", side_effect=RuntimeError("db down")), patch.object(send_hooks.frappe, "log_error"):
+			self.assertEqual(send_hooks.missing_guard("B1", "GW"), send_hooks.MISSING)
+
+	def test_missing_owner_holds_start_and_batch(self):
+		with patch.object(send_hooks, "missing_guard", return_value=send_hooks.MISSING), \
+				patch.object(send_hooks.frappe, "get_hooks", return_value=[]):
+			self.assertEqual(send_hooks.check_start("B1", "GW", resuming=False), send_hooks.MISSING)
+			self.assertEqual(send_hooks.check_batch("B1", "GW", ["r1"]), (send_hooks.MISSING, []))
 
 
 class TestRunnerWiring(unittest.TestCase):
