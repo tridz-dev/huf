@@ -57,8 +57,10 @@ class TestPendingActionsRealCache(IntegrationTestCase):
 		action_id = self._request()
 		wins = []
 		barrier = threading.Barrier(8)
+		site = frappe.local.site
 
 		def go():
+			frappe.init(site=site)  # frappe.local is per thread: each worker needs its own site config to reach the shared redis
 			barrier.wait()
 			wins.append(pa._claim(action_id, 60))
 
@@ -83,7 +85,7 @@ class TestPendingActionsRealCache(IntegrationTestCase):
 		with self.assertRaises((frappe.PermissionError, frappe.AuthenticationError)):
 			pa.resolve(action_id, "approve", "CONV-A")
 		self._owner["CONV-A"] = "Administrator"
-		with patch.object(pa.frappe.session, "user", "someone.else@example.test"):
+		with patch.object(pa, "_user", return_value="someone.else@example.test"):
 			with self.assertRaises(frappe.PermissionError):
 				pa.resolve(action_id, "approve", "CONV-A")
 		self.assertEqual(RUNS, [])
