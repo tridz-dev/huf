@@ -71,6 +71,17 @@ class TestEmbedHeaders(IntegrationTestCase):
 			["https://site.example.com", "https://app.example.com", "https://b.example.com:8443"],
 		)
 
+	def test_https_host_name_upgrades_only_its_own_host(self):
+		frappe.conf[KEY] = ["'self'"]
+		frappe.conf["host_name"] = "https://site.example.com"
+		try:
+			own = self._open(headers={"Host": "site.example.com"})
+			other = self._open(headers={"Host": "localhost:8120"})
+		finally:
+			frappe.conf.pop("host_name", None)
+		self.assertEqual(own["huf_embed"]["allowed_origins"], ["https://site.example.com"])
+		self.assertEqual(other["huf_embed"]["allowed_origins"], ["http://localhost:8120"])
+
 	def test_invalid_entries_are_dropped(self):
 		frappe.conf[KEY] = [
 			"*",

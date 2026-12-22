@@ -106,8 +106,10 @@ def _site_origin() -> str | None:
 	scheme = forwarded if forwarded in ("http", "https") else request.scheme
 	# A site configured with an https host_name is served over TLS even when the
 	# proxy does not forward the scheme.
+	# Only for the host_name's own host: the same bench opened as localhost:8120 stays http, or the frame would
+	# post to an https origin that its http parent can never be, and the host page would see no message at all.
 	host_name = str(frappe.conf.get("host_name") or "").strip().lower()
-	if scheme == "http" and host_name.startswith("https://"):
+	if scheme == "http" and host_name.startswith("https://") and host_name[len("https://"):].rstrip("/") == str(request.host).lower():
 		scheme = "https"
 	return _normalize_origin(f"{scheme}://{request.host}", allow_http=True)
 
