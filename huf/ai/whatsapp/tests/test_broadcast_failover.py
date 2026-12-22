@@ -303,12 +303,28 @@ class TestFailoverDlt(FailoverCase):
 
 		def fake_send_sms(receiver_list, msg):
 			seen["dlt"] = frappe.flags.get("sms_dlt")
+			frappe.flags.sms_dlt_applied = True  # a DLT-aware consumer confirms it sent the template id
 
-		with patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", fake_send_sms):
-			res = send_sms_message({"mode": "frappe_sms"}, "+911234567890", "hi", dlt={"template_id": "T-9"})
-		self.assertTrue(res["ok"])
-		self.assertEqual(seen["dlt"], {"template_id": "T-9"})
-		self.assertFalse(frappe.flags.get("sms_dlt"))
+		def silent_send_sms(receiver_list, msg):
+			pass  # a consumer that ignores the DLT ids
+
+		real_get_hooks = frappe.get_hooks
+
+		def get_hooks(hook=None, *a, **kw):
+			return ["test.dlt_consumer"] if hook == "send_sms" else real_get_hooks(hook, *a, **kw)
+
+		with patch("frappe.get_hooks", get_hooks):
+			with patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", fake_send_sms):
+				res = send_sms_message({"mode": "frappe_sms"}, "+911234567890", "hi", dlt={"template_id": "T-9"})
+			self.assertTrue(res["ok"], res)
+			self.assertEqual(seen["dlt"], {"template_id": "T-9"})
+			self.assertFalse(frappe.flags.get("sms_dlt"))
+			self.assertFalse(frappe.flags.get("sms_dlt_applied"))
+			# fail closed: no confirmation from the consumer means FAILED, not sent
+			with patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", silent_send_sms):
+				res = send_sms_message({"mode": "frappe_sms"}, "+911234567890", "hi", dlt={"template_id": "T-9"})
+			self.assertFalse(res["ok"])
+			self.assertIn("SMS_DLT_NOT_APPLIED", res["error"])
 
 
 class TestFailoverRerun(FailoverCase):
