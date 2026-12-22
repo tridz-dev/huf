@@ -168,8 +168,10 @@ def resolve(action_id: str | None = None, decision: str | None = None, conversat
 			outcome = _outcome(result)
 		except Exception as exc:
 			frappe.db.rollback()
-			frappe.log_error(title=f"DeskAI pending action failed: {record['handler']}")
-			outcome = {"status": "failed", "message": str(exc)[:300] or "The action failed."}
+			err = frappe.log_error(title=f"DeskAI pending action failed: {record['handler']}")
+			ref = getattr(err, "name", None)
+			# no raw exception text on the card or in the history: it can carry DB or handler internals
+			outcome = {"status": "failed", "message": "The action failed, so nothing was changed." + (f" Error Log: {ref}" if ref else "")}
 	frappe.cache.set_value(
 		_DONE.format(action_id),
 		json.dumps({"user": user, "conversation_id": conversation_id, "outcome": outcome}, default=str),

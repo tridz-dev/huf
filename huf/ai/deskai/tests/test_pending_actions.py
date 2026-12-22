@@ -47,7 +47,7 @@ def _env(user="u@x.test", owner="u@x.test", handler=None):
 	stack.enter_context(patch.object(pa.frappe, "db", SimpleNamespace(get_value=Mock(return_value=owner), rollback=Mock()), create=True))
 	stack.enter_context(patch.object(pa.frappe, "get_hooks", return_value=[HANDLER]))
 	stack.enter_context(patch.object(pa.frappe, "get_attr", return_value=handler))
-	stack.enter_context(patch.object(pa.frappe, "log_error"))
+	stack.enter_context(patch.object(pa.frappe, "log_error", return_value=SimpleNamespace(name="ERR-0001")))
 	stack.enter_context(patch.object(pa, "_note_in_conversation"))
 	stack.enter_context(patch.object(pa.frappe, "throw", side_effect=_throw))  # no site needed for the message box
 	return stack, cache, handler
@@ -130,7 +130,8 @@ def test_failed_handler_reports_failure():
 	with stack:
 		action_id = _request()["pending_action"]["id"]
 		out = pa.resolve(action_id, "approve", "C-1")
-	assert out == {"status": "failed", "message": "nope"}
+	assert out["status"] == "failed"
+	assert "nope" not in out["message"] and "ERR-0001" in out["message"]
 
 
 def test_pinned_tool_prefix_hook():
