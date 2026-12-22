@@ -4,7 +4,7 @@
  */
 import { setHostColorMode, type HostColorMode } from '../lib/personalization';
 import { EMBED_CONTRACT } from './contract';
-import { embedBoot, isEmbedPath, postToHost, setHostOrigin } from './bridge';
+import { isEmbedPath, postToHost, setHostOrigin, trustedHostOrigins } from './bridge';
 
 type TokenKind = 'colour' | 'length' | 'font';
 
@@ -152,7 +152,7 @@ export function initEmbedTheme(): () => void {
   if (window.parent === window) return noop;
 
   const onMessage = (event: MessageEvent) => {
-    if (event.source !== window.parent || !embedBoot()?.allowed_origins.includes(event.origin)) return;
+    if (event.source !== window.parent || !trustedHostOrigins().includes(event.origin)) return;
     const appearance = parseThemeMessage(event.data);
     if (!appearance) return;
     if ((event.data as { type: string }).type === 'host.init') setHostOrigin(event.origin);

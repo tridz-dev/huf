@@ -90,10 +90,15 @@ export function withParentOrigin(allowed: string[]): string[] {
   }
 }
 
+/** The one origin set every embed listener and sender trusts: the boot list plus the same-host https upgrade of the parent. */
+export function trustedHostOrigins(): string[] {
+  return withParentOrigin(embedBoot()?.allowed_origins ?? []);
+}
+
 /** After `host.init`, post to that origin only; before it, to each allowed one (the browser drops mismatches). */
 export function postToHost<T extends keyof GuestMessage>(type: T, payload: GuestMessage[T]): void {
   if (window.parent === window) return;
-  const allowed = withParentOrigin(embedBoot()?.allowed_origins ?? []);
+  const allowed = trustedHostOrigins();
   for (const origin of hostOrigin && allowed.includes(hostOrigin) ? [hostOrigin] : allowed) {
     window.parent.postMessage({ ns: 'huf.flow.embed', v: 1, type, payload }, origin);
   }
