@@ -34,11 +34,27 @@ def test_disabled_deskai_gets_unavailable_with_help_and_no_server_message():
 		stack,
 		patch.object(runtime_api.frappe, "get_single", return_value=settings),
 		patch.object(runtime_api.frappe, "throw", side_effect=AssertionError("no red server message")),
+		patch.object(runtime_api.frappe, "has_permission", return_value=True, create=True),
 	):
 		out = runtime_api.bootstrap(_context())
 	assert out["available"] is False
 	assert set(out) == {"available", "help"}
 	assert out["help"]["link"] == "/app/huf-deskai-settings"
+
+
+def test_disabled_deskai_help_is_generic_for_people_who_cannot_switch_it_on():
+	"""R6-6: no settings link or setup detail for a user without write on the settings."""
+	settings = _settings()
+	settings.enabled = 0
+	stack, _ = _authorized_runtime()
+	with (
+		stack,
+		patch.object(runtime_api.frappe, "get_single", return_value=settings),
+		patch.object(runtime_api.frappe, "has_permission", return_value=False, create=True),
+	):
+		out = runtime_api.bootstrap(_context())
+	assert out == {"available": False, "help": {"code": "not_ready", "message": out["help"]["message"]}}
+	assert "Settings" not in out["help"]["message"]
 
 
 def test_authorized_user_shape_unchanged_plus_available():

@@ -33,6 +33,8 @@ def describe(code: str, *, agent: str | None = None, provider: str | None = None
 	the generic Huf record for the key and model problems."""
 	agent, provider = _name(agent), _name(provider)
 	own = setup_route if isinstance(setup_route, str) and _ROUTE.match(setup_route) else None
+	if code == "not_ready":  # R6-6: for people who cannot fix it: no names, no settings link
+		return {"code": code, "message": "The assistant is not ready yet. Ask an administrator to finish setting it up."}
 	if code == "disabled":
 		return {"code": code, "message": "Desk chat is not switched on for this site. An administrator can turn it on in Huf DeskAI Settings.",
 			"link": SETTINGS_ROUTE, "link_label": "Open Huf DeskAI Settings"}
@@ -59,9 +61,32 @@ def from_error_text(text: Any, *, agent: str | None = None, setup_route: str | N
 	return None
 
 
+def _can_write(doctype: str, name: str | None = None) -> bool:
+	import frappe  # noqa: PLC0415
+
+	try:
+		return bool(frappe.has_permission(doctype, "write", doc=name) if name else frappe.has_permission(doctype, "write"))
+	except Exception:
+		return False
+
+
+def for_viewer(help: dict[str, str] | None, doctype: str, name: str | None = None) -> dict[str, str] | None:
+	"""R6-6: the full help (names, links) only for someone who can edit the record that needs fixing; others get a generic line."""
+	if not help:
+		return None
+	return help if _can_write(doctype, name) else describe("not_ready")
+
+
+def _has_key(provider: str) -> bool:
+	"""Whether a provider has an API key saved, from the __Auth row's presence; the key is never decrypted."""
+	import frappe  # noqa: PLC0415
+
+	return bool(frappe.db.exists("__Auth", {"doctype": "AI Provider", "name": provider, "fieldname": "api_key", "encrypted": 1}))
+
+
 def setup_issue(agent_name: str | None, *, setup_route: str | None = None) -> dict[str, str] | None:
 	"""What keeps ``agent_name`` from answering (no model, provider without key), or None when it looks ready.
-	Reads only flags; a key value is never read into the result."""
+	Reads only flags; a key is never read or decrypted. Names and links go only to people who can fix the record (R6-6)."""
 	if not agent_name:
 		return None
 	import frappe  # noqa: PLC0415
@@ -71,14 +96,14 @@ def setup_issue(agent_name: str | None, *, setup_route: str | None = None) -> di
 	except Exception:
 		return None
 	if not row.get("model"):
-		return describe("no_model", agent=agent_name, setup_route=setup_route)
+		return for_viewer(describe("no_model", agent=agent_name, setup_route=setup_route), "Agent", agent_name)
 	provider = row.get("provider") or frappe.db.get_value("AI Model", row["model"], "provider")
 	if not provider:
-		return describe("no_model", agent=agent_name, setup_route=setup_route)
+		return for_viewer(describe("no_model", agent=agent_name, setup_route=setup_route), "Agent", agent_name)
 	try:
-		from frappe.utils.password import get_decrypted_password  # noqa: PLC0415
-
-		has_key = bool(get_decrypted_password("AI Provider", provider, "api_key", raise_exception=False))
+		has_key = _has_key(provider)
 	except Exception:
 		has_key = True  # unreadable: let the run say what is wrong rather than block a working setup
-	return None if has_key else describe("no_key", provider=provider, setup_route=setup_route)
+	if has_key:
+		return None
+	return for_viewer(describe("no_key", provider=provider, setup_route=setup_route), "AI Provider", provider)

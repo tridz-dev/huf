@@ -82,9 +82,10 @@ def bootstrap(context: Any = None) -> dict[str, Any]:
 		single = frappe.get_single(SETTINGS_DOCTYPE)
 		if _cutover_ready(single) and not single.enabled:
 			# ST2-3: off is a state, not an error: no red server message, and the panel can say where to switch it on
-			from huf.ai.deskai.setup_help import describe  # noqa: PLC0415
+			from huf.ai.deskai.setup_help import describe, for_viewer  # noqa: PLC0415
 
-			return {"available": False, "help": describe("disabled")}
+			# R6-6: only someone who can switch it on is told where; others get a generic line
+			return {"available": False, "help": for_viewer(describe("disabled"), SETTINGS_DOCTYPE)}
 	except Exception:
 		pass
 	try:
