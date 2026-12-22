@@ -210,6 +210,15 @@ class TestPrepare(unittest.TestCase):
 		self.assertEqual(result["added"], 1)
 		self.assertEqual(result["skipped"], [{"recipient": "15550002222", "reason": "max_recipients"}])
 		self.assertEqual([r["recipient"] for r in self.inserted], ["15550001111"])
+		self.assertTrue(result["capped"])
+		self.assertEqual(result["capped_count"], 1)
+		self.assertEqual(result["cap"], 2)
+
+	def test_under_cap_is_not_capped(self):
+		self.broadcast.max_recipients = 5
+		result = self._prepare([{"recipient": "15550001111"}])
+		self.assertFalse(result["capped"])
+		self.assertEqual(result["capped_count"], 0)
 
 	def test_max_recipients_does_not_count_skipped_policy_rows(self):
 		self.broadcast.max_recipients = 1
