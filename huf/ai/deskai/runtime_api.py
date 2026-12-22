@@ -79,11 +79,23 @@ def bootstrap(context: Any = None) -> dict[str, Any]:
 	user = _identity()
 	validated_context = _authorize_context(context, user)
 	try:
+		single = frappe.get_single(SETTINGS_DOCTYPE)
+		if _cutover_ready(single) and not single.enabled:
+			# ST2-3: off is a state, not an error: no red server message, and the panel can say where to switch it on
+			from huf.ai.deskai.setup_help import describe  # noqa: PLC0415
+
+			return {"available": False, "help": describe("disabled")}
+	except Exception:
+		pass
+	try:
 		settings = _runtime_settings()
 		settings["default_agent"] = resolve_agent(validated_context, user, settings["default_agent"])
 		if settings["default_agent"]:
 			_authorize_agent(settings["default_agent"], user)
 		settings["agent_display"] = agent_display(settings["default_agent"])
+		from huf.ai.deskai.setup_help import setup_issue  # noqa: PLC0415
+
+		settings["setup_issue"] = setup_issue(settings["default_agent"], setup_route=settings["agent_display"].get("setup_route"))
 	except (frappe.PermissionError, frappe.ValidationError):
 		# Not configured or not allowed: reveal nothing (no settings, agent name or context).
 		return {"available": False}
@@ -166,7 +178,7 @@ def _authorize_agent(agent_name: str, user: str) -> None:
 		frappe.throw("You are not authorized to use this agent", frappe.PermissionError)
 
 
-_DISPLAY_KEYS = ("title", "icon", "placeholder", "color")
+_DISPLAY_KEYS = ("title", "icon", "placeholder", "color", "setup_route")
 # A colour is a hex value (#rgb, #rgba, #rrggbb, #rrggbbaa), an rgb()/rgba()/hsl()/hsla() call with plain numeric
 # arguments, or a var(--name) reference; nothing else can reach the panel's CSS custom property.
 _CSS_COLOR = re.compile(
@@ -194,6 +206,8 @@ def _clean_display(key: str, value) -> str:
 		return ""
 	if key == "icon":
 		return text if _ICON_NAME.fullmatch(text) else ""
+	if key == "setup_route":  # an app's own setup page for the assistant (a Desk route only)
+		return text if re.fullmatch(r"/app/[a-z0-9][a-z0-9/_-]{0,120}", text) else ""
 	return text
 
 

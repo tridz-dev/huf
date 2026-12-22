@@ -25,7 +25,7 @@ def test_unauthorized_user_gets_bare_unavailable():
 		assert runtime_api.bootstrap(_context()) == {"available": False}
 
 
-def test_disabled_deskai_gets_bare_unavailable():
+def test_disabled_deskai_gets_unavailable_with_help_and_no_server_message():
 	settings = _settings()
 	settings.enabled = 0
 	stack, _ = _authorized_runtime()
@@ -33,9 +33,12 @@ def test_disabled_deskai_gets_bare_unavailable():
 	with (
 		stack,
 		patch.object(runtime_api.frappe, "get_single", return_value=settings),
-		patch.object(runtime_api.frappe, "throw", side_effect=_throw),
+		patch.object(runtime_api.frappe, "throw", side_effect=AssertionError("no red server message")),
 	):
-		assert runtime_api.bootstrap(_context()) == {"available": False}
+		out = runtime_api.bootstrap(_context())
+	assert out["available"] is False
+	assert set(out) == {"available", "help"}
+	assert out["help"]["link"] == "/app/huf-deskai-settings"
 
 
 def test_authorized_user_shape_unchanged_plus_available():
