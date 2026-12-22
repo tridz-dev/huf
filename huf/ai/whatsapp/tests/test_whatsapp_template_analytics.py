@@ -44,7 +44,9 @@ class TestTemplateAnalytics(unittest.TestCase):
 			return _Resp({"data": []})
 
 		acct = {"url": "https://graph.example", "version": "v21.0", "business_id": "W1", "token": "t"}
-		wa.fetch(acct, [str(i) for i in range(12)], 7, get, now=1_000_000)
+		report = {"partial": False}
+		wa.fetch(acct, [str(i) for i in range(12)], 7, get, now=1_000_000, report=report)
+		self.assertFalse(report["partial"])
 		self.assertEqual(len(calls), 3)  # batch 1 + its next page, batch 2
 		self.assertEqual(len(json.loads(calls[0][1]["template_ids"])), 10)
 		self.assertIsNone(calls[1][1])
@@ -59,8 +61,10 @@ class TestTemplateAnalytics(unittest.TestCase):
 			return _Resp({"data": [], "paging": {"next": "https://evil.example/steal"}})
 
 		acct = {"url": "https://graph.example", "version": "v21.0", "business_id": "W1", "token": "t"}
-		wa.fetch(acct, ["1"], 7, get, now=1_000_000)
+		report = {"partial": False}
+		wa.fetch(acct, ["1"], 7, get, now=1_000_000, report=report)
 		self.assertEqual(calls, ["https://graph.example/v21.0/W1/template_analytics"])
+		self.assertTrue(report["partial"])
 
 	def test_paging_loop_is_capped(self):
 		calls = []
@@ -70,8 +74,10 @@ class TestTemplateAnalytics(unittest.TestCase):
 			return _Resp({"data": [], "paging": {"next": "https://graph.example/next"}})
 
 		acct = {"url": "https://graph.example", "version": "v21.0", "business_id": "W1", "token": "t"}
-		wa.fetch(acct, ["1"], 7, get, now=1_000_000)
+		report = {"partial": False}
+		wa.fetch(acct, ["1"], 7, get, now=1_000_000, report=report)
 		self.assertEqual(len(calls), wa.MAX_PAGES)
+		self.assertTrue(report["partial"])
 
 	def test_scheme_downgrade_is_not_followed(self):
 		calls = []

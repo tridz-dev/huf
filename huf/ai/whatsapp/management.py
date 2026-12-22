@@ -605,8 +605,9 @@ def get_template_analytics(gateway_name: str | None = None, account: str | None 
 		fields=["name", "template_name", "actual_name", "language_code", "id", "status"])
 	from huf.ai.gateway_adapters.whatsapp_template_parts import analytics as wt_analytics
 
+	report: dict[str, Any] = {"partial": False}
 	try:
-		pages = wt_analytics.fetch(acct, [r.id for r in rows], frappe.utils.cint(days) or 30, bridge._default_get)
+		pages = wt_analytics.fetch(acct, [r.id for r in rows], frappe.utils.cint(days) or 30, bridge._default_get, report=report)
 	except Exception as exc:
 		detail = bridge._graph_err("analytics_failed", exc)
 		if "not enabled" in str(detail.get("message") or "").lower() or "insights" in str(detail.get("message") or "").lower():
@@ -617,7 +618,7 @@ def get_template_analytics(gateway_name: str | None = None, account: str | None 
 	for r in rows:
 		s = sums.get(str(r.id)) or {"sent": 0, "delivered": 0, "read": 0, "clicked": 0, "clicks": []}
 		out.append({"name": r.name, "template_name": r.actual_name or r.template_name, "language_code": r.language_code, "template_id": r.id, "status": r.status, **s})
-	return {"success": True, "days": frappe.utils.cint(days) or 30, "templates": out}
+	return {"success": True, "days": frappe.utils.cint(days) or 30, "templates": out, "meta": {"partial": bool(report["partial"])}}
 
 
 @frappe.whitelist(methods=["POST"])
