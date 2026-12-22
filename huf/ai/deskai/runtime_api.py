@@ -3,6 +3,7 @@
 # ruff: noqa: TRY003
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -166,6 +167,21 @@ def _authorize_agent(agent_name: str, user: str) -> None:
 
 
 _DISPLAY_KEYS = ("title", "icon", "placeholder", "color")
+_HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+_ICON_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def _clean_display(key: str, value) -> str:
+	"""Branding text is data for the panel: one line, no control characters, capped; a colour must be a hex
+	value and an icon a plain lucide name, anything else is dropped (the panel falls back to its default)."""
+	if not isinstance(value, str):
+		return ""
+	text = " ".join("".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in value).split())[:120]
+	if key == "color":
+		return text if _HEX_COLOR.fullmatch(text) else ""
+	if key == "icon":
+		return text if _ICON_NAME.fullmatch(text) else ""
+	return text
 
 
 def agent_display(agent_name: str | None) -> dict[str, str]:
@@ -184,9 +200,9 @@ def agent_display(agent_name: str | None) -> dict[str, str]:
 		row = {}
 	display.update(
 		{
-			"title": row.get("agent_name") or agent_name,
-			"icon": row.get("agent_icon") or "",
-			"color": row.get("agent_color") or "",
+			"title": _clean_display("title", row.get("agent_name")) or _clean_display("title", agent_name) or "Huf AI",
+			"icon": _clean_display("icon", row.get("agent_icon")),
+			"color": _clean_display("color", row.get("agent_color")),
 		}
 	)
 	try:
@@ -202,8 +218,8 @@ def agent_display(agent_name: str | None) -> dict[str, str]:
 			continue
 		if isinstance(extra, Mapping):
 			for key in _DISPLAY_KEYS:
-				value = extra.get(key)
-				if key not in overrides and isinstance(value, str) and value.strip():
-					overrides[key] = value.strip()[:120]
+				value = _clean_display(key, extra.get(key))
+				if key not in overrides and value:
+					overrides[key] = value
 	display.update(overrides)
 	return display
