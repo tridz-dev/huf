@@ -1955,6 +1955,23 @@
 		runId: null, activity: null, planFirst: false, planCard: null, guidanceNodes: new Map(),
 	};
 
+	// G-27: a host page says what it is showing (e.g. the selected program) by setting
+	// window.hufDeskaiPageContext to an object or a function returning one: { route?, ...flat scalar values }.
+	// With `route` set, it applies only while that Desk route is open. Sanitized again on the server.
+	function hostPageContext(route) {
+		let raw = window.hufDeskaiPageContext;
+		try { if (typeof raw === 'function') raw = raw(); } catch { return null; }
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+		const { route: forRoute, ...values } = raw;
+		if (forRoute && String(forRoute) !== route) return null;
+		const out = {};
+		for (const [key, value] of Object.entries(values).slice(0, 12)) {
+			if (!/^[a-z][a-z0-9_]{0,39}$/.test(key)) continue;
+			if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) out[key] = typeof value === 'string' ? value.slice(0, 200) : value;
+		}
+		return Object.keys(out).length ? out : null;
+	}
+
 	function chatContext() {
 		let context = currentContext();
 		if (!context) {
@@ -1974,6 +1991,8 @@
 		// Open Desk dialogs travel as sanitized context (untrusted data), never inside the prompt.
 		const dialogs = (window.hufDeskaiDialogs?.getOpenDialogs?.() || []).slice(0, 3);
 		if (dialogs.length) context.dialogs = dialogs;
+		const page = hostPageContext(context.route);
+		if (page) context.page = page;
 		return context;
 	}
 
