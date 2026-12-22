@@ -46,6 +46,8 @@
 .huf-deskai-pending-actions { display: flex; gap: 8px; }
 .huf-deskai-pending-actions button { border-radius: var(--deskai-radius-control, 6px); min-height: var(--deskai-control-h, auto); padding: var(--deskai-control-pad, 4px 12px); font: inherit; font-weight: var(--deskai-control-weight, 500); border: 1px solid var(--deskai-line, #d9dce1); background: transparent; color: inherit; cursor: pointer; }
 .huf-deskai-pending-actions .huf-deskai-pending-approve { background: var(--deskai-primary, #2563eb); border-color: var(--deskai-primary, #2563eb); color: var(--deskai-on-primary, #fff); }
+/* The panel resets its buttons to `color: inherit` under #huf-deskai-root; the Approve button keeps its on-primary ink. */
+#huf-deskai-root .huf-deskai-pending-actions .huf-deskai-pending-approve { color: var(--deskai-on-primary, #fff); }
 .huf-deskai-pending-status { margin: var(--deskai-gap, 6px) 0 0; font-size: var(--deskai-font-sm, 12px); }
 .huf-deskai-pending-status:empty { display: none; }
 .huf-deskai-pending-card[data-state="failed"] { border-left-color: var(--deskai-danger, #dc2626); }
