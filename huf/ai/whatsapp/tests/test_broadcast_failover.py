@@ -251,3 +251,111 @@ class TestFailoverGuardHook(FailoverCase):
 		with patch("huf.ai.channels.channel_consent.has_consent", _consent()):
 			attempts, delivered = failover.run_chain(["sms"], phone="15550009999", email=None, body="x", senders=self.senders)
 		self.assertEqual(delivered, "sms")
+
+
+def _allow_dlt(**kw):
+	return {"dlt": {"template_id": "T-77", "entity_id": "E-1", "header_id": "H-2", "junk": "x"}, "dlt_required": True}
+
+
+def _require_dlt_only(**kw):
+	return {"dlt_required": True}
+
+
+class TestFailoverDlt(FailoverCase):
+	"""FX-HF: the SMS leg carries the DLT ids from the guard answer; a required but missing template refuses the leg."""
+
+	def _with_paths(self, paths):
+		return patch.object(failover, "_guard_paths", return_value=paths)
+
+	def test_sms_leg_gets_the_dlt_ids_and_email_does_not(self):
+		self._row(channels='["sms"]')
+		with self._with_paths([f"{__name__}._allow_dlt"]):
+			self._fail()
+		self.sms.assert_called_once()
+		self.assertEqual(self.sms.call_args.kwargs["dlt"], {"template_id": "T-77", "entity_id": "E-1", "header_id": "H-2"})
+
+	def test_email_leg_is_not_given_dlt(self):
+		with patch("huf.ai.channels.channel_consent.has_consent", _consent()):
+			attempts, delivered = failover.run_chain(
+				["email"], phone=None, email="a@example.com", body="x", senders=self.senders, guard=lambda c, t: {"dlt_required": True}
+			)
+		self.assertEqual(delivered, "email")
+		self.email.assert_called_once_with(None, "a@example.com", "x")
+
+	def test_required_without_template_refuses_the_sms_leg(self):
+		self._row(channels='["sms","email"]')
+		with self._with_paths([f"{__name__}._require_dlt_only"]):
+			self._fail()
+		d, att = self._doc()
+		self.sms.assert_not_called()
+		self.assertEqual((att[0]["channel"], att[0]["status"], att[0]["reason"]), ("sms", "refused", failover.DLT_MISSING))
+		self.assertEqual(d.channel_delivered, "email")
+
+	def test_plain_sender_without_dlt_keeps_the_three_argument_call(self):
+		with patch("huf.ai.channels.channel_consent.has_consent", _consent()):
+			failover.run_chain(["sms"], phone="15550009999", email=None, body="x", senders=self.senders)
+		self.sms.assert_called_once_with(None, "+15550009999", "x")
+
+	def test_adapter_exposes_dlt_to_send_sms_hooks_only_during_the_send(self):
+		from huf.ai.gateway_adapters.sms import send_sms_message
+
+		seen = {}
+
+		def fake_send_sms(receiver_list, msg):
+			seen["dlt"] = frappe.flags.get("sms_dlt")
+
+		with patch("frappe.core.doctype.sms_settings.sms_settings.send_sms", fake_send_sms):
+			res = send_sms_message({"mode": "frappe_sms"}, "+911234567890", "hi", dlt={"template_id": "T-9"})
+		self.assertTrue(res["ok"])
+		self.assertEqual(seen["dlt"], {"template_id": "T-9"})
+		self.assertFalse(frappe.flags.get("sms_dlt"))
+
+
+class TestFailoverRerun(FailoverCase):
+	"""FX-HF: re-run a deferred chain (everything refused) once, claim-safe and idempotent."""
+
+	def _deferred_chain(self):
+		self._row()
+		prior = [{"channel": "sms", "status": "refused", "reason": "QUIET_HOURS_DEFERRED"}, {"channel": "email", "status": "refused", "reason": "QUIET_HOURS_DEFERRED"}]
+		frappe.db.sql(f"update `tab{RC}` set status='failed', fallback_attempts=%s where name=%s", (json.dumps(prior), R))
+		frappe.db.commit()
+
+	def _run(self, **kw):
+		with patch("huf.ai.channels.channel_consent.has_consent", _consent()), patch.dict(failover.__dict__, {"_send_sms": self.sms, "_send_email": self.email}):
+			return failover.run_failover_job(R, rerun=True, **kw)
+
+	def test_rerun_sends_once_keeps_history_and_second_call_is_a_noop(self):
+		self._deferred_chain()
+		self.assertTrue(self._run())
+		d, att = self._doc()
+		self.assertEqual(d.channel_delivered, "sms")
+		self.assertEqual([(a["channel"], a["status"]) for a in att], [("sms", "queued"), ("sms", "refused"), ("email", "refused")])
+		self.assertFalse(self._run())
+		self.sms.assert_called_once()
+
+	def test_rerun_refuses_a_chain_that_sent_or_is_running(self):
+		for status in ("sent", "attempting"):
+			self._cleanup()
+			self.setUp()
+			self._row()
+			frappe.db.sql(f"update `tab{RC}` set status='failed', fallback_attempts=%s where name=%s", (json.dumps([{"channel": "sms", "status": status}]), R))
+			frappe.db.commit()
+			self.assertFalse(self._run(), status)
+			self.sms.assert_not_called()
+
+	def test_rerun_needs_a_prior_chain_and_plain_job_still_refuses_a_claimed_row(self):
+		self._row()
+		frappe.db.sql(f"update `tab{RC}` set status='failed' where name=%s", (R,))
+		frappe.db.commit()
+		self.assertFalse(self._run())  # nothing to re-run: the first chain is run_failover_job's job
+		prior = [{"channel": "sms", "status": "refused", "reason": "QUIET_HOURS_DEFERRED"}]
+		frappe.db.sql(f"update `tab{RC}` set fallback_attempts=%s where name=%s", (json.dumps(prior), R))
+		frappe.db.commit()
+		with patch("huf.ai.channels.channel_consent.has_consent", _consent()), patch.dict(failover.__dict__, {"_send_sms": self.sms}):
+			self.assertFalse(failover.run_failover_job(R))
+
+	def test_enqueue_rerun_is_deduplicated_per_recipient(self):
+		with patch("frappe.enqueue") as enq:
+			self.assertTrue(failover.enqueue_rerun(R))
+		kw = enq.call_args.kwargs
+		self.assertEqual((kw["job_id"], kw["rerun"], kw["deduplicate"], kw["enqueue_after_commit"]), (f"huf-wa-failover-rerun-{R}", True, True, True))
