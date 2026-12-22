@@ -176,3 +176,12 @@ def test_agent_display_title_is_one_capped_line():
 	display = _display_with({"agent_name": "A\r\nB" + "z" * 300, "agent_icon": "square-asterisk", "agent_color": "#abc"})
 	assert "\n" not in display["title"] and len(display["title"]) <= 120
 	assert display["icon"] == "square-asterisk" and display["color"] == "#abc"
+
+
+def test_agent_display_keeps_alpha_hex_rgb_hsl_and_var_colours():
+	from huf.ai.deskai.runtime_api import _clean_display
+
+	for colour in ("#abcd", "#11223344", "rgb(1, 2, 3)", "rgba(1,2,3,0.5)", "hsl(210 50% 40% / 0.8)", "var(--brand-primary)"):
+		assert _clean_display("color", colour) == colour, colour
+	for colour in ("#12345", "rgb(1,2,3);x:url(y)", "var(--a);color:red", "url(x)", "expression(alert(1))"):
+		assert _clean_display("color", colour) == "", colour

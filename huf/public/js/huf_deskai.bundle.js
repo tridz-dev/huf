@@ -290,7 +290,7 @@
 			name: title === 'Huf AI' ? 'Huf assistant' : title,
 			icon: text(raw.icon, '').toLowerCase().replace(/([a-z])([A-Z])/g, '$1-$2').replace(/[\s_]+/g, '-'),
 			placeholder: text(raw.placeholder, ''),
-			color: /^#[0-9a-f]{3,8}$/i.test(raw.color || '') ? raw.color : '',
+			color: /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.%, /a-z-]{1,60}\)|var\(--[a-z0-9_-]{1,64}\))$/i.test(raw.color || '') ? raw.color : '',
 		};
 	}
 
