@@ -73,22 +73,36 @@ def ask(broadcast: str, gateway: str, phase: str, rows: list[str]) -> tuple[str 
 	return None, skip, defer
 
 
+def _chunks(names: list[str], size: int = 500):
+	for i in range(0, len(names), size):
+		yield tuple(names[i : i + size])
+
+
 def apply(broadcast: str, skip: dict, defer: dict) -> None:
-	"""Write the handlers' skip / defer verdicts onto rows that are still queued or deferred."""
+	"""Write the handlers' skip / defer verdicts onto rows that are still queued or deferred.
+
+	Grouped: one update per distinct skip reason / defer time (and per 500 rows), not one per row."""
+	by_reason: dict[str, list[str]] = {}
 	for name, reason in skip.items():
-		frappe.db.sql(
-			f"update `tab{RECIPIENT}` set status='skipped', skip_reason=%s "
-			"where name=%s and broadcast=%s and status in ('queued','deferred')",
-			(reason, name, broadcast),
-		)
+		by_reason.setdefault(reason, []).append(name)
+	for reason, names in by_reason.items():
+		for chunk in _chunks(names):
+			frappe.db.sql(
+				f"update `tab{RECIPIENT}` set status='skipped', skip_reason=%s "
+				"where name in %s and broadcast=%s and status in ('queued','deferred')",
+				(reason, chunk, broadcast),
+			)
+	by_time: dict[Any, list[str]] = {}
 	for name, when in defer.items():
-		if name in skip:
-			continue
-		frappe.db.sql(
-			f"update `tab{RECIPIENT}` set status='deferred', next_attempt_at=%s "
-			"where name=%s and broadcast=%s and status in ('queued','deferred')",
-			(when, name, broadcast),
-		)
+		if name not in skip:
+			by_time.setdefault(when, []).append(name)
+	for when, names in by_time.items():
+		for chunk in _chunks(names):
+			frappe.db.sql(
+				f"update `tab{RECIPIENT}` set status='deferred', next_attempt_at=%s "
+				"where name in %s and broadcast=%s and status in ('queued','deferred')",
+				(when, chunk, broadcast),
+			)
 
 
 def _savepoint() -> None:

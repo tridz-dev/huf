@@ -50,3 +50,36 @@ class TestTemplateAnalytics(unittest.TestCase):
 		self.assertIsNone(calls[1][1])
 		self.assertEqual(json.loads(calls[2][1]["template_ids"]), ["10", "11"])
 		self.assertEqual(calls[0][1]["end"] - calls[0][1]["start"], 7 * 86400)
+
+	def test_paging_next_on_another_host_is_not_followed(self):
+		calls = []
+
+		def get(url, headers=None, params=None, timeout=None):
+			calls.append(url)
+			return _Resp({"data": [], "paging": {"next": "https://evil.example/steal"}})
+
+		acct = {"url": "https://graph.example", "version": "v21.0", "business_id": "W1", "token": "t"}
+		wa.fetch(acct, ["1"], 7, get, now=1_000_000)
+		self.assertEqual(calls, ["https://graph.example/v21.0/W1/template_analytics"])
+
+	def test_paging_loop_is_capped(self):
+		calls = []
+
+		def get(url, headers=None, params=None, timeout=None):
+			calls.append(url)
+			return _Resp({"data": [], "paging": {"next": "https://graph.example/next"}})
+
+		acct = {"url": "https://graph.example", "version": "v21.0", "business_id": "W1", "token": "t"}
+		wa.fetch(acct, ["1"], 7, get, now=1_000_000)
+		self.assertEqual(len(calls), wa.MAX_PAGES)
+
+	def test_scheme_downgrade_is_not_followed(self):
+		calls = []
+
+		def get(url, headers=None, params=None, timeout=None):
+			calls.append(url)
+			return _Resp({"data": [], "paging": {"next": "http://graph.example/next"}})
+
+		acct = {"url": "https://graph.example", "version": "v21.0", "business_id": "W1", "token": "t"}
+		wa.fetch(acct, ["1"], 7, get, now=1_000_000)
+		self.assertEqual(len(calls), 1)

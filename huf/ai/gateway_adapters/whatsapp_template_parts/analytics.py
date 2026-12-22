@@ -14,9 +14,11 @@ from __future__ import annotations
 import json
 import time
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 MAX_IDS_PER_CALL = 10
 MAX_DAYS = 90
+MAX_PAGES = 20  # per batch of template ids; Meta's answer is one page per 10 ids and 90 days, so this is generous
 METRICS = ("SENT", "DELIVERED", "READ", "CLICKED")
 
 
@@ -41,6 +43,15 @@ def aggregate(pages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 	return out
 
 
+def _same_host(base: str, other: str) -> bool:
+	"""True when ``other`` is an https (or same scheme as ``base``) URL on exactly the host and port of ``base``."""
+	try:
+		a, b = urlparse(base), urlparse(other)
+		return bool(b.hostname) and b.scheme == a.scheme and b.hostname.lower() == (a.hostname or "").lower() and b.port == a.port
+	except ValueError:
+		return False
+
+
 def fetch(acct: dict[str, Any], template_ids: list[str], days: int, http_get: Callable[..., Any], timeout: int = 15, now: float | None = None) -> list[dict[str, Any]]:
 	"""Raw Meta pages for ``template_ids`` over the last ``days`` days (raises on an HTTP error; the caller maps it)."""
 	end = int(now if now is not None else time.time())
@@ -53,11 +64,15 @@ def fetch(acct: dict[str, Any], template_ids: list[str], days: int, http_get: Ca
 		params = {"start": start, "end": end, "granularity": "DAILY", "metric_types": json.dumps(list(METRICS)),
 			"template_ids": json.dumps(ids[i : i + MAX_IDS_PER_CALL])}
 		next_url: str | None = url
-		while next_url:
+		fetched = 0
+		while next_url and fetched < MAX_PAGES:
 			resp = http_get(next_url, headers=headers, params=params, timeout=timeout)
 			resp.raise_for_status()
 			data = resp.json()
 			pages.append(data)
+			fetched += 1
 			next_url = ((data.get("paging") or {}).get("next")) or None
+			if next_url and not _same_host(url, next_url):
+				break  # never send the Bearer token to a host other than the one we called
 			params = None  # the next link carries its own query
 	return pages
