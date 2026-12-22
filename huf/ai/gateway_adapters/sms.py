@@ -223,12 +223,21 @@ class SMSGatewayAdapter(GatewayAdapter):
 			attachments=tuple(attachments),
 		)
 
-	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
-		"""Deliver SMS. Raises on any failure; never reports an unreal "sent" status."""
+	def send_reply(self, reply: GatewayReply, dlt: Mapping[str, str] | None = None) -> OutboundDelivery:
+		"""Deliver SMS. Raises on any failure; never reports an unreal "sent" status.
+
+		``dlt`` ({template_id, entity_id, header_id}, India DLT registration of this body) reaches ``send_sms`` hook handlers
+		in frappe_sms mode as ``frappe.flags.sms_dlt`` for the duration of the send. Twilio takes no DLT fields (its template is
+		registered on the account), so the ids are not sent there."""
 		if self._mode == "frappe_sms":
 			from frappe.core.doctype.sms_settings.sms_settings import send_sms
 
-			send_sms(receiver_list=[reply.conversation_id], msg=reply.text)
+			previous = getattr(frappe.flags, "sms_dlt", None)
+			frappe.flags.sms_dlt = dict(dlt) if dlt else None
+			try:
+				send_sms(receiver_list=[reply.conversation_id], msg=reply.text)
+			finally:
+				frappe.flags.sms_dlt = previous
 			# Frappe SMS Settings returns no provider id and no delivery receipt.
 			return OutboundDelivery(
 				provider_message_id=f"frappe-sms-unknown-{uuid.uuid4().hex}",
@@ -250,11 +259,13 @@ class SMSGatewayAdapter(GatewayAdapter):
 		return OutboundDelivery(str(body["sid"]), provider_response=body)
 
 
-def send_sms_message(gateway: Mapping[str, str] | SMSGatewayAdapter, to: str, body: str) -> dict[str, Any]:
-	"""Send one SMS for OTP/failover. Returns {ok, id, status, error}; never raises."""
+def send_sms_message(
+	gateway: Mapping[str, str] | SMSGatewayAdapter, to: str, body: str, dlt: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+	"""Send one SMS for OTP/failover. Returns {ok, id, status, error}; never raises. ``dlt``: see ``send_reply``."""
 	try:
 		adapter = gateway if isinstance(gateway, SMSGatewayAdapter) else SMSGatewayAdapter(gateway)
-		delivery = adapter.send_reply(GatewayReply(conversation_id=to, text=body))
+		delivery = adapter.send_reply(GatewayReply(conversation_id=to, text=body), dlt=dlt) if dlt else adapter.send_reply(GatewayReply(conversation_id=to, text=body))
 		status = str(delivery.provider_response.get("status", "queued"))
 		return {"ok": True, "id": delivery.provider_message_id, "status": status, "error": None}
 	except Exception as exc:  # noqa: BLE001 - failover callers need a result, not a raise
