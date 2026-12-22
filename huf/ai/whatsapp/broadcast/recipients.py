@@ -19,6 +19,7 @@ import re
 from typing import Any
 
 import frappe
+from frappe.utils import now as _now
 
 from huf.ai.whatsapp.broadcast import params as broadcast_params, policy
 from huf.ai.whatsapp.broadcast.support import fallback_config
@@ -68,7 +69,7 @@ def _total_count(broadcast: str) -> int:
 	return int(frappe.db.count(RECIPIENT_DOCTYPE, {"broadcast": broadcast}) or 0)
 
 
-def _insert_row(
+def _row_values(
 	broadcast: str,
 	recipient: str,
 	status: str,
@@ -78,10 +79,12 @@ def _insert_row(
 	consent_at: str | None,
 	audience: str | None = None,
 	fallback: dict | None = None,
-) -> None:
-	frappe.get_doc(
+) -> dict:
+	"""One recipient row as stored column values (what ``Document.insert`` would write: defaults, name, opaque_ref,
+	standard fields), built without a per-row INSERT so :func:`_bulk_insert` can write a whole batch at once."""
+	doc = frappe.new_doc(RECIPIENT_DOCTYPE)
+	doc.update(
 		{
-			"doctype": RECIPIENT_DOCTYPE,
 			"broadcast": broadcast,
 			"recipient": recipient,
 			"status": status,
@@ -92,7 +95,36 @@ def _insert_row(
 			"audience": audience,
 			**(fallback or {}),
 		}
-	).insert(ignore_permissions=True)
+	)
+	doc.name = _row_name(broadcast, recipient)
+	doc.opaque_ref = doc.name
+	doc.docstatus = 0
+	return doc.get_valid_dict(convert_dates_to_str=True)
+
+
+def _bulk_insert(broadcast: str, rows: list[dict]) -> set[str]:
+	"""Write ``rows`` in multi-row ``INSERT IGNORE`` statements; return the names NOT written by this call.
+
+	A row a concurrent call already wrote (same primary key) is ignored instead of raising DuplicateEntryError, so
+	parallel adds to one Draft stay exactly-once and every caller gets a clean answer. Our rows are told apart by
+	their ``creation`` stamp (one per call)."""
+	rows = [r for r in rows if r]
+	if not rows:
+		return set()
+	created = _now()
+	stamp = {"owner": frappe.session.user, "modified_by": frappe.session.user, "creation": created, "modified": created}
+	rows = [{**r, **stamp} for r in rows]
+	fields = list(rows[0])
+	chunk = int(policy.get("max_rows_per_request") or 1000)
+	frappe.db.bulk_insert(RECIPIENT_DOCTYPE, fields, ([r.get(f) for f in fields] for r in rows), ignore_duplicates=True,
+		chunk_size=max(1, min(chunk, 1000)))
+	names = [r["name"] for r in rows]
+	ours: set[str] = set()
+	for i in range(0, len(names), 1000):
+		part = names[i:i + 1000]
+		ours.update(frappe.get_all(RECIPIENT_DOCTYPE, filters={"broadcast": broadcast, "name": ["in", part], "creation": created},
+			pluck="name", limit_page_length=0))
+	return set(names) - ours
 
 
 def _row_fallback(row: dict, broadcast_cfg: dict) -> tuple[dict, str | None]:
@@ -169,6 +201,8 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 	added = 0
 	skipped: list[dict[str, Any]] = []
 	invalid: list[dict[str, Any]] = []
+	pending: list[dict] = []  # rows to write, in order; written in bulk after the loop (ST-3 P1)
+	policy_skips: dict[str, dict] = {}  # row name -> its skipped entry, to undo when a concurrent call wrote it first
 
 	for row in rows or []:
 		raw = row.get("recipient") if isinstance(row, dict) else None
@@ -203,13 +237,15 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 
 		reason = _policy_reason(doc.gateway, recipient, is_marketing)
 		if reason is not None:
-			_insert_row(broadcast, recipient, "skipped", reason, None, None, None, **_audience_kw(row))
+			pending.append(_row_values(broadcast, recipient, "skipped", reason, None, None, None, **_audience_kw(row)))
 			total += 1
-			skipped.append({"recipient": recipient, "reason": reason})
+			entry = {"recipient": recipient, "reason": reason}
+			skipped.append(entry)
+			policy_skips[name] = entry
 			continue
 
 		params = row.get("params") if isinstance(row.get("params"), dict) else None
-		_insert_row(
+		pending.append(_row_values(
 			broadcast,
 			recipient,
 			"queued",
@@ -219,10 +255,21 @@ def prepare(broadcast: str, rows: list[dict]) -> dict:
 			row.get("consent_at") or None,
 			fallback=fallback,
 			**_audience_kw(row),
-		)
+		))
 		active += 1
 		total += 1
 		added += 1
+
+	lost = _bulk_insert(broadcast, pending)
+	for r in pending:
+		if not r or r["name"] not in lost:
+			continue
+		entry = policy_skips.get(r["name"])
+		if entry is not None:
+			skipped.remove(entry)
+		else:
+			added -= 1
+		skipped.append({"recipient": r["recipient"], "reason": "duplicate"})
 
 	doc.recount()
 	return {

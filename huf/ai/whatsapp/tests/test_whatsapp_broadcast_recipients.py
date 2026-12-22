@@ -101,7 +101,7 @@ class TestPrepare(unittest.TestCase):
 			patch.object(br, "_load_broadcast", side_effect=lambda name: self.broadcast),
 			patch.object(br, "_existing_names", side_effect=lambda name: set(self.existing)),
 			patch.object(br, "_active_count", side_effect=lambda name: self.active),
-			patch.object(br, "_insert_row", side_effect=self._insert),
+			patch.object(br, "_row_values", side_effect=self._insert),
 			patch("huf.ai.gateway_service.is_opted_out", side_effect=lambda gw, s: s in self.opted_out),
 			patch(
 				"huf.ai.whatsapp.account_events.is_marketing_allowed",
@@ -231,6 +231,64 @@ class TestPrepare(unittest.TestCase):
 	def test_non_dict_params_are_dropped(self):
 		self._prepare([{"recipient": "15550001111", "params": "oops"}])
 		self.assertIsNone(self.inserted[0]["params"])
+
+
+class TestPrepareBulkWrite(unittest.TestCase):
+	"""ST-3: rows are written in one bulk INSERT IGNORE after validation; rows a concurrent call wrote first are reported
+	as duplicates instead of raising DuplicateEntryError."""
+
+	def setUp(self):
+		self.writes = []
+		self.lost = set()
+		patches = [
+			patch.object(br, "_load_broadcast", return_value=_broadcast()),
+			patch.object(br, "_existing_names", return_value=set()),
+			patch.object(br, "_active_count", return_value=0),
+			patch.object(br, "_total_count", return_value=0),
+			patch.object(br, "_policy_reason", side_effect=lambda gw, r, m: "opted_out" if r.endswith("9") else None),
+			patch.object(br, "_row_values", side_effect=lambda b, r, status, *a, **k: {"name": f"{b}-{r}", "recipient": r, "status": status}),
+			patch.object(br, "_bulk_insert", side_effect=self._bulk),
+		]
+		for p in patches:
+			p.start()
+			self.addCleanup(p.stop)
+
+	def _bulk(self, broadcast, rows):
+		self.writes.append([r["recipient"] for r in rows])
+		return {f"{broadcast}-{r}" for r in self.lost}
+
+	def test_one_bulk_write_per_call_in_input_order(self):
+		res = br.prepare(BC, [{"recipient": "1555000000%d" % i} for i in range(5)])
+		self.assertEqual(len(self.writes), 1)
+		self.assertEqual(self.writes[0], ["1555000000%d" % i for i in range(5)])
+		self.assertEqual(res["added"], 5)
+
+	def test_rows_written_concurrently_are_duplicates_not_errors(self):
+		self.lost = {"15550000001", "15550000009"}  # a queued row and a policy-skipped row, both already written
+		res = br.prepare(BC, [{"recipient": r} for r in ("15550000001", "15550000002", "15550000009")])
+		self.assertEqual(res["added"], 1)
+		self.assertEqual(sorted((s["recipient"], s["reason"]) for s in res["skipped"]),
+			[("15550000001", "duplicate"), ("15550000009", "duplicate")])
+		self.assertEqual(res["skipped_total"], 2)
+
+
+class TestBulkInsert(unittest.TestCase):
+	def test_insert_ignore_and_lost_rows(self):
+		rows = [{"name": f"{BC}-1555000000{i}", "recipient": f"1555000000{i}"} for i in range(3)]
+		with patch.object(br.frappe, "db") as db, patch.object(br.frappe, "get_all", return_value=[rows[0]["name"], rows[2]["name"]]) as ga, \
+				patch.object(br.frappe, "session", MagicMock(user="u@x")), patch.object(br, "_now", return_value="2026-12-22 10:00:00.000001"):
+			lost = br._bulk_insert(BC, [None, *rows])
+		self.assertEqual(lost, {rows[1]["name"]})
+		args, kw = db.bulk_insert.call_args
+		self.assertTrue(kw["ignore_duplicates"])
+		self.assertEqual(len(list(args[2])), 3)
+		self.assertIn("creation", args[1])
+		self.assertEqual(ga.call_args.kwargs["filters"]["creation"], "2026-12-22 10:00:00.000001")
+
+	def test_nothing_to_write_touches_no_db(self):
+		with patch.object(br.frappe, "db") as db:
+			self.assertEqual(br._bulk_insert(BC, [None, None]), set())
+		db.bulk_insert.assert_not_called()
 
 
 if __name__ == "__main__":
