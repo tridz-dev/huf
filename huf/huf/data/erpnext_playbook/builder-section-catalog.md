@@ -36,6 +36,11 @@ You fill `content` or `sections` of a page spec, or insert or replace a section 
 - `cta` - closing action
 - `media` - one picture
 - `not_found` - shown when the record is missing
+- `product_ui` - a drawn product screen beside the text; use when there is no real picture of the software
+- `logo_strip` - names of customers or partners as wordmarks; `credentials` lists certificates with what they cover
+- `service_list` - services with what each covers; `areas` for eight or more
+- `comparison` - options against the same questions, two to four; one `featured` option
+- `integrations` - tools it connects to, only ones the user named; `groups` for many
 
 ## Steps
 1. In `content` the kind is the key: `"faq": {heading, items}`. In `sections` and patches an item is `{kind, id?, variant?, ...slots}`. The anchor is the `id`, by default the kind with hyphens: `#contact-facts`.

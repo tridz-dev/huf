@@ -6,6 +6,7 @@ from .._grid import close
 from .._icons import icon
 from .._kit import Kit, S, Style, corners, rule
 from .._screen import blend, readable
+from ... import design
 from .._slots import Field, check_section, clean_text, describe, flag, many, text
 
 KIND = "comparison"
@@ -57,23 +58,28 @@ def compile(sec, ctx):
 	def shade(i: int) -> Style:
 		return S(backgroundColor=tint) if i == chosen else S()
 
+	def quiet(i: int) -> str:
+		"""Muted copy that stays legible on the ground it sits on (the tint in the featured column, else the section)."""
+		ground = tint if i == chosen else k.tone["bg"]
+		return readable(k.tone["muted"], ground, k.tone["fg"])
+
 	heads = [k.box("corner", first | S(_mobile={"display": "none"}), [], custom={"role": "cell"})]
 	for i, option in enumerate(options):
 		name = k.text(f"head/{i}/name", option["name"], "item", "span", S(_mobile={"fontSize": "16px"}), colour=readable(k.tone["accent"], tint, k.tone["fg"]) if i == chosen else None)
-		note = k.text(f"head/{i}/note", option.get("note"), "small", "span", S(fontVariantNumeric="tabular-nums"), muted=True)
+		note = k.text(f"head/{i}/note", option.get("note"), "small", "span", S(fontVariantNumeric="tabular-nums"), colour=quiet(i))
 		top = S(borderTopLeftRadius=k.design.radius, borderTopRightRadius=k.design.radius) if i == chosen else S()
 		heads.append(k.box(f"head/{i}", cell | close(2) | S(justifyContent="flex-end") | shade(i) | top, [name, note], custom={"role": "columnheader"}, name=option["name"]))
 	sticky = S(position="sticky", top="0px", zIndex="1", backgroundColor=k.tone["bg"])
 	made = [k.box("head", line | sticky | rule("Bottom", k.tone["fg"]), heads, custom={"role": "row"}, name="Options")]
 	for r, one in enumerate(sec["rows"]):
 		label = k.box(f"{r}/label", first | close(2), [
-			k.text(f"{r}/label/text", one["label"], "body", "span", S(fontWeight=k.design.strong)), k.text(f"{r}/label/note", one.get("note"), "small", "span", muted=True),
+			k.text(f"{r}/label/text", one["label"], "body", "span", S(fontWeight=k.design.strong)), k.text(f"{r}/label/note", one.get("note"), "small", "span", colour=quiet(-1)),
 		], custom={"role": "rowheader"})  # fmt: skip
 		cells = [label]
 		for i, value in enumerate(one["values"]):
 			look = cell | S(display="flex", alignItems="center") | shade(i)
 			if isinstance(value, bool):
-				mark = icon(k, f"{r}/{i}/mark", "check" if value else "minus", 22, k.tone["accent" if value else "muted"], "2.25" if value else "1.75")
+				mark = icon(k, f"{r}/{i}/mark", "check" if value else "minus", 22, k.tone["accent"] if value else quiet(i), "2.25" if value else "1.75")
 				cells.append(k.box(f"{r}/{i}", look, [mark], custom={"role": "cell", "aria-label": "Yes" if value else "No"}))
 			else:
 				words = k.type("small") | S(fontVariantNumeric="tabular-nums", overflowWrap="break-word", fontWeight="600" if i == chosen else "400")

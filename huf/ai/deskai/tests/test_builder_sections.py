@@ -23,7 +23,8 @@ from huf.ai.deskai.tests.builder_section_samples import (
 
 KINDS = set(
 	"nav footer hero page_header statement features showcase steps stats quotes collection record_header record_body facts "
-	"pricing faq team timeline contact_facts form_link rich_text cta media not_found".split()
+	"pricing faq team timeline contact_facts form_link rich_text cta media not_found product_ui logo_strip service_list "
+	"comparison integrations".split()
 )
 SHORTHAND = re.compile(
 	r"^(border(Top|Right|Bottom|Left|Width|Style|Color|Radius)?|padding|margin|inset|gap|flex|flexFlow|font|background|outline"
@@ -42,7 +43,7 @@ def errors(kind, source=None, **raw):
 def test_registry_covers_the_contract():
 	assert set(REGISTRY) == KINDS
 	for kind, entry in describe().items():
-		assert 1 <= len(entry["variants"]) <= 3, kind
+		assert 1 <= len(entry["variants"]) <= 5, kind  # features has five; more than that needs a reason
 		assert all(isinstance(spec, str) and spec for spec in entry["slots"].values()), kind
 	json.dumps(describe())
 

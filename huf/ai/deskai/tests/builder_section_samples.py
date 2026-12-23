@@ -46,6 +46,26 @@ SAMPLES = {
 	"cta": {"heading": "Come by", "actions": [LINK]},
 	"media": {"image": IMAGE, "caption": "The hall"},
 	"not_found": {"actions": [LINK]},
+	"product_ui": {
+		"heading": "Track every repair", "lead": "One queue for the bench and the desk.", "action": LINK, "note": "Sample data",
+		"screen": {"title": "Repair queue", "figures": [{"label": "Open jobs", "value": "12", "note": "this week"}]},
+		"points": ["Booking by text", "Parts in stock"],
+	},
+	"logo_strip": {"heading": "Used by", "items": [{"name": "Harbour Cycles"}, {"name": "Quay Bakery"}]},
+	"service_list": {
+		"heading": "Services", "lead": "Bench work, by appointment.", "action": LINK,
+		"items": [{"title": "Tune-up", "body": "Brakes, gears and chain.", "covers": ["Brakes", "Gears"]}, {"title": "Wheel build", "body": "Hand built to your rider.", "covers": ["Wheels"]}],
+	},
+	"comparison": {
+		"heading": "Plans", "note": "Price list, 2026",
+		"options": [{"name": "Day", "note": "€4"}, {"name": "Year", "note": "€40", "featured": True}],
+		"rows": [{"label": "Repairs", "values": [True, True]}, {"label": "Loan bike", "values": ["Two days", "Always"]}],
+	},
+	"integrations": {
+		"heading": "Works with", "action": LINK,
+		"items": [{"name": "Stripe", "note": "takes payments"}, {"name": "Slack", "note": "sends alerts"}, {"name": "Calendar", "note": "books slots"}],
+		"groups": [{"title": "Money", "names": ["Stripe"]}, {"title": "Chat", "names": ["Slack"]}],
+	},
 }  # fmt: skip
 NEEDS_DETAIL = {"record_header", "record_body", "facts", "not_found"}
 
@@ -73,6 +93,14 @@ def sample(kind, variant):
 	raw = {"kind": kind, "variant": variant, **SAMPLES[kind]}
 	if (kind, variant) == ("quotes", "pair"):
 		raw["items"] = raw["items"] * 2
+	if (kind, variant) == ("features", "rows"):
+		raw["items"] = [{**item, "image": IMAGE} for item in raw["items"]]
+	if (kind, variant) == ("integrations", "list"):
+		raw.pop("items")
+	if (kind, variant) == ("integrations", "grid"):
+		raw.pop("groups")
+	if (kind, variant) == ("contact_facts", "offices"):
+		raw["offices"] = [{"name": "Setúbal", "address": "Rua 1"}, {"name": "Lisbon", "note": "Head office", "address": "Av. 2"}]
 	return raw
 
 

@@ -13,7 +13,7 @@ User asks how a website page should look, or quality findings mention design.
 
 ## Steps
 1. If Huf already built a page here, leave `design` out: the new page takes the same design.
-2. Otherwise choose once from the subject. `palette`: `ink` (software, services), `forest` (food, nature), `clay` (craft, hospitality), `ocean` (health, travel), `plum` (culture, events), `mono` (portfolios); or brand colours `{paper, ink, accent}` as `#RRGGBB`.
+2. Otherwise choose once from the subject. `style` (a family, sets type and rhythm): `product` (SaaS and apps), `technical` (developer tools, security, data), `advisory` (law, finance, audit, consulting, premium), `industrial` (supply, logistics, trades, rates), `corporate` (groups, multi-service firms, health, education). `palette`: `ink` (software, services), `forest` (food, nature), `clay` (craft, hospitality), `ocean` (health, travel), `plum` (culture, events), `mono` (portfolios); or brand colours `{paper, ink, accent}` as `#RRGGBB`.
 3. `type`: `editorial`, `grotesk`, `humanist` or `technical`. `density`: `airy`, `balanced`, `compact`. `radius`: `none`, `soft`, `round`.
 4. Vary structure, not only colour: mix ruled lists, split layouts and wide statements. Never the same kind and variant twice in a row.
 5. Give the page one big gesture, for example a large `statement` or a `wordmark` footer, and keep the rest calm.
