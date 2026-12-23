@@ -2,8 +2,8 @@
 
 The approval flow is unchanged: the same typed plan, hash-bound card and confirm endpoint. The only difference is
 the slug: when it names an existing app, ``create_draft`` calls ``add_pages`` instead of creating the app, and the
-plan needs no home page. Nothing already in the app is rewritten: existing pages, their blocks and their theme
-script stay as they are; only new draft pages, new data sources and (additively) new action specs are written.
+plan needs no home page. Live and hand-edited pages stay as they are; untouched Huf drafts only gain
+navigation links to the new pages. Otherwise only new draft pages, new data sources and (additively) new action specs are written.
 
 Checks, all server side and before anything is written:
   * the app is database-backed (not ``is_standard``) and the user has write permission on that Studio App;
@@ -24,6 +24,8 @@ from typing import Any
 import frappe
 
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.studio_authoring.blocks._routes import is_record_route, shape
+from huf.ai.deskai.studio_authoring.validator import title_stem
 
 
 def find(plan: Any) -> str | None:
@@ -57,28 +59,72 @@ def existing_pages(app_name: str) -> list[dict[str, Any]]:
 	return frappe.get_all("Studio Page", filters={"studio_app": app_name}, fields=["name", "page_name", "page_title", "route"], order_by="creation asc", ignore_permissions=True)
 
 
+def linkable_routes(app_name: str) -> tuple[set[str], dict[str, str | None]]:
+	"""(plain routes, {record route: DocType it shows}) of the app's current pages, so new pages can link to them."""
+	plain, records = set(), {}
+	for page in existing_pages(app_name):
+		if not is_record_route(page["route"]):
+			plain.add(page["route"])
+			continue
+		sources = frappe.get_all(
+			"Studio Page Resource", filters={"parent": page["name"], "resource_type": "Document List"},
+			fields=["document_type", "filters"], ignore_permissions=True,
+		)
+		shown = (s["document_type"] for s in sources if (frappe.parse_json(s["filters"] or "{}") or {}).get("name"))
+		records[page["route"]] = next(shown, None)
+	return plain, records
+
+
 def check_conflicts(app_name: str, review: dict[str, Any]) -> list[dict[str, Any]]:
 	"""Reject duplicate routes or titles against the app's current pages; return those pages."""
 	pages = existing_pages(app_name)
-	routes = {p["route"] for p in pages}
-	titles = {str(p["page_title"]).casefold() for p in pages}
+	routes = {shape(str(p["route"])) for p in pages}
+	titles = {title_stem(str(p["page_title"])): p["page_title"] for p in pages}
 	problems = []
 	for page in review["pages"]:
-		if page["route"] in routes:
+		if shape(page["route"]) in routes:
 			problems.append(f"page route {page['route']!r} is already used in {app_name}")
-		if page["title"].casefold() in titles:
-			problems.append(f"page title {page['title']!r} is already used in {app_name}")
+		if title_stem(page["title"]) in titles:
+			problems.append(f"page title {page['title']!r} is already used in {app_name} (by {titles[title_stem(page['title'])]!r})")
 	if problems:
 		raise ContractError("; ".join(problems) + ". Choose another route or title.")
 	return pages
 
 
+def _stub(name: Any, title: str, route: str) -> dict[str, Any]:
+	"""A page known only by its address, enough for navigation."""
+	return {"id": "existing_" + re.sub(r"[^A-Za-z0-9_]", "_", str(name)), "title": title, "route": route, "guest_access": False, "layout": []}
+
+
+def refresh_navigation(app_name: str, existing: list[dict[str, Any]], created: list[dict[str, Any]]) -> list[str]:
+	"""Add the new pages to the navigation of the app's earlier drafts; returns the pages changed.
+
+	Only drafts that are exactly what their stored plan compiles to: hand-edited and live content is left alone.
+	"""
+	from huf.ai.deskai.studio_authoring import plan_store
+
+	changed = []
+	for row in existing:
+		record, _ = plan_store.load_for_studio_page(row["name"])
+		page = frappe.get_doc("Studio Page", row["name"])
+		if not plan_store.regenerable(record, page.draft_blocks):
+			continue
+		known = {p["route"] for p in record["plan"]["pages"]}
+		new = [_stub(p["name"], p["title"], p["route"]) for p in created if p["route"] not in known and not is_record_route(p["route"])]
+		if not new:
+			continue
+		plan = {**record["plan"], "pages": [*record["plan"]["pages"], *new]}
+		blocks = plan_store.compile_page_blocks(plan, record["page_id"])["blocks"]
+		page.draft_blocks = blocks
+		page.save()
+		plan_store.store_page_plan(app_name, plan_store.make_record(page.name, record["page_id"], plan, blocks, record["params"]))
+		changed.append(page.name)
+	return changed
+
+
 def compile_plan_for(review: dict[str, Any], app_doc: Any, pages: list[dict[str, Any]]) -> dict[str, Any]:
 	"""The plan the new pages compile from: their own layout plus navigation stubs for the app's existing pages."""
-	stubs = [
-		{"id": "existing_" + re.sub(r"[^A-Za-z0-9_]", "_", str(p["page_name"] or p["name"])), "title": p["page_title"], "route": p["route"], "guest_access": False, "layout": []}
-		for p in pages
-	]
+	stubs = [_stub(p["page_name"] or p["name"], p["page_title"], p["route"]) for p in pages]
 	app = {**review["app"], "title": app_doc.get("app_title") or review["app"]["title"]}
 	return {**review, "app": app, "pages": [*stubs, *review["pages"]]}
 
@@ -131,4 +177,9 @@ def add_pages(review: dict[str, Any], app_name: str, *, params: Mapping[str, Any
 			raise ContractError("Studio changed a reviewed page route")
 		plan_store.store_page_plan(app_name, plan_store.make_record(page.name, item["id"], plan, spec["blocks"], params))
 		created.append({"name": page.name, "route": page.route, "revision": str(page.modified)})
-	return {"app": app_name, "preview_url": f"/dev/{app_doc.route}", "pages": created, "mode": "add_pages"}
+	titled = [{**made, "title": item["title"]} for made, item in zip(created, review["pages"], strict=True)]
+	changed = refresh_navigation(app_name, existing, titled)
+	return {
+		"app": app_name, "preview_url": f"/dev/{app_doc.route}", "pages": created, "mode": "add_pages",
+		**({"navigation_updated": changed} if changed else {}),
+	}

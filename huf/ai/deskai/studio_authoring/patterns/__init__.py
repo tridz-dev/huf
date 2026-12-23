@@ -12,9 +12,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError
-from huf.ai.deskai.studio_authoring.patterns import board, browse_detail, entry, overview, schedule, work_queue
+from huf.ai.deskai.studio_authoring.patterns import board, browse_detail, entry, overview, record, schedule, work_queue
 
-REGISTRY = {m.NAME: m for m in (work_queue, browse_detail, overview, board, schedule, entry)}
+REGISTRY = {m.NAME: m for m in (work_queue, browse_detail, overview, board, schedule, entry, record)}
 
 
 def expand_pattern(value: Any, ctx) -> list[dict[str, Any]]:

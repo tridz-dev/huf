@@ -42,6 +42,10 @@ class Doc(SimpleNamespace):
 		self._fake._insert(self)
 		return self
 
+	def save(self, **_):
+		self._fake.docs[self.doctype][self.name] = self
+		return self
+
 
 class FakePermissionError(Exception):
 	pass
@@ -226,7 +230,6 @@ def test_store_replaces_a_page_row(fake):
 
 def test_add_page_to_existing_owned_app(fake):
 	first = create_library(fake)
-	home_before = json.dumps(page_doc(fake, first["pages"][0]["name"]).draft_blocks)
 	spec_before = {k for k in fake.docs[SPEC] if not fake.docs[SPEC][k].action.startswith("__")}
 	plan = archetypes.build_plan(DUE, fields_of, app_title="Library")
 	assert plan["app"]["slug"] == "library" and plan["pages"][0]["route"] == "/due-dates"
@@ -235,7 +238,9 @@ def test_add_page_to_existing_owned_app(fake):
 	result = drafts.create_draft(plan, params=DUE)
 	assert result["mode"] == "add_pages" and result["pages"][0]["route"] == "/due-dates"
 	assert len(fake.docs["Studio App"]) == 1 and len(fake.docs["Studio Page"]) == 2
-	assert json.dumps(page_doc(fake, first["pages"][0]["name"]).draft_blocks) == home_before  # untouched
+	assert result["navigation_updated"] == [first["pages"][0]["name"]]
+	home = json.dumps(page_doc(fake, first["pages"][0]["name"]).draft_blocks)
+	assert '"route": "/due-dates"' in home  # the earlier, untouched draft now lists the new page
 	assert spec_before <= set(fake.docs[SPEC])  # existing action specs survive
 	new = page_doc(fake, result["pages"][0]["name"])
 	assert "shell-link-existing_" in json.dumps(new.draft_blocks)  # sidebar lists the page that was already there
@@ -250,6 +255,15 @@ def test_existing_page_plan_still_reproduces_after_another_page_is_added(fake):
 	drafts.create_draft(archetypes.build_plan(DUE, fields_of, app_title="Library"))
 	page = page_doc(fake, first["pages"][0]["name"])
 	assert plan_store.regenerable(plan_store.load_page_plan("library", "home"), page.draft_blocks)
+
+
+def test_hand_edited_page_is_not_touched_when_a_page_is_added(fake):
+	first = create_library(fake)
+	home = page_doc(fake, first["pages"][0]["name"])
+	home.draft_blocks[0]["baseStyles"]["backgroundColor"] = "#fff"
+	before = json.dumps(home.draft_blocks)
+	result = drafts.create_draft(archetypes.build_plan(DUE, fields_of, app_title="Library"))
+	assert "navigation_updated" not in result and json.dumps(home.draft_blocks) == before
 
 
 def test_existing_app_checks_run_before_anything_is_written(fake):

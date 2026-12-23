@@ -6,7 +6,7 @@ REGISTRY line below. validator.py and layout.py dispatch through REGISTRY and ne
 
 from __future__ import annotations
 
-from huf.ai.deskai.studio_authoring.blocks.data import board, chart, data_table, record_list, schedule  # noqa: F401
+from huf.ai.deskai.studio_authoring.blocks.data import board, chart, data_table, record, record_list, schedule  # noqa: F401
 from huf.ai.deskai.studio_authoring.blocks import (
 	action_button,
 	detail_panel,
@@ -34,6 +34,7 @@ REGISTRY = {
 	board.KIND: board,
 	schedule.KIND: schedule,
 	chart.KIND: chart,
+	record.KIND: record,
 }
 
 

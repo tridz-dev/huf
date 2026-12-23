@@ -1,93 +1,49 @@
 ---
 title: "Frappe Studio"
-source_url: "https://github.com/frappe/studio"
+source_url: "https://github.com/frappe/frappe"
 section: customization
 ---
 
 # Frappe Studio
 
-Frappe Studio is a visual app builder for the Frappe Framework. Note: the standalone frappe/studio repository was archived in November 2026 and Studio is now part of the Frappe Framework (frappe/frappe). No docs.frappe.io page exists for Studio; this page is derived from the project README.
+Frappe Studio is the visual app builder of the Frappe Framework. It ships inside the framework (`frappe/frappe`), so there is nothing extra to install: the standalone `frappe/studio` repository was archived in November 2026. A site whose Frappe version does not include Studio has no `/studio` route. No docs.frappe.io page exists for Studio; this page is a summary of its source.
 
-## Vision
+## Routes
 
-Frappe Studio aims to improve how developers build applications with the Frappe Framework.
+- `/studio`: the editor.
+- `/dev/<app>`: preview of the current drafts. Needs read access to Studio Page.
+- `/<app>`: the published app.
 
-## Current Features
+## What an app is made of
 
-- Drag & drop layout builder with frappe-ui components
-- Wire Frappe Framework data sources in the app using minimum configurations
-- Edit props and slots for any component with the powerful editor
-- Faster layout creation with form and CRUD utilities
-- Write page scripts (mirroring vue <script setup>) to add reactive state, computed values, watchers & handlers, usable across props, styles and events
-- Generate and modify pages with the built-in AI assistant
-- Use custom Vue components from the studio folder of your app in your bench
-- Export apps to your app's source and build them for production, served by Studio at their own route
+- **Studio App**: title, route and home page. It groups the pages.
+- **Studio Page**: a tree of blocks, saved as a draft first and copied to the live page on publish. Page titles cannot contain slashes, and two pages of one app cannot have titles that differ only in case, spaces or hyphens.
+- **Data sources**: Document List, Document and API Resource rows on a page. They read with the viewer's own permissions.
+- **Page script**: optional JavaScript module. Its default export works like a Vue component's `setup()` and returns what the page uses. It is not a `<script setup>` block.
+- **Studio Component**: a reusable group of blocks with its own inputs and script.
+- **App source files**: shared scripts and styles. Routing code lives in the app's `router.js` file.
 
-## Under the Hood
+Components come from Frappe UI. Styles take different values for desktop, tablet and phone.
 
-- [Frappe Framework](https://github.com/frappe/frappe): A full-stack web application framework.
-- [Frappe UI](https://github.com/frappe/frappe-ui): A Vue-based UI library, to provide a modern user interface.
+## Custom and standard apps
 
-## Installation
+| | Custom app | Standard app |
+| --- | --- | --- |
+| Stored in | The site database | Files in `<frappe_app>/studio/<studio_app>/` |
+| Edited | In Studio, on any site | In developer mode only, in Studio or in the files |
+| Languages | JavaScript, JSON, CSS | Also TypeScript and Vue files |
 
-## Local Setup
+Exporting a custom app turns it into a standard app.
 
-1. [Setup Bench](https://docs.frappe.io/framework/user/en/installation). Studio needs Node `>=20.19` (or `>=22.12`).
-2. In the frappe-bench directory, run `bench start` and keep it running.
-3. Open a new terminal session and cd into `frappe-bench` directory and run following commands:
-
-```bash
-bench get-app studio
-bench new-site studio.localhost --install-app studio
-bench browse studio.localhost --user Administrator
-```
-4. Access the studio page at `studio.localhost:8000/studio` in your web browser.
-
-To use the AI assistant, set your OpenRouter API key in Studio Settings.
-
-**For Frontend Development & Exported Apps**
-
-You need this setup to work on Studio's frontend, and to build standard (exported) apps, whose pages and scripts live in your Frappe app's `studio` folder — the editor loads them off disk through the vite dev server.
-
-1. Enable developer mode, allow the dev server's requests, and install dev dependencies:
-```bash
-bench set-config -g developer_mode 1
-bench --site studio.localhost set-config ignore_csrf 1
-bench setup requirements --dev
-```
- 
-2. Open a new terminal session and run the following commands:
-```bash
-cd frappe-bench/apps/studio
-yarn install
-yarn dev --host
-```
- 
-3. Now, you can access the site on vite dev server at `http://studio.localhost:8080` (the port shifts along with your bench's `webserver_port`)
-4. In one more terminal session, you can start the watcher and keep it running alongside `bench start`:
-```bash
-bench --site studio.localhost watch-studio
-```
- 
-It watches the `studio` folder of every installed app and imports changed app/page/component JSON into the database, so apps edited on disk (by hand, the CLI or an AI agent) show up in the editor without a `bench migrate`. Deletions are not synchronized, so remove the corresponding database record separately. Page scripts don't need it — vite hot-reloads the `.ts` files straight off disk.
-
-**Note:** Exported apps can only be edited on a local setup with the dev server running. On a production site they only run, they can't be edited. We will be adding customization support for standard apps soon.
-
-**Note:** You'll find all the code related to Studio's frontend inside `frappe-bench/apps/studio/frontend`
-
-## Bench Commands
+## Bench commands
 
 ```bash
-bench build-studio-app <app-name>   # build an app for production
-bench --site <site-name> watch-studio # long running watcher to sync app/page/component JSON edited in files to DB
+bench --site <site> build-studio-app <app-name>   # build one app for production
+bench --site <site> watch-studio                  # import app, page and component JSON edited on disk
 ```
 
-## Using with AI Agents
+`watch-studio` does not sync deletions: delete the matching record on the site as well.
 
-Install the Studio app building skill in your coding agent (Claude Code, Codex, Cursor and similar tools):
+## Coding agents
 
-```sh
-npx skills add https://github.com/frappe/studio/tree/develop/skills/studio-app-building
-```
-
-The skill teaches the agent how to build and edit Studio apps: block trees, data bindings, page scripts, routing and design.
+The framework repository has a skill for building Studio apps in `skills/studio-app-building`. It covers block trees, data bindings, page scripts, routing and design.

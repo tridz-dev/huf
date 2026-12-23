@@ -26,6 +26,9 @@ def propose_studio_app_draft(payload=None):
 		_, action = _request(payload, confirming=False, kind=ACTION_KIND, target=TARGET_DOCTYPE)
 		generation = _require_policy(ACTION_KIND)
 		bound = _review(action)
+		existing = existing_app.find(bound["args"]["blueprint"])
+		if existing:  # draft creation checks again; here it stops a card that could only fail
+			existing_app.check_conflicts(existing, bound["args"]["blueprint"])
 		approval_id = action_claims.issue_approval(bound, policy_generation=generation)
 		quality = summarize(check_studio_plan(bound["args"]["blueprint"]))
 	except ContractError as exc:
@@ -37,7 +40,7 @@ def propose_studio_app_draft(payload=None):
 		"expires_at": action_claims.approval_expires_at(approval_id),
 		"remaining_seconds": action_claims.approval_remaining_seconds(approval_id),
 		"blueprint": blueprint,
-		"mode": "add_pages" if existing_app.find(blueprint) else "create_app",
+		"mode": "add_pages" if existing else "create_app",
 		"review": {"actions": blueprint.get("actions", [])},
 		"quality": quality,
 	}

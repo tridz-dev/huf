@@ -18,12 +18,13 @@ from typing import Any
 from huf.ai.deskai.schema_check import Checker, SchemaError, export, suggest, type_ok
 from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.blocks import REGISTRY, top_level
+from huf.ai.deskai.studio_authoring.blocks._routes import RECORD_ROUTE, STATIC_ROUTE
 from huf.ai.deskai.studio_authoring.blocks._util import _ID, array, enum, obj, string
 from huf.ai.deskai.studio_authoring.patterns import REGISTRY as PATTERNS
 from huf.ai.deskai.studio_authoring.patterns._slots import SLOT_SCHEMA
 
 SLUG = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
-ROUTE = r"/|/[a-z0-9]+(?:-[a-z0-9]+)*"
+ROUTE = f"{STATIC_ROUTE}|{RECORD_ROUTE}"
 OPERATORS = ["=", "!=", "in", "not in", ">", ">=", "<", "<=", "like"]
 ID = {**string(None, "lowercase letters, digits and underscores, e.g. open_loans"), "pattern": _ID.pattern}
 _SCALAR_TYPES = ["string", "integer", "number", "boolean"]
@@ -55,7 +56,7 @@ def _merge(a: dict, b: dict) -> dict:
 	if a == b:
 		return a
 	if a.get("type") == b.get("type") == "array":
-		return {"type": "array", "items": {"type": "object"}, "description": "search: [one fieldname]; detail_panel: [{field,label,kind?}]; tabs: tab objects; stat_cards: card objects"}
+		return {"type": "array", "items": {"type": "object"}, "description": "search: [one fieldname]; detail_panel and record: [{field,label,kind?}]; tabs: tab objects; stat_cards: card objects"}
 	if a.get("type") == b.get("type") == "object":
 		return {"type": "object", "description": "see the block kind"}
 	if a.get("type") == b.get("type") == "string":
@@ -125,7 +126,7 @@ def plan_schema() -> dict[str, Any]:
 		{
 			"id": ID,
 			"title": string(80),
-			"route": {**string(None, "'/' for home, else /lowercase-words"), "pattern": f"^({ROUTE})$"},
+			"route": {**string(None, "'/' for home, else /lowercase-words; a record page ends in one parameter: /customers/:customer"), "pattern": f"^({ROUTE})$"},
 			"guest_access": {"type": "boolean", "description": "Default false"},
 			"layout": {**array({**_flat_block()}, 1, 20), "description": "Blocks in order. Give exactly one of layout or pattern."},
 			"pattern": obj(
@@ -140,7 +141,6 @@ def plan_schema() -> dict[str, Any]:
 		{
 			"title": string(80),
 			"slug": {**string(None, "lowercase-with-hyphens"), "pattern": f"^{SLUG}$"},
-			"show_on_desktop": {"type": "boolean", "description": "Default false"},
 			"navigation": enum(sorted(v._NAVIGATION)),
 		},
 		["title", "slug"],
@@ -170,7 +170,7 @@ def normalize_plan(value: Any) -> Any:
 	plan = copy.deepcopy(dict(value))
 	app = plan.get("app")
 	if isinstance(app, dict):
-		app.setdefault("show_on_desktop", False)
+		app.pop("show_on_desktop", None)  # older plans; Huf always creates the app off the desktop
 	for row in plan.get("bindings") if isinstance(plan.get("bindings"), list) else []:
 		if isinstance(row, dict):
 			_normalize_binding(row)

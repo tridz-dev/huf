@@ -23,15 +23,18 @@ from huf.ai.deskai.restore.studio_patch_rules import (
 	FILTER_OPERATORS,
 	LAYOUT_PROPS,
 	LENGTH,
+	MAX_DEPTH,
 	STYLE_KEYWORDS,
 	STYLE_PROPS,
 	TOKEN,
+	child_lists,
+	valid_tree,
+	walk,
 )
 
 MAX_OPS = 20
 MAX_TEXT = 2000
 MAX_PROP_VALUE = 500
-MAX_DEPTH = 24
 MAX_BLOCKS = 600
 MAX_TREE_BYTES = 512_000
 TREE_BUDGET = 4096
@@ -61,27 +64,8 @@ OP_KEYS = {
 
 
 # ------------------------------------------------------------------ tree helpers
-def valid_tree(blocks: Any, depth: int = 0) -> bool:
-	return (
-		isinstance(blocks, list)
-		and depth <= MAX_DEPTH
-		and all(
-			isinstance(block, dict) and ("children" not in block or valid_tree(block["children"], depth + 1))
-			for block in blocks
-		)
-	)
-
-
-def walk(blocks: list):
-	for block in blocks:
-		yield block
-		children = block.get("children")
-		if isinstance(children, list):
-			yield from walk(children)
-
-
 def find_block(blocks: list, component_id: Any) -> tuple[dict, list, int]:
-	"""Return (block, parent_children_list, index); the id must match exactly one block."""
+	"""Return (block, sibling_list, index); the id must match exactly one block."""
 	if not isinstance(component_id, str) or not ID_RE.match(component_id):
 		raise ContractError("target must be a componentId string")
 	hits = []
@@ -90,8 +74,8 @@ def find_block(blocks: list, component_id: Any) -> tuple[dict, list, int]:
 		for index, block in enumerate(siblings):
 			if block.get("componentId") == component_id:
 				hits.append((block, siblings, index))
-			if isinstance(block.get("children"), list):
-				visit(block["children"])
+			for nested in child_lists(block):
+				visit(nested)
 
 	visit(blocks)
 	if len(hits) != 1:
@@ -273,7 +257,7 @@ def _insert(tree, rows, op, field_ok):
 	children = parent.setdefault("children", [])
 	if not isinstance(children, list):
 		raise ContractError("parent children is not a list")
-	if parent.get("componentName") not in {"div", "container"} or not parent.get("originalElement"):
+	if parent.get("componentName") != "div" and not (parent.get("componentName") == "container" and parent.get("originalElement")):
 		raise ContractError("parent must be an HTML container block")
 	index = op.get("index", len(children))
 	if type(index) is not int or not 0 <= index <= len(children):
@@ -330,6 +314,7 @@ def _filter_scalar(value: Any) -> Any:
 def compile_static_block(kind: Any, spec: Any, taken_ids: set) -> list[dict]:
 	"""Compile a registry block kind that needs no bindings or actions; reject anything dynamic."""
 	from huf.ai.deskai.studio_authoring.blocks import REGISTRY, top_level
+	from huf.ai.deskai.studio_authoring.blocks._render import mark_containers
 	from huf.ai.deskai.studio_authoring.blocks.context import BlockCompileContext, BlockValidationContext
 
 	if not isinstance(kind, str) or kind not in REGISTRY or top_level(kind) is None:
@@ -364,7 +349,7 @@ def compile_static_block(kind: Any, spec: Any, taken_ids: set) -> list[dict]:
 			legacy_navigation=lambda: None,
 			index=1000 + offset,
 		)
-		compiled = module.compile(normal, cctx)
+		compiled = mark_containers(module.compile(normal, cctx))
 		ids = {b.get("componentId") for b in walk(compiled)}
 		if not ids & taken_ids and len(ids) == sum(1 for _ in walk(compiled)):
 			break
@@ -430,15 +415,16 @@ def _node(block: dict, depth: int, cap: int, with_props: bool) -> dict[str, Any]
 		props = _scalar_props(block.get("componentProps"))
 		if props:
 			node["p"] = props
-	children = block.get("children")
-	if isinstance(children, list) and children:
-		if depth <= 1:
-			node["more"] = sum(1 for _ in walk(children))
-		else:
-			shown = [_node(c, depth - 1, cap, with_props) for c in children[:cap]]
-			node["c"] = shown
-			if len(children) > cap:
-				node["more"] = sum(1 for _ in walk(children[cap:]))
+	lists = [("c", block["children"])] if isinstance(block.get("children"), list) else []
+	lists += [("s", siblings) for siblings in child_lists(block)[len(lists) :]]
+	more = 0
+	for key, siblings in lists:
+		shown = siblings[:cap] if depth > 1 else []
+		if shown:
+			node.setdefault(key, []).extend(_node(c, depth - 1, cap, with_props) for c in shown)
+		more += sum(1 for _ in walk(siblings[len(shown) :]))
+	if more:
+		node["more"] = more
 	return node
 
 
@@ -447,7 +433,7 @@ def _size(value: Any) -> int:
 
 
 def compact_tree(blocks: list, *, budget: int = TREE_BUDGET, depth: int | None = None) -> dict[str, Any]:
-	"""Compact ``{id, n, p, c}`` tree within ``budget`` bytes; deeper levels become a ``more`` count."""
+	"""Compact ``{id, n, p, c, s}`` tree within ``budget`` bytes; deeper levels become a ``more`` count."""
 	total = sum(1 for _ in walk(blocks))
 	max_depth = depth if depth else MAX_DEPTH
 	for with_props in (True, False):
@@ -491,7 +477,7 @@ def classify_provenance(
 def _max_depth(blocks: list, limit: int) -> int:
 	best = 1
 	for block in blocks:
-		children = block.get("children")
-		if isinstance(children, list) and children and limit > 1:
-			best = max(best, 1 + _max_depth(children, limit - 1))
+		for siblings in child_lists(block):
+			if siblings and limit > 1:
+				best = max(best, 1 + _max_depth(siblings, limit - 1))
 	return best
