@@ -154,6 +154,7 @@ def _begin(
 		frappe.throw(_("Broadcast has no Gateway"))
 	if not _user_can_write(user, doc.gateway):
 		frappe.throw(_("Not permitted to send from this Gateway"), frappe.PermissionError)
+	start_gate.refuse_uncommitted_writes()  # before the audience refresh and the guard write (and commit) anything
 	if not resuming:
 		_refresh_external_audiences(broadcast)
 	refused = send_hooks.check_start(broadcast, doc.gateway, resuming=resuming)
