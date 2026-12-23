@@ -6,8 +6,8 @@ from .._kit import Kit, S, fr, rule
 from .._slots import check_section, describe, many, text
 
 KIND = "stats"
-ABOUT = "Real figures with a source. figures: the first one is much larger. ledger: ruled rows."
-VARIANTS = ("figures", "ledger")
+ABOUT = "Real figures with a source. figures: the first one is much larger. ledger: ruled rows. band: up to four in one line on a dark band."
+VARIANTS = ("figures", "ledger", "band")
 ITEM = {"value": text(14, required=True, about="the figure"), "label": text(90, required=True)}
 FIELDS = {
 	"heading": text(90),
@@ -24,6 +24,8 @@ def validate(raw, ctx):
 		ctx.error(
 			f"{ctx.path}.items", "bad_count", "figures takes 2 to 5.", fix="Use variant ledger for more."
 		)
+	if sec["variant"] == "band" and len(sec.get("items") or []) > 4:
+		ctx.error(f"{ctx.path}.items", "bad_count", "band takes 2 to 4.", fix="Use variant ledger for more.")
 	return sec
 
 
@@ -36,6 +38,16 @@ def compile(sec, ctx):
 	k = Kit(sec, ctx)
 	items = sec["items"]
 	note = k.text("source", sec["source_note"], "small", style=S(paddingTop="28px"), muted=True)
+	if sec["variant"] == "band":
+		n = len(items)
+		cells = [
+			k.box(str(i), k.stack("tight") | rule("Top", k.tone["line"]) | S(rowGap="10px", paddingTop="22px"), [
+				_figure(k, i, item["value"], "title", round(1140 / n) - 40), k.text(f"{i}/label", item["label"], "body", muted=True, style=S(maxWidth="26ch")),
+			])
+			for i, item in enumerate(items)
+		]  # fmt: skip
+		phone = fr(1, 1) if n % 2 == 0 and all(len(item["value"]) <= 7 for item in items) else fr(1)
+		return k.section([k.intro(sec), k.box("list", k.grid(fr(*[1] * n), fr(1, 1) if n % 2 == 0 else fr(*[1] * n), phone), cells), note], label=None if sec.get("heading") else "Figures")
 	if sec["variant"] == "ledger":
 		rows = []
 		for i, item in enumerate(items):
