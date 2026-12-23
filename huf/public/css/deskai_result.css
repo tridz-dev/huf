@@ -35,6 +35,8 @@
 @media (max-width: 480px) { #huf-deskai-root .huf-dr-actions { width: 100%; } }
 @media (prefers-reduced-motion: no-preference) { #huf-deskai-root .huf-dr-primary, #huf-deskai-root .huf-dr-btn { transition: filter 150ms; } }
 
+.huf-dr-summary { color: var(--hc-muted, #6b7280); font-size: 13px; line-height: 1.4; margin: 2px 0 8px; overflow-wrap: anywhere; }
+
 /* Pending action approval card (huf.ai.deskai.pending_actions). An app restyles it through the --deskai-* variables
    (colour, radius, spacing, control size); the literals are only fallbacks. */
 .huf-deskai-pending-card { border: 1px solid var(--deskai-line, #d9dce1); border-left: 3px solid var(--deskai-primary, #2563eb); border-radius: var(--deskai-radius, 8px); padding: var(--deskai-pad, 10px 12px); margin: var(--deskai-gap, 6px) 0; background: var(--deskai-paper, #fff); }

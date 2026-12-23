@@ -8,6 +8,8 @@ const sources = import.meta.glob('../../../huf/public/js/huf_deskai.bundle.js', 
   eager: true,
 }) as Record<string, string>;
 const bundle = Object.values(sources)[0];
+const resultSources = import.meta.glob('../../../huf/public/js/deskai/result_card.js', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const resultCardJs = Object.values(resultSources)[0];
 
 type Call = { method: string; body: any };
 let calls: Call[];
@@ -756,5 +758,44 @@ describe('DeskAI failed run message', () => {
     expect(root().textContent).not.toContain('to to');
     expect(btn(/Undo/).hidden).toBe(false);
     expect(root().querySelector('.huf-deskai-restore-action')).toBeTruthy();
+  });
+});
+
+describe('DeskAI review follow-ups', () => {
+  const blueprint = (pages: unknown[]) => ({
+    version: 1, status: 'proposed', applied: false, kind: 'studio_app_draft_create', approval_id: 'studio-9',
+    review: { expires_at: Math.ceil(Date.now() / 1000) + 600, blueprint: { slug: 'sm', title: 'Student management', pages } },
+    confirm: { method: 'huf.ai.deskai.studio_authoring.api.confirm_studio_app_draft', payload: { version: 1, approval_id: 'studio-9', action: { kind: 'studio_app_draft_create' } } },
+  });
+
+  it('drops the empty route and empty items rows from a Studio proposal', async () => {
+    const card = blueprint([{ title: 'Student management', route: '/', intro: 'Home', sections: [{ heading: 'Items', body: '' }, { heading: 'Welcome', body: 'Hi' }] }]);
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(card) }]);
+    await say('make an app');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-inline-card')).toBeTruthy());
+    const labels = [...root().querySelectorAll('.huf-deskai-inline-card dt')].map((n) => n.textContent);
+    expect(labels).toContain('Student management');
+    expect(labels).not.toContain('Student management · /');
+    expect(labels).not.toContain('Items');
+    expect(labels).toContain('Welcome');
+  });
+
+  it('shows the expiry as icon plus text and removes it, with one outcome block, once applied', async () => {
+    const card = blueprint([{ title: 'Home', route: '/', intro: 'Hi' }]);
+    setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify(card) }]);
+    new Function(resultCardJs)();
+    handlers[card.confirm.method] = () => ({ version: 1, status: 'draft_created', app: 'sm', pages: [{ name: 'home', route: '/' }], preview_url: '/dev/sm' });
+    await say('make an app');
+    await vi.waitFor(() => expect(root().querySelector('.huf-deskai-expiry')).toBeTruthy());
+    const expiry = root().querySelector('.huf-deskai-expiry') as HTMLElement;
+    expect(expiry.querySelector('svg')).toBeTruthy();
+    expect(expiry.textContent).toMatch(/Approval expires in \d+:\d\d/);
+    btn(/Create draft/).click();
+    await vi.waitFor(() => expect(root().querySelector('.huf-dr-card')).toBeTruthy());
+    expect(root().querySelector('.huf-deskai-expiry')).toBeNull();
+    expect(root().textContent).not.toContain('Approval expires');
+    // the result card carries the Applied summary; no separate banner stacks above it
+    expect(root().querySelector('.huf-dr-summary')!.textContent).toContain('Studio draft saved');
+    expect((root().querySelector('.huf-deskai-note--success') as HTMLElement).hidden).toBe(true);
   });
 });

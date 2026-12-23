@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderMessage } from '../deskai-render';
+import { MERMAID_DARK, MERMAID_LIGHT, isDarkTheme, renderMessage } from '../deskai-render';
 import { closeExpand } from '../expand';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -119,5 +119,30 @@ describe('renderMessage', () => {
     expect(el.textContent).toContain('second');
     await act(async () => { handle.destroy(); });
     expect(el.textContent).toBe('');
+  });
+});
+
+describe('diagram theme', () => {
+  afterEach(() => document.documentElement.removeAttribute('data-theme'));
+
+  it('is dark under data-theme=dark and light under data-theme=light', () => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    expect(isDarkTheme()).toBe(true);
+    document.documentElement.setAttribute('data-theme', 'light');
+    expect(isDarkTheme()).toBe(false);
+    expect(MERMAID_DARK.config.theme).toBe('dark');
+    expect(MERMAID_LIGHT.config.theme).toBe('default');
+  });
+
+  it('falls back to prefers-color-scheme when no theme is stamped', () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes('dark'), addEventListener() {}, removeEventListener() {} })) as never;
+    try { expect(isDarkTheme()).toBe(true); } finally { window.matchMedia = original; }
+  });
+
+  it('keeps one numbered list across a nested bullet group in the full renderer', async () => {
+    const { el } = await mount('1. one\n   - a\n2. two\n3. three');
+    expect(el.querySelectorAll('ol').length).toBe(1);
+    expect(el.querySelectorAll('ol > li').length).toBe(3);
   });
 });

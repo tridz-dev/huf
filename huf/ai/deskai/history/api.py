@@ -69,6 +69,21 @@ def _guidance_notes(row: Any) -> list[str]:
 	]
 
 
+def _approval_live(approval_id: Any) -> bool:
+	"""True while a proposal's one-time approval can still be applied (pending and not past its expiry)."""
+	if not isinstance(approval_id, str) or not approval_id:
+		return False
+	try:
+		import time
+
+		record = frappe.db.get_value(
+			"Huf DeskAI Action Approval", approval_id, ["status", "expires_at"], as_dict=True
+		)
+		return bool(record and record.status == "Pending" and int(record.expires_at or 0) > int(time.time()))
+	except Exception:  # noqa: BLE001 - unknown means not actionable
+		return False
+
+
 def _title(text: str | None) -> str:
 	line = " ".join(str(text or "").split())
 	return line if len(line) <= TITLE_CHARS else line[: TITLE_CHARS - 1].rstrip() + "…"
@@ -185,8 +200,12 @@ def get_history(conversation_id: str) -> dict[str, Any]:
 	for call in calls:
 		result = _parse(call.tool_result)
 		if isinstance(result, dict):
-			items.append(
-				{"type": "tool", "tool": call.tool, "result": result, "name": call.name, "creation": call.creation}
-			)
+			item = {"type": "tool", "tool": call.tool, "result": result, "name": call.name, "creation": call.creation}
+			if result.get("status") == "proposed":
+				# The panel restores the actionable card only while the approval can still be applied.
+				item["proposal_live"] = _approval_live(result.get("approval_id"))
+				if not item["proposal_live"]:
+					item["result"] = {k: v for k, v in result.items() if k not in ("confirm", "approval_id")}
+			items.append(item)
 	items.sort(key=lambda item: str(item["creation"]))
 	return {"conversation": conversation_id, "items": items}

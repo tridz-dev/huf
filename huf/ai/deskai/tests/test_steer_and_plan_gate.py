@@ -229,6 +229,9 @@ class FakeStore:
 		prefix = filters["client_message_id"][1].rstrip("%")
 		return [r["client_message_id"] for r in self.rows if r["client_message_id"].startswith(prefix)]
 
+	def exists(self, doctype, filters=None, **kw):
+		return any(r["client_message_id"] == filters["client_message_id"] for r in self.rows)
+
 	def add_message(self, manager, conversation, role, content, provider, model, agent, **kw):
 		self.rows.append(
 			{"role": role, "content": content, "conversation": conversation.name, **kw}
@@ -241,6 +244,7 @@ def store(world, monkeypatch):
 	fake, cache = world()
 	db = FakeStore()
 	fake.get_all = db.get_all
+	fake.db.exists = db.exists
 	fake.log_error = MagicMock()
 	fake.get_traceback = lambda: ""
 	from huf.ai import conversation_manager as cm_module
@@ -263,7 +267,7 @@ def test_live_mode_writes_one_user_row_with_the_exact_injected_text(store):
 	assert len(db.rows) == 1
 	row = db.rows[0]
 	assert row["role"] == "user" and row["content"] == messages[-1]["content"]
-	assert row["client_message_id"] == f"guidance:{RUN}:0" and row["run_name"] == RUN
+	assert row["client_message_id"].startswith(f"guidance:{RUN}:1:") and row["run_name"] == RUN
 	assert row["raw_payload"] == {"guidance": ["prefer the Student doctype"]}
 	assert row["conversation"] == CONV
 
@@ -293,7 +297,8 @@ def test_deferred_batches_wait_for_their_item_offset_and_keep_order(store):
 	steer.write_deferred(ctx)
 	assert trace == ["call1", "out1", "guidance", "call2", "out2", "guidance", "call3", "out3"]
 	assert [r["raw_payload"]["guidance"] for r in db.rows] == [["first"], ["second"]]
-	assert [r["client_message_id"] for r in db.rows] == [f"guidance:{RUN}:0", f"guidance:{RUN}:1"]
+	ids = [r["client_message_id"] for r in db.rows]
+	assert len(set(ids)) == 2 and ids[0].startswith(f"guidance:{RUN}:1:") and ids[1].startswith(f"guidance:{RUN}:2:")
 
 
 def test_guidance_after_the_last_round_is_flushed_once_before_the_final_answer(store):
@@ -309,16 +314,38 @@ def test_guidance_after_the_last_round_is_flushed_once_before_the_final_answer(s
 	assert len(db.rows) == 1
 
 
-def test_persisting_the_same_ordinal_twice_is_a_noop(store):
+def test_persisting_the_same_batch_twice_is_a_noop(store):
 	_, db = store
-	db.rows.append({"client_message_id": f"guidance:{RUN}:0"})
-	steer.persist_guidance(dict(CTX), ["again"])
-	assert [r["client_message_id"] for r in db.rows] == [f"guidance:{RUN}:0", f"guidance:{RUN}:1"]
+	ctx = dict(CTX)
+	assert steer.persist_guidance(ctx, ["again"], 1) is True
+	assert steer.persist_guidance(ctx, ["again"], 1) is False  # a retry of the same batch
+	assert len(db.rows) == 1
+	# without an ordinal the notes hash alone keys the batch
+	assert steer.persist_guidance(ctx, ["other"]) is True
+	assert steer.persist_guidance(ctx, ["other"]) is False
+	assert len(db.rows) == 2
+
+
+def test_the_same_note_sent_in_two_rounds_is_two_rows(store):
+	_, db = store
+	ctx = dict(CTX)
+	for _ in range(2):
+		steer.enqueue(RUN, "same note")
+		steer.apply_at_round_boundary(ctx, [], live=True)
+	assert len(db.rows) == 2 and ctx["_guidance_seq"] == 2
+
+
+def test_guidance_is_written_when_the_provider_call_fails_or_is_cancelled():
+	source = (Path(steer.__file__).parents[2] / "ai" / "agent" / "integration.py").read_text()
+	call = source.index("result = _run_async_safely(_run_with_mcp_pool())")
+	handler = source.index("except BaseException:", call)
+	assert handler - call < 200
+	assert "_write_guidance_on_stop(context)" in source[handler : handler + 500]
 
 
 def test_a_failing_write_never_breaks_the_run(store, monkeypatch):
 	fake, db = store
-	fake.get_all = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down"))
+	fake.db.exists = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down"))
 	steer.enqueue(RUN, "x")
 	messages = []
 	assert steer.apply_at_round_boundary(dict(CTX), messages, live=True) == 1
