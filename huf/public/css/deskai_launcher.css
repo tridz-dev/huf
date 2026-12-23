@@ -1,54 +1,133 @@
-/* Huf DeskAI launcher icon. Load after huf_deskai.bundle.css. Colours follow the bundle's
-   --deskai-signal / --deskai-primary tokens, so light and dark themes work unchanged. */
-.huf-deskai-launcher { position: relative; }
+/* Huf DeskAI launcher. Load after huf_deskai.bundle.css. A flat 56px circle (ink in light, paper in dark) carrying a
+   solid speech-bubble glyph with one spark. One shadow, a small lift on hover, a spinning arc while a run is in
+   progress and a count badge. The spark and ring follow --deskai-signal. */
+#huf-deskai-root {
+	--dl-disc: #1f2933;
+	--dl-glyph: #fff;
+	--dl-spark: var(--deskai-signal, #c6511f);
+	--dl-ring: var(--deskai-signal, #c6511f);
+	--dl-tip-bg: #1f2933;
+	--dl-tip-ink: #fff;
+	--dl-badge-ring: #fff;
+	--dl-shadow: 0 4px 12px rgb(0 0 0 / .18);
+	--dl-shadow-lift: 0 6px 16px rgb(0 0 0 / .18);
+	/* keep clear of notches and home indicators */
+	bottom: max(22px, env(safe-area-inset-bottom, 0px));
+}
+#huf-deskai-root.right { right: max(24px, env(safe-area-inset-right, 0px)); }
+#huf-deskai-root.left { left: max(24px, env(safe-area-inset-left, 0px)); }
+:root[data-theme="dark"] #huf-deskai-root {
+	--dl-disc: #e9edf1;
+	--dl-glyph: #171717;
+	--dl-spark: #f08a5d;
+	--dl-ring: #f08a5d;
+	--dl-tip-bg: #e9edf1;
+	--dl-tip-ink: #171717;
+	--dl-badge-ring: #171717;
+	--dl-shadow: 0 4px 12px rgb(0 0 0 / .5);
+	--dl-shadow-lift: 0 6px 16px rgb(0 0 0 / .5);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) #huf-deskai-root {
+		--dl-disc: #e9edf1;
+		--dl-glyph: #171717;
+		--dl-spark: #f08a5d;
+		--dl-ring: #f08a5d;
+		--dl-tip-bg: #e9edf1;
+		--dl-tip-ink: #171717;
+		--dl-badge-ring: #171717;
+		--dl-shadow: 0 4px 12px rgb(0 0 0 / .5);
+		--dl-shadow-lift: 0 6px 16px rgb(0 0 0 / .5);
+	}
+}
+
+/* the button */
+#huf-deskai-root .huf-deskai-launcher {
+	position: relative; isolation: isolate;
+	width: 56px; height: 56px; min-height: 0; padding: 0; gap: 0; justify-content: center;
+	border: 0; border-radius: 50%; font-size: 0; color: var(--dl-glyph) !important;
+	background: var(--dl-disc);
+	box-shadow: var(--dl-shadow);
+	transition: transform 150ms ease, box-shadow 150ms ease, opacity 200ms ease, width 200ms ease, padding 200ms ease;
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
+}
+#huf-deskai-root .huf-deskai-launcher:hover,
+#huf-deskai-root .huf-deskai-launcher:focus-visible { transform: translateY(-1px); box-shadow: var(--dl-shadow-lift); }
+#huf-deskai-root .huf-deskai-launcher:active { transform: none; }
+#huf-deskai-root .huf-deskai-launcher:focus-visible { outline: 2px solid var(--dl-ring); outline-offset: 3px; }
+
+/* icon + label variant: a pill */
+#huf-deskai-root .huf-deskai-launcher--label {
+	width: auto; border-radius: 30px; font-size: 14px; letter-spacing: .01em; padding: 0 20px 0 6px; gap: 10px;
+}
+
+/* the mark: a transparent wrapper, the glyph centred on the disc */
 #huf-deskai-root .huf-deskai-mark--icon {
-	--dl-a: var(--deskai-signal, #c6511f);
-	--dl-b: color-mix(in srgb, var(--deskai-signal, #c6511f) 55%, #5b2bd6);
-	background: linear-gradient(135deg, var(--dl-a), var(--dl-b));
-	box-shadow: 0 0 0 1px #ffffff22 inset, 0 0 14px color-mix(in srgb, var(--dl-a) 55%, transparent);
-	position: relative; isolation: isolate; font-size: 0;
-	animation: hufdl-idle 4.5s ease-in-out infinite;
+	position: relative; flex: none; display: flex; align-items: center; justify-content: center;
+	width: 100%; height: 100%; font-size: 0; background: transparent; box-shadow: none; border-radius: 50%;
 }
-.huf-deskai-icon { display: block; height: 62%; width: 62%; overflow: visible; }
-.huf-deskai-icon-spark { fill: var(--dl-a); transform-box: fill-box; transform-origin: center; animation: hufdl-twinkle 3.2s ease-in-out infinite; }
-/* hover pulse ring */
-#huf-deskai-root .huf-deskai-mark--icon::after {
-	border: 2px solid var(--dl-a); border-radius: 50%; content: ""; inset: -2px; opacity: 0;
-	pointer-events: none; position: absolute; z-index: -1;
+#huf-deskai-root .huf-deskai-launcher--label .huf-deskai-mark--icon { width: 44px; height: 44px; }
+.huf-deskai-icon { display: block; width: 26px; height: 26px; overflow: visible; }
+.huf-deskai-icon-bubble { fill: var(--dl-glyph); }
+.huf-deskai-icon-spark { fill: var(--dl-spark); }
+
+/* tooltip for the icon-only form, on the inner side of the screen */
+#huf-deskai-root .huf-deskai-launcher:not(.huf-deskai-launcher--label)[data-tip]::before {
+	content: attr(data-tip); position: absolute; top: 50%; right: calc(100% + 12px); z-index: 2;
+	background: var(--dl-tip-bg); color: var(--dl-tip-ink); border-radius: 8px; padding: 6px 10px;
+	font: 600 12px/1.2 var(--font-stack, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif); letter-spacing: .01em; white-space: nowrap;
+	box-shadow: var(--dl-shadow);
+	opacity: 0; transform: translate(6px, -50%); pointer-events: none; transition: opacity 160ms ease, transform 160ms ease;
 }
-.huf-deskai-launcher:hover .huf-deskai-mark--icon::after,
-.huf-deskai-launcher:focus-visible .huf-deskai-mark--icon::after { animation: hufdl-pulse 1.1s ease-out infinite; }
-.huf-deskai-launcher:hover .huf-deskai-icon { transform: scale(1.08); }
-.huf-deskai-icon { transition: transform 160ms ease; }
-/* busy: conic ring spins around the mark, spark speeds up */
-.huf-deskai-busy .huf-deskai-mark--icon::before, .huf-deskai-mark--icon.huf-deskai-busy::before {
-	animation: hufdl-spin 1s linear infinite; background: conic-gradient(from 0deg, transparent 0 60%, #fff 100%);
-	border-radius: 50%; content: ""; inset: -3px; position: absolute; z-index: -1;
-	-webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-	mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+#huf-deskai-root.left .huf-deskai-launcher:not(.huf-deskai-launcher--label)[data-tip]::before { right: auto; left: calc(100% + 12px); transform: translate(-6px, -50%); }
+#huf-deskai-root .huf-deskai-launcher:not(.huf-deskai-launcher--label)[data-tip]:hover::before,
+#huf-deskai-root .huf-deskai-launcher:not(.huf-deskai-launcher--label)[data-tip]:focus-visible::before { opacity: 1; transform: translate(0, -50%); transition-delay: 250ms; }
+#huf-deskai-root.compact .huf-deskai-launcher[data-tip]::before { display: none; }
+
+/* running: a 90deg arc orbits the disc; the spark stays still */
+#huf-deskai-root .huf-deskai-launcher.huf-deskai-busy::after {
+	content: ""; position: absolute; inset: -5px; border-radius: 50%; z-index: -1; pointer-events: none;
+	background: conic-gradient(from 0deg, transparent 0 75%, var(--dl-ring) 75% 100%);
+	-webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+	mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+	animation: hufdl-spin 1s linear infinite;
 }
-.huf-deskai-busy .huf-deskai-icon-spark, .huf-deskai-busy.huf-deskai-mark--icon .huf-deskai-icon-spark { animation-duration: .8s; }
-/* badge */
+
+/* count badge: attached context / pending items */
 .huf-deskai-badge {
-	background: #d93a3a; border: 2px solid var(--deskai-paper, #fff); border-radius: 999px; box-sizing: border-box;
-	color: #fff; font-size: 10px; font-weight: 700; height: 18px; line-height: 14px; min-width: 18px; padding: 0 4px;
-	pointer-events: none; position: absolute; right: -4px; text-align: center; top: -4px;
+	position: absolute; top: -2px; right: -2px; z-index: 3; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px;
+	background: #d92d20; color: #fff; border: 2px solid var(--dl-badge-ring); border-radius: 999px;
+	font: 700 10px/14px var(--font-stack, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif); text-align: center; letter-spacing: 0;
+	pointer-events: none;
 }
+.huf-deskai-badge--pop { animation: hufdl-pop 240ms ease-out; }
 .huf-deskai-badge[hidden] { display: none; }
-/* collapse-on-scroll and compact variants keep the badge on the small circle; label style keeps text intact */
-#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover) .huf-deskai-badge { right: -6px; top: -6px; }
-#huf-deskai-root.compact .huf-deskai-mark--icon { box-shadow: 0 0 8px color-mix(in srgb, var(--dl-a) 50%, transparent); }
-:root[data-theme="dark"] #huf-deskai-root .huf-deskai-mark--icon { --dl-b: color-mix(in srgb, var(--deskai-signal, #ff8a57) 55%, #7c5cff); }
-:root[data-theme="dark"] .huf-deskai-badge { border-color: #20252b; }
-@keyframes hufdl-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
-@keyframes hufdl-twinkle { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .75; transform: scale(.82) rotate(12deg); } }
-@keyframes hufdl-pulse { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.55); } }
+
+/* collapse on scroll: shrinks and fades, restores on hover/focus */
+#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover):not(:focus-visible) { opacity: .6; transform: scale(.86); padding: 0; }
+#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher--label:not(:hover):not(:focus-visible) { width: 56px; padding: 0; gap: 0; }
+#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover) .huf-deskai-badge { right: -3px; top: -3px; }
+#huf-deskai-root.compact:not(.open) .huf-deskai-launcher { width: 44px; height: 44px; box-shadow: var(--dl-shadow); }
+#huf-deskai-root.compact:not(.open) .huf-deskai-launcher:hover { box-shadow: var(--dl-shadow-lift); }
+#huf-deskai-root.compact .huf-deskai-icon { width: 22px; height: 22px; }
+@media (max-width: 600px) {
+	/* ride above Desk's mobile bottom nav (60px) instead of covering its tabs */
+	#huf-deskai-root:not(.top):not(.middle) { bottom: calc(60px + 12px + env(safe-area-inset-bottom, 0px)); }
+	#huf-deskai-root .huf-deskai-launcher { width: 52px; height: 52px; }
+	#huf-deskai-root .huf-deskai-launcher--label { width: auto; }
+	#huf-deskai-root.compact:not(.open) .huf-deskai-launcher { width: 44px; height: 44px; }
+	.huf-deskai-icon { width: 24px; height: 24px; }
+}
+@media (hover: none) { #huf-deskai-root .huf-deskai-launcher[data-tip]::before { display: none; } #huf-deskai-root .huf-deskai-launcher:hover { transform: none; } }
+
 @keyframes hufdl-spin { to { transform: rotate(360deg); } }
+@keyframes hufdl-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-	#huf-deskai-root .huf-deskai-mark--icon, .huf-deskai-icon-spark, .huf-deskai-launcher:hover .huf-deskai-mark--icon::after,
-	.huf-deskai-launcher:focus-visible .huf-deskai-mark--icon::after { animation: none !important; }
-	.huf-deskai-icon { transition: none; }
-	.huf-deskai-launcher:hover .huf-deskai-icon { transform: none; }
-	/* busy stays visible but static: solid ring instead of a spinner */
-	.huf-deskai-busy .huf-deskai-mark--icon::before, .huf-deskai-mark--icon.huf-deskai-busy::before { animation: none !important; opacity: .8; }
+	#huf-deskai-root .huf-deskai-launcher, #huf-deskai-root .huf-deskai-launcher[data-tip]::before { transition: none; }
+	#huf-deskai-root .huf-deskai-launcher:hover, #huf-deskai-root .huf-deskai-launcher:focus-visible,
+	#huf-deskai-root.scrolling:not(.open) .huf-deskai-launcher:not(:hover):not(:focus-visible) { transform: none; }
+	.huf-deskai-badge--pop { animation: none; }
+	/* running stays visible but static: a full 2.5px ring instead of an orbiting arc */
+	#huf-deskai-root .huf-deskai-launcher.huf-deskai-busy::after { animation: none; background: var(--dl-ring); }
 }

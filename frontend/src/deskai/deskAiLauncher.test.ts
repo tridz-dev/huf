@@ -73,6 +73,15 @@ describe('DeskAI launcher placement', () => {
     expect(root().classList.contains('open')).toBe(false);
   });
 
+  it('is a labelled button with a tooltip hook, or a labelled pill for Icon + Label', async () => {
+    setup(() => []);
+    await vi.waitFor(() => expect(root()).toBeTruthy());
+    expect(launcher().tagName).toBe('BUTTON');
+    expect(launcher().getAttribute('aria-label')).toBe('Open Huf assistant');
+    expect(launcher().dataset.tip).toBe('Ask Huf');
+    expect(launcher().classList.contains('huf-deskai-launcher--label')).toBe(false);
+  });
+
   it('collapses to an icon while a list scrolls and restores after idle', async () => {
     setup(() => []);
     await vi.waitFor(() => expect(root()).toBeTruthy());
