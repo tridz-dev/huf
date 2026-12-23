@@ -78,7 +78,8 @@ empty `202` response. Batches are refused.
 
 ## Tools
 
-The server offers two tools.
+This group has two tools. A second group, `huf_page_*`, builds Studio and Builder pages. It has its
+own site flag and scopes and works without this one: see [Page authoring](architecture/page-authoring.md).
 
 `huf_discover` takes optional `query` and `limit` arguments. It returns the capabilities this
 user and this client may invoke right now, each with `name`, `title`, `description`, `kind`,

@@ -33,7 +33,16 @@ const SCOPE_OPTIONS: { value: ApiKeyScope; label: string }[] = [
   { value: 'files:write', label: 'Write files' },
   { value: 'voice:use', label: 'Use voice' },
   { value: 'ocr:use', label: 'Use OCR' },
+  { value: 'mcp:read', label: 'Connect a coding agent' },
+  { value: 'skills:read', label: 'Read shared skills' },
+  { value: 'knowledge:read', label: 'Search knowledge' },
+  { value: 'pages:read', label: 'Read pages' },
+  { value: 'pages:write', label: 'Create and edit page drafts' },
+  { value: 'pages:publish', label: 'Ask to publish pages' },
 ];
+
+/** Everything a coding agent needs to build pages. Publishing still waits for a person's approval. */
+const CODING_AGENT_SCOPES: ApiKeyScope[] = ['mcp:read', 'pages:read', 'pages:write', 'pages:publish'];
 
 type ExpirationChoice = 'never' | '30' | '90' | 'custom';
 
@@ -84,6 +93,11 @@ export function CreateApiKeyDialog({ open, onOpenChange, onCreated }: CreateApiK
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
+  };
+
+  const applyCodingAgentPreset = () => {
+    setScopes(CODING_AGENT_SCOPES);
+    setLabel((current) => current || 'Coding agent');
   };
 
   const handleSubmit = async () => {
@@ -179,7 +193,16 @@ export function CreateApiKeyDialog({ open, onOpenChange, onCreated }: CreateApiK
           </div>
 
           <div className="space-y-2">
-            <Label>Permissions</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label>Permissions</Label>
+              <Button type="button" variant="outline" size="sm" onClick={applyCodingAgentPreset}>
+                Coding agent
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Coding agent selects what an outside coding tool needs to build pages here. It works as you, uses its
+              own AI model, and cannot publish a page until you approve it.
+            </p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               {SCOPE_OPTIONS.map((option) => (
                 <div key={option.value} className="flex items-center gap-2">

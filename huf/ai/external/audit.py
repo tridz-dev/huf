@@ -6,7 +6,7 @@
 One structured line per discover, invoke, deny, approval request and execution goes to the
 ``huf.mcp_capabilities`` logger (``logs/huf.mcp_capabilities.log`` on the bench). Events carry
 who, which client, which capability, the outcome and a hash of the arguments; never the
-arguments themselves, outputs, keys or tokens. The approval itself is also recorded on its
+arguments themselves, outputs, keys or tokens. Page events add the page, its revision and digest. The approval itself is also recorded on its
 ``Agent Tool Confirmation`` row (requester, decider, times, args hash, outcome).
 """
 
@@ -31,6 +31,10 @@ EVENTS = frozenset(
 		"skills_list",
 		"skill_read",
 		"skill_skipped",
+		"page_validate",
+		"page_create",
+		"page_patch",
+		"page_publish",
 	}
 )
 

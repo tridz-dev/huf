@@ -179,6 +179,13 @@ def recheck_for_decision(confirmation, user: str) -> None:
 	if user != confirmation.user:
 		raise frappe.PermissionError("only the requesting user may decide")
 	key = str(confirmation.tool)[len(APPROVAL_TOOL_PREFIX) :]
+	if key.startswith("@"):  # reserved names are not published capabilities
+		from huf.ai.external.pages import publish
+
+		if key != publish.KEY:
+			raise frappe.PermissionError("unknown approval kind")
+		publish.recheck(confirmation, user)
+		return
 	name = frappe.db.get_value("MCP Published Capability", {"capability_key": key}, "name")
 	if not name:
 		raise frappe.PermissionError("capability no longer published")

@@ -1,6 +1,6 @@
 # MCP Client Integration
 
-HUF acts as an MCP (Model Context Protocol) **client only**: it connects to external MCP servers to consume their tools, using the official `mcp` Python SDK (not LiteLLM's experimental MCP client, contrary to what an earlier version of this doc claimed — see "Corrections" below). MCP tools and native `Agent Tool Function` tools are merged into one flat tool list before being handed to the LLM.
+This page covers HUF as an MCP (Model Context Protocol) **client**: it connects to external MCP servers to consume their tools. HUF is also an MCP **server** at `POST /huf/api/v1/mcp`; see [External capabilities](../external-capabilities.md) for published procedures, flows, agents and knowledge, [Page authoring](page-authoring.md) for building Studio and Builder pages, and [Skills publishing](../skills-publishing.md). The client uses the official `mcp` Python SDK (not LiteLLM's experimental MCP client, contrary to what an earlier version of this doc claimed — see "Corrections" below). MCP tools and native `Agent Tool Function` tools are merged into one flat tool list before being handed to the LLM.
 
 ```
 HUF Agent
@@ -145,7 +145,7 @@ The MCP section of the pre-split `AGENTS.md` (lines 1794-1988) was written for a
 -   **`auth_type` has grown.** The old doc lists `none`, `api_key`, `bearer_token`, `custom_header`. The live schema adds `oauth` as a fifth option, backed by ~25 additional `oauth_*` fields not documented at all in the old file.
 -   **Tool sync is now child-table-backed, not JSON-only.** The old doc implies `available_tools` (JSON) is the only cache; in practice `sync_tools()` also upserts individual rows into the `tools` child table (`MCP Server Tool`), which is what `create_mcp_tools()` actually reads at agent-run time — `available_tools` is a secondary raw cache plus the source used by `get_agent_mcp_servers`/`get_available_mcp_servers` for tool counts.
 -   **Skill-linked MCP servers are new.** The old doc's tool loading flow only mentions `agent_mcp_server`; it predates the `Skill MCP Server` child table and the merge logic in `huf/ai/agent/integration.py`.
--   The "What HUF Is NOT" framing (not an MCP server/gateway/OAuth broker) is still materially accurate — HUF only ever acts as an OAuth *client* against external MCP servers' own authorization servers, it does not issue its own OAuth tokens or expose an MCP endpoint.
+-   The "What HUF Is NOT" framing (not an MCP server) is outdated. HUF serves an MCP endpoint at `POST /huf/api/v1/mcp` (`huf/ai/external/dispatch.py`). It is still not an OAuth broker: against external servers it acts only as an OAuth *client*, and for its own endpoint it accepts HUF access keys and Frappe's OAuth tokens.
 
 ## See also
 
