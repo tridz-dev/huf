@@ -286,6 +286,18 @@ def record_user_preferences(gateway: str, items: Any) -> int:
 	return count
 
 
+def record_reply_marketing_stop(gateway: str, recipient: Any, error_code: Any) -> int:
+	"""Meta 131050 on a reply/session send: store the marketing stop for ``recipient`` (0 when not a marketing stop)."""
+	from huf.ai.gateway_adapters.whatsapp_errors import is_marketing_stop
+
+	recipient = str(recipient or "").strip()
+	if not recipient or not is_marketing_stop(error_code):
+		return 0
+	return record_user_preferences(
+		gateway, [{"category": MARKETING, "value": "stop", "wa_id": recipient, "detail": "131050"}]
+	)
+
+
 MARKETING_PREFERENCE_HOOK = "huf_gateway_marketing_preference"
 
 

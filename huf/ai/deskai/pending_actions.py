@@ -26,6 +26,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_permission
+
 STATUS = "confirmation_required"
 DEFAULT_TTL = 30 * 60
 MAX_TTL = 24 * 60 * 60
@@ -38,6 +40,8 @@ def _user() -> str:
 	user = getattr(getattr(frappe, "session", None), "user", None)
 	if not user or user == "Guest":
 		frappe.throw("Authentication is required", frappe.AuthenticationError)
+	# Session gate; the per-record permission is the conversation-owner check in _check / _done.
+	require_permission(user != "Guest", "Not permitted")
 	return user
 
 

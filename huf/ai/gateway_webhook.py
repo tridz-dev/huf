@@ -439,16 +439,9 @@ def _record_reply_marketing_stop(gateway_name: str, status: dict, error_code: An
 	"""Meta 131050 on a reply/session send: store the same marketing stop the broadcast path stores (which fires
 	``huf_gateway_marketing_preference`` for host apps). Never raises."""
 	try:
-		from huf.ai.gateway_adapters.whatsapp_errors import is_marketing_stop
-
-		recipient = str(status.get("recipient_id") or "").strip()
-		if not recipient or not is_marketing_stop(error_code):
-			return
 		from huf.ai.whatsapp import account_events
 
-		account_events.record_user_preferences(
-			gateway_name, [{"category": account_events.MARKETING, "value": "stop", "wa_id": recipient, "detail": "131050"}]
-		)
+		account_events.record_reply_marketing_stop(gateway_name, status.get("recipient_id"), error_code)
 	except Exception:
 		frappe.log_error(title="WhatsApp reply marketing-stop consent failed", message=frappe.get_traceback())
 
