@@ -37,7 +37,7 @@ def test_unschedule_requires_gateway_write_authority_and_changes_nothing():
 	row = {"gateway": "G1"}
 	with (
 		patch.object(api, "_broadcast_row", return_value=row),
-		patch.object(api, "_gateway_write_allowed", return_value=False) as allowed,
+		patch.object(api, "_broadcast_write_allowed", return_value=False) as allowed,
 		patch.object(schedule, "unschedule") as unsched,
 		patch.object(schedule, "_broadcast_audit") as audit,
 		pytest.raises(frappe.PermissionError),
@@ -57,7 +57,7 @@ def test_unschedule_missing_broadcast_returns_not_found():
 def test_unschedule_success_writes_audit():
 	with (
 		patch.object(api, "_broadcast_row", return_value={"gateway": "G1"}),
-		patch.object(api, "_gateway_write_allowed", return_value=True),
+		patch.object(api, "_broadcast_write_allowed", return_value=True),
 		patch.object(schedule, "unschedule", return_value={"broadcast": "B1", "status": "Draft"}),
 		patch.object(schedule, "_broadcast_audit") as audit,
 	):
@@ -69,7 +69,7 @@ def test_unschedule_refusal_returns_error_without_audit():
 	exc = start_gate.StartRefused("not_scheduled", "This broadcast is not scheduled.")
 	with (
 		patch.object(api, "_broadcast_row", return_value={"gateway": "G1"}),
-		patch.object(api, "_gateway_write_allowed", return_value=True),
+		patch.object(api, "_broadcast_write_allowed", return_value=True),
 		patch.object(schedule, "unschedule", side_effect=exc),
 		patch.object(schedule, "_broadcast_audit") as audit,
 	):
