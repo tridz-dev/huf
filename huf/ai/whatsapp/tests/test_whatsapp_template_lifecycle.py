@@ -547,22 +547,23 @@ class TestEditTemplate(LifecycleCase):
 		# the local FLOW row is not wiped either
 		self.assertEqual(frappe.db.count("WhatsApp Button", {"parent": docname}), 1)
 
-	def test_editing_buttons_of_a_flow_template_is_refused(self):
-		flow = {"type": "FLOW", "text": "Open form", "flow_id": "123456"}
-		docname = self._seed_and_sync("lc_flow2", [{"type": "BODY", "text": "Fill the form"}, {"type": "BUTTONS", "buttons": [flow]}])
+	def test_editing_buttons_of_a_catalog_template_is_refused(self):
+		# FLOW buttons are rebuilt since e390c0b94; CATALOG is still a button Huf cannot re-send exactly
+		cat = {"type": "CATALOG", "text": "View catalog"}
+		docname = self._seed_and_sync("lc_flow2", [{"type": "BODY", "text": "See the catalog"}, {"type": "BUTTONS", "buttons": [cat]}])
 		out = mgmt.edit_template(name=docname, payload=json.dumps({"buttons": [{"type": "QUICK_REPLY", "text": "Hi"}]}))
-		self.assertEqual(out["error"], "edit_would_drop_buttons")
-		self.assertEqual(out["button_types"], ["FLOW"])
+		self.assertEqual(out.get("error"), "edit_would_drop_buttons", out)
+		self.assertEqual(out["button_types"], ["CATALOG"])
 		self.assertEqual(self._edit_posts(), [])
 
 	def test_without_extra_an_edit_that_would_drop_buttons_is_refused(self):
 		from huf.ai.gateway_adapters import whatsapp_template_guard as guard
 
-		flow = {"type": "FLOW", "text": "Open form", "flow_id": "123456"}
-		docname = self._seed_and_sync("lc_flow3", [{"type": "BODY", "text": "Fill the form"}, {"type": "BUTTONS", "buttons": [flow]}])
+		cat = {"type": "CATALOG", "text": "View catalog"}
+		docname = self._seed_and_sync("lc_flow3", [{"type": "BODY", "text": "See the catalog"}, {"type": "BUTTONS", "buttons": [cat]}])
 		guard.delete_extra(self.account.name, docname)
-		out = mgmt.edit_template(name=docname, payload=json.dumps({"body": "Please fill the form"}))
-		self.assertEqual(out["error"], "edit_would_drop_buttons")
+		out = mgmt.edit_template(name=docname, payload=json.dumps({"body": "Please see the catalog"}))
+		self.assertEqual(out.get("error"), "edit_would_drop_buttons", out)
 		self.assertEqual(self._edit_posts(), [])
 
 	def test_imported_dynamic_url_and_copy_code_buttons_survive_a_body_edit(self):
@@ -588,6 +589,19 @@ class TestEditTemplate(LifecycleCase):
 		self.assertEqual(header["format"], "IMAGE")
 		self.assertTrue(header["example"]["header_handle"][0].startswith("4:"))
 		self.assertNotIn("http", header["example"]["header_handle"][0])
+
+	def test_media_header_without_meta_example_reuploads_the_row_sample(self):
+		url = self.server.add_file("cdn/row.png", "image/png", fgc.PNG)
+		docname = self._seed_and_sync("lc_rowsample", [
+			{"type": "HEADER", "format": "IMAGE"},
+			{"type": "BODY", "text": "Big news"},
+		])
+		frappe.db.set_value("WhatsApp Templates", docname, "sample", url)
+		out = mgmt.edit_template(name=docname, payload=json.dumps({"body": "Bigger news"}))
+		self.assertTrue(out["success"], out)
+		self.assertEqual(len(self.server.requests_to("POST", "/uploads")), 1)
+		header = json.loads(self._edit_posts()[-1]["raw"])["components"][0]
+		self.assertTrue(header["example"]["header_handle"][0].startswith("4:"))
 
 	def test_imported_media_header_that_cannot_be_fetched_is_refused(self):
 		docname = self._seed_and_sync("lc_cdn2", [

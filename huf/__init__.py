@@ -1,4 +1,4 @@
-__version__ = "1.0.0-beta.12"
+__version__ = "1.0.0-beta.13"
 
 import logging
 import frappe

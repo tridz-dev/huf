@@ -96,7 +96,7 @@ describe('stall detection', () => {
   it('is quiet before 20s and reports after', () => {
     expect(A().detectStall(0, 19999).stalled).toBe(false);
     const s = A().detectStall(0, 25000);
-    expect(s).toMatchObject({ stalled: true, seconds: 25, label: 'Still working — no new activity for 25s' });
+    expect(s).toMatchObject({ stalled: true, seconds: 25, label: 'Still working, no new activity for 25s' });
   });
   it('tracker resets the stall clock on events and clears when done', () => {
     const { c, tracker } = clockTracker();

@@ -39,6 +39,7 @@ def _validate_authentication(payload: dict[str, Any]) -> tuple[dict[str, Any], l
 	button_text = str(payload.get("otp_button_text") or wt.OTP_BUTTON_TEXT_DEFAULT).strip()
 	if len(button_text) > wt.BUTTON_TEXT_MAX:
 		errors.append(wt._e("otp_button_text", "too_long", f"Button text is {len(button_text)} characters; the limit is {wt.BUTTON_TEXT_MAX}."))
+	otp_type, apps, autofill, terms = _validate_otp_type(payload, errors)
 	declared = str(payload.get("parameter_format") or "").strip().upper()
 	if declared and declared != "POSITIONAL":
 		errors.append(wt._e("parameter_format", "parameter_format_mismatch", "Authentication templates use a positional code variable."))
@@ -60,8 +61,72 @@ def _validate_authentication(payload: dict[str, Any]) -> tuple[dict[str, Any], l
 		"add_security_recommendation": recommendation,
 		"code_expiration_minutes": expiry if isinstance(expiry, int) else None,
 		"otp_button_text": button_text,
+		"otp_type": otp_type,
+		"supported_apps": apps,
+		"autofill_text": autofill,
+		"zero_tap_terms_accepted": terms,
 	}
 	return spec, errors
+
+
+OTP_TYPES = ("COPY_CODE", "ONE_TAP", "ZERO_TAP")
+OTP_SUPPORTED_APPS_MAX = 5
+OTP_PACKAGE_NAME_MAX = 224
+OTP_AUTOFILL_TEXT_MAX = 25
+_PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
+_SIGNATURE_RE = re.compile(r"^[A-Za-z0-9+/]{11}$")
+
+
+def _validate_otp_type(payload: dict[str, Any], errors: list[dict[str, str]]) -> tuple[str, list[dict[str, str]], str, bool]:
+	"""``otp_type`` (COPY_CODE default, ONE_TAP, ZERO_TAP) and its Android handshake fields (Meta schema, G-24).
+
+	ONE_TAP and ZERO_TAP need ``supported_apps`` (1-5 ``{package_name, signature_hash}``; hash is the 11-character
+	app signature hash). ZERO_TAP also needs ``zero_tap_terms_accepted: true``. ``autofill_text`` is optional."""
+	otp_type = str(payload.get("otp_type") or "COPY_CODE").strip().upper()
+	if otp_type not in OTP_TYPES:
+		errors.append(wt._e("otp_type", "invalid", "otp_type must be COPY_CODE, ONE_TAP or ZERO_TAP."))
+		return "COPY_CODE", [], "", False
+	if otp_type == "COPY_CODE":
+		for key in ("supported_apps", "autofill_text", "zero_tap_terms_accepted"):
+			if payload.get(key) not in (None, "", [], False):
+				errors.append(wt._e(key, "not_allowed", f"{key} applies only to ONE_TAP or ZERO_TAP codes."))
+		return otp_type, [], "", False
+	raw = payload.get("supported_apps")
+	apps: list[dict[str, str]] = []
+	if not isinstance(raw, list) or not raw:
+		errors.append(wt._e("supported_apps", "required", "One-tap and zero-tap codes need at least one Android app (package name and signature hash)."))
+	elif len(raw) > OTP_SUPPORTED_APPS_MAX:
+		errors.append(wt._e("supported_apps", "too_many", f"At most {OTP_SUPPORTED_APPS_MAX} apps."))
+	else:
+		for i, app in enumerate(raw):
+			app = app if isinstance(app, dict) else {}
+			package = str(app.get("package_name") or "").strip()
+			signature = str(app.get("signature_hash") or "").strip()
+			if not package or len(package) > OTP_PACKAGE_NAME_MAX or not _PACKAGE_RE.match(package):
+				errors.append(wt._e(f"supported_apps[{i}].package_name", "invalid", "Use an Android package name such as com.example.app."))
+			if not _SIGNATURE_RE.match(signature):
+				errors.append(wt._e(f"supported_apps[{i}].signature_hash", "invalid", "The app signature hash is 11 characters."))
+			apps.append({"package_name": package, "signature_hash": signature})
+	autofill = str(payload.get("autofill_text") or "").strip()
+	if len(autofill) > OTP_AUTOFILL_TEXT_MAX:
+		errors.append(wt._e("autofill_text", "too_long", f"Autofill text is limited to {OTP_AUTOFILL_TEXT_MAX} characters."))
+	terms = payload.get("zero_tap_terms_accepted") is True
+	if otp_type == "ZERO_TAP" and not terms:
+		errors.append(wt._e("zero_tap_terms_accepted", "required", "Zero-tap codes need Meta's zero-tap terms accepted."))
+	return otp_type, apps, autofill, terms if otp_type == "ZERO_TAP" else False
+
+
+def otp_button(spec: dict[str, Any], default_text: str) -> dict[str, Any]:
+	"""The Graph OTP button for an authentication spec."""
+	otp_type = spec.get("otp_type") or "COPY_CODE"
+	button: dict[str, Any] = {"type": "OTP", "otp_type": otp_type, "text": spec.get("otp_button_text") or default_text}
+	if otp_type in ("ONE_TAP", "ZERO_TAP"):
+		if spec.get("autofill_text"):
+			button["autofill_text"] = spec["autofill_text"]
+		button["supported_apps"] = [dict(a) for a in spec.get("supported_apps") or []]
+		if otp_type == "ZERO_TAP":
+			button["zero_tap_terms_accepted"] = True
+	return button
 
 
 def build_otp_components(code: Any) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:

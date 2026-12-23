@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { claimedStep, hostHandles, subscribeClaim } from '@/embed/hostUi';
 import { useFlowPermissions } from '@/hooks/flow/useFlowPermissions';
 import { useStepGateways } from '@/hooks/flow/useStepGateways';
 import { useFlowContext } from '@/contexts/FlowContext';
@@ -26,6 +28,8 @@ export function SendMessageForm({ nodeId, cfg, patch, f, Err, title }: ActionFor
   const setMode = (mode: string) =>
     patch(mode === 'text' ? { template: undefined, variables: undefined, text: str(cfg.text) } : { text: undefined, template: str(cfg.template) });
   const disabled = !canManage;
+  // The host page's step panel owns the Template field while it claims this step: showing it here too would duplicate it.
+  const hostOwnsTemplate = useSyncExternalStore(subscribeClaim, () => hostHandles('step_panel') && claimedStep() === nodeId);
 
   return (
     <Section title={title} hint="Sends one message to the person this run is about. It is checked first and is not sent when a rule blocks it.">
@@ -73,7 +77,9 @@ export function SendMessageForm({ nodeId, cfg, patch, f, Err, title }: ActionFor
         <ValueField field="text" f={f} Err={Err} nodeId={nodeId} label="Text" placeholder="Write the message" value={cfg.text} onChange={(v) => patch({ text: v })} />
       ) : (
         <>
-          <ValueField field="template" f={f} Err={Err} nodeId={nodeId} label="Template" placeholder="Template name" value={cfg.template} onChange={(v) => patch({ template: v })} />
+          {!hostOwnsTemplate && (
+            <ValueField field="template" f={f} Err={Err} nodeId={nodeId} label="Template" placeholder="Template name" value={cfg.template} onChange={(v) => patch({ template: v })} />
+          )}
           <div>
             <Label size="sm">Template variables</Label>
             <ListRows testId={f('variables')} nodeId={nodeId} disabled={disabled} itemLabel="Variable" placeholder="Token name" addLabel="Add a variable" value={cfg.variables} onChange={(v) => patch({ variables: v })} />

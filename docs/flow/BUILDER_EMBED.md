@@ -135,7 +135,7 @@ Guest to host:
 
 | type | payload | when |
 |---|---|---|
-| `guest.ready` | `{}` | Script is listening. |
+| `guest.ready` | `{ contract: string }` | Script is listening. `contract` is the embed contract version (`major.minor`, section 7.1); frames before 1.1 send `{}`. |
 | `guest.loaded` | `{ flow_id: string, version: number, status: 'Draft'\|'Active', can_write: boolean }` | Flow is on screen. |
 | `guest.dirty` | `{ flow_id: string, dirty: boolean }` | Unsaved state changes. |
 | `guest.saved` | `{ flow_id: string, version: number, unfinished: number }` | Save succeeded. `unfinished` is a count only. |
@@ -148,12 +148,30 @@ Leaving links (H-W7-10): `/huf/executions/<run>` and `/app/agent-flow-run/<run>`
 ```ts
 type ErrorCode =
   | 'session_expired' | 'not_permitted' | 'not_found' | 'unknown_app'
-  | 'load_failed' | 'save_failed' | 'publish_refused';
+  | 'load_failed' | 'save_failed' | 'publish_refused'
+  | 'contract_mismatch';  // from the mount package only (section 7.1), never from the frame
 ```
+
+### 4.4 Host-supplied UI (contract 1.2)
+
+A host may show some editor UI in its own chrome. It lists what it takes over in `host.init`:
+`{ ..., host_ui?: ('toast'|'confirm'|'step_panel')[] }` (element attribute `host-ui="toast confirm step_panel"`; changing it reloads the frame). Without it the frame behaves as in 1.1.
+
+| Feature | Guest to host | Host to guest |
+|---|---|---|
+| `toast` | `guest.toast { kind: 'success'\|'error'\|'info'\|'warning', title: string, description?: string }` (each at most 300 characters). Only plain text toasts without an action (an Undo toast stays in the frame). Event `toast`. | none |
+| `confirm` | `guest.confirm { request_id, kind: 'delete_step'\|'delete_steps'\|'delete_connection', count? }`. The host words the question itself. A delete with steps after it keeps the frame's dialog (it asks how to treat them). Event `confirm`. | `host.confirm_result { request_id, ok }` (element `confirmResult(id, ok)`). The frame acts only on `ok: true`. |
+| `step_panel` | `guest.step_selected { node_id: string\|null, type?, config?, can_edit? }` on each selection change. `config` holds only the panel fields below, scalars only. Event `step-selected`. | `host.step_panel { node_id\|null, owned }` (the frame shows "More settings for this step are beside the editor."); `host.step_patch { node_id, config }` (element `stepPatch`). |
+
+Panel fields: `send.message`: `template`, `language`, `category`; `human.approval`: `approver_type`, `approver_role`; a step of the embedding app (`<app>.*`): the string, number, integer and boolean properties of its config schema, and those one level inside an object property (`caps.total`). Other steps send `{node_id, type}` only.
+
+A patch is applied only when the user can edit, every key is a panel field of that step and every value fits its type and enum (`null` removes the key); otherwise the whole patch is ignored. It changes the unsaved flow (undo works, `guest.dirty` follows); the user saves in the frame. No message saves or publishes.
+
+G4 for 1.2: `config` of `guest.step_selected` carries the panel fields of the host's own steps and of the listed built-ins, for the host page the same user is on; toast text is editor copy shown to that user. The host must not log either.
 
 ### 4.3 No PII (G4)
 
-Payloads contain only the fields above: ids, numbers, booleans, fixed enums and (host to guest) appearance values. Never: flow or step names, step settings, definition JSON, samples, trigger payloads, run data, member keys, user names, server error text or tracebacks. Run ids are sent only as `run_id` of `navigate` with target `run` (ids only, H-W7-10); no other run data is sent. The guest builds each payload field by field; it must not spread an API response or an `Error` into a message. Neither side logs message payloads to the console or to the server. Flow ids are chosen by the host and must not contain personal data.
+Payloads contain only the fields above (and, from 1.2, those of section 4.4 under its own rule): ids, numbers, booleans, fixed enums and (host to guest) appearance values. Never: flow or step names, step settings, definition JSON, samples, trigger payloads, run data, member keys, user names, server error text or tracebacks. Run ids are sent only as `run_id` of `navigate` with target `run` (ids only, H-W7-10); no other run data is sent. The guest builds each payload field by field; it must not spread an API response or an `Error` into a message. Neither side logs message payloads to the console or to the server. Flow ids are chosen by the host and must not contain personal data.
 
 ## 5. Theme tokens (H-W7-03)
 
@@ -175,6 +193,7 @@ The host sends names from this closed set; Huf maps each to its own CSS variable
 | `success` | `--good` | colour |
 | `warning` | `--warning` | colour |
 | `danger` | `--destructive` | colour |
+| `ring` | `--ring` | colour (focus ring, contract 1.1) |
 | `radius` | `--r` | length |
 | `radius-sm` | `--r-sm` | length |
 | `font-body` | `--body` | font list |
@@ -215,12 +234,19 @@ Unsaved changes: the guest keeps the browser's `beforeunload` protection if pres
 <huf-flow-builder flow="welcome-journey" app="happiol" mode="light" theme='{"accent":"#2563eb"}'></huf-flow-builder>
 ```
 
-- Attributes: `flow` (required), `app` (required), `src-origin` (default: current origin), `mode`, `theme` (JSON), `run`.
-- Changing `flow`, `app`, `src-origin` or `run` reloads the frame. Changing `mode` or `theme` sends `host.theme`.
-- DOM events, with the validated payload as `detail`: `ready`, `loaded`, `dirty`, `saved`, `publish-state`, `navigate`, `error`.
+- Attributes: `flow` (required), `app` (required), `src-origin` (default: current origin), `mode`, `theme` (JSON), `run`, `contract` (section 7.1).
+- Changing `flow`, `app`, `src-origin`, `run` or `contract` reloads the frame. Changing `mode` or `theme` sends `host.theme`.
+- DOM events, with the validated payload as `detail`: `ready`, `loaded`, `dirty`, `saved`, `publish-state`, `navigate`, `error`; from 1.2 `step-selected`, `toast`, `confirm` (section 4.4).
 - `navigate` validation: `target` is one of the section 4.2 values; `run_id` is a string, present exactly when `target` is `run`. Anything else is dropped.
 - The element fills its parent; the host gives it a height. No auto-resize.
 - The bundle has a stable file name and no dependency on React, so hosts can include it directly. It needs its own build entry.
+
+### 7.1 Build and contract version
+
+- `yarn build` (which `bench build` runs for Huf) builds `huf/public/embed/huf-flow-builder.js` and `manifest.json` (`{ element, file, contract }`) and fails when either is missing (`frontend/scripts/check-embed-bundle.mjs`). `yarn build-embed` in the app root builds only the embed files.
+- The contract version is `EMBED_CONTRACT` (`frontend/src/embed/contract.ts`), `major.minor`. The minor grows when something is added that a host may use; the major changes when hosts must change.
+- Hosts can read it before mounting from `customElements.get('huf-flow-builder').contract` or `/assets/huf/embed/manifest.json`. With a `contract` attribute, the element accepts a frame only when its `guest.ready` version has the same major and a minor at least as new (a frame without a version counts as `1.0`); otherwise it replaces the frame with "The flow editor version does not match this page." (no Retry) and fires `error` with `contract_mismatch`. `ready` carries `{ contract }`.
+- App-owned flows (with a policy) show no flow name in the frame toolbar: the host page names the flow.
 
 ## 8. What the host (Happiol) must provide
 

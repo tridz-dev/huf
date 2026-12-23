@@ -695,3 +695,13 @@ body:has([role="dialog"][data-state="open"].inset-y-0.right-0) [data-sonner-toas
 .react-flow .react-flow__attribution a {
   color: var(--muted-foreground);
 }
+
+/* Embedded editor: a visible focus ring on every focusable element (canvas nodes, edges, controls, rail, links),
+   at low specificity so a component's own ring still wins. Keyboard focus never goes unmarked inside the frame. */
+:where([data-testid='embed-flow-editor']) :where(a, button, input, select, textarea, summary, [tabindex], [role='button'], [role='tab'], [role='menuitem']):focus-visible,
+:where([data-testid='embed-flow-editor']) .react-flow__node:focus-visible,
+:where([data-testid='embed-flow-editor']) .react-flow__edge:focus-visible .react-flow__edge-path,
+:where([data-testid='embed-flow-editor']) .react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
