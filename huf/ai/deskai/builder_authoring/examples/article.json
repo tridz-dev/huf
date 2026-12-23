@@ -16,7 +16,8 @@
 			"style": "advisory"
 		},
 		"design": {
-			"palette": "clay"
+			"palette": "clay",
+			"type": "editorial"
 		},
 		"sections": [
 			{

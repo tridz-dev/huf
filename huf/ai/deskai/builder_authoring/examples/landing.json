@@ -5,7 +5,7 @@
 		"title": "Night freight between Rotterdam and Lyon",
 		"archetype": "landing",
 		"meta": {
-			"description": "Pallets collected in Rotterdam by 18:00 are at your dock in Lyon by 07:00."
+			"description": "Collected in Rotterdam by 18:00, at your dock in Lyon by 07:00."
 		},
 		"brief": {
 			"for": "Shippers with a few pallets a week to Lyon",
@@ -30,7 +30,8 @@
 		"design": {
 			"palette": {
 				"accent": "#FF8A1F"
-			}
+			},
+			"type": "grotesk"
 		},
 		"content": {
 			"brand": "Haverline Freight",
@@ -56,11 +57,11 @@
 				"items": [
 					{
 						"title": "16:00 to 18:00, collection",
-						"body": "Our van loads at your dock and scans every pallet."
+						"body": "Our van loads at your dock and scans each pallet."
 					},
 					{
 						"title": "18:30, line haul",
-						"body": "One trailer, two drivers, no depot stop on the way."
+						"body": "One trailer, two drivers, no depot stop."
 					},
 					{
 						"title": "05:00 to 07:00, delivery",
@@ -77,18 +78,18 @@
 					},
 					{
 						"title": "Chilled goods",
-						"body": "A separate compartment at 2 to 8 degrees, with the temperature log attached to the delivery note."
+						"body": "A separate compartment at 2 to 8 degrees, with a temperature log on the delivery note."
 					},
 					{
 						"title": "What we refuse",
-						"body": "Live animals, explosives and loose bulk. We can name a carrier who takes them."
+						"body": "Live animals, explosives, loose bulk. We can name a carrier for them."
 					}
 				]
 			},
 			"faq": [
 				{
 					"question": "What happens if the trailer is late?",
-					"answer": "The night desk calls your warehouse as soon as the arrival time moves."
+					"answer": "The night desk calls your warehouse as soon as the time changes."
 				},
 				{
 					"question": "Can I send one pallet?",

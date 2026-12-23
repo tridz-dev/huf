@@ -42,7 +42,10 @@ STUDIO_PARAMS = {
 	"related": "record: [{doctype, title, fields, opens?}], up to 3",
 }
 # Section kinds whose slots are left to their own topic; every kind an archetype requires stays on the screen.
-RARE = ("media", "not_found", "quotes", "record_body", "showcase", "stats", "team", "timeline")
+RARE = (
+	"media", "not_found", "quotes", "record_body", "showcase", "stats", "team", "timeline",
+	"product_ui", "comparison", "integrations", "service_list", "logo_strip",
+)
 OVERVIEW_EXAMPLE = "listing"
 _LINK, _IMAGE = {"label", "href"}, {"src", "alt"}
 

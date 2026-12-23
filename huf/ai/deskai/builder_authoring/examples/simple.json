@@ -12,7 +12,8 @@
 			"style": "corporate"
 		},
 		"design": {
-			"palette": "forest"
+			"palette": "forest",
+			"type": "technical"
 		},
 		"content": {
 			"brand": "Mossgate Nursery",

@@ -15,6 +15,7 @@ from typing import Any
 
 import frappe
 
+from huf.ai.deskai.builder_authoring.brief import contract
 from huf.ai.deskai.contracts import VERSION
 from huf.ai.deskai.tools.session import ToolError, _proposal, _require_capability, _tool
 
@@ -215,6 +216,11 @@ def _page_schema(catalog: Mapping[str, Any]) -> dict[str, Any]:
 		"archetype": {"type": "string", "enum": list(catalog["archetypes"]["list"])},
 		"meta": {"type": "object", "properties": {"description": text, "image": text, "language": text, "noindex": {"type": "boolean"}}},
 		"design": {"type": "object", "description": "{palette, type, density, radius}; omit it to match the site"},
+		"brief": {
+			"type": "object",
+			"description": "why the page exists, required for landing, pricing, about, contact and listing pages: "
+			+ ", ".join(contract.schema_text()),
+		},
 		"content": {
 			"type": "object",
 			"properties": content,

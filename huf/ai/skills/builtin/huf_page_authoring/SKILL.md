@@ -11,7 +11,7 @@ description: >
 
 ## Flow
 
-1. Know the exact field names: call this guide (or `huf_page_inspect`) with all DocTypes at once, `doctypes:[...]`. Need cards? Ask for them together: `topics:[...]`.
+1. Know the field names: this guide or `huf_page_inspect`, all DocTypes at once: `doctypes:[...]`. Cards: `topics:[...]`.
 2. `huf_page_create(surface, spec, idempotency_key)`. On error nothing is saved and every problem comes back with `path`, `fix` and `allowed`: fix all, call again. The answer includes `findings` and the render and data check.
 3. Change with `huf_page_patch`, not by creating again.
 4. Only when asked to publish: `publish:true` on the last create or patch, then `huf_page_publish` with the `approval_id` and `wait_seconds:20`. A person approves it in Huf.

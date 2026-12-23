@@ -68,12 +68,49 @@ def url_problem(value):
 	)
 
 
+# Inline drawings are allowed only in the shape the engine writes them (sections/_icons.py, _views.py):
+# these few tags, these attributes, and values with no markup, script or links in them.
+SVG_TAGS = {"svg", "path", "circle", "rect", "text"}
+SVG_ATTRS = {
+	"xmlns", "viewBox", "width", "height", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+	"aria-hidden", "preserveAspectRatio", "d", "opacity", "vector-effect", "transform", "x", "y", "rx", "cx", "cy", "r",
+	"text-anchor", "font-size", "font-weight",
+}  # fmt: skip
+SVG_VALUE = re.compile(r"[A-Za-z0-9 .,:/#%()\-]*")
+SVG_PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz0-9 .,\-]*")
+SVG_PAINT = re.compile(r"#[0-9A-Fa-f]{3,8}|none|currentColor|[0-9.]+")
+
+
+def svg_attr_ok(tag, key, value):
+	"""HTMLParser lowercases names, so the check compares them lowercased."""
+	key = key.lower()
+	if key not in {name.lower() for name in SVG_ATTRS}:
+		return False
+	value = str(value or "")
+	if key == "d":
+		return bool(SVG_PATH.fullmatch(value))
+	if key in {"fill", "stroke"}:
+		return bool(SVG_PAINT.fullmatch(value))
+	if key == "xmlns":
+		return value == "http://www.w3.org/2000/svg"
+	return bool(SVG_VALUE.fullmatch(value))
+
+
 class _Html(HTMLParser):
 	def __init__(self):
 		super().__init__(convert_charrefs=True)
 		self.bad = []
+		self.in_svg = False
 
 	def handle_starttag(self, tag, attrs):
+		if self.in_svg or tag == "svg":
+			if tag not in SVG_TAGS or (tag == "svg" and self.in_svg):
+				self.bad.append(f"<{tag}> inside a drawing")
+			for key, value in attrs:
+				if not svg_attr_ok(tag, key, value):
+					self.bad.append(f"{tag}@{key}")
+			self.in_svg = True
+			return
 		if tag in FORBIDDEN_TAGS:
 			self.bad.append(f"<{tag}>")
 		for key, value in attrs:
@@ -81,6 +118,15 @@ class _Html(HTMLParser):
 				self.bad.append(f"{tag}@{key}")
 			if key in URL_KEYS and url_problem(value or ""):
 				self.bad.append(f"{tag}@{key}={value}")
+
+
+	def handle_endtag(self, tag):
+		if tag == "svg":
+			self.in_svg = False
+
+	def handle_data(self, data):
+		if self.in_svg and data.strip() and not re.fullmatch(r"[0-9 .]+", data):
+			self.bad.append("text inside a drawing")
 
 
 def tree_problems(tree) -> list[str]:

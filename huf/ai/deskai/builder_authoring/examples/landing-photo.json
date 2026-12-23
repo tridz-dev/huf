@@ -28,7 +28,8 @@
 			"style": "advisory"
 		},
 		"design": {
-			"palette": "clay"
+			"palette": "ocean",
+			"type": "humanist"
 		},
 		"sections": [
 			{

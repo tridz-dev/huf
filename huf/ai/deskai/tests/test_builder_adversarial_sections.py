@@ -63,6 +63,11 @@ FULL = {
 	"cta": {"heading": "Come by", "body": "B", "actions": [LINK]},
 	"media": {"image": PICTURE, "caption": "C", "ratio": "wide"},
 	"not_found": {"heading": "Gone", "body": "B", "actions": [LINK]},
+	"product_ui": {**HEAD, "action": LINK, "note": "Sample", "screen": {"title": "Queue", "figures": [{"label": "Open", "value": "12"}]}, "points": ["A point", "Another"]},
+	"logo_strip": {"heading": "H", "items": [{"name": "Acme"}, {"name": "Globex"}]},
+	"service_list": {**HEAD, "action": LINK, "items": [{"title": "A", "body": "B", "covers": ["x"], "href": "/a"}, {"title": "C", "body": "D", "covers": ["y"]}]},
+	"comparison": {**HEAD, "note": "N", "options": [{"name": "A", "note": "1", "featured": True}, {"name": "B", "note": "2"}], "rows": [{"label": "X", "values": [True, False]}, {"label": "Y", "values": ["a", "b"]}]},
+	"integrations": {**HEAD, "action": LINK, "items": [{"name": "A", "note": "n", "href": "/a"}, {"name": "B", "note": "m"}, {"name": "C", "note": "k"}], "groups": [{"title": "G", "names": ["A"]}, {"title": "H", "names": ["B"]}]},
 }  # fmt: skip
 PLAN = FULL["pricing"]["tiers"][0]
 VARIANT = {
@@ -71,6 +76,11 @@ VARIANT = {
 		"items": [{"text": "Good.", "name": "A", "role": "B"}, {"text": "Fine.", "name": "C"}]
 	},
 	("statement", "large"): {"label": None},
+	("features", "rows"): {"items": [{"title": "A", "body": "B", "image": PICTURE}, {"title": "C", "body": "D", "image": PICTURE}]},
+	("contact_facts", "offices"): {"offices": [{"name": "A", "address": "Road 1"}, {"name": "B", "note": "Head office", "address": "Road 2"}]},
+	("logo_strip", "credentials"): {"items": [{"name": "ISO", "note": "quality"}, {"name": "CE"}]},
+	("integrations", "list"): {"items": None},
+	("integrations", "grid"): {"groups": None},
 }  # a variant that takes other slots than the common case
 
 

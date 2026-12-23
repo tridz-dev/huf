@@ -89,10 +89,12 @@ def test_examples_do_not_invent_proof():
 
 def test_examples_teach_variety():
 	specs = _specs()
-	looks = [json.dumps(spec["design"], sort_keys=True) for spec in specs]
+	# design is optional in a spec: examples without one take the site's design, so the look checks use the ones that set it
+	designed = [spec["design"] for spec in specs if "design" in spec]
+	looks = [json.dumps(design, sort_keys=True) for design in designed]
 	assert len(set(looks)) == len(looks)
-	assert {spec["design"]["type"] for spec in specs} == {"editorial", "grotesk", "humanist", "technical"}
-	assert any(isinstance(spec["design"]["palette"], dict) for spec in specs)
+	assert {design["type"] for design in designed} == {"editorial", "grotesk", "humanist", "technical"}
+	assert any(isinstance(design["palette"], dict) for design in designed)
 	assert any("content" in spec for spec in specs) and any("sections" in spec for spec in specs)
 	outlines = [tuple(_kinds(spec)) or tuple(spec["content"]) for spec in specs]
 	assert len(set(outlines)) == len(outlines)

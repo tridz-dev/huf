@@ -67,7 +67,7 @@ def test_the_published_schema_names_the_real_archetypes_and_sections():
 	assert set(spec["sections"]["items"]["properties"]["kind"]["enum"]) == set(registry)
 	assert set(spec) == set(schema.SPEC_KEYS)
 	assert set(registry) | set(archetypes.SHARED) == set(spec["content"]["properties"])
-	assert len(json.dumps(spec)) < 12_000  # it is sent with every unclear request
+	assert len(json.dumps(spec)) < 16_000  # sent with every unclear request; product_ui screen parts are most of it
 
 
 def test_patch_edits_are_typed_objects_for_every_operation():
