@@ -1,0 +1,100 @@
+{
+	"when": "Professional firm whose people and history are the argument: a plain claim, then why, dates and names. No photos needed.",
+	"spec": {
+		"route": "practice",
+		"title": "About the practice",
+		"archetype": "about",
+		"meta": {
+			"description": "Ostrander & Vale is a four-person employment law practice in Halifax."
+		},
+		"design": {
+			"palette": "ink",
+			"type": "editorial",
+			"density": "airy",
+			"radius": "none"
+		},
+		"sections": [
+			{
+				"kind": "nav",
+				"brand": "Ostrander & Vale",
+				"links": [
+					{
+						"label": "People",
+						"href": "#team"
+					},
+					{
+						"label": "Fees",
+						"href": "/fees"
+					}
+				],
+				"action": {
+					"label": "Call us",
+					"href": "tel:+19025550142"
+				}
+			},
+			{
+				"kind": "page_header",
+				"variant": "stacked",
+				"heading": "Employment law, for either side of the desk"
+			},
+			{
+				"kind": "rich_text",
+				"variant": "columns",
+				"heading": "Why we act for both",
+				"body": "We advise employees on Monday and employers on Tuesday. It keeps us honest about what the other side will say.\n\nBefore we take a case, we check for conflicts and tell you in writing what it is likely to cost."
+			},
+			{
+				"kind": "timeline",
+				"variant": "ledger",
+				"tone": "surface",
+				"heading": "How the practice grew",
+				"items": [
+					{
+						"date": "2009",
+						"title": "Ruth Ostrander opens on Barrington Street"
+					},
+					{
+						"date": "2015",
+						"title": "Daniel Vale joins",
+						"body": "He brings workplace investigations with him."
+					},
+					{
+						"date": "2022",
+						"title": "Mediation room opens",
+						"body": "Two doors, so the parties need not meet."
+					}
+				]
+			},
+			{
+				"kind": "team",
+				"variant": "list",
+				"heading": "Who picks up the phone",
+				"items": [
+					{
+						"name": "Ruth Ostrander",
+						"role": "Dismissal and severance"
+					},
+					{
+						"name": "Daniel Vale",
+						"role": "Investigations and policy"
+					},
+					{
+						"name": "Imani Clarke",
+						"role": "Mediation"
+					},
+					{
+						"name": "Joel Petrie",
+						"role": "Office manager",
+						"bio": "Your first call is usually with Joel."
+					}
+				]
+			},
+			{
+				"kind": "footer",
+				"variant": "line",
+				"brand": "Ostrander & Vale",
+				"legal": "Barristers and solicitors, Halifax, Nova Scotia"
+			}
+		]
+	}
+}

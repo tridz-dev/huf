@@ -1,0 +1,74 @@
+{
+	"when": "Records people scan by date or name, without pictures: ruled rows, a helpful empty state, each row links to its detail page.",
+	"spec": {
+		"route": "courses",
+		"title": "Evening courses",
+		"archetype": "listing",
+		"meta": {
+			"description": "Open evening courses at Quayside Trade Academy, by start date."
+		},
+		"design": {
+			"palette": "plum",
+			"type": "humanist",
+			"density": "balanced",
+			"radius": "round"
+		},
+		"source": {
+			"doctype": "Course",
+			"fields": {
+				"title": "course_name",
+				"meta": [
+					"start_date",
+					"campus"
+				],
+				"summary": "short_description"
+			},
+			"public_filter": {
+				"status": "Open"
+			},
+			"order_by": "start_date asc",
+			"limit": 30,
+			"detail_route": "courses/:course",
+			"key": "slug"
+		},
+		"content": {
+			"brand": "Quayside Trade Academy",
+			"links": [
+				{
+					"label": "Courses",
+					"href": "/courses"
+				},
+				{
+					"label": "Visit us",
+					"href": "/visit"
+				}
+			],
+			"page_header": {
+				"heading": "Learn a trade after work",
+				"lead": "Courses with places left, soonest first. Tools and safety gear are provided."
+			},
+			"collection": {
+				"variant": "rows",
+				"empty": {
+					"heading": "All courses are full",
+					"body": "The next term is added here as soon as dates are fixed.",
+					"action": {
+						"label": "Ask about next term",
+						"href": "/visit"
+					}
+				}
+			},
+			"cta": {
+				"variant": "split",
+				"heading": "Not sure which level fits?",
+				"body": "Come to a workshop evening and try the machines first.",
+				"actions": [
+					{
+						"label": "Plan a visit",
+						"href": "/visit"
+					}
+				]
+			}
+		}
+	}
+}

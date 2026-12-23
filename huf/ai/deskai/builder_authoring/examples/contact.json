@@ -1,0 +1,76 @@
+{
+	"when": "Practical visit information: opening hours and phone in a table, then a link to a Web Form that already exists on the site.",
+	"spec": {
+		"route": "visit-clinic",
+		"title": "Visit the clinic",
+		"archetype": "contact",
+		"meta": {
+			"description": "Opening hours, address and appointment requests for Larkfield Physiotherapy."
+		},
+		"design": {
+			"palette": "ocean",
+			"type": "humanist",
+			"density": "balanced",
+			"radius": "soft"
+		},
+		"content": {
+			"brand": "Larkfield Physiotherapy",
+			"links": [
+				{
+					"label": "Treatments",
+					"href": "/treatments"
+				},
+				{
+					"label": "Visit",
+					"href": "/visit-clinic"
+				}
+			],
+			"page_header": {
+				"heading": "Find us, call us or ask for a time",
+				"lead": "You do not need a referral. Bring recent scans if you have them."
+			},
+			"contact_facts": {
+				"variant": "table",
+				"heading": "Reception",
+				"phone": "+44 1632 960 184",
+				"email": "reception@larkfield.example",
+				"address": "8 Mill Lane\nLarkfield",
+				"hours": [
+					{
+						"days": "Monday to Thursday",
+						"time": "8:00 to 19:00"
+					},
+					{
+						"days": "Friday",
+						"time": "8:00 to 16:00"
+					}
+				]
+			},
+			"form_link": {
+				"variant": "panel",
+				"heading": "Request an appointment",
+				"body": "Tell us which days suit you. Please leave medical details for the visit.",
+				"label": "Request a time",
+				"web_form": "Appointment Request",
+				"note": "Reception calls you back to confirm."
+			},
+			"faq": {
+				"heading": "Before your first visit",
+				"items": [
+					{
+						"question": "What should I wear?",
+						"answer": "Something you can move in. There is a changing room."
+					},
+					{
+						"question": "Is there step-free access?",
+						"answer": "Yes, through the side door on Mill Lane."
+					},
+					{
+						"question": "Can I change my appointment?",
+						"answer": "Call reception by noon the day before."
+					}
+				]
+			}
+		}
+	}
+}

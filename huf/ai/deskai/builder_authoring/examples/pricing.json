@@ -1,0 +1,86 @@
+{
+	"when": "Service rates rather than software plans: ruled price list and answers in the open. Use pricing variant columns for 2-4 plans to compare.",
+	"spec": {
+		"route": "workshop-rates",
+		"title": "Workshop rates",
+		"archetype": "pricing",
+		"meta": {
+			"description": "Fixed prices for bicycle repairs at Spoke Street Workshop in Ghent."
+		},
+		"design": {
+			"palette": {
+				"paper": "#FFFFFF",
+				"ink": "#1B2850",
+				"accent": "#F2B705"
+			},
+			"type": "technical",
+			"density": "compact",
+			"radius": "soft"
+		},
+		"content": {
+			"brand": "Spoke Street Workshop",
+			"links": [
+				{
+					"label": "Rates",
+					"href": "/workshop-rates"
+				},
+				{
+					"label": "Find us",
+					"href": "/find-us"
+				}
+			],
+			"action": {
+				"label": "Drop off a bike",
+				"href": "/find-us"
+			},
+			"page_header": {
+				"variant": "band",
+				"heading": "Know the price before we pick up a spanner",
+				"lead": "Labour is fixed. Parts are charged at shelf price, and we call before fitting them."
+			},
+			"pricing": {
+				"variant": "ledger",
+				"tiers": [
+					{
+						"name": "Safety check",
+						"price": "€25",
+						"period": "per bike",
+						"summary": "Brakes, tyres, bolts and lights, with a written list."
+					},
+					{
+						"name": "Full service",
+						"price": "€85",
+						"period": "per bike",
+						"summary": "Everything stripped, cleaned and adjusted.",
+						"includes": [
+							"New cables",
+							"Wheel truing",
+							"Test ride"
+						]
+					},
+					{
+						"name": "Cargo or e-bike",
+						"price": "€120",
+						"period": "per bike",
+						"summary": "Full service plus motor diagnostics and battery test."
+					}
+				],
+				"note": "Prices include VAT."
+			},
+			"faq": {
+				"variant": "open",
+				"heading": "Before you ride over",
+				"items": [
+					{
+						"question": "How long does it take?",
+						"answer": "A check is done while you wait. A service takes two working days."
+					},
+					{
+						"question": "Do I need an appointment?",
+						"answer": "Only for cargo bikes, because they need the large stand."
+					}
+				]
+			}
+		}
+	}
+}

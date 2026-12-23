@@ -1,0 +1,93 @@
+{
+	"when": "One service, no photos: content only, the layout follows from it. Custom brand colours, links to sections of the same page.",
+	"spec": {
+		"route": "night-freight",
+		"title": "Night freight between Rotterdam and Lyon",
+		"archetype": "landing",
+		"meta": {
+			"description": "Pallets collected in Rotterdam by 18:00 are at your dock in Lyon by 07:00."
+		},
+		"design": {
+			"palette": {
+				"paper": "#F6F7F7",
+				"ink": "#16211F",
+				"accent": "#C8401A"
+			},
+			"type": "grotesk",
+			"density": "compact",
+			"radius": "none"
+		},
+		"content": {
+			"brand": "Haverline Freight",
+			"action": {
+				"label": "Ask for a rate",
+				"href": "mailto:desk@haverline.example"
+			},
+			"links": [
+				{
+					"label": "What we carry",
+					"href": "#features"
+				},
+				{
+					"label": "How it runs",
+					"href": "#steps"
+				},
+				{
+					"label": "Questions",
+					"href": "#faq"
+				}
+			],
+			"hero": {
+				"heading": "Leaves Rotterdam at six. In Lyon by seven."
+			},
+			"steps": {
+				"heading": "One night, three handovers",
+				"items": [
+					{
+						"title": "16:00 to 18:00, collection",
+						"body": "Our van loads at your dock and scans every pallet."
+					},
+					{
+						"title": "18:30, line haul",
+						"body": "One trailer, two drivers, no depot stop on the way."
+					},
+					{
+						"title": "05:00 to 07:00, delivery",
+						"body": "A Lyon crew unloads and sends you the signed note."
+					}
+				]
+			},
+			"features": {
+				"heading": "What fits on the trailer",
+				"items": [
+					{
+						"title": "Standard pallets",
+						"body": "Up to 1,000 kg each and 2.2 m high, wrapped and labelled."
+					},
+					{
+						"title": "Chilled goods",
+						"body": "A separate compartment at 2 to 8 degrees, with the temperature log attached to the delivery note."
+					},
+					{
+						"title": "What we refuse",
+						"body": "Live animals, explosives and loose bulk. We can name a carrier who takes them."
+					}
+				]
+			},
+			"faq": [
+				{
+					"question": "What happens if the trailer is late?",
+					"answer": "The night desk calls your warehouse as soon as the arrival time moves."
+				},
+				{
+					"question": "Can I send one pallet?",
+					"answer": "Yes. You pay per pallet, not for the trailer."
+				}
+			],
+			"cta": {
+				"heading": "Send pallet count and postcode. You get a rate back."
+			},
+			"legal": "Waalhaven, Rotterdam"
+		}
+	}
+}

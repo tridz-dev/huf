@@ -1,0 +1,71 @@
+{
+	"when": "One written piece: reading column with facts in the margin, headings every few paragraphs, one quiet link at the end.",
+	"spec": {
+		"route": "notes/outdoor-doors",
+		"title": "Choosing wood for an outside door",
+		"archetype": "article",
+		"meta": {
+			"description": "A joiner compares oak, larch and accoya for doors that face the weather."
+		},
+		"design": {
+			"palette": "clay",
+			"type": "editorial",
+			"density": "balanced",
+			"radius": "none"
+		},
+		"sections": [
+			{
+				"kind": "nav",
+				"brand": "Brandt Joinery",
+				"links": [
+					{
+						"label": "Doors",
+						"href": "/doors"
+					},
+					{
+						"label": "Notes",
+						"href": "/notes"
+					}
+				]
+			},
+			{
+				"kind": "page_header",
+				"variant": "offset",
+				"heading": "Choosing wood for an outside door",
+				"lead": "Which way the door faces matters more than the species."
+			},
+			{
+				"kind": "rich_text",
+				"variant": "article",
+				"aside": [
+					{
+						"label": "Written by",
+						"value": "Lena Brandt"
+					},
+					{
+						"label": "Workshop",
+						"value": "Bergen"
+					}
+				],
+				"body": "A door moves with the seasons. Rain swells it and sun shrinks it, and the finish cracks where the two meet.\n\n## Start with the compass\n\nA door under a porch can be almost anything. A door that takes sun and rain directly needs a stable wood or a deep overhang.\n\n## Three woods we use\n\n- **Oak** is heavy and strong. It stains around steel, so we fit stainless screws.\n- **Larch** costs less and turns silver if left bare.\n- **Accoya** is treated pine. It moves the least, so painted doors last longer on it.\n\n> Paint the top and bottom edges. That is where the water gets in.\n\n## What to ask your joiner\n\nAsk how the panel is allowed to move, and who repaints the door in five years."
+			},
+			{
+				"kind": "cta",
+				"variant": "line",
+				"heading": "Send a photo of your doorway.",
+				"actions": [
+					{
+						"label": "Write to the workshop",
+						"href": "mailto:post@brandt.example"
+					}
+				]
+			},
+			{
+				"kind": "footer",
+				"variant": "line",
+				"brand": "Brandt Joinery",
+				"legal": "Bergen, Norway"
+			}
+		]
+	}
+}
