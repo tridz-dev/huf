@@ -14,7 +14,7 @@ SPEC_KEYS = ("route", "title", "archetype", "meta", "brief", "design", "content"
 META_KEYS = ("description", "image", "language", "noindex")
 
 MAX_TITLE, MAX_ROUTE, MAX_DESCRIPTION, MAX_TEXT = 140, 140, 320, 20_000
-MAX_SECTIONS, MAX_DEPTH, MAX_SPEC_BYTES = 24, 8, 64_000
+MAX_SECTIONS, MAX_DEPTH, MAX_SPEC_BYTES = 24, 12, 64_000
 
 JINJA = re.compile(r"\{\{|\{%|\{#|\}\}|%\}|#\}|\.__")
 HTML = re.compile(r"<\s*[A-Za-z/!?]")

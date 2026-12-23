@@ -1,13 +1,18 @@
 """People."""
 
-from .._kit import Kit, S, fr, rule
+from html import escape
+
+from .._grid import close, columns_for, filled
+from .._kit import Kit, S, corners, fr, rule
+from .._screen import initials
 from .._slots import check_section, describe, href, image, many, text
 
 KIND = "team"
 ABOUT = (
-	"People. list: names set large in ruled rows, no pictures needed. portraits: a picture for every person."
+	"People. list: names set large in ruled rows, no pictures needed. portraits: a picture for every person. leaders: a "
+	"compact row per person with initials or a small picture, for a board or partners."
 )
-VARIANTS = ("list", "portraits")
+VARIANTS = ("list", "portraits", "leaders")
 PERSON = {
 	"name": text(60, required=True),
 	"role": text(90, required=True),
@@ -45,9 +50,30 @@ def _contact(k, i, person):
 	)
 
 
+def _leaders(k, sec, tag):
+	items = sec["items"]
+	grid, cells = filled(k, len(items), columns_for(len(items), 3), 2, 1)
+	on = k.on("paper" if k.tone_name == "surface" else "surface" if k.tone_name == "paper" else k.tone_name)
+	made = []
+	for i, person in enumerate(items):
+		size = S(width="64px", height="64px", flexShrink="0") | corners("0px" if k.design.radius == "0px" else "999px")
+		if person.get("image"):
+			face = k.picture(f"{i}/image", person["image"], "1 / 1", size)
+		else:
+			look = k.type("item") | size | S(display="flex", alignItems="center", justifyContent="center", backgroundColor=on.tone["bg"], color=on.tone["accent"], lineHeight="1")
+			face = k.node(f"{i}/initials", "span", look, html=escape(initials(person["name"])), custom={"aria-hidden": "true"})
+		say = k.box(f"{i}/say", close(2), [
+			k.text(f"{i}/name", person["name"], "item", tag), k.text(f"{i}/role", person["role"], "small", muted=True), k.prose(f"{i}/bio", person.get("bio"), "small", "44ch", style=S(paddingTop="8px")), _contact(k, i, person),
+		])  # fmt: skip
+		made.append(k.box(str(i), S(display="flex", columnGap="20px", alignItems="flex-start", paddingTop="22px") | rule("Top", k.tone["line"]) | cells[i], [face, say], name=person["name"]))
+	return k.section([k.intro(sec), k.box("list", grid, made)])
+
+
 def compile(sec, ctx):
 	k = Kit(sec, ctx)
 	tag = "h3" if sec.get("heading") else "h2"
+	if sec["variant"] == "leaders":
+		return _leaders(k, sec, tag)
 	made = []
 	for i, person in enumerate(sec["items"]):
 		role = k.text(f"{i}/role", person["role"], "body", muted=True)
@@ -57,7 +83,7 @@ def compile(sec, ctx):
 		if sec["variant"] == "portraits":
 			say = k.box(
 				f"{i}/say",
-				k.stack("tight") | S(rowGap="2px", paddingTop="18px"),
+				close(2) | S(paddingTop="18px"),
 				[k.text(f"{i}/name", person["name"], "item", tag), role, bio, _contact(k, i, person)],
 			)
 			made.append(
