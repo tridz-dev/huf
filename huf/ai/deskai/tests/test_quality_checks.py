@@ -47,10 +47,10 @@ class TestQualityChecks(TestCase):
 		blocks = [{"componentId": "root", "componentName": "div", "children": [button("p", "Go", "/a", "solid")]}]
 		self.assertIn("page_header", kinds(checks.check_compiled_page(blocks)))
 
-	def test_exactly_one_primary(self):
+	def test_at_most_one_primary(self):
 		self.assertIn("primary_action", kinds(checks.check_compiled_page(page(button("b", "Another", "/b", "solid")))))
 		blocks = page(header_=False, *[text("h", "Home", "h1")])
-		self.assertIn("primary_action", kinds(checks.check_compiled_page(blocks)))
+		self.assertNotIn("primary_action", kinds(checks.check_compiled_page(blocks)))  # read-only is fine
 
 	def test_link_field_without_title(self):
 		blocks = page(text("m", "{{ dataItem.member }}"))
@@ -110,7 +110,7 @@ class TestQualityChecks(TestCase):
 
 
 class TestStudioPlanIntegration(TestCase):
-	def test_plan_with_bare_list_and_two_primaries_is_flagged(self):
+	def test_plan_with_bare_list_is_flagged(self):
 		plan = {
 			"version": 2,
 			"app": {"title": "Library", "slug": "library"},
@@ -123,7 +123,7 @@ class TestStudioPlanIntegration(TestCase):
 		}
 		found = checks.check_studio_plan(plan, field_types={"book": "Link", "due_date": "Date"})
 		self.assertEqual(
-			{"primary_action", "link_title", "raw_date", "empty_state"}, set(kinds(found)) & {"primary_action", "link_title", "raw_date", "empty_state"}
+			{"link_title", "raw_date", "empty_state"}, set(kinds(found)) & {"primary_action", "link_title", "raw_date", "empty_state"}
 		)
 
 

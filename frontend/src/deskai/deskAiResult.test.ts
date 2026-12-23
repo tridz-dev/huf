@@ -31,6 +31,9 @@ describe('routeFor', () => {
     expect(r({ kind: 'studio_app', name: 'clinic' })).toBe('/studio/app/clinic');
     expect(r({ kind: 'web_page', name: 'About', route: '/about/us' })).toBe('/about/us');
     expect(r({ kind: 'web_page', name: 'About' })).toBe('/desk/web-page/About');
+    expect(r({ kind: 'builder_page', name: 'Books', page_name: 'page-1a2b' })).toBe('/builder/page/page-1a2b');
+    expect(r({ kind: 'builder_page', name: 'Books', page_name: 'page-1a2b', route: '/site-editor/page/page-1a2b' })).toBe('/site-editor/page/page-1a2b');
+    expect(r({ kind: 'builder_page', name: 'Books', page_name: 'page-1a2b', route: '//evil.test/x' })).toBe('/builder/page/page-1a2b');
     expect(r({ kind: 'form', doctype: 'Patient', docname: 'P-1' })).toBe('/desk/patient/P-1');
   });
   it('refuses unsafe or unknown items', () => {

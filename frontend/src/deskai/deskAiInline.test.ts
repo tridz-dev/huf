@@ -222,6 +222,81 @@ describe('DeskAI inline conversation cards', () => {
     });
   });
 
+  describe('Builder pages', () => {
+    const exposure = { doctype: 'Book', fields: ['title', 'email'], personal_fields: ['email'], text: 'Anyone can see Title, Email of Book: records where published = 1 (3 now).' };
+    const builder = (kind: string, review: any, method: string) => {
+      const payload = { version: 1, approval_id: 'b1', action: { kind } };
+      setup(() => [{ name: 't1', tool: 'x', tool_result: JSON.stringify({ version: 1, status: 'proposed', applied: false, kind, approval_id: 'b1', review, confirm: { method, payload } }) }]);
+      return payload;
+    };
+    const card = () => root().querySelector('.huf-deskai-inline-card') as HTMLElement;
+    const API = 'huf.ai.deskai.builder_authoring';
+
+    it('creates a page draft and links to the editor', async () => {
+      const method = `${API}.api.confirm_builder_page`;
+      const payload = builder('builder_page_draft_create', { title: 'Catalogue', route: 'books', archetype: 'listing', exposure, quality: { findings: [{ check: 'x', where: 'source', message: 'No detail page.', fix: '' }] } }, method);
+      handlers[method] = () => ({ version: 1, status: 'draft_created', published: false, page: 'page-1a2b', title: 'Catalogue', route: 'books', editor_url: '/builder/page/page-1a2b' });
+      await say('create a catalogue page');
+      await vi.waitFor(() => expect(card()).toBeTruthy());
+      expect(card().querySelector('h3')?.textContent).toBe('Create website page draft');
+      expect(card().textContent).toContain('Anyone can see Title, Email of Book');
+      expect(card().textContent).toContain('Nobody until it is published');
+      expect(card().textContent).not.toMatch(/undefined|Fix:/);
+      btn(/Create page draft/).click();
+      await vi.waitFor(() => expect(card().textContent).toContain('Page draft saved in Builder'));
+      expect(calls.find((c) => c.method === 'confirm_builder_page')?.body).toEqual({ payload });
+      expect(card().querySelector('a[href="/builder/page/page-1a2b"]')).toBeTruthy();
+    });
+
+    it('shows each draft edit and says a live page is not touched', async () => {
+      const method = `${API}.api.confirm_builder_patch`;
+      builder('builder_draft_patch', { page: 'page-1a2b', title: 'Catalogue', live: true, exposure, data_waits_for_publish: true, diff: [
+        { op: 'ops[0]', block: 'h1a2', what: 'text', before: 'Old', after: 'New' },
+        { op: 'ops[1]', block: 'h1a3', what: 'desktop style', before: { color: null }, after: { color: '#112233' } },
+      ] }, method);
+      handlers[method] = () => ({ version: 1, status: 'draft_updated', draft_only: true, changes: 2, page: 'page-1a2b', title: 'Catalogue', editor_url: '/builder/page/page-1a2b' });
+      await say('change the heading');
+      await vi.waitFor(() => expect(card()).toBeTruthy());
+      expect(card().querySelector('h3')?.textContent).toBe('Edit website page draft');
+      expect(card().textContent).toContain('Old → New');
+      expect(card().textContent).toContain('#112233');
+      expect(card().textContent).not.toContain('[object Object]');
+      expect(card().textContent).toContain('The live page stays as it is');
+      expect(card().textContent).toContain('Anyone can see Title, Email of Book');
+      expect(card().textContent).toContain('After the next publish');
+      btn(/Apply draft edits/).click();
+      await vi.waitFor(() => expect(card().textContent).toContain('Page draft updated (2 changes)'));
+    });
+
+    it('states visibility, exposed records and home page before publishing', async () => {
+      const method = `${API}.publish_api.confirm_builder_publish`;
+      builder('builder_publish_page', { page: 'page-1a2b', title: 'Catalogue', route: 'books', guest_visible: true, becomes_home: true, exposure: { ...exposure, also: [{ doctype: 'Event', fields: ['subject'], filter: { status: ['in', ['Open', 'Full']] }, all_public: false }] } }, method);
+      handlers[method] = () => ({ version: 1, status: 'published_verified', page: 'page-1a2b', title: 'Catalogue', route: 'books', editor_url: '/builder/page/page-1a2b' });
+      await say('publish it');
+      await vi.waitFor(() => expect(card()).toBeTruthy());
+      expect(card().querySelector('h3')?.textContent).toBe('Publish website page');
+      for (const text of ['Anyone on the internet, without signing in', 'Anyone can see Title, Email of Book', 'May be personal data', 'becomes the home page', 'subject of Event: records where status in Open, Full']) {
+        expect(card().textContent).toContain(text);
+      }
+      btn(/Publish page/).click();
+      await vi.waitFor(() => expect(card().textContent).toContain('Published at /books'));
+      expect(card().querySelector('a[href="/books"]')).toBeTruthy();
+    });
+
+    it('reports a publish whose check failed as live but not verified', async () => {
+      const method = `${API}.publish_api.confirm_builder_publish`;
+      builder('builder_publish_page', { page: 'page-1a2b', title: 'Members', route: 'members', guest_visible: false, exposure: null }, method);
+      handlers[method] = () => ({ version: 1, status: 'published_unverified', verification_error: 'The page did not render without errors.', page: 'page-1a2b', route: 'members', editor_url: '/builder/page/page-1a2b' });
+      await say('publish it');
+      await vi.waitFor(() => expect(card()).toBeTruthy());
+      expect(card().textContent).toContain('Signed-in users only');
+      expect(card().textContent).toContain('This page shows only its own text');
+      btn(/Publish page/).click();
+      await vi.waitFor(() => expect(card().textContent).toContain('Published, but NOT verified'));
+      expect(card().textContent).toContain('did not render');
+    });
+  });
+
   it('renders the proposal inline and Apply posts the exact confirm payload once', async () => {
     setup(() => [{ name: 't1', tool: 'deskai_propose_studio_text', tool_result: JSON.stringify(proposal) }]);
     handlers[proposal.confirm.method] = () => ({ version: 1, draft_only: true });

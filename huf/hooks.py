@@ -195,6 +195,7 @@ override_doctype_class = {
 
 doc_events = {
 	"Studio App": {"on_trash": "huf.ai.deskai.studio_authoring.generic_actions.on_studio_app_trash"},
+	"Builder Page": {"on_trash": "huf.ai.deskai.builder_authoring.store.provenance.on_builder_page_trash"},
 	"Loan": {
 		"validate": "huf.ai.deskai.studio_authoring.lending_lifecycle.validate_loan",
 		"on_trash": "huf.ai.deskai.studio_authoring.lending_lifecycle.guard_loan_deletion",
@@ -450,6 +451,8 @@ huf_tools = [
 huf_skills = [
     {"skill_name": "huf_knowledge_skill", "function_path": "huf.ai.skills.builtin_knowledge.get_knowledge_skill_manifest"},
     {"skill_name": "huf_studio", "function_path": "huf.ai.skills.builtin_studio.get_studio_skill_manifest"},
+    {"skill_name": "huf_builder", "function_path": "huf.ai.skills.builtin.builder.get_builder_skill_manifest"},
+    {"skill_name": "huf_page_authoring", "function_path": "huf.ai.external.pages.skill.get_page_authoring_skill_manifest"},
 ]
 
 # Extra knowledge backends for the registry in huf.ai.knowledge.backends (built-in keys cannot be overridden).
@@ -491,3 +494,6 @@ huf_pre_send_hooks = ["huf.ai.flow.nodes.handoff.handed_off_guard"]
 
 # Flow trace reason codes Huf adds through its own hook (huf.ai.flow.support.reason_codes).
 huf_flow_reason_codes = ["handed_off"]
+
+# Frappe Builder editor tab: project huf/builder_plugin, build public/builder_plugins/builder_plugin.
+builder_plugins = ["builder_plugin"]

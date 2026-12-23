@@ -87,6 +87,12 @@
 		return host;
 	}
 	function studioResultItems(outcome) {
+		// A Builder outcome names its page id and the editor route the server computed.
+		// Once published, the live address matters more than the editor.
+		if (typeof outcome?.page === 'string' && safeRoute(outcome.editor_url)) {
+			const live = String(outcome.status || '').startsWith('published') ? safeRoute(`/${outcome.route}`) : null;
+			return [{ kind: 'builder_page', name: outcome.title || outcome.page, title: outcome.title, page_name: outcome.page, route: live || outcome.editor_url, status: 'done' }];
+		}
 		// A created Studio draft lists its pages as {name, route}; an edit names app_name and page_name.
 		if (typeof outcome?.app === 'string' && Array.isArray(outcome.pages)) {
 			return outcome.pages.filter((page) => page && typeof page.name === 'string')
@@ -2011,6 +2017,7 @@
 		studio_draft_text: 'Change Studio text', studio_draft_patch: 'Edit Studio draft', studio_publish_page: 'Publish Studio page',
 		web_page_create: 'Create Web Page', report_builder_save: 'Save report',
 		desk_page_register: 'Register Desk page',
+		builder_page_draft_create: 'Create website page draft', builder_draft_patch: 'Edit website page draft', builder_publish_page: 'Publish website page',
 	};
 	const KIND_CONFIRM = {
 		studio_app_draft_create: 'Create draft',
@@ -2018,6 +2025,7 @@
 		studio_draft_text: 'Apply text change', studio_draft_patch: 'Apply draft edits', studio_publish_page: 'Publish page',
 		web_page_create: (review) => (review.published ? 'Create and publish Web Page' : 'Create unpublished Web Page'),
 		report_builder_save: 'Save report', desk_page_register: 'Register Desk page',
+		builder_page_draft_create: 'Create page draft', builder_draft_patch: 'Apply draft edits', builder_publish_page: 'Publish page',
 	};
 	const REPORT_OPERATOR_LABELS = {
 		'=': 'is', '!=': 'is not', '>': 'is greater than', '<': 'is less than',
@@ -2071,6 +2079,11 @@
 			.replace(/[\"']?(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret|authorization|webhook[_ -]?token)[\"']?\s*[:=]\s*[\"']?[^\s,;\"'}]+/gi, '[redacted]')
 			.slice(0, 1200);
 	}
+	// A patch diff holds text, a style map or nothing; never show "[object Object]".
+	function changeText(value) {
+		if (value === null || value === undefined || value === '') return 'none';
+		return typeof value === 'object' ? JSON.stringify(value) : String(value);
+	}
 	function safeRecordRows(record) {
 		if (Array.isArray(record)) return record.slice(0, 12).map((row, index) => {
 			const label = row?.section || row?.heading || `Item ${index + 1}`;
@@ -2083,6 +2096,21 @@
 				&& ['string', 'number', 'boolean'].includes(typeof value) && value !== '')
 			.map(([key, value]) => [titleCase(key), safeRecordText(value)]).slice(0, 12);
 	}
+	function conditionText(filter) {
+		return `records where ${Object.entries(filter || {}).map(([field, rule]) => `${field} ${(Array.isArray(rule) ? rule : ['=', rule]).map((part) => (Array.isArray(part) ? part.join(', ') : part)).join(' ')}`).join(' and ')}`;
+	}
+	// Which records a Builder page shows to visitors, in the server's words, plus what needs a second look.
+	function exposureRows(exposure) {
+		if (!exposure) return [['Records made public', 'None. This page shows only its own text.']];
+		const personal = Array.isArray(exposure.personal_fields) ? exposure.personal_fields : [];
+		return [
+			['Records made public', safeRecordText(exposure.text || `${(exposure.fields || []).join(', ')} of ${exposure.doctype}`)],
+			...(personal.length ? [['May be personal data', safeRecordText(personal.join(', '))]] : []),
+			// A page can show records of several sources; name each one, not only the first.
+			...(Array.isArray(exposure.also) ? exposure.also : []).map((other) => ['Also made public',
+				safeRecordText(`${(other.fields || []).join(', ')} of ${other.doctype}: ${other.all_public ? 'every record' : conditionText(other.filter)}`)]),
+		];
+	}
 	// A row with no label, or an empty "items" field, adds nothing the person can read.
 	function hasRowContent([label, value]) {
 		const empty = value == null || value === '' || (Array.isArray(value) && !value.length) || value === '[]';
@@ -2090,6 +2118,48 @@
 		return !!name && !(empty && /^items?$/i.test(name));
 	}
 	const INLINE = {
+		builder_page_draft_create: {
+			rows: (review) => [['Page', safeRecordText(review.title)], ['Address', `/${safeRecordText(review.route)}`],
+				['Page type', titleCase(String(review.archetype || 'simple'))],
+				...exposureRows(review.exposure),
+				['Visible to', 'Nobody until it is published']],
+			confirmed: (r) => r.status === 'draft_created' && r.published !== true,
+			success: () => 'Page draft saved in Builder. Nothing is published yet.',
+			link: (r) => ({ href: safeRoute(r.editor_url), label: 'Open in Builder' }),
+		},
+		builder_draft_patch: {
+			rows: (review) => {
+				const diff = Array.isArray(review.diff) ? review.diff : [];
+				return [
+					['Page', safeRecordText(review.title || review.page)],
+					...diff.slice(0, 12).map((change, index) => [titleCase(safeRecordText(change.what || `Change ${index + 1}`)),
+						safeRecordText(`${changeText(change.before)} → ${changeText(change.after)}`)]),
+					...(diff.length > 12 ? [['More', `+${diff.length - 12} more`]] : []),
+					...(review.exposure ? exposureRows(review.exposure) : []),
+					...(review.data_waits_for_publish ? [['Records appear', 'After the next publish. Visitors do not get them before that']] : []),
+					['Visible to', review.live ? 'Nobody yet. The live page stays as it is until you publish' : 'Nobody until it is published'],
+				];
+			},
+			confirmed: (r) => r.status === 'draft_updated' && r.draft_only === true,
+			success: (r) => `Page draft updated (${r.changes ?? 0} change${r.changes === 1 ? '' : 's'}). Nothing is published yet.`,
+			link: (r) => ({ href: safeRoute(r.editor_url), label: 'Open in Builder' }),
+		},
+		builder_publish_page: {
+			rows: (review) => [['Page', safeRecordText(review.title || review.page)], ['Address', `/${safeRecordText(review.route)}`],
+				['Visible to', review.guest_visible === false ? 'Signed-in users only' : 'Anyone on the internet, without signing in'],
+				...exposureRows(review.exposure),
+				...(review.becomes_home ? [['Home page', 'This page also becomes the home page of the site']] : []),
+				...(review.replaces_live ? [['Replaces', 'The version that is live now']] : []),
+				...(review.custom_code ? [['Custom code', 'This page runs code that Huf did not write. Check it in Builder first']] : [])],
+			confirmed: (r) => ['published_verified', 'published_unverified'].includes(r.status),
+			success: (r) => (r.status === 'published_unverified'
+				? `Published, but NOT verified. ${r.verification_error || ''} Open the page to check it, or unpublish it in Builder.`
+				: `Published at /${r.route}. The page renders without errors.`),
+			link: (r) => {
+				const live = safeRoute(`/${r.route}`);
+				return live ? { href: live, label: 'Open the live page' } : { href: safeRoute(r.editor_url), label: 'Open in Builder' };
+			},
+		},
 		studio_app_draft_create: {
 			rows: ({ blueprint = {} }) => [
 				['Studio app', (blueprint.app || blueprint).title],
@@ -2237,7 +2307,7 @@
 			const quality = element('section', 'huf-deskai-review-group huf-deskai-quality');
 			quality.append(element('h4', '', 'Quality'));
 			appendDefinitionList(quality, qualityFindings.slice(0, 12).map((f) => [
-				safeRecordText(f.where || f.check), `${safeRecordText(f.message)} Fix: ${safeRecordText(f.fix)}`]));
+				safeRecordText(f.where || f.check), `${safeRecordText(f.message)}${f.fix ? ` Fix: ${safeRecordText(f.fix)}` : ''}`]));
 			card.append(quality);
 		}
 		const note = element('p', 'huf-deskai-review-note');
@@ -2397,6 +2467,7 @@
 		studio_draft_text: 'Studio text changed', studio_draft_patch: 'Studio draft edited', studio_publish_page: 'Studio page published',
 		web_page_create: 'Web Page created', report_builder_save: 'Report saved',
 		desk_page_register: 'Desk page registered',
+		builder_page_draft_create: 'Website page draft created', builder_draft_patch: 'Website page draft edited', builder_publish_page: 'Website page published',
 	};
 	function studioPageLink(outcome) {
 		const ids = [outcome?.app_name, outcome?.page_name];

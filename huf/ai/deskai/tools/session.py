@@ -179,7 +179,13 @@ def _error(message: str) -> dict[str, Any]:
 
 
 AUTHORING_TOOLS = frozenset(
-	{"deskai_propose_app_blueprint", "deskai_propose_studio_app_draft", "deskai_propose_studio_page"}
+	{
+		"deskai_propose_app_blueprint",
+		"deskai_propose_studio_app_draft",
+		"deskai_propose_studio_page",
+		"deskai_propose_builder_page",
+		"deskai_propose_builder_patch",
+	}
 )
 MAX_AUTHORING_PROPOSALS = 8
 _ROUNDS_TTL = 3600
@@ -383,7 +389,8 @@ def _proposal(
 		}
 		from huf.ai.deskai.tools import design_pack
 
-		if design_pack.enabled():
+		# The guide is about Studio and Desk apps; Builder findings carry their own fix.
+		if not kind.startswith("builder_") and design_pack.enabled():
 			repair["repair_guide"] = design_pack.REPAIR_GUIDE
 	else:
 		review.pop("quality", None)
@@ -406,9 +413,28 @@ def _proposal(
 	# Approval modes: the same confirm route runs on the user's behalf only when the mode allows it.
 	from huf.ai.deskai.modes import approval_modes
 
-	return approval_modes.maybe_auto_apply(
+	result = approval_modes.maybe_auto_apply(
 		proposal, kind=kind, review=review, args=args, conversation_id=conversation_id
 	)
+	return _already_applied(result) if result.get("status") == "auto_applied" else result
+
+
+def _already_applied(result: dict[str, Any]) -> dict[str, Any]:
+	"""After an automatic apply: name what now exists, and turn "propose again" into "edit what is there"."""
+	outcome = result.get("outcome") if isinstance(result.get("outcome"), Mapping) else {}
+	saved = {key: outcome[key] for key in ("page", "revision") if isinstance(outcome.get(key), str)}
+	if "repair_notice" in result:
+		how = (
+			f"with deskai_propose_builder_patch on page {saved['page']}, revision {saved['revision']}"
+			if len(saved) == 2
+			else "by editing it"
+		)
+		result = {
+			**result,
+			"repair_notice": "Quality checks found issues in what was just saved. It exists already: do not create it "
+			f"again. Fix the findings {how}, or keep it if they are acceptable.",
+		}
+	return {**saved, **result}
 
 
 def resolve_field(doctype: str, name: Any) -> str:
