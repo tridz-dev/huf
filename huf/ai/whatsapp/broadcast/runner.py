@@ -52,9 +52,9 @@ def _sleep(seconds: float) -> None:
 def _gateway_write_ok(gateway: str) -> bool:
 	"""Write authority on the Gateway for the *current* session user."""
 	try:
-		from huf.ai.whatsapp.management import _gateway_write_allowed
+		from huf.ai.whatsapp.management import _broadcast_write_allowed
 
-		return bool(_gateway_write_allowed(gateway))
+		return bool(_broadcast_write_allowed(gateway))
 	except ImportError:
 		return bool(frappe.has_permission("Gateway", "write", doc=gateway))
 

@@ -319,6 +319,35 @@ class TestWhatsAppManagementAuthority(unittest.TestCase):
 				self.assertTrue(mgmt.sync_templates(gateway_name="GW-A")["success"])
 			sync.assert_called_once_with("ACC-A")
 
+	def test_template_manage_capability_creates_and_edits_only(self):
+		"""whatsapp.templates.manage (an app may grant it to its own role) creates and edits; delete, sync and draft approval stay admin."""
+		self.has_capability.side_effect = lambda user, cap: cap == "whatsapp.templates.manage"
+		payload = json.dumps({"template_name": "hello", "category": "UTILITY", "language_code": "en_US", "body": "x"})
+		with patch.object(bridge, "create_template", return_value={"success": True}) as create:
+			self.assertTrue(mgmt.create_template(gateway_name="GW-A", payload=payload)["success"])
+		create.assert_called_once()
+		with patch.object(bridge, "edit_template", return_value={"success": True}) as edit, patch.object(mgmt, "_shared_refusal", return_value=None):
+			self.assertTrue(mgmt.edit_template(name="hello-en_US", payload=payload)["success"])
+		edit.assert_called_once()
+		with patch.object(bridge, "delete_template") as delete, patch.object(bridge, "sync_templates") as sync:
+			with self.assertRaises(PermissionError):
+				mgmt.delete_template(name="hello-en_US")
+			with self.assertRaises(PermissionError):
+				mgmt.sync_templates(account="ACC-A")
+		delete.assert_not_called()
+		sync.assert_not_called()
+
+	def test_broadcast_manage_capability_is_broadcast_authority_not_send_authority(self):
+		self.has_capability.side_effect = lambda user, cap: cap == "whatsapp.broadcasts.manage"
+		self.frappe.db.exists.return_value = True
+		self.assertTrue(mgmt._broadcast_write_allowed("GW-A"))
+		self.assertIsNone(mgmt._broadcast_authority("GW-A"))
+		with self.assertRaises(PermissionError):
+			mgmt._send_authority("GW-A")
+		self.has_capability.side_effect = lambda user, cap: False
+		with self.assertRaises(PermissionError):
+			mgmt._broadcast_authority("GW-A")
+
 	def test_template_management_has_no_default_account(self):
 		self.roles = ["System Manager"]
 		payload = json.dumps({"template_name": "hello", "category": "UTILITY", "language_code": "en_US", "body": "x"})

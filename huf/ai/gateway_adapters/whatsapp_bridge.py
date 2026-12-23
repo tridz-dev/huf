@@ -296,6 +296,16 @@ def trusted_read(gateway_name: str):
 		_trusted_read_gateway.reset(token)
 
 
+def _template_manager() -> bool:
+	"""The session user holds ``whatsapp.templates.manage`` (create and edit only; never sync, delete or send)."""
+	try:
+		from huf.permissions import has_capability
+
+		return bool(has_capability(frappe.session.user, "whatsapp.templates.manage"))
+	except Exception:
+		return False
+
+
 def trusted_read_gateway() -> str | None:
 	"""The gateway of the active trusted_read scope, or None."""
 	return _trusted_read_gateway.get()
@@ -2013,7 +2023,7 @@ def create_template(
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "create"):
+	if not (frappe.has_permission("WhatsApp Templates", "create") or _template_manager()):
 		raise frappe.PermissionError("Not permitted to create WhatsApp Templates")
 	checked = validate_create_payload(payload)
 	if checked.get("error"):
@@ -2956,7 +2966,7 @@ def edit_template(
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "write"):
+	if not (frappe.has_permission("WhatsApp Templates", "write") or _template_manager()):
 		raise frappe.PermissionError("Not permitted to edit WhatsApp Templates")
 	if not isinstance(payload, dict):
 		return _err("invalid_payload", message="payload must be an object")

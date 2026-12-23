@@ -80,6 +80,21 @@ def _is_admin() -> bool:
 	return bool(set(frappe.get_roles() or []).intersection(ADMIN_ROLES))
 
 
+def _has_cap(capability: str) -> bool:
+	try:
+		from huf.permissions import has_capability
+
+		return bool(has_capability(frappe.session.user, capability))
+	except Exception:
+		return False
+
+
+def _require_template_manage() -> None:
+	"""Template create/edit: an admin role, or the ``whatsapp.templates.manage`` capability (an app may grant it to its own role)."""
+	if not (_is_admin() or _has_cap("whatsapp.templates.manage")):
+		raise frappe.PermissionError(_("Not permitted to create or edit WhatsApp templates"))
+
+
 def _can_manage_integrations() -> bool:
 	"""Admin role, or the Huf ``system.integrations.manage`` capability."""
 	if _is_admin():
@@ -95,6 +110,23 @@ def _can_manage_integrations() -> bool:
 def _gateway_write_allowed(gateway_name: str) -> bool:
 	"""Write-level authority on a Gateway: the doctype write permission or integrations management."""
 	return _can_manage_integrations() or bool(frappe.has_permission("Gateway", "write", doc=gateway_name))
+
+
+def _broadcast_write_allowed(gateway_name: str) -> bool:
+	"""Create, schedule, start or pause a broadcast on the Gateway: Gateway write authority, or ``whatsapp.broadcasts.manage``.
+	Not a send authority: every batch still passes the broadcast send hooks (an app's send guard)."""
+	return _gateway_write_allowed(gateway_name) or _has_cap("whatsapp.broadcasts.manage")
+
+
+def _broadcast_authority(gateway_name: str | None) -> dict[str, Any] | None:
+	"""``_send_authority`` for broadcasts: the Gateway must exist and the caller must hold broadcast write authority on it."""
+	if not gateway_name:
+		return {"success": False, "error": "invalid_gateway", "message": "gateway_name is required."}
+	if not frappe.db.exists("Gateway", gateway_name):
+		return {"success": False, "error": "not_found", "message": "Gateway not found."}
+	if not _broadcast_write_allowed(gateway_name):
+		raise frappe.PermissionError(_("Not permitted to manage broadcasts on this Gateway"))
+	return None
 
 
 def _gateway_read_allowed(gateway_name: str) -> bool:
@@ -435,7 +467,7 @@ def create_template(
 	account: str | None = None, payload: Any = None, gateway_name: str | None = None
 ) -> dict[str, Any]:
 	"""Admin: create a WhatsApp Template; Huf pushes it straight to Meta, then mirrors it locally."""
-	_require_admin()
+	_require_template_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	parsed = _parse_json_arg(payload, "payload")
@@ -475,7 +507,7 @@ def edit_template(name: str | None = None, payload: Any = None, acknowledge_shar
 
 	A template used by several solutions is refused with ``shared_template`` unless ``acknowledge_shared``.
 	"""
-	_require_admin()
+	_require_template_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	if not name or not str(name).strip():

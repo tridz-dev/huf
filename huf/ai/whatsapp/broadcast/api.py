@@ -20,8 +20,8 @@ from frappe.rate_limiter import rate_limit
 from huf.ai.whatsapp.management import (
 	_bridge_guard,
 	_error,
-	_send_authority as _require_send_authority,
-	_gateway_write_allowed,
+	_broadcast_authority as _require_send_authority,
+	_broadcast_write_allowed,
 	_gateway_read_allowed,
 	_gateway_whatsapp_account,
 	_TEMPLATE_RECORD_RE,
@@ -73,7 +73,7 @@ def _require_broadcast_write(broadcast: Any) -> dict[str, Any]:
 	row = _broadcast_row(broadcast)
 	if row.get("error"):
 		return row
-	if not _gateway_write_allowed(row.get("gateway")):
+	if not _broadcast_write_allowed(row.get("gateway")):
 		raise frappe.PermissionError(_("Not permitted to manage broadcasts on this Gateway"))
 	return row
 

@@ -18,6 +18,8 @@ Public API
   get_me()                         -> dict          (whitelisted API for frontend)
 """
 
+from typing import Any
+
 import frappe
 from frappe import _
 
@@ -87,6 +89,9 @@ CAPABILITIES: dict[str, str] = {
 	"docker.run": "Run Docker Execution Tool",
 	# --- Channels ---
 	"channels.reply": "Reply to Channel Conversations",
+	# --- WhatsApp ---
+	"whatsapp.templates.manage": "Create And Edit WhatsApp Templates",
+	"whatsapp.broadcasts.manage": "Create And Schedule WhatsApp Broadcasts",
 	# --- Subscription CLI Runtimes ---
 	"subscription_runtime.manage": "Manage Subscription Runtimes",
 	"subscription_runtime.use": "Use Subscription Runtimes",
@@ -103,6 +108,11 @@ CAPABILITIES: dict[str, str] = {
 	"evals.run": "Run Evaluations",
 	"evals.override": "Override Failed Evaluation Gates",
 }
+
+# Capabilities an installed app may grant to one of its own Frappe roles through the ``huf_role_capabilities`` hook
+# ({"<Frappe Role>": ["<capability>", ...]}). Only these narrow WhatsApp authoring capabilities can be granted this way:
+# an app never hands out admin, agent, flow or code capabilities, and sends still pass every pre-send hook.
+APP_GRANTABLE_CAPABILITIES: frozenset[str] = frozenset({"whatsapp.templates.manage", "whatsapp.broadcasts.manage"})
 
 # Capabilities granted to each default Huf Role.
 # Used during installation to seed Huf Role Permission child rows.
@@ -302,8 +312,9 @@ def get_user_capabilities(user: str | None = None) -> list[str]:
 	# Capabilities are the union over every Huf role held, so a custom stored role that adds a capability
 	# (for example flows.execute_code) is never hidden by a higher-ranked native role.
 	huf_roles = _huf_role_candidates(user)
+	granted = app_granted_capabilities(frappe.get_roles(user), frappe.get_hooks("huf_role_capabilities"))
 	if not huf_roles:
-		result: list[str] = []
+		result: list[str] = list(granted)
 		frappe.cache().set_value(_cache_key(user), result, expires_in_sec=300)
 		return result
 
@@ -314,9 +325,29 @@ def get_user_capabilities(user: str | None = None) -> list[str]:
 		# Capability lookup must read its own permission table without requiring the caller to hold role-permission read rights.
 		ignore_permissions=True,
 	)
-	result = list(dict.fromkeys(r.capability for r in rows if r.capability in CAPABILITIES))
+	result = list(dict.fromkeys([*(r.capability for r in rows if r.capability in CAPABILITIES), *granted]))
 	frappe.cache().set_value(_cache_key(user), result, expires_in_sec=300)
 	return result
+
+
+def app_granted_capabilities(user_roles: Any, hook: Any) -> list[str]:
+	"""Pure. The APP_GRANTABLE_CAPABILITIES that ``huf_role_capabilities`` hook entries grant to any of ``user_roles``.
+
+	``hook`` is the merged hook value: {role: [capability, ...]} (Frappe merges each app's dict, values become lists).
+	Anything outside APP_GRANTABLE_CAPABILITIES is ignored.
+	"""
+	if not isinstance(hook, dict):
+		return []
+	roles = set(user_roles or [])
+	out: list[str] = []
+	for role, caps in hook.items():
+		if role not in roles:
+			continue
+		flat = []
+		for cap in caps if isinstance(caps, list | tuple | set) else [caps]:
+			flat.extend(cap if isinstance(cap, list | tuple) else [cap])
+		out.extend(c for c in flat if c in APP_GRANTABLE_CAPABILITIES and c not in out)
+	return out
 
 
 def has_capability(user: str | None, capability: str) -> bool:
