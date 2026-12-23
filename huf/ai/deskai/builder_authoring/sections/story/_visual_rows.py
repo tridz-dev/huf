@@ -1,6 +1,6 @@
 """Feature layouts that carry something to look at: alternating rows and an icon index."""
 
-from .._grid import columns_for, filled
+from .._grid import close, columns_for, filled
 from .._icons import choose, icon
 from .._kit import S, corners, fr, rule
 from .._screen import window
@@ -39,7 +39,7 @@ def icons(k, sec, tag):
 	made = []
 	for i, (item, name) in enumerate(zip(items, choose(items), strict=True)):
 		look = k.stack("tight") | rule("Top", k.tone["line"]) | S(paddingTop="24px", _mobile={"display": "grid", "gridTemplateColumns": "36px minmax(0, 1fr)", "columnGap": "14px", "paddingTop": "20px"})
-		say = k.box(f"{i}/say", k.stack("tight") | S(rowGap="6px", paddingTop="10px", _mobile={"paddingTop": "0px"}), [
+		say = k.box(f"{i}/say", close(6) | S(paddingTop="10px", _mobile={"paddingTop": "0px"}), [
 			k.text(f"{i}/title", item["title"], "item", tag), k.prose(f"{i}/body", item["body"], measure="42ch"), k.quiet(f"{i}/link", item.get("link")),
 		])  # fmt: skip
 		made.append(k.box(str(i), look | cells[i], [icon(k, f"{i}/icon", name, 28), say], name=item["title"]))

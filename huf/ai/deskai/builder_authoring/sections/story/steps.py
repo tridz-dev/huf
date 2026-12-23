@@ -2,6 +2,7 @@
 
 from html import escape
 
+from .._grid import close
 from .._kit import Kit, S, corners, fr, rule
 from .._slots import check_section, describe, many, text
 
@@ -47,7 +48,7 @@ def _path(k, sec, tag):
 		number = k.node(f"{i}/no", "span", dot, html=str(i + 1), custom={"aria-hidden": "true"})
 		down = {"top": "20px", "bottom": "-20px", "left": "19px", "right": "auto", "width": "2px", "height": "auto"}
 		line = S(position="absolute", top="19px", left="40px", right="0px", height="2px", backgroundColor=k.tone["line"], _tablet=down, _mobile=down)
-		say = k.box(f"{i}/say", k.stack("tight") | S(rowGap="6px", paddingRight="28px", _tablet={"paddingRight": "0px", "paddingTop": "6px"}), [
+		say = k.box(f"{i}/say", close(6) | S(paddingRight="28px", _tablet={"paddingRight": "0px", "paddingTop": "6px"}), [
 			k.text(f"{i}/title", item["title"], "item", tag), k.prose(f"{i}/body", item["body"], measure="46ch"),
 		])  # fmt: skip
 		side = {"flexDirection": "row", "columnGap": "20px", "paddingBottom": "32px" if i < count - 1 else "0px"}

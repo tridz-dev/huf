@@ -2,6 +2,7 @@
 
 from html import escape
 
+from .._grid import close
 from .._icons import icon
 from .._kit import Kit, S, Style, corners, rule
 from .._screen import blend, readable
@@ -61,11 +62,11 @@ def compile(sec, ctx):
 		name = k.text(f"head/{i}/name", option["name"], "item", "span", S(_mobile={"fontSize": "16px"}), colour=readable(k.tone["accent"], tint, k.tone["fg"]) if i == chosen else None)
 		note = k.text(f"head/{i}/note", option.get("note"), "small", "span", S(fontVariantNumeric="tabular-nums"), muted=True)
 		top = S(borderTopLeftRadius=k.design.radius, borderTopRightRadius=k.design.radius) if i == chosen else S()
-		heads.append(k.box(f"head/{i}", cell | k.stack("tight") | S(rowGap="2px", justifyContent="flex-end") | shade(i) | top, [name, note], custom={"role": "columnheader"}, name=option["name"]))
+		heads.append(k.box(f"head/{i}", cell | close(2) | S(justifyContent="flex-end") | shade(i) | top, [name, note], custom={"role": "columnheader"}, name=option["name"]))
 	sticky = S(position="sticky", top="0px", zIndex="1", backgroundColor=k.tone["bg"])
 	made = [k.box("head", line | sticky | rule("Bottom", k.tone["fg"]), heads, custom={"role": "row"}, name="Options")]
 	for r, one in enumerate(sec["rows"]):
-		label = k.box(f"{r}/label", first | k.stack("tight") | S(rowGap="2px"), [
+		label = k.box(f"{r}/label", first | close(2), [
 			k.text(f"{r}/label/text", one["label"], "body", "span", S(fontWeight=k.design.strong)), k.text(f"{r}/label/note", one.get("note"), "small", "span", muted=True),
 		], custom={"role": "rowheader"})  # fmt: skip
 		cells = [label]

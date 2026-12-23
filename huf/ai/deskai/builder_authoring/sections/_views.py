@@ -11,8 +11,8 @@ from ._kit import Kit, S, Style, corners
 from ._screen import CUT, HIDE, NARROW, around, blend, border, column, face, readable, row, write
 
 GOOD = r"paid|done|delivered|on time|approved|active|live|ready|completed?|healthy|ok|open|signed|passed|confirmed|resolved|in stock|sent|won|synced|up|matched|20[01]"
-WARN = r"late|delay(ed)?|at risk|pending|waiting|due|overdue|low|draft|review|in review|needs|running late|warning|on hold|paused|expiring|partial"
-BAD = r"failed|blocked|cancell?ed|rejected|error|down|declined|out of stock|missed|500|404"
+WARN = r"late|delay(ed)?|at risk|pending|waiting|due|low|draft|review|in review|needs|running late|warning|on hold|paused|expiring|partial"
+BAD = r"failed|overdue|blocked|cancell?ed|rejected|error|down|declined|out of stock|missed|500|404"
 MOODS = tuple((mood, re.compile(rf"^(?:{words})\b", re.I)) for mood, words in (("good", GOOD), ("warn", WARN), ("bad", BAD)))
 HUES = {"good": "#17915A", "warn": "#C77A0A", "bad": "#CC3B38"}
 STACKED = {"flexDirection": "column"}
@@ -79,7 +79,7 @@ def _levels(k: Kit, height: int) -> Style:
 
 def _chart(k: Kit, path: str, chart: dict, size: str) -> dict:
 	values = chart["values"]
-	high = {"full": 178, "half": 150, "tile": 112}[size]
+	high = {"full": 178, "half": 150, "tile": 160}[size]
 	top = max((v["value"] for v in values), default=0) or 1
 	line = chart.get("style") == "line" or (len(values) > 9 and not chart.get("style"))
 	near = {"columnGap": "6px"}
@@ -128,7 +128,7 @@ def _line(k: Kit, path: str, values: list[dict], top: float, high: int) -> dict:
 def _rows(k: Kit, path: str, spec: dict, size: str, *, inset: bool = False) -> dict:
 	rows, heads = spec["rows"], spec.get("columns")
 	wide = len(rows[0])
-	shown = 2 if size == "tile" or inset else 3 if size == "half" else wide
+	shown = 2 if size == "tile" or inset else 4 if size == "half" else wide
 	side = 0 if size == "tile" else 16 if inset else 20
 	# figures line up on the right, words on the left
 	final_number = all(re.search(r"\d", cells[-1]) and not status(cells[-1]) for cells in rows)
@@ -202,7 +202,7 @@ def lanes(k: Kit, path: str, spec: dict, size: str) -> dict:
 	low, high = min(times) // 60 * 60, -(-max(times) // 60) * 60
 	hours = (high - low) // 60
 	step = next((n for n in (1, 2, 3, 4) if hours / n <= (8 if size == "full" else 5)), 6)
-	corner = S(width={"full": "150px", "half": "104px", "tile": "76px"}[size], flexShrink="0", _mobile={"width": "64px"})
+	corner = S(width={"full": "150px", "half": "104px", "tile": "76px"}[size], flexShrink="0", _mobile={"width": "76px"})
 	edge = S(display="flex", paddingLeft="20px", paddingRight="12px", _mobile={"paddingLeft": "14px"})
 
 	def share(minutes: int) -> str:
@@ -210,7 +210,7 @@ def lanes(k: Kit, path: str, spec: dict, size: str) -> dict:
 
 	marks = []
 	for i in range(-(-hours // step)):
-		look = S(position="absolute", left=share(i * step * 60), top="10px", fontVariantNumeric="tabular-nums")
+		look = S(position="absolute", left=share(i * step * 60), top="10px")
 		marks.append(write(k, f"{path}/hour/{i}", f"{low // 60 + i * step:02d}:00", 11, muted=True, style=look | (HIDE if i % 2 else S())))
 	scale = k.box(f"{path}/scale", S(position="relative", flexGrow="1", flexBasis="0px", height="36px"), marks)
 	made = [k.box(f"{path}/top", edge | border(k, "Bottom"), [k.box(f"{path}/corner", corner), scale], name="Clock")]
@@ -232,7 +232,7 @@ def lanes(k: Kit, path: str, spec: dict, size: str) -> dict:
 				_mobile={"paddingLeft": "6px", "paddingRight": "2px"},
 			)  # fmt: skip
 			blocks.append(k.box(at, look | corners("6px"), [
-				write(k, f"{at}/title", item["title"], 12, weight="600", colour=fg, style=S(**CUT)),
+				write(k, f"{at}/title", item["title"], 12, weight="600", colour=fg, style=S(**CUT) | (HIDE if end - start < hours * 14 else S())),
 				write(k, f"{at}/note", item.get("note"), 11, colour=fg, style=S(**CUT) | HIDE),
 			], name=item["title"]))  # fmt: skip
 		label = k.box(f"{path}/{i}/name", column("0px", justifyContent="center", boxSizing="border-box", paddingRight="8px") | corner, [
@@ -249,13 +249,15 @@ _SPOTS = ((70, 262), (182, 178), (300, 236), (388, 112), (500, 178), (590, 62))
 _PICK = {3: (0, 2, 5), 4: (0, 1, 3, 5), 5: (0, 1, 2, 3, 5), 6: (0, 1, 2, 3, 4, 5)}
 
 
-def _map(k: Kit, path: str, count: int, look: Style) -> dict:
+def _map(k: Kit, path: str, count: int, look: Style, high: int) -> dict:
 	"""An invented street plan with one route on it; no real place is shown."""
-	points = [_SPOTS[i] for i in _PICK[count]]
+	share = high / 340  # a flat map keeps all its stops in view
+	points = [(_SPOTS[i][0], round(_SPOTS[i][1] * share)) for i in _PICK[count]]
+	rows, lanes_ = (round(y * share) for y in (62, 178, 262)), (round(y * share) for y in (20, 106, 146, 220, 300))
 	bg, fg, fill = k.tone["bg"], k.tone["fg"], k.tone["fill"]
 	park, water = blend("#2F9E62", bg, 0.18), blend("#2F86C9", bg, 0.18)
-	streets = "M-20 62H660M-20 178H660M-20 112H400M-20 262H660M70 -20V380M182 -20V380M300 -20V380M388 -20V380M500 -20V380M590 -20V380"
-	small = "M-20 146H660M-20 220H660M126 -20V380M240 -20V380M344 -20V380M446 -20V380M546 -20V262M400 90H660"
+	streets = "".join(f"M-20 {y}H660" for y in rows) + "".join(f"M{x} -20V380" for x in (70, 182, 300, 388, 500, 590))
+	small = "".join(f"M-20 {y}H660" for y in lanes_) + "".join(f"M{x} -20V380" for x in (126, 240, 344, 446, 546))
 	drawn = f"M{points[0][0]} {points[0][1]}"
 	for (_, y0), (x1, y1) in pairwise(points):
 		drawn += f" H{x1} V{y1}" if y0 != y1 else f" H{x1}"
@@ -265,9 +267,9 @@ def _map(k: Kit, path: str, count: int, look: Style) -> dict:
 		for i, (x, y) in enumerate(points)
 	)
 	html = (
-		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
-		f'<rect width="640" height="340" fill="{blend(fg, bg, 0.07)}"/><path d="M-20 318C120 282 200 330 330 304S520 280 660 312V360H-20z" fill="{water}"/>'
-		f'<rect x="188" y="68" width="106" height="38" fill="{park}"/><rect x="394" y="184" width="100" height="72" fill="{park}"/>'
+		f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 {high}" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+		f'<rect width="640" height="{high}" fill="{blend(fg, bg, 0.07)}"/><path transform="translate(0 {high - 340})" d="M-20 318C120 282 200 330 330 304S520 280 660 312V360H-20z" fill="{water}"/>'
+		f'<rect x="182" y="{round(62 * share)}" width="118" height="{round(116 * share)}" fill="{park}"/><rect x="388" y="{round(178 * share)}" width="112" height="{round(84 * share)}" fill="{park}"/>'
 		f'<path d="{small}" stroke="{bg}" stroke-width="3" fill="none"/><path d="{streets}" stroke="{bg}" stroke-width="8" fill="none"/>'
 		f'<path d="{drawn}" stroke="{fill}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>{dots}</svg>'
 	)
@@ -300,7 +302,7 @@ def stops(k: Kit, path: str, spec: dict, size: str) -> dict:
 	basis = "0px" if wide else "auto"
 	phone = {"flexBasis": "auto", "minHeight": "0px", "height": "210px"}
 	area = S(flexGrow="3", flexBasis=basis, minHeight="320px", _mobile=phone) if wide else S(height="220px" if size == "half" else "170px", flexShrink="0")
-	plan = _map(k, f"{path}/map", len(spec["stops"]), area | S(minWidth="0px"))
+	plan = _map(k, f"{path}/map", len(spec["stops"]), area | S(minWidth="0px"), {"full": 340, "half": 220, "tile": 170}[size])
 	listed = k.box(f"{path}/list", column("0px", **around(4, 20), flexGrow="2", flexBasis=basis, boxSizing="border-box", _mobile={**around(4, 16), "flexBasis": "auto"}), made, name="Stops")
 	look = S(display="flex", flexGrow="1", flexDirection="row" if wide else "column", _mobile=STACKED)
 	return k.box(path, look, [listed, plan] if wide else [plan, listed], name="Route")

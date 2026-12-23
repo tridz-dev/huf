@@ -7,6 +7,12 @@ from math import lcm
 from ._kit import Kit, S, Style
 
 
+def close(px: int, **style) -> Style:
+	"""A column whose lines belong together at every width."""
+	gap = {"rowGap": f"{px}px"}
+	return S(gap, gap, display="flex", flexDirection="column", minWidth="0px", **gap, **style)
+
+
 def _spans(count: int, columns: int) -> tuple[int, list[int]]:
 	columns = min(columns, count)
 	rest = count % columns

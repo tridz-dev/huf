@@ -1,6 +1,6 @@
 """Names of customers, partners or certificates."""
 
-from .._grid import columns_for, filled
+from .._grid import close, columns_for, filled
 from .._icons import icon, pick
 from .._kit import Kit, S, corners, fr, rule
 from .._slots import check_section, describe, image, many, text
@@ -52,7 +52,7 @@ def compile(sec, ctx):
 		mark = k.box(f"{i}/badge", badge | S(backgroundColor=on.tone["bg"]), [icon(k, f"{i}/icon", pick(item["name"], item.get("note"), used=used, plain=False) or "award", 22)])
 		if item.get("logo"):
 			mark = _mark(k, i, item)
-		say = k.box(f"{i}/say", k.stack("tight") | S(rowGap="2px"), [k.text(f"{i}/name", item["name"], "body", "span", S(fontWeight=k.design.strong)), k.text(f"{i}/note", item.get("note"), "small", "span", muted=True)])
+		say = k.box(f"{i}/say", close(2), [k.text(f"{i}/name", item["name"], "body", "span", S(fontWeight=k.design.strong)), k.text(f"{i}/note", item.get("note"), "small", "span", muted=True)])
 		made.append(k.box(str(i), S(display="flex", columnGap="16px", alignItems="center") | cells[i], [mark, say], element="li"))
 	if not sec.get("heading"):
 		return k.section([k.box("list", grid | reset, made, element="ul")], label="Credentials")

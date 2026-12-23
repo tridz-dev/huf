@@ -88,10 +88,7 @@ def _columns(k, sec, tag):
 		look = on.stack("gap") | Style({**side, "boxSizing": "border-box", "backgroundColor": on.tone["bg"], "color": on.tone["fg"], "paddingTop": "32px", "paddingBottom": "36px"}, None, {"paddingLeft": "22px", "paddingRight": "22px"})
 		for edge in ("Top", "Right", "Bottom", "Left"):
 			look = look | rule(edge, on.tone["bg"] if chosen else k.tone["line"])
-		if i and not chosen and not sec["tiers"][i - 1].get("featured"):
-			look = look | S(borderLeftWidth="0px", _tablet={"borderLeftWidth": "1px"}, _mobile={"borderLeftWidth": "1px"})
-		if count == 1 or chosen:
-			look = look | corners(k.design.radius)
+		look = look | corners(k.design.radius)
 		# plans of equal rows line up: label, name, price and button sit at the same height
 		label = on.text(f"{i}/label", tier.get("label") or ("\u00a0" if named else None), "small", colour=on.tone["accent"], style=S(fontWeight="600", _mobile={} if tier.get("label") else {"display": "none"}))
 		head = on.box(f"{i}/head", on.stack("tight"), [label, on.text(f"{i}/name", tier["name"], "item", tag), _price(on, i, tier, "heading", 250), on.text(f"{i}/yearly", tier.get("yearly"), "small", muted=True), on.prose(f"{i}/summary", tier.get("summary"), "small", style=S(paddingTop="4px"))])
@@ -99,7 +96,7 @@ def _columns(k, sec, tag):
 		foot = on.box(f"{i}/foot", on.stack("gap"), [act, _includes(on, i, tier, S(paddingTop="4px"))])
 		made.append(on.box(str(i), look | S(justifyContent="flex-start"), [head, foot], name=tier["name"]))
 	tablet = fr(1, 1) if count != 3 else fr(1)
-	grid = k.grid(fr(*[1] * count), tablet) | S(columnGap="0px", rowGap="0px", _tablet={"columnGap": "0px", "rowGap": "16px"}, _mobile={"rowGap": "16px"})
+	grid = k.grid(fr(*[1] * count), tablet) | S(columnGap="16px", rowGap="16px", _tablet={"columnGap": "16px", "rowGap": "16px"}, _mobile={"rowGap": "16px"})
 	return k.box("tiers", grid, made)
 
 

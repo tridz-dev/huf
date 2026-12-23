@@ -2,6 +2,7 @@
 
 from html import escape
 
+from .._grid import close
 from .._kit import Kit, S, fr, rule
 from .._slots import check_section, describe, many, text
 
@@ -41,7 +42,7 @@ def compile(sec, ctx):
 	if sec["variant"] == "band":
 		n = len(items)
 		cells = [
-			k.box(str(i), k.stack("tight") | rule("Top", k.tone["line"]) | S(rowGap="10px", paddingTop="22px"), [
+			k.box(str(i), close(10) | rule("Top", k.tone["line"]) | S(paddingTop="22px"), [
 				_figure(k, i, item["value"], "title", round(1140 / n) - 40), k.text(f"{i}/label", item["label"], "body", muted=True, style=S(maxWidth="26ch")),
 			])
 			for i, item in enumerate(items)

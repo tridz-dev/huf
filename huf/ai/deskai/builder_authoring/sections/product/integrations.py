@@ -1,6 +1,6 @@
 """Other tools the product works with."""
 
-from .._grid import columns_for, filled
+from .._grid import close, columns_for, filled
 from .._icons import icon, icon_slot
 from .._kit import Kit, S, corners, fr, rule
 from .._screen import border, initials
@@ -43,7 +43,7 @@ def _tile(k, i, tool, cell):
 		sign = k.box(f"{i}/mark", mark, [k.node(f"{i}/letters", "span", word, html=initials(tool["name"])[:2], custom={"aria-hidden": "true"})])
 	name = {"label": tool["name"], "href": tool.get("href")}
 	title = k.quiet(f"{i}/name", name, S(minHeight="44px", marginTop="-10px", marginBottom="-10px")) if tool.get("href") else k.text(f"{i}/name", tool["name"], "body", "span", S(fontWeight=k.design.strong))
-	say = k.box(f"{i}/say", k.stack("tight") | S(rowGap="2px"), [title, k.text(f"{i}/note", tool.get("note"), "small", "span", muted=True)])
+	say = k.box(f"{i}/say", close(2), [title, k.text(f"{i}/note", tool.get("note"), "small", "span", muted=True)])
 	look = S(display="flex", columnGap="14px", alignItems="center" if not tool.get("note") else "flex-start", paddingTop="18px", paddingBottom="18px") | rule("Top", k.tone["line"])
 	return k.box(str(i), look | cell, [sign, say], element="li")
 

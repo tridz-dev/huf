@@ -117,7 +117,7 @@ def _offices(k, sec, tag):
 		if one.get("map"):
 			ways.append(k.quiet(f"{i}/map", {"label": "Get directions", "href": one["map"]}, step="small"))
 		made.append(k.box(str(i), k.stack("tight") | rule("Top", k.tone["fg"], "2px") | S(paddingTop="20px") | cells[i], [
-			k.box(f"{i}/head", S(), [k.text(f"{i}/name", one["name"], "item", tag), k.text(f"{i}/note", one.get("note"), "small", muted=True)]),
+			k.box(f"{i}/head", S(), [k.text(f"{i}/name", one["name"], "item", tag), k.text(f"{i}/note", one.get("note") or ("\u00a0" if any(o.get("note") for o in items) else None), "small", muted=True, style=S(_mobile={} if one.get("note") else {"display": "none"}))]),
 			k.node(f"{i}/address", "address", k.type("body") | S(fontStyle="normal"), html=lines),
 			k.box(f"{i}/ways", S(display="flex", flexDirection="column", alignItems="flex-start"), ways) if ways else None,
 		], name=one["name"]))  # fmt: skip

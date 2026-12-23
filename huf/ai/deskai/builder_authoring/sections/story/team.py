@@ -2,7 +2,7 @@
 
 from html import escape
 
-from .._grid import columns_for, filled
+from .._grid import close, columns_for, filled
 from .._kit import Kit, S, corners, fr, rule
 from .._screen import initials
 from .._slots import check_section, describe, href, image, many, text
@@ -62,7 +62,7 @@ def _leaders(k, sec, tag):
 		else:
 			look = k.type("item") | size | S(display="flex", alignItems="center", justifyContent="center", backgroundColor=on.tone["bg"], color=on.tone["accent"], lineHeight="1")
 			face = k.node(f"{i}/initials", "span", look, html=escape(initials(person["name"])), custom={"aria-hidden": "true"})
-		say = k.box(f"{i}/say", k.stack("tight") | S(rowGap="2px"), [
+		say = k.box(f"{i}/say", close(2), [
 			k.text(f"{i}/name", person["name"], "item", tag), k.text(f"{i}/role", person["role"], "small", muted=True), k.prose(f"{i}/bio", person.get("bio"), "small", "44ch", style=S(paddingTop="8px")), _contact(k, i, person),
 		])  # fmt: skip
 		made.append(k.box(str(i), S(display="flex", columnGap="20px", alignItems="flex-start", paddingTop="22px") | rule("Top", k.tone["line"]) | cells[i], [face, say], name=person["name"]))
@@ -83,7 +83,7 @@ def compile(sec, ctx):
 		if sec["variant"] == "portraits":
 			say = k.box(
 				f"{i}/say",
-				k.stack("tight") | S(rowGap="2px", paddingTop="18px"),
+				close(2) | S(paddingTop="18px"),
 				[k.text(f"{i}/name", person["name"], "item", tag), role, bio, _contact(k, i, person)],
 			)
 			made.append(
