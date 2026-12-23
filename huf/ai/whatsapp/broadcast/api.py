@@ -21,7 +21,8 @@ from huf.ai.whatsapp.management import (
 	_bridge_guard,
 	_error,
 	_broadcast_authority as _require_send_authority,
-	_broadcast_write_allowed,
+	_gateway_write_allowed,
+	_has_cap,
 	_gateway_read_allowed,
 	_gateway_whatsapp_account,
 	_TEMPLATE_RECORD_RE,
@@ -66,6 +67,11 @@ def _broadcast_row(broadcast: Any) -> dict[str, Any] | dict[str, str]:
 	return frappe.db.get_value(_BROADCAST, broadcast, list(_BROADCAST_FIELDS), as_dict=True) or _error(
 		"not_found", "Broadcast not found."
 	)
+
+
+def _broadcast_write_allowed(gateway: str) -> bool:
+	"""Gateway write authority, or the app-granted ``whatsapp.broadcasts.manage`` capability."""
+	return bool(_gateway_write_allowed(gateway)) or _has_cap("whatsapp.broadcasts.manage")
 
 
 def _require_broadcast_write(broadcast: Any) -> dict[str, Any]:

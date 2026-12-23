@@ -297,7 +297,10 @@ def trusted_read(gateway_name: str):
 
 
 def _template_manager() -> bool:
-	"""The session user holds ``whatsapp.templates.manage`` (create and edit only; never sync, delete or send)."""
+	"""The session user holds ``whatsapp.templates.manage`` (create and edit only; never sync, delete or send).
+	Administrator is covered by the doctype permission, never by this path."""
+	if frappe.session.user == "Administrator":
+		return False
 	try:
 		from huf.permissions import has_capability
 

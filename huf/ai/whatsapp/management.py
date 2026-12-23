@@ -81,6 +81,9 @@ def _is_admin() -> bool:
 
 
 def _has_cap(capability: str) -> bool:
+	"""An app-granted WhatsApp capability. Administrator is covered by the admin checks, never by this path."""
+	if frappe.session.user == "Administrator":
+		return False
 	try:
 		from huf.permissions import has_capability
 
