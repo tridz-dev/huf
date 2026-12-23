@@ -140,7 +140,7 @@ class TestSetBroadcastAudiences(WiringCase):
 	def test_gateway_write_permission_required(self):
 		a = self.make("A")
 		b = self.bc()
-		with patch("huf.ai.whatsapp.broadcast.api._gateway_write_allowed", return_value=False):
+		with patch("huf.ai.whatsapp.broadcast.api._broadcast_write_allowed", return_value=False):
 			with self.assertRaises(frappe.PermissionError):
 				self.wire(b, [{"audience": a}])
 

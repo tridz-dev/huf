@@ -11,6 +11,18 @@ from huf.ai.whatsapp.broadcast import recipients as br
 BC = "BCAST-00001"
 GW = "GW-BCAST"
 
+# The site config may carry a WhatsApp outbound allow-list (benches inject one); these tests cover intake,
+# not the allow-list, so treat it as absent for the whole module and restore it afterwards.
+_allowlist_patch = patch("huf.ai.whatsapp.outbound_policy.allowlist_numbers", return_value=None)
+
+
+def setUpModule():
+	_allowlist_patch.start()
+
+
+def tearDownModule():
+	_allowlist_patch.stop()
+
 
 def _broadcast(category="UTILITY", max_recipients=1000):
 	doc = MagicMock(name="broadcast")
@@ -101,7 +113,7 @@ class TestPrepare(unittest.TestCase):
 			patch.object(br, "_load_broadcast", side_effect=lambda name: self.broadcast),
 			patch.object(br, "_existing_names", side_effect=lambda name: set(self.existing)),
 			patch.object(br, "_active_count", side_effect=lambda name: self.active),
-			patch.object(br, "_insert_row", side_effect=self._insert),
+			patch.object(br, "_row_values", side_effect=self._insert),
 			patch("huf.ai.gateway_service.is_opted_out", side_effect=lambda gw, s: s in self.opted_out),
 			patch(
 				"huf.ai.whatsapp.account_events.is_marketing_allowed",
@@ -198,6 +210,15 @@ class TestPrepare(unittest.TestCase):
 		self.assertEqual(result["added"], 1)
 		self.assertEqual(result["skipped"], [{"recipient": "15550002222", "reason": "max_recipients"}])
 		self.assertEqual([r["recipient"] for r in self.inserted], ["15550001111"])
+		self.assertTrue(result["capped"])
+		self.assertEqual(result["capped_count"], 1)
+		self.assertEqual(result["cap"], 2)
+
+	def test_under_cap_is_not_capped(self):
+		self.broadcast.max_recipients = 5
+		result = self._prepare([{"recipient": "15550001111"}])
+		self.assertFalse(result["capped"])
+		self.assertEqual(result["capped_count"], 0)
 
 	def test_max_recipients_does_not_count_skipped_policy_rows(self):
 		self.broadcast.max_recipients = 1
@@ -231,6 +252,150 @@ class TestPrepare(unittest.TestCase):
 	def test_non_dict_params_are_dropped(self):
 		self._prepare([{"recipient": "15550001111", "params": "oops"}])
 		self.assertIsNone(self.inserted[0]["params"])
+
+
+class TestPrepareBulkWrite(unittest.TestCase):
+	"""ST-3: rows are written in one bulk INSERT IGNORE after validation; rows a concurrent call wrote first are reported
+	as duplicates instead of raising DuplicateEntryError."""
+
+	def setUp(self):
+		self.writes = []
+		self.lost = set()
+		patches = [
+			patch.object(br, "_load_broadcast", return_value=_broadcast()),
+			patch.object(br, "_existing_names", return_value=set()),
+			patch.object(br, "_active_count", return_value=0),
+			patch.object(br, "_total_count", return_value=0),
+			patch.object(br, "_policy_reason", side_effect=lambda gw, r, m: "opted_out" if r.endswith("9") else None),
+			patch.object(br, "_row_values", side_effect=lambda b, r, status, *a, **k: {"name": f"{b}-{r}", "recipient": r, "status": status}),
+			patch.object(br, "_bulk_insert", side_effect=self._bulk),
+			patch.object(br, "_field_rules", return_value=[]),
+		]
+		for p in patches:
+			p.start()
+			self.addCleanup(p.stop)
+
+	def _bulk(self, broadcast, rows):
+		self.writes.append([r["recipient"] for r in rows])
+		return {f"{broadcast}-{r}" for r in self.lost}
+
+	def test_one_bulk_write_per_call_in_input_order(self):
+		res = br.prepare(BC, [{"recipient": "1555000000%d" % i} for i in range(5)])
+		self.assertEqual(len(self.writes), 1)
+		self.assertEqual(self.writes[0], ["1555000000%d" % i for i in range(5)])
+		self.assertEqual(res["added"], 5)
+
+	def test_rows_written_concurrently_are_duplicates_not_errors(self):
+		self.lost = {"15550000001", "15550000009"}  # a queued row and a policy-skipped row, both already written
+		res = br.prepare(BC, [{"recipient": r} for r in ("15550000001", "15550000002", "15550000009")])
+		self.assertEqual(res["added"], 1)
+		self.assertEqual(sorted((s["recipient"], s["reason"]) for s in res["skipped"]),
+			[("15550000001", "duplicate"), ("15550000009", "duplicate")])
+		self.assertEqual(res["skipped_total"], 2)
+
+
+class TestBulkInsert(unittest.TestCase):
+	"""R7 U1: a plain multi-row INSERT that tolerates only duplicate keys (no INSERT IGNORE)."""
+
+	def _run(self, rows, db_type="mariadb"):
+		with patch.object(br.frappe, "db") as db, patch.object(br.frappe, "get_all", return_value=[rows[0]["name"], rows[2]["name"]]) as ga, \
+				patch.object(br.frappe, "session", MagicMock(user="u@x")), patch.object(br.frappe, "conf", MagicMock(db_type=db_type)), \
+				patch.object(br, "_now", return_value="2026-12-22 10:00:00.000001"), patch.object(br.policy, "get", return_value=1000):
+			lost = br._bulk_insert(BC, [None, *rows])
+		return lost, db, ga
+
+	def test_duplicate_key_update_not_insert_ignore(self):
+		rows = [{"name": f"{BC}-1555000000{i}", "recipient": f"1555000000{i}"} for i in range(3)]
+		lost, db, ga = self._run(rows)
+		self.assertEqual(lost, {rows[1]["name"]})
+		db.bulk_insert.assert_not_called()
+		sql, values = db.sql.call_args.args
+		self.assertNotIn("IGNORE", sql.upper())
+		self.assertTrue(sql.endswith("ON DUPLICATE KEY UPDATE `name` = `name`"))
+		self.assertEqual(sql.count("(%s, %s, %s, %s, %s, %s)"), 3)  # name, recipient + 4 stamp columns
+		self.assertEqual(len(values), 3 * 6)
+		self.assertEqual(ga.call_args.kwargs["filters"]["creation"], "2026-12-22 10:00:00.000001")
+
+	def test_postgres_conflict_on_name_only(self):
+		with patch.object(br.frappe, "conf", MagicMock(db_type="postgres")):
+			sql = br._insert_sql(["name", "recipient"], 2)
+		self.assertTrue(sql.endswith('ON CONFLICT ("name") DO NOTHING'))
+		self.assertIn('"tabWhatsApp Broadcast Recipient"', sql)
+
+	def test_nothing_to_write_touches_no_db(self):
+		with patch.object(br.frappe, "db") as db:
+			self.assertEqual(br._bulk_insert(BC, [None, None]), set())
+		db.sql.assert_not_called()
+
+
+RULES = [
+	("broadcast", "Link", None, True, "WhatsApp Broadcast"),
+	("recipient", "Data", 40, True, None),
+	("status", "Select", None, False, "queued\nskipped"),
+	("consent_source", "Data", 200, False, None),
+	("consent_at", "Datetime", None, False, None),
+	("fallback_sms_gateway", "Link", None, False, "Gateway"),
+	("fallback_email", "Data", None, False, "Email"),
+]
+
+
+class TestRowProblem(unittest.TestCase):
+	"""R7 U1: per-row validation that Document.insert used to run, before the bulk write."""
+
+	def _row(self, **kw):
+		return {"broadcast": BC, "recipient": "15550000001", "status": "queued", **kw}
+
+	def _check(self, row, gateways=("GW-SMS",)):
+		return br._row_problem(row, RULES, lambda name: name in gateways)
+
+	def test_valid_row_passes_and_date_is_normalised(self):
+		row = self._row(consent_at="2026-12-01 10:00:00", fallback_sms_gateway="GW-SMS", fallback_email="a@b.co")
+		self.assertIsNone(self._check(row))
+		self.assertEqual(row["consent_at"], "2026-12-01 10:00:00.000000")
+
+	def test_overlong_consent_source_rejected_not_truncated(self):
+		row = self._row(consent_source="x" * 201)
+		self.assertIn("consent_source is longer than 200", self._check(row))
+		self.assertEqual(len(row["consent_source"]), 201)
+
+	def test_default_varchar_length_applies(self):
+		self.assertIn("fallback_email is longer than 140", self._check(self._row(fallback_email="a" * 140 + "@b.co")))
+
+	def test_required(self):
+		self.assertEqual(self._check(self._row(recipient="")), "recipient is required")
+
+	def test_select_option(self):
+		self.assertEqual(self._check(self._row(status="bogus")), "status has an invalid value")
+
+	def test_bad_datetime(self):
+		self.assertEqual(self._check(self._row(consent_at="not a date")), "consent_at is not a valid date and time")
+
+	def test_bad_email(self):
+		self.assertEqual(self._check(self._row(fallback_email="nope")), "fallback_email is not a valid email address")
+
+	def test_missing_gateway_link(self):
+		self.assertEqual(self._check(self._row(fallback_sms_gateway="GW-GONE")), "fallback_sms_gateway does not exist")
+
+	def test_gateway_lookup_cached_per_call(self):
+		with patch.object(br.frappe, "db") as db:
+			db.exists.return_value = True
+			ok = br._gateway_checker()
+			self.assertTrue(ok("GW") and ok("GW") and ok("GW"))
+		self.assertEqual(db.exists.call_count, 1)
+
+
+class TestPrepareRejectsInvalidRow(unittest.TestCase):
+	def test_invalid_row_reported_and_not_written_or_counted(self):
+		writes = []
+		with patch.object(br, "_load_broadcast", return_value=_broadcast()), patch.object(br, "_existing_names", return_value=set()), \
+				patch.object(br, "_active_count", return_value=0), patch.object(br, "_total_count", return_value=0), \
+				patch.object(br, "_policy_reason", return_value=None), patch.object(br, "_field_rules", return_value=RULES), \
+				patch.object(br, "_row_values", side_effect=lambda b, r, status, s, p, cs, ca, **k: {"broadcast": b, "name": f"{b}-{r}", "recipient": r, "status": status, "consent_source": cs}), \
+				patch.object(br, "_bulk_insert", side_effect=lambda b, rows: writes.append(rows) or set()):
+			res = br.prepare(BC, [{"recipient": "15550000001", "consent_source": "y" * 300}, {"recipient": "15550000002"}])
+		self.assertEqual(res["added"], 1)
+		self.assertEqual(res["invalid"][0]["reason"], "invalid_field: consent_source is longer than 200 characters")
+		self.assertEqual([r["recipient"] for r in writes[0]], ["15550000002"])
 
 
 if __name__ == "__main__":

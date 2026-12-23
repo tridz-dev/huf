@@ -9,6 +9,7 @@
       "install": "cd frontend && yarn install",
       "build": "yarn build-frontend",
       "build-frontend": "cd frontend && yarn install && yarn build",
+      "build-embed": "cd frontend && yarn build:embed",
       "postinstall": "cd frontend && yarn install && yarn build"
     }
 }

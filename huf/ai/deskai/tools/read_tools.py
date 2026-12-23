@@ -15,7 +15,7 @@ import frappe
 
 from huf.ai.deskai.restore import studio_draft
 from huf.ai.deskai.contracts import VERSION, validate_artifact
-from huf.ai.deskai.tools.element_context import DIALOGS_NOTICE, PICKED_NOTICE
+from huf.ai.deskai.tools.element_context import DIALOGS_NOTICE, PAGE_NOTICE, PICKED_NOTICE
 from huf.ai.deskai.tools.session import (
 	_TAGS,
 	FIELDNAME,
@@ -119,6 +119,8 @@ def deskai_get_context(context, conversation_id):
 		result["picked_elements"] = {"notice": PICKED_NOTICE, "items": context["elements"]}
 	if context.get("dialogs"):
 		result["open_dialogs"] = {"notice": DIALOGS_NOTICE, "items": context["dialogs"]}
+	if context.get("page"):
+		result["page_context"] = {"notice": PAGE_NOTICE, "values": context["page"]}
 	if not context["docname"]:
 		return result
 	doctype, docname = context["doctype"], context["docname"]

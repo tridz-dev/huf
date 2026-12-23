@@ -20,8 +20,9 @@ from frappe.rate_limiter import rate_limit
 from huf.ai.whatsapp.management import (
 	_bridge_guard,
 	_error,
-	_send_authority as _require_send_authority,
+	_broadcast_authority as _require_send_authority,
 	_gateway_write_allowed,
+	_has_cap,
 	_gateway_read_allowed,
 	_gateway_whatsapp_account,
 	_TEMPLATE_RECORD_RE,
@@ -68,12 +69,17 @@ def _broadcast_row(broadcast: Any) -> dict[str, Any] | dict[str, str]:
 	)
 
 
+def _broadcast_write_allowed(gateway: str) -> bool:
+	"""Gateway write authority, or the app-granted ``whatsapp.broadcasts.manage`` capability."""
+	return bool(_gateway_write_allowed(gateway)) or _has_cap("whatsapp.broadcasts.manage")
+
+
 def _require_broadcast_write(broadcast: Any) -> dict[str, Any]:
 	"""Broadcast row after proving WRITE authority on ITS gateway (never trust a caller-supplied gateway)."""
 	row = _broadcast_row(broadcast)
 	if row.get("error"):
 		return row
-	if not _gateway_write_allowed(row.get("gateway")):
+	if not _broadcast_write_allowed(row.get("gateway")):
 		raise frappe.PermissionError(_("Not permitted to manage broadcasts on this Gateway"))
 	return row
 
@@ -330,13 +336,20 @@ def add_broadcast_recipients(
 	result = None
 	try:
 		for attempt in range(policy.get("prepare_retries")):
+			savepoint = f"huf_bc_prepare_{attempt}"
+			frappe.db.savepoint(savepoint)
 			try:
 				result = br.prepare(broadcast, rows)
+				frappe.db.release_savepoint(savepoint)
 				break
+			except frappe.DuplicateEntryError:
+				# G-3: a concurrent add can still collide on a key the bulk insert does not cover. Undo only this prepare (R8 L4):
+				# the caller's earlier writes in the same transaction stay. prepare is idempotent (duplicates are skipped), so redo it.
+				frappe.db.rollback(save_point=savepoint)
 			except frappe.QueryDeadlockError:
-				frappe.db.rollback()  # the whole prepare is idempotent (duplicates are skipped), so redo it
-				if attempt < policy.get("prepare_retries") - 1:
-					time.sleep(random.uniform(0.05, 0.25))
+				frappe.db.rollback()  # InnoDB already rolled the whole transaction back on a deadlock; resync and redo
+			if attempt < policy.get("prepare_retries") - 1:
+				time.sleep(random.uniform(0.05, 0.25))
 	finally:
 		frappe.flags.in_broadcast_api = prev
 	if result is None:
@@ -354,6 +367,7 @@ def add_broadcast_recipients(
 	_broadcast_audit(
 		broadcast, "recipients_added",
 		added=result.get("added"), skipped=result.get("skipped_total"), invalid=result.get("invalid_total"),
+		capped=result.get("capped_count"),
 	)
 	return {"success": True, **result}
 

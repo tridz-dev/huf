@@ -15,18 +15,27 @@ export type NavigatePayload = { target: Exclude<NavigateTarget, 'run'> } | { tar
 
 export type ErrorCode =
   | 'session_expired' | 'not_permitted' | 'not_found' | 'unknown_app'
-  | 'load_failed' | 'save_failed' | 'publish_refused';
+  | 'load_failed' | 'save_failed' | 'publish_refused'
+  /** Sent by `<huf-flow-builder>` only: the frame's contract does not satisfy the host's `contract` attribute. */
+  | 'contract_mismatch';
 
 export type FlowStatusName = 'Draft' | 'Active';
 
 type GuestMessage = {
-  'guest.ready': Record<string, never>;
+  /** `contract`: EMBED_CONTRACT of this build (contract 1.1). */
+  'guest.ready': { contract: string };
   'guest.loaded': { flow_id: string; version: number; status: FlowStatusName; can_write: boolean };
   'guest.dirty': { flow_id: string; dirty: boolean };
   'guest.saved': { flow_id: string; version: number; unfinished: number };
   'guest.publish_state': { flow_id: string; status: FlowStatusName };
   'guest.navigate': NavigatePayload;
   'guest.error': { code: ErrorCode; flow_id?: string };
+  /** Contract 1.2, host_ui `step_panel`: the selected step (null: none), with the fields a host panel may show. */
+  'guest.step_selected': { node_id: string | null; type?: string; config?: Record<string, string | number | boolean | null>; can_edit?: boolean };
+  /** Contract 1.2, host_ui `toast`: a plain editor toast for the host to show. */
+  'guest.toast': { kind: 'success' | 'error' | 'info' | 'warning'; title: string; description?: string };
+  /** Contract 1.2, host_ui `confirm`: the host asks and answers with `host.confirm_result`. */
+  'guest.confirm': { request_id: string; kind: 'delete_step' | 'delete_steps' | 'delete_connection'; count?: number };
 };
 
 /** The origin that answered with `host.init`; until then every allowed origin is tried. */
@@ -50,10 +59,46 @@ export function embedBoot(): { allowed_origins: string[] } | null {
   return { allowed_origins: origins.filter((o): o is string => typeof o === 'string' && o !== '*') };
 }
 
+/** The browser-reported parent origin (ancestorOrigins, else referrer), or null. */
+function parentOrigin(): string | null {
+  const ancestor = window.location.ancestorOrigins?.[0];
+  if (ancestor) return ancestor;
+  try {
+    return document.referrer ? new URL(document.referrer).origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Behind a TLS proxy the server may list `http://host` while the parent is `https://host`.
+ * Add the parent's origin only when it equals an allowed origin's host with an http->https upgrade.
+ */
+export function withParentOrigin(allowed: string[]): string[] {
+  const parent = parentOrigin();
+  if (!parent || allowed.includes(parent)) return allowed;
+  try {
+    const p = new URL(parent);
+    if (p.protocol !== 'https:') return allowed;
+    const upgraded = allowed.some((o) => {
+      const u = new URL(o);
+      return u.protocol === 'http:' && u.host === p.host;
+    });
+    return upgraded ? [...allowed, p.origin] : allowed;
+  } catch {
+    return allowed;
+  }
+}
+
+/** The one origin set every embed listener and sender trusts: the boot list plus the same-host https upgrade of the parent. */
+export function trustedHostOrigins(): string[] {
+  return withParentOrigin(embedBoot()?.allowed_origins ?? []);
+}
+
 /** After `host.init`, post to that origin only; before it, to each allowed one (the browser drops mismatches). */
 export function postToHost<T extends keyof GuestMessage>(type: T, payload: GuestMessage[T]): void {
   if (window.parent === window) return;
-  const allowed = embedBoot()?.allowed_origins ?? [];
+  const allowed = trustedHostOrigins();
   for (const origin of hostOrigin && allowed.includes(hostOrigin) ? [hostOrigin] : allowed) {
     window.parent.postMessage({ ns: 'huf.flow.embed', v: 1, type, payload }, origin);
   }

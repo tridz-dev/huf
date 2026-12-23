@@ -215,3 +215,37 @@ def test_context_dialogs_are_sanitized_capped_and_masked():
 	assert "hunter2" not in str(out)
 	assert validate_context(_ctx(dialogs="nope"))["dialogs"] == []
 	assert "dialogs" not in validate_context(_ctx())
+
+
+# ---- host page context (G-27) ---------------------------------------------------------------
+def test_context_page_is_flat_allow_listed_and_capped():
+	page = {
+		"program": "Gold Rewards",
+		"program_id": "LP-0001",
+		"api_token": "secret",
+		"BadKey": "x",
+		"nested": {"a": 1},
+		"note": "n" * 500,
+		"count": 3,
+		"active": True,
+	}
+	out = validate_context(_ctx(page=page))["page"]
+	assert out["program"] == "Gold Rewards" and out["program_id"] == "LP-0001"
+	assert "api_token" not in out and "BadKey" not in out and "nested" not in out
+	assert len(out["note"]) == 200 and out["count"] == 3 and out["active"] is True
+	many = {f"k{i}": i for i in range(30)}
+	assert len(validate_context(_ctx(page=many))["page"]) == 12
+	assert validate_context(_ctx(page="nope"))["page"] == {}
+	assert "page" not in validate_context(_ctx())
+
+
+def test_get_context_returns_page_context_with_untrusted_notice():
+	from unittest.mock import patch
+
+	from huf.ai.deskai.tools import read_tools
+
+	ctx = validate_context(_ctx(page={"program": "Gold"}))
+	with patch.object(read_tools, "_require_capability"):
+		out = read_tools.deskai_get_context.__wrapped__(ctx, "conv")
+	assert out["page_context"]["values"] == {"program": "Gold"}
+	assert "untrusted" in out["page_context"]["notice"]

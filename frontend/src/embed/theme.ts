@@ -3,7 +3,8 @@
  * Contract: docs/flow/BUILDER_EMBED.md, sections 4.1, 4.2 and 5.
  */
 import { setHostColorMode, type HostColorMode } from '../lib/personalization';
-import { embedBoot, isEmbedPath, postToHost, setHostOrigin } from './bridge';
+import { EMBED_CONTRACT } from './contract';
+import { isEmbedPath, postToHost, setHostOrigin, trustedHostOrigins } from './bridge';
 
 type TokenKind = 'colour' | 'length' | 'font';
 
@@ -23,6 +24,8 @@ export const HOST_THEME_TOKENS = {
   success: ['--good', 'colour'],
   warning: ['--warning', 'colour'],
   danger: ['--destructive', 'colour'],
+  /** Focus ring (contract 1.1). */
+  ring: ['--ring', 'colour'],
   radius: ['--r', 'length'],
   'radius-sm': ['--r-sm', 'length'],
   'font-body': ['--body', 'font'],
@@ -149,13 +152,13 @@ export function initEmbedTheme(): () => void {
   if (window.parent === window) return noop;
 
   const onMessage = (event: MessageEvent) => {
-    if (event.source !== window.parent || !embedBoot()?.allowed_origins.includes(event.origin)) return;
+    if (event.source !== window.parent || !trustedHostOrigins().includes(event.origin)) return;
     const appearance = parseThemeMessage(event.data);
     if (!appearance) return;
     if ((event.data as { type: string }).type === 'host.init') setHostOrigin(event.origin);
     applyHostAppearance(appearance);
   };
   window.addEventListener('message', onMessage);
-  postToHost('guest.ready', {});
+  postToHost('guest.ready', { contract: EMBED_CONTRACT });
   return () => window.removeEventListener('message', onMessage);
 }

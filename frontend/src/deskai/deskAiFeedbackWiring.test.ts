@@ -134,7 +134,7 @@ describe('DeskAI build-time feedback wiring', () => {
     btn(/^Approve$/).click();
     await vi.waitFor(() => expect(used('approve_plan')).toHaveLength(1));
     await vi.waitFor(() => expect(used('run_agent_sync_chat'), JSON.stringify(calls.map((c) => c.method)) + root().textContent).toHaveLength(2));
-    expect(used('run_agent_sync_chat')[1].body.prompt).toBe('Plan approved — go ahead');
+    expect(used('run_agent_sync_chat')[1].body.prompt).toBe('Plan approved, go ahead');
   });
 
   it('edits a plan inline before approval and can reject it', async () => {
@@ -279,7 +279,7 @@ describe('DeskAI plan gate and run discovery regressions', () => {
       await vi.waitFor(() => expect((root().querySelector('.huf-deskai-send') as HTMLButtonElement).disabled).toBe(false));
       (root().querySelector('.huf-deskai-plan-retry') as HTMLButtonElement).click();
       await vi.waitFor(() => expect(used('run_agent_sync_chat')).toHaveLength(2));
-      expect(used('run_agent_sync_chat')[1].body.prompt).toBe('Plan approved — go ahead');
+      expect(used('run_agent_sync_chat')[1].body.prompt).toBe('Plan approved, go ahead');
     } finally { vi.useRealTimers(); }
   });
 

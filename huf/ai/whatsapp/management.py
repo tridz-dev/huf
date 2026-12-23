@@ -59,7 +59,13 @@ def _bridge_guard(fn):
 	return wrapper
 
 
+_TRUSTED_READ_DOCTYPES = frozenset({"WhatsApp Templates", "WhatsApp Message"})
+trusted_read = bridge.trusted_read  # an app's role-checked studio reads enter the scope from this read module (no send seam import)
+
+
 def _has_doctype_permission(doctype: str, ptype: str) -> None:
+	if ptype == "read" and doctype in _TRUSTED_READ_DOCTYPES and bridge.trusted_read_gateway():
+		return  # bridge.trusted_read: the reads stay on that gateway's account (_read_account / _log_gateway)
 	if not frappe.has_permission(doctype, ptype):
 		raise frappe.PermissionError(_("Not permitted to {0} {1}").format(ptype, doctype))
 
@@ -72,6 +78,24 @@ def _require_admin() -> None:
 
 def _is_admin() -> bool:
 	return bool(set(frappe.get_roles() or []).intersection(ADMIN_ROLES))
+
+
+def _has_cap(capability: str) -> bool:
+	"""An app-granted WhatsApp capability. Administrator is covered by the admin checks, never by this path."""
+	if frappe.session.user == "Administrator":
+		return False
+	try:
+		from huf.permissions import has_capability
+
+		return bool(has_capability(frappe.session.user, capability))
+	except Exception:
+		return False
+
+
+def _require_template_manage() -> None:
+	"""Template create/edit: an admin role, or the ``whatsapp.templates.manage`` capability (an app may grant it to its own role)."""
+	if not (_is_admin() or _has_cap("whatsapp.templates.manage")):
+		raise frappe.PermissionError(_("Not permitted to create or edit WhatsApp templates"))
 
 
 def _can_manage_integrations() -> bool:
@@ -91,12 +115,35 @@ def _gateway_write_allowed(gateway_name: str) -> bool:
 	return _can_manage_integrations() or bool(frappe.has_permission("Gateway", "write", doc=gateway_name))
 
 
+def _broadcast_write_allowed(gateway_name: str) -> bool:
+	"""Create, schedule, start or pause a broadcast on the Gateway: Gateway write authority, or ``whatsapp.broadcasts.manage``.
+	Not a send authority: every batch still passes the broadcast send hooks (an app's send guard)."""
+	return _gateway_write_allowed(gateway_name) or _has_cap("whatsapp.broadcasts.manage")
+
+
+def _broadcast_authority(gateway_name: str | None) -> dict[str, Any] | None:
+	"""``_send_authority`` for broadcasts: the Gateway must exist and the caller must hold broadcast write authority on it."""
+	if not gateway_name:
+		return {"success": False, "error": "invalid_gateway", "message": "gateway_name is required."}
+	if not frappe.db.exists("Gateway", gateway_name):
+		return {"success": False, "error": "not_found", "message": "Gateway not found."}
+	if not _broadcast_write_allowed(gateway_name):
+		raise frappe.PermissionError(_("Not permitted to manage broadcasts on this Gateway"))
+	return None
+
+
 def _gateway_read_allowed(gateway_name: str) -> bool:
+	trusted = bridge.trusted_read_gateway()
+	if trusted and gateway_name == trusted:
+		return True
 	return _can_manage_integrations() or bool(frappe.has_permission("Gateway", "read", doc=gateway_name))
 
 
 def _account_readable(account: str) -> bool:
 	"""Admins see every account; others only accounts of Gateways they can read."""
+	trusted = bridge.trusted_read_gateway()
+	if trusted and account and account == _gateway_whatsapp_account(trusted):
+		return True
 	if _can_manage_integrations():
 		return True
 	rows = frappe.get_list("Gateway", filters={"whatsapp_account": account}, pluck="name", limit_page_length=50)
@@ -423,7 +470,7 @@ def create_template(
 	account: str | None = None, payload: Any = None, gateway_name: str | None = None
 ) -> dict[str, Any]:
 	"""Admin: create a WhatsApp Template; Huf pushes it straight to Meta, then mirrors it locally."""
-	_require_admin()
+	_require_template_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	parsed = _parse_json_arg(payload, "payload")
@@ -463,7 +510,7 @@ def edit_template(name: str | None = None, payload: Any = None, acknowledge_shar
 
 	A template used by several solutions is refused with ``shared_template`` unless ``acknowledge_shared``.
 	"""
-	_require_admin()
+	_require_template_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	if not name or not str(name).strip():
@@ -583,6 +630,42 @@ def delete_template(name: str | None = None, acknowledge_shared: Any = 0) -> dic
 	if refusal:
 		return refusal
 	return bridge.delete_template(name)
+
+
+@frappe.whitelist()
+@rate_limit(limit=20, seconds=60)
+@_bridge_guard
+def get_template_analytics(gateway_name: str | None = None, account: str | None = None, days: Any = 30) -> dict[str, Any]:
+	"""Template performance from Meta for one account: per template sent, delivered, read and button clicks over ``days`` (max 90).
+
+	Read only. Meta refuses until template analytics are switched on for the business account (``analytics_not_enabled``)."""
+	if not bridge.is_available():
+		return {"success": False, "error": "bridge_unavailable"}
+	_has_doctype_permission("WhatsApp Templates", "read")
+	account_name = _read_account(gateway_name, account)
+	if isinstance(account_name, dict):
+		return account_name
+	acct = bridge.resolve_account(account_name)
+	if not acct or acct.get("error"):
+		return _error("no_account")
+	rows = frappe.get_all("WhatsApp Templates", filters={"whatsapp_account": account_name, "id": ["is", "set"]},
+		fields=["name", "template_name", "actual_name", "language_code", "id", "status"])
+	from huf.ai.gateway_adapters.whatsapp_template_parts import analytics as wt_analytics
+
+	report: dict[str, Any] = {"partial": False}
+	try:
+		pages = wt_analytics.fetch(acct, [r.id for r in rows], frappe.utils.cint(days) or 30, bridge._default_get, report=report)
+	except Exception as exc:
+		detail = bridge._graph_err("analytics_failed", exc)
+		if "not enabled" in str(detail.get("message") or "").lower() or "insights" in str(detail.get("message") or "").lower():
+			return {**detail, "error": "analytics_not_enabled"}
+		return detail
+	sums = wt_analytics.aggregate(pages)
+	out = []
+	for r in rows:
+		s = sums.get(str(r.id)) or {"sent": 0, "delivered": 0, "read": 0, "clicked": 0, "clicks": []}
+		out.append({"name": r.name, "template_name": r.actual_name or r.template_name, "language_code": r.language_code, "template_id": r.id, "status": r.status, **s})
+	return {"success": True, "days": frappe.utils.cint(days) or 30, "templates": out, "meta": {"partial": bool(report["partial"])}}
 
 
 @frappe.whitelist(methods=["POST"])

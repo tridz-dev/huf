@@ -94,7 +94,7 @@
     var idle = Math.max(0, (t == null ? now() : t) - lastEventAt);
     if (lastEventAt == null || idle < limit) return { stalled: false, seconds: Math.floor(idle / 1000), label: '' };
     var secs = Math.floor(idle / 1000);
-    return { stalled: true, seconds: secs, label: 'Still working — no new activity for ' + secs + 's' };
+    return { stalled: true, seconds: secs, label: 'Still working, no new activity for ' + secs + 's' };
   }
 
   function formatDuration(ms) {

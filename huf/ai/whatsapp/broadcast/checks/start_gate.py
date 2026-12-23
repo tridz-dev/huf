@@ -37,16 +37,22 @@ class UncommittedWrites(StartRefused):
 		super().__init__("uncommitted_writes", message)
 
 
+def refuse_uncommitted_writes() -> None:
+	"""Raise UncommittedWrites when the caller holds uncommitted writes (tests under ``frappe.flags.in_test`` are exempt).
+	Asked before anything in the start path writes or commits, so a later commit never carries the caller's writes."""
+	if getattr(frappe.db, "transaction_writes", 0) and not frappe.flags.in_test:
+		raise UncommittedWrites(
+			"Broadcast start was called with uncommitted database writes; commit or roll back before starting."
+		)
+
+
 def commit_before_lock() -> None:
 	"""End the read snapshot before the Gateway lock is taken.
 
 	The commit also ends the caller's transaction, so a caller with uncommitted writes (``transaction_writes``)
 	is a bug: refuse instead of committing them for it. Tests share one transaction with their fixtures and
 	run with ``frappe.flags.in_test``; they are exempt (the guard has its own test that clears the flag)."""
-	if getattr(frappe.db, "transaction_writes", 0) and not frappe.flags.in_test:
-		raise UncommittedWrites(
-			"Broadcast start was called with uncommitted database writes; commit or roll back before starting."
-		)
+	refuse_uncommitted_writes()
 	frappe.db.commit()
 
 

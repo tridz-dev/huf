@@ -430,8 +430,20 @@ def _update_reply_status(gateway_name: str, status: dict) -> bool:
 	except Exception:
 		pass
 	if payload is not None:
+		_record_reply_marketing_stop(gateway_name, status, payload.get("error_code"))
 		fire_hook("huf_gateway_delivery_status", **payload)
 	return payload is not None
+
+
+def _record_reply_marketing_stop(gateway_name: str, status: dict, error_code: Any) -> None:
+	"""Meta 131050 on a reply/session send: store the same marketing stop the broadcast path stores (which fires
+	``huf_gateway_marketing_preference`` for host apps). Never raises."""
+	try:
+		from huf.ai.whatsapp import account_events
+
+		account_events.record_reply_marketing_stop(gateway_name, status.get("recipient_id"), error_code)
+	except Exception:
+		frappe.log_error(title="WhatsApp reply marketing-stop consent failed", message=frappe.get_traceback())
 
 
 _LAST_EVENT_THROTTLE_SECONDS = 60
