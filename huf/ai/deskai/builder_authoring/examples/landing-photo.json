@@ -1,5 +1,5 @@
 {
-	"when": "A place people visit, with a real photo of it: picture first, few words, wordmark footer as the one big gesture.",
+	"when": "A place people visit, with a real photo of it: picture first, few words, brand palette on a named style.",
 	"spec": {
 		"route": "tables",
 		"title": "Osteria Malva",
@@ -7,16 +7,32 @@
 		"meta": {
 			"description": "Three neighbourhood dining rooms in Turin, one pasta kitchen."
 		},
+		"brief": {
+			"for": "People in Turin who want a good dinner tonight",
+			"do": {
+				"label": "Reserve a table",
+				"href": "/reserve"
+			},
+			"know": [
+				{
+					"say": "The pasta is made here every day",
+					"in": "kitchen"
+				},
+				{
+					"say": "One of the rooms suits you",
+					"in": "rooms"
+				}
+			],
+			"proof": [],
+			"tone": "calm, premium",
+			"style": "advisory"
+		},
 		"design": {
-			"palette": "clay",
-			"type": "editorial",
-			"density": "airy",
-			"radius": "none"
+			"palette": "clay"
 		},
 		"sections": [
 			{
 				"kind": "nav",
-				"variant": "centered",
 				"brand": "Malva",
 				"links": [
 					{
@@ -27,11 +43,7 @@
 						"label": "Kitchen",
 						"href": "#kitchen"
 					}
-				],
-				"action": {
-					"label": "Reserve",
-					"href": "/reserve"
-				}
+				]
 			},
 			{
 				"kind": "hero",
@@ -41,13 +53,7 @@
 				"image": {
 					"src": "/files/malva-dining-room.jpg",
 					"alt": "Candlelit dining room with six wooden tables"
-				},
-				"actions": [
-					{
-						"label": "Reserve a table",
-						"href": "/reserve"
-					}
-				]
+				}
 			},
 			{
 				"kind": "statement",
@@ -60,7 +66,7 @@
 			{
 				"kind": "features",
 				"id": "rooms",
-				"variant": "bento",
+				"variant": "index",
 				"heading": "Pick a room",
 				"items": [
 					{
@@ -79,18 +85,11 @@
 			},
 			{
 				"kind": "cta",
-				"variant": "line",
-				"heading": "Closed on Mondays. Open every other evening.",
-				"actions": [
-					{
-						"label": "Reserve a table",
-						"href": "/reserve"
-					}
-				]
+				"heading": "Closed on Mondays. Open every other evening."
 			},
 			{
 				"kind": "footer",
-				"variant": "wordmark",
+				"variant": "columns",
 				"brand": "Malva",
 				"note": "Via Baretti 21, Turin"
 			}

@@ -4,6 +4,7 @@ from html import escape
 
 from .._kit import Kit, S, fr, rule
 from .._slots import check_section, describe, flag, link, many, text
+from ..family import lists
 
 KIND = "pricing"
 ABOUT = (
@@ -128,6 +129,10 @@ def _ledger(k, sec, tag):
 def compile(sec, ctx):
 	k = Kit(sec, ctx)
 	tag = "h3" if sec.get("heading") else "h2"
+	if k.family and sec["variant"] == "ledger":
+		plans = lists.prices(k, sec, tag, _includes)
+		note = k.prose("note", sec.get("note"), "small", style=S(paddingTop="20px"))
+		return k.section([k.aside(sec, k.box("sheet", S(minWidth="0px"), [plans, note]))])
 	plans = (_columns if sec["variant"] == "columns" else _ledger)(k, sec, tag)
 	return k.section(
 		[k.intro(sec), plans, k.prose("note", sec.get("note"), "small", style=S(paddingTop="28px"))]

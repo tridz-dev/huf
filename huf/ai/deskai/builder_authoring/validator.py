@@ -49,8 +49,11 @@ def validate_spec(raw: Any) -> dict[str, Any]:
 
 def check_spec(raw: Any) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
 	"""(plan or None, errors). Reads the database as the calling user; never raises for a bad spec."""
-	from huf.ai.deskai.builder_authoring import archetypes, design
+	from huf.ai.deskai.builder_authoring import archetypes, brief, design
+	from huf.ai.deskai.builder_authoring.brief import plan as consequences
+	from huf.ai.deskai.builder_authoring.brief import rules
 	from huf.ai.deskai.builder_authoring.store import provenance
+	from huf.ai.deskai.builder_authoring.style import families
 
 	ctx = ValidateContext()
 	if isinstance(raw, str):
@@ -81,7 +84,12 @@ def check_spec(raw: Any) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
 	if plan["route"]:
 		check_free(plan["route"], ctx)
 	plan["meta"] = _meta(raw.get("meta"), ctx)
-	plan["design"] = design.validate_design(raw.get("design"), ctx.error, remembered["design"])
+	why = brief.normalize(raw.get("brief"), ctx, archetype=archetype, rules=rules.RULES)
+	wanted = consequences.choose_design(raw.get("design"), why, remembered["design"], archetype) if why else raw.get("design")
+	plan["design"] = design.validate_design(
+		wanted, ctx.error, remembered["design"], **({"brand": consequences.brand_of(raw)} if why else {})
+	)
+	family = families.get(plan["design"].get("style")) if isinstance(plan["design"], dict) else None
 
 	needs = archetype in REQUIRED_KIND
 	if raw.get("source") is not None:
@@ -91,14 +99,21 @@ def check_spec(raw: Any) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
 		ctx.error("source", "missing", f"A {archetype} page needs a source.", "Give doctype, fields and public_filter.")
 	plan.setdefault("source", None)
 
-	sections = raw.get("sections")
+	sections, paths = raw.get("sections"), None
 	if sections is None and archetype and not (needs and ctx.source is None):
-		made = archetypes.default_sections({**raw, "archetype": archetype}, ctx, remembered)
-		plan["sections"] = check_sections([section for _, section in made], ctx, paths=[path for path, _ in made])
+		made = archetypes.default_sections({**raw, "archetype": archetype}, ctx, remembered, brief=why, family=family)
+		sections, paths = [section for _, section in made], [path for path, _ in made]
+	if sections is not None:
+		sections = consequences.fill(sections, why or {}, family) if why or family else sections
+		plan["sections"] = check_sections(sections, ctx, paths=paths)
 		_check_fit(plan, raw, ctx)
-	elif sections is not None:
-		plan["sections"] = check_sections(sections, ctx)
-		_check_fit(plan, raw, ctx)
+	plan["findings"], plan["decided"] = [], ""
+	if plan.get("sections") and not ctx.attempts:
+		consequences.set_tones(plan["sections"], family)
+		if why:
+			names = {s["id"]: paths[i] if paths else f"sections[{i}]" for i, s in enumerate(plan["sections"])}
+			plan["findings"] = rules.review(plan, why, ctx, lambda section: names[section["id"]])
+			plan["decided"] = consequences.summary(plan)
 	set_count_labels(plan["source"], plan.get("sections") or [])
 	return (None if ctx.attempts else plan), ctx.errors
 

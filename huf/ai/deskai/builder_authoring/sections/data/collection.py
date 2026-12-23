@@ -2,6 +2,7 @@
 
 from .._kit import Kit, S, Style, corners, fr, rule
 from .._slots import COUNT, check_count, check_section, describe, flag, group, link, number, text
+from ..family import lists
 
 KIND = "collection"
 ABOUT = "List of records from source. rows: a ruled index, best without pictures. grid: cards. feature_first: the first record is large."
@@ -66,6 +67,8 @@ def _status_at(k, source) -> int:
 def _status(k, at):
 	if not at:
 		return None
+	if k.family:
+		return lists.status(k, at, S(marginTop="auto", paddingTop="10px"))
 	look = k.type("small") | S(fontWeight=k.design.strong, marginTop="auto", paddingTop="8px")
 	return k.node("item/status", "p", look, html="", bind={"innerHTML": f"meta_{at}"}, when=f"meta_{at}")
 
@@ -159,6 +162,9 @@ def _photo(k, ratio, style=None):
 
 def _rows(k, source, tag):
 	image = field(source, "image")
+	if k.family:
+		thumb = _photo(k, "4 / 3") if image else None
+		return lists.rows(k, source, tag, lists.row_title(k, tag), _summary(k, source), thumb, _item)
 	title = _title(k, tag, k.display((34, 30, 25)))
 	say = k.box("item/say", k.stack("tight") | S(rowGap="8px"), [title, _summary(k, source)])
 	meta = _meta(k, source)
@@ -221,6 +227,8 @@ def _cards(k, source, tag, first: bool):
 	else:
 		media = _photo(k, "4 / 3") if image else None
 		look = k.stack() if image else k.stack() | rule("Top", k.tone["fg"], "2px") | S(paddingTop="20px")
+		if k.family:
+			look = k.stack() | lists.card_look(k, not image)
 	item = _item(k, source, look | S(rowGap="18px"), [media, say])
 	grid = k.grid(fr(*[1] * (k.sec.get("columns") or 3)), fr(1, 1)) | k.gap("block", "rowGap")
 	return k.box("list", grid, [item], repeat=k.key("records"), name="Records")
@@ -240,6 +248,8 @@ def compile(sec, ctx):
 		k.heading("empty/heading", empty["heading"], "subheading", tag, width=700),
 		k.prose("empty/body", empty.get("body")), k.button("empty/action", empty.get("action")),
 	], when=k.key("no_records"), name="Empty state")  # fmt: skip
+	if k.family and sec["variant"] == "rows" and sec.get("heading"):
+		return k.section([k.aside(sec, k.box("content", S(minWidth="0px"), [records, nothing]), extra=[k.count(sec)])])
 	return k.section(
 		[k.intro(sec), k.count(sec, S(paddingBottom="20px")), records, nothing],
 		label=None if sec.get("heading") else "List",

@@ -7,11 +7,29 @@
 		"meta": {
 			"description": "Ostrander & Vale is a four-person employment law practice in Halifax."
 		},
-		"design": {
-			"palette": "ink",
-			"type": "editorial",
-			"density": "airy",
-			"radius": "none"
+		"brief": {
+			"for": "Employees and employers who need a lawyer they can trust",
+			"do": {
+				"label": "Call us",
+				"href": "tel:+19025550142"
+			},
+			"know": [
+				{
+					"say": "We see both sides",
+					"in": "rich-text"
+				},
+				{
+					"say": "The firm is settled",
+					"in": "timeline"
+				},
+				{
+					"say": "A person answers",
+					"in": "team"
+				}
+			],
+			"proof": [],
+			"tone": "senior, plain",
+			"style": "advisory"
 		},
 		"sections": [
 			{
@@ -26,27 +44,19 @@
 						"label": "Fees",
 						"href": "/fees"
 					}
-				],
-				"action": {
-					"label": "Call us",
-					"href": "tel:+19025550142"
-				}
+				]
 			},
 			{
 				"kind": "page_header",
-				"variant": "stacked",
 				"heading": "Employment law, for either side of the desk"
 			},
 			{
 				"kind": "rich_text",
-				"variant": "columns",
 				"heading": "Why we act for both",
 				"body": "We advise employees on Monday and employers on Tuesday. It keeps us honest about what the other side will say.\n\nBefore we take a case, we check for conflicts and tell you in writing what it is likely to cost."
 			},
 			{
 				"kind": "timeline",
-				"variant": "ledger",
-				"tone": "surface",
 				"heading": "How the practice grew",
 				"items": [
 					{
@@ -67,7 +77,6 @@
 			},
 			{
 				"kind": "team",
-				"variant": "list",
 				"heading": "Who picks up the phone",
 				"items": [
 					{
@@ -90,8 +99,11 @@
 				]
 			},
 			{
+				"kind": "cta",
+				"heading": "Tell us what happened"
+			},
+			{
 				"kind": "footer",
-				"variant": "line",
 				"brand": "Ostrander & Vale",
 				"legal": "Barristers and solicitors, Halifax, Nova Scotia"
 			}

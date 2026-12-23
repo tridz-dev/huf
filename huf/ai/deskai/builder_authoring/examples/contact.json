@@ -7,11 +7,21 @@
 		"meta": {
 			"description": "Opening hours, address and appointment requests for Larkfield Physiotherapy."
 		},
-		"design": {
-			"palette": "ocean",
-			"type": "humanist",
-			"density": "balanced",
-			"radius": "soft"
+		"brief": {
+			"for": "People who need physiotherapy near Larkfield",
+			"do": {
+				"label": "Request a time",
+				"href": "#form-link"
+			},
+			"know": [
+				{
+					"say": "No referral needed",
+					"in": "faq"
+				}
+			],
+			"proof": [],
+			"tone": "warm, clear",
+			"style": "corporate"
 		},
 		"content": {
 			"brand": "Larkfield Physiotherapy",
@@ -30,7 +40,6 @@
 				"lead": "You do not need a referral. Bring recent scans if you have them."
 			},
 			"contact_facts": {
-				"variant": "table",
 				"heading": "Reception",
 				"phone": "+44 1632 960 184",
 				"email": "reception@larkfield.example",
@@ -47,7 +56,6 @@
 				]
 			},
 			"form_link": {
-				"variant": "panel",
 				"heading": "Request an appointment",
 				"body": "Tell us which days suit you. Please leave medical details for the visit.",
 				"label": "Request a time",

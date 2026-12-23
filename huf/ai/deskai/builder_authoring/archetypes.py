@@ -93,8 +93,11 @@ def catalog() -> dict[str, Any]:
 	}
 
 
-def default_sections(spec: Mapping[str, Any], ctx: Any, remembered: Mapping[str, Any] | None = None) -> list[tuple[str, dict]]:
+def default_sections(
+	spec: Mapping[str, Any], ctx: Any, remembered: Mapping[str, Any] | None = None, *, brief: Mapping | None = None, family: Any = None
+) -> list[tuple[str, dict]]:
 	"""[(error path, raw section)] in page order. Problems of ``content`` itself go to ctx."""
+	from huf.ai.deskai.builder_authoring.brief import plan as consequences
 	from huf.ai.deskai.builder_authoring.validator import registry
 
 	content = spec.get("content")
@@ -109,6 +112,10 @@ def default_sections(spec: Mapping[str, Any], ctx: Any, remembered: Mapping[str,
 			ctx.choice(f"content.{key}", key, [*SHARED, *sorted(kinds)], "content key", "unknown_key")
 	shared = {key: (remembered or {}).get(key) for key in ("brand", "links", "legal")}
 	shared.update({key: content[key] for key in SHARED if content.get(key) is not None})
+	if brief and brief.get("do"):
+		shared.setdefault("action", brief["do"])
+		if shared["action"] == brief["do"] and brief.get("also"):
+			shared["also"] = brief["also"]
 	if not shared.get("brand"):
 		ctx.error("content.brand", "missing", "The site or business name is needed for the header and footer.")
 		shared["brand"] = "-"
@@ -126,10 +133,11 @@ def default_sections(spec: Mapping[str, Any], ctx: Any, remembered: Mapping[str,
 	extra = [kind for kind in content if kind in kinds and kind not in order]
 	tail = next((i for i, kind in enumerate(order) if kind in ("cta", "footer", "not_found")), len(order))
 	order[tail:tail] = extra
+	order = [kind for kind in order if kind in wanted]
+	if brief:
+		order = consequences.order(order, layout["always"], brief)
 	out = []
 	for kind in order:
-		if kind not in wanted:
-			continue
 		given = _slots(kind, content.get(kind), ctx)
 		if given is None:
 			continue
@@ -138,8 +146,10 @@ def default_sections(spec: Mapping[str, Any], ctx: Any, remembered: Mapping[str,
 		if kind == "nav" and slots.get("links") and len(slots["links"]) > 6:
 			ctx.error("content.links", "too_many", "The header takes up to 6 links.")
 			continue
-		slots.setdefault("variant", _variant(kind, slots, source, spec["archetype"]))
-		if slots["variant"] is None:
+		usual = _variant(kind, slots, source, spec["archetype"])
+		# a style picks its own variants later, when the neighbours of a section are known
+		slots.setdefault("variant", usual if consequences.variant(family, kind, slots, usual) == usual else None)
+		if slots["variant"] is None or (family and "variant" not in given and kind != "collection"):
 			del slots["variant"]
 		path = f"content.{kind}" if kind in content or kind not in ("nav", "footer") else "content"
 		out.append((path, {"kind": kind, **slots}))
@@ -174,7 +184,7 @@ def _from_facts(kind: str, spec: Mapping[str, Any], shared: Mapping[str, Any], s
 	if kind == "footer":
 		return {"brand": shared["brand"], "links": shared.get("links"), "legal": shared.get("legal")}
 	if kind == "hero":
-		return {"heading": title, "lead": lead, "actions": [action] if action else None, "count_label": counted}
+		return {"heading": title, "lead": lead, "actions": [a for a in (action, shared.get("also")) if a], "count_label": counted}
 	if kind == "page_header":
 		return {"heading": title, "lead": lead, "count_label": counted}
 	if kind == "cta" and action:

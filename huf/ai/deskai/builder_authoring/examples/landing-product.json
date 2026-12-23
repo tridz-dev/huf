@@ -7,11 +7,27 @@
 		"meta": {
 			"description": "Open-source schema migrations for Postgres that can be paused and rolled back."
 		},
-		"design": {
-			"palette": "ink",
-			"type": "technical",
-			"density": "balanced",
-			"radius": "soft"
+		"brief": {
+			"for": "Teams that change a busy Postgres database",
+			"do": {
+				"label": "Install Tidemark",
+				"href": "/docs/install"
+			},
+			"also": {
+				"label": "Read the source",
+				"href": "https://git.example/tidemark"
+			},
+			"know": [
+				{
+					"say": "It never locks a table",
+					"in": "why"
+				}
+			],
+			"proof": [
+				"Apache 2.0 licence"
+			],
+			"tone": "technical",
+			"style": "technical"
 		},
 		"sections": [
 			{
@@ -26,28 +42,13 @@
 						"label": "Docs",
 						"href": "/docs"
 					}
-				],
-				"action": {
-					"label": "Install",
-					"href": "/docs/install"
-				}
+				]
 			},
 			{
 				"kind": "hero",
-				"variant": "split",
 				"kicker": "Apache 2.0 licence",
 				"heading": "Change the schema while people are using it",
 				"lead": "Tidemark runs Postgres migrations in small batches, and stops when the database gets busy.",
-				"actions": [
-					{
-						"label": "Install Tidemark",
-						"href": "/docs/install"
-					},
-					{
-						"label": "Read the source",
-						"href": "https://git.example/tidemark"
-					}
-				],
 				"points": [
 					{
 						"title": "Pause",
@@ -66,7 +67,6 @@
 			{
 				"kind": "features",
 				"id": "why",
-				"variant": "index",
 				"heading": "Built for tables you cannot lock",
 				"items": [
 					{
@@ -85,19 +85,11 @@
 			},
 			{
 				"kind": "cta",
-				"variant": "split",
-				"heading": "Found a table it cannot handle?",
-				"body": "Open an issue with the schema. Awkward cases become tests.",
-				"actions": [
-					{
-						"label": "Open an issue",
-						"href": "https://git.example/tidemark/issues"
-					}
-				]
+				"heading": "Try it on a copy first",
+				"body": "The dry run shows every lock before anything changes."
 			},
 			{
 				"kind": "footer",
-				"variant": "line",
 				"brand": "Tidemark",
 				"links": [
 					{

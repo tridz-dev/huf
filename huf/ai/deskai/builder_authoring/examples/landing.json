@@ -7,22 +7,33 @@
 		"meta": {
 			"description": "Pallets collected in Rotterdam by 18:00 are at your dock in Lyon by 07:00."
 		},
-		"design": {
-			"palette": {
-				"paper": "#F6F7F7",
-				"ink": "#16211F",
-				"accent": "#C8401A"
-			},
-			"type": "grotesk",
-			"density": "compact",
-			"radius": "none"
-		},
-		"content": {
-			"brand": "Haverline Freight",
-			"action": {
+		"brief": {
+			"for": "Shippers with a few pallets a week to Lyon",
+			"do": {
 				"label": "Ask for a rate",
 				"href": "mailto:desk@haverline.example"
 			},
+			"know": [
+				{
+					"say": "It runs every night, on time",
+					"in": "steps"
+				},
+				{
+					"say": "Your goods fit",
+					"in": "features"
+				}
+			],
+			"proof": [],
+			"tone": "direct",
+			"style": "industrial"
+		},
+		"design": {
+			"palette": {
+				"accent": "#FF8A1F"
+			}
+		},
+		"content": {
+			"brand": "Haverline Freight",
 			"links": [
 				{
 					"label": "What we carry",
@@ -85,7 +96,7 @@
 				}
 			],
 			"cta": {
-				"heading": "Send pallet count and postcode. You get a rate back."
+				"heading": "Send pallet count and postcode"
 			},
 			"legal": "Waalhaven, Rotterdam"
 		}

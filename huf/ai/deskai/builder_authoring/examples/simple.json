@@ -7,11 +7,12 @@
 		"meta": {
 			"description": "What to do when a plant from Mossgate Nursery arrives damaged or fails to grow."
 		},
+		"brief": {
+			"for": "Customers with a damaged plant",
+			"style": "corporate"
+		},
 		"design": {
-			"palette": "forest",
-			"type": "humanist",
-			"density": "compact",
-			"radius": "soft"
+			"palette": "forest"
 		},
 		"content": {
 			"brand": "Mossgate Nursery",

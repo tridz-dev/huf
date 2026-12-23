@@ -75,7 +75,7 @@ def compile_page(plan: Mapping[str, Any], page_key: str | None = None) -> list[d
 		"originalElement": "body",
 		"baseStyles": {
 			"display": "flex", "flexDirection": "column", "alignItems": "center", "width": "100%", "minHeight": "100vh",
-			"backgroundColor": paper["bg"], "color": paper["fg"], "fontFamily": look.font("body"),
+			"backgroundColor": paper["bg"], "color": paper["fg"], "fontFamily": look.face("body") if hasattr(look, "face") else look.font("body"),
 		},
 		"tabletStyles": {},
 		"mobileStyles": {},

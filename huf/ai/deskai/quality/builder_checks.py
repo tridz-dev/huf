@@ -12,6 +12,7 @@ from itertools import pairwise
 from typing import Any
 
 from huf.ai.deskai.builder_authoring.design import HEX, MIN_CONTRAST, contrast
+from huf.ai.deskai.builder_authoring.style.families import MAX_JUMP
 from huf.ai.deskai.quality.checks import finding
 
 LARGE_CONTRAST = 3.0
@@ -30,6 +31,8 @@ _STOCK = re.compile(
 _TAGS = re.compile(r"<[^>]+>")
 _PX = re.compile(r"^(\d+(?:\.\d+)?)px$")
 _HREF = re.compile(r"""<a\b[^>]*\bhref=["']([^"']*)["']""", re.I)
+_LINE = re.compile(r"^(\d+(?:\.\d+)?)(ch|px)$")
+MAX_LINE = 80
 _FIXED = ("width", "minWidth")
 
 
@@ -259,6 +262,7 @@ def check_bands(blocks: list[dict]) -> list[dict]:
 				and one == two
 				and str(one).upper() != str(page).upper()
 				and section_look(after) != section_look(before)
+				and (section_look(before) or ("",))[0] != "nav"  # a header and the opening are one masthead
 			):
 				out.append(
 					finding(
@@ -353,8 +357,49 @@ def check_widths(nodes: list) -> list[dict]:
 	return out
 
 
-def check_page(blocks: list[dict], *, route: str = "", meta: Mapping[str, Any] | None = None) -> list[dict]:
-	"""Every static check on one page. ``blocks`` is the page tree: a list with the body root."""
+def check_support(nodes: list) -> list[dict]:
+	"""A heading and the text right under it: too far apart in size and the text reads as a footnote."""
+	out = []
+	for node, path in nodes:
+		inside = [c for c in node.get("children") or [] if isinstance(c, dict)]
+		for head, text in pairwise(inside):
+			if not re.fullmatch(r"h[1-3]", _tag(head)) or _tag(text) != "p":
+				continue
+			big, small = (_px((n.get("baseStyles") or {}).get("fontSize")) for n in (head, text))
+			if big and small and big / small > MAX_JUMP:
+				out.append(
+					finding(
+						"support_size",
+						_where(text, (*path, node)),
+						f"{small:g}px text under a {big:g}px heading is {big / small:.1f} times smaller; it reads as a footnote.",
+						f"Use at least {big / MAX_JUMP:.0f}px, or a smaller heading.",
+					)
+				)
+	return out
+
+
+def check_measure(nodes: list) -> list[dict]:
+	"""Long text without a limit on its line length."""
+	out = []
+	for node, path in nodes:
+		if _tag(node) != "p" or len(_text(node)) < 180:
+			continue
+		limits = [(n.get("baseStyles") or {}).get("maxWidth") for n in (node, *path[2:])]
+		wide = [float(m.group(1)) * (1 if m.group(2) == "ch" else 0.11) for v in limits if (m := _LINE.match(str(v or "")))]
+		if not wide or min(wide) > MAX_LINE:
+			out.append(
+				finding(
+					"long_line", _where(node, path), "This text runs wider than about 80 characters a line.", "Set maxWidth to 65ch."
+				)
+			)
+	return out
+
+
+def check_page(
+	blocks: list[dict], *, route: str = "", meta: Mapping[str, Any] | None = None, styled: bool = False
+) -> list[dict]:
+	"""Every static check on one page. ``blocks`` is the page tree: a list with the body root. ``styled``: the page follows
+	a style family, so the rules of its scale apply too."""
 	where = route or "page"
 	nodes = list(_walk(blocks))
 	sections = [s for root in blocks or [] for s in root.get("children") or [] if isinstance(s, dict)]
@@ -368,4 +413,5 @@ def check_page(blocks: list[dict], *, route: str = "", meta: Mapping[str, Any] |
 		*check_bands(blocks),
 		*check_contrast(nodes),
 		*check_widths(nodes),
+		*((*check_support(nodes), *check_measure(nodes)) if styled else ()),
 	]

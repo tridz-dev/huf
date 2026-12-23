@@ -59,6 +59,7 @@ def fr(*shares: int) -> str:
 
 
 TITLED = ("hero", "page_header", "record_header")
+GROUPED = ("collection", "pricing")  # kinds that may follow themselves as one list in groups
 
 
 def opens_page(sec: dict, ctx) -> bool:
@@ -106,6 +107,10 @@ def tone_above(sec: dict, ctx) -> str:
 def follows_title(sec: dict, ctx) -> bool:
 	"""True when this section is the content of the page title right above it, so it needs no space on top."""
 	above = (sections_above(sec, ctx) or [{}])[-1]
+	if ctx.design.family and above:
+		# a list in several groups reads as one list
+		again = above.get("kind") == sec["kind"] and sec["kind"] in GROUPED
+		return (again or (above.get("kind") in TITLED[1:] and not sec.get("heading"))) and tone_above(sec, ctx) == sec.get("tone", "paper")
 	if above.get("kind") == "record_header":
 		return True
 	return above.get("kind") == "page_header" and above.get("variant") != "band" and not sec.get("heading")
@@ -122,6 +127,7 @@ class Kit:
 		self.sec, self.ctx, self.design = sec, ctx, ctx.design
 		self.tone_name = sec.get("tone") or default_tone(sec, sections_above(sec, ctx))
 		self.tone = self.design.tone(self.tone_name)
+		self.family = self.design.family
 
 	def on(self, tone: str) -> Kit:
 		"""The same section painting on another tone (a filled tile, a highlighted column)."""
@@ -205,8 +211,12 @@ class Kit:
 			pad(d.space("section", "tablet"), d.space("gutter", "tablet")),
 			pad(d.space("section", "mobile"), d.space("gutter", "mobile")),
 		)  # fmt: skip
-		if self.tone_name == "paper" and follows_title(sec, self.ctx):
+		if (self.tone_name == "paper" or self.family) and follows_title(sec, self.ctx):
 			shell = shell | Style(*({"paddingTop": "0px"} for _ in range(3)))
+		elif self.family and sections_above(sec, self.ctx) and tone_above(sec, self.ctx) == self.tone_name:
+			# on the same ground the padding of the section above already separates the two
+			share = 0.6 if sections_above(sec, self.ctx)[-1].get("kind") == "nav" else 0.35
+			shell = shell | Style(*({"paddingTop": f"{round(size * share)}px"} for size in d.section))
 		body = self.box("inner", S(width="100%", maxWidth=f"{d.width}px") | inner, children)
 		custom = {"id": sec["id"], "data-section": f"{sec['kind']}:{sec['variant']}"}
 		if label:
@@ -270,6 +280,8 @@ class Kit:
 		self, path: str, value: str | None, step: str = "body", measure: str = "62ch", **kw
 	) -> dict | None:
 		"""Supporting copy: muted, held to a readable measure."""
+		if self.family and measure == "62ch":
+			measure = self.family.measure
 		style = S(maxWidth=measure, textWrap="pretty") | kw.pop("style", None)
 		return self.text(path, value, step, style=style, muted=kw.pop("muted", True), **kw)
 
@@ -344,6 +356,8 @@ class Kit:
 		if not links:
 			return None
 		row = S(display="flex", flexWrap="wrap", alignItems="center", rowGap="12px", columnGap="28px")
+		if self.family:  # named here without its fallbacks, so that the Builder editor loads this weight too
+			row = row | S(fontFamily=self.design.face("body"), fontWeight=self.design.strong)
 		made = [self.button(f"{path}/0", links[0])]
 		made += [self.quiet(f"{path}/{i}", link) for i, link in enumerate(links[1:], 1)]
 		return self.box(path, row | style, made)
@@ -382,6 +396,11 @@ class Kit:
 		title, lead = sec.get("heading"), sec.get("lead")
 		if not title:
 			return None
+		if self.family:
+			# support stays next to its heading; the larger gap goes to the content below
+			head = self.heading("heading", title, step, element, width=400 if stacked else 820, lines=4 if stacked else 3)
+			wrap = self.stack() if stacked else self.stack() | S(maxWidth="820px") | self.gap("block", "paddingBottom")
+			return self.box("intro", wrap, [head, self.prose("lead", lead, "body" if stacked else "lead")])
 		if stacked or not lead:
 			head = self.heading(
 				"heading", title, step, element, width=440 if stacked else 860, lines=4 if stacked else 3
@@ -411,6 +430,7 @@ class Kit:
 		])  # fmt: skip
 		return self.box(
 			"split",
-			self.grid(fr(5, 7), fr(1)) | S(_tablet={"rowGap": "40px"}, _mobile={"rowGap": "32px"}),
+			self.grid(fr(4, 8) if self.family else fr(5, 7), fr(1))
+			| S(_tablet={"rowGap": "40px"}, _mobile={"rowGap": "32px"}),
 			[left, content],
 		)

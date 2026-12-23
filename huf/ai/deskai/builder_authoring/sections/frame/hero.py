@@ -1,12 +1,14 @@
 """Page opening for landing pages. Carries the h1."""
 
 from .._kit import Kit, S, Style, fr, rule
-from .._slots import COUNT, check_count, check_section, describe, image, links, many, text
+from .._slots import COUNT, check_count, check_section, describe, group, image, links, many, text
+from ..family import opening
 
 KIND = "hero"
 ABOUT = "Landing page opening with the h1. type_led needs no picture; full_bleed needs one; split takes a picture or points."
 VARIANTS = ("type_led", "split", "full_bleed")
 POINT = {"title": text(60, required=True), "body": text(140)}
+FIGURE = {"value": text(20, required=True, about="as it should read"), "label": text(60, required=True)}
 FIELDS = {
 	"heading": text(110, required=True, about="the offer in plain words"),
 	"lead": text(260, about="who it is for and what they get"),
@@ -14,6 +16,7 @@ FIELDS = {
 	"actions": links(2),
 	"image": image(),
 	"points": many(POINT, 2, 4, required=False),
+	"figure": group(FIGURE, about="one real figure, such as the lowest price; "),
 	**COUNT,
 }
 SLOTS = describe(FIELDS)
@@ -29,11 +32,11 @@ def validate(raw, ctx):
 			"full_bleed needs an image.",
 			fix="Add image or use variant type_led.",
 		)
-	if sec["variant"] == "split" and not (raw.get("image") or raw.get("points")):
+	if sec["variant"] == "split" and not any(raw.get(slot) for slot in ("image", "points", "figure", "count_label")):
 		ctx.error(
 			f"{ctx.path}.image",
 			"missing_slot",
-			"split needs an image or 2-4 points.",
+			"split needs an image, 2-4 points, a figure or a count_label.",
 			fix="Add one or use variant type_led.",
 		)
 	return sec
@@ -155,7 +158,9 @@ def _full_bleed(k, sec):
 	say = k.box("say", k.stack("gap") | S(position="relative", zIndex="1"), [
 		_kicker(k, sec), k.heading("heading", sec["heading"], "display", "h1", width=1080, lines=2),
 		k.box("row", S(display="flex", flexWrap="wrap", justifyContent="space-between", alignItems="flex-end", columnGap="64px", rowGap="24px"), [
-			k.box("words", k.stack("tight"), [k.prose("lead", sec.get("lead"), "lead", "48ch"), k.count(sec)]), k.actions("actions", sec.get("actions")),
+			k.box("words", k.stack("tight"), [
+				k.prose("lead", sec.get("lead"), "lead", "48ch"), k.count(sec), _figure(k, sec) if k.family else None,
+			]), k.actions("actions", sec.get("actions")),
 		]),
 	])  # fmt: skip
 	block = k.section(
@@ -172,6 +177,18 @@ def _full_bleed(k, sec):
 	return block
 
 
+def _figure(k, sec):
+	figure = sec.get("figure")
+	return k.text("figure", f"{figure['value']} {figure['label']}", "body", style=S(fontWeight=k.design.strong)) if figure else None
+
+
 def compile(sec, ctx):
 	k = Kit(sec, ctx)
+	if k.family and sec["variant"] != "full_bleed":
+		return opening.hero(k, sec)
+	if sec.get("figure"):  # without a family a figure is shown as the first point
+		first = {"title": sec["figure"]["value"], "body": sec["figure"]["label"]}
+		sec = {**sec, "points": [first, *(sec.get("points") or [])]}
+	if sec["variant"] == "split" and not (sec.get("image") or sec.get("points")):
+		return _type_led(k, sec)
 	return {"type_led": _type_led, "split": _split, "full_bleed": _full_bleed}[sec["variant"]](k, sec)

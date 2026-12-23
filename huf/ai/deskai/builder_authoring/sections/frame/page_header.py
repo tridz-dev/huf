@@ -2,6 +2,7 @@
 
 from .._kit import Kit, S, Style, fr
 from .._slots import COUNT, check_count, check_section, describe, links, text
+from ..family import opening
 
 KIND = "page_header"
 ABOUT = "Opening of an inner page with the h1 and an optional lead."
@@ -24,6 +25,8 @@ def validate(raw, ctx):
 def compile(sec, ctx):
 	variant = sec["variant"]
 	k = Kit(sec, ctx)
+	if k.family:
+		return opening.page_header(k, sec)
 	d = k.design
 	actions = k.actions("actions", sec.get("actions"))
 	count = k.count(sec)

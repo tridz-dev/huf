@@ -1,85 +1,92 @@
 {
 	"when": "Service rates rather than software plans: ruled price list and answers in the open. Use pricing variant columns for 2-4 plans to compare.",
 	"spec": {
-		"route": "workshop-rates",
-		"title": "Workshop rates",
+		"route": "window-rates",
+		"title": "Window cleaning rates",
 		"archetype": "pricing",
 		"meta": {
-			"description": "Fixed prices for bicycle repairs at Spoke Street Workshop in Ghent."
+			"description": "Fixed prices for homes and shop fronts in Ghent. No call-out fee."
 		},
-		"design": {
-			"palette": {
-				"paper": "#FFFFFF",
-				"ink": "#1B2850",
-				"accent": "#F2B705"
+		"brief": {
+			"for": "Home owners and shops in Ghent who want clean windows",
+			"do": {
+				"label": "Ask for a date",
+				"href": "/contact-us"
 			},
-			"type": "technical",
-			"density": "compact",
-			"radius": "soft"
+			"know": [
+				{
+					"say": "The price is fixed",
+					"in": "pricing"
+				},
+				{
+					"say": "It is no trouble",
+					"in": "faq"
+				}
+			],
+			"proof": [],
+			"tone": "direct",
+			"style": "industrial"
 		},
 		"content": {
-			"brand": "Spoke Street Workshop",
+			"brand": "Klaar Glass",
 			"links": [
 				{
 					"label": "Rates",
-					"href": "/workshop-rates"
+					"href": "/window-rates"
 				},
 				{
 					"label": "Find us",
 					"href": "/find-us"
 				}
 			],
-			"action": {
-				"label": "Drop off a bike",
-				"href": "/find-us"
-			},
 			"page_header": {
-				"variant": "band",
-				"heading": "Know the price before we pick up a spanner",
-				"lead": "Labour is fixed. Parts are charged at shelf price, and we call before fitting them."
+				"heading": "Know the price before we lift a ladder",
+				"lead": "Rates are fixed. We come by bike, so there is no call-out fee."
 			},
 			"pricing": {
-				"variant": "ledger",
+				"heading": "Rates",
 				"tiers": [
 					{
-						"name": "Safety check",
+						"name": "Home, outside",
 						"price": "€25",
-						"period": "per bike",
-						"summary": "Brakes, tyres, bolts and lights, with a written list."
+						"period": "per visit",
+						"summary": "Up to twelve windows, frames wiped."
 					},
 					{
-						"name": "Full service",
-						"price": "€85",
-						"period": "per bike",
-						"summary": "Everything stripped, cleaned and adjusted.",
+						"name": "Home, both sides",
+						"price": "€45",
+						"period": "per visit",
+						"summary": "Up to twelve windows, sills included."
+					},
+					{
+						"name": "Shop front",
+						"price": "€18",
+						"period": "per week",
+						"summary": "Before you open.",
 						"includes": [
-							"New cables",
-							"Wheel truing",
-							"Test ride"
+							"Door glass",
+							"Sign",
+							"Awning edge"
 						]
-					},
-					{
-						"name": "Cargo or e-bike",
-						"price": "€120",
-						"period": "per bike",
-						"summary": "Full service plus motor diagnostics and battery test."
 					}
 				],
 				"note": "Prices include VAT."
 			},
 			"faq": {
-				"variant": "open",
-				"heading": "Before you ride over",
+				"heading": "Before we come",
 				"items": [
 					{
-						"question": "How long does it take?",
-						"answer": "A check is done while you wait. A service takes two working days."
+						"question": "Do I need to be home?",
+						"answer": "Not for the outside. We send a photo when it is done."
 					},
 					{
-						"question": "Do I need an appointment?",
-						"answer": "Only for cargo bikes, because they need the large stand."
+						"question": "What if it rains?",
+						"answer": "We come the next dry day and tell you by eight."
 					}
 				]
+			},
+			"cta": {
+				"heading": "Clean glass this week"
 			}
 		}
 	}

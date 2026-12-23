@@ -6,10 +6,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from huf.ai.deskai.builder_authoring.brief import contract
 from huf.ai.deskai.builder_authoring.data.source import route_variables
 
 ARCHETYPES = ("landing", "listing", "detail", "about", "pricing", "contact", "article", "simple")
-SPEC_KEYS = ("route", "title", "archetype", "meta", "design", "content", "source", "sections")
+SPEC_KEYS = ("route", "title", "archetype", "meta", "brief", "design", "content", "source", "sections")
 META_KEYS = ("description", "image", "language", "noindex")
 
 MAX_TITLE, MAX_ROUTE, MAX_DESCRIPTION, MAX_TEXT = 140, 140, 320, 20_000
@@ -150,6 +151,7 @@ def spec_schema() -> dict[str, Any]:
 			"language": "like en or ar",
 			"noindex": "true to keep it out of search engines",
 		},
+		"brief": contract.schema_text(),
 		"content": "short facts the default sections are built from; ignored when sections is given",
 		"design": "optional; see design presets",
 		"source": {

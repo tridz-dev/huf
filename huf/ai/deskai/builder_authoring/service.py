@@ -101,7 +101,7 @@ def _prepare(plan: dict[str, Any]) -> dict[str, Any]:
 	"""Everything create() would store, computed without writing."""
 	tree, script = compile_page(plan), page_script(plan["source"])
 	exposed = exposure(plan["source"])
-	findings = [*source_findings(plan["source"], exposed), *_route_findings(plan), *_quality(tree, plan["route"], {**plan["meta"], "title": plan["title"]})]
+	findings = [*plan.get("findings", []), *source_findings(plan["source"], exposed), *_route_findings(plan), *_quality(tree, plan["route"], {**plan["meta"], "title": plan["title"]}, plan["design"])]
 	digest = drafts.page_digest(drafts.page_values(plan, script), tree)
 	return {"tree": tree, "script": script, "exposure": exposed, "findings": findings, "digest": digest}
 
@@ -124,10 +124,15 @@ def _route_findings(plan: Mapping[str, Any]) -> list[dict[str, str]]:
 	]
 
 
-def _quality(tree: list[dict], route: str, meta: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _quality(tree: list[dict], route: str, meta: Mapping[str, Any], look: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
 	from huf.ai.deskai.quality import builder_checks
 
-	return list(builder_checks.check_page(tree, route=route, meta=meta))
+	styled = {"styled": True} if (look or {}).get("style") else {}
+	return list(builder_checks.check_page(tree, route=route, meta=meta, **styled))
+
+
+def _look(page: str) -> Mapping[str, Any]:
+	return ((provenance.recall(page) or {}).get("plan") or {}).get("design") or {}
 
 
 def _doc_meta(doc: Any) -> dict[str, Any]:
@@ -149,6 +154,7 @@ def validate(spec: Any) -> dict[str, Any]:
 		"outline": reading.outline(made["tree"]),
 		"digest": made["digest"],
 		"exposure": made["exposure"],
+		**({"decided": plan["decided"]} if plan.get("decided") else {}),
 	}
 
 
@@ -170,6 +176,7 @@ def create(spec: Any) -> dict[str, Any]:
 		"findings": made["findings"],
 		"exposure": made["exposure"],
 		"published": False,
+		**({"decided": plan["decided"]} if plan.get("decided") else {}),
 	}
 
 
@@ -245,7 +252,7 @@ def patch(page: str, revision: str, ops: list[dict], dry_run: bool = False) -> d
 	if fresh:
 		blocks.require_extendable(own, wanted)
 	new_script = script if wanted == texts else blocks.join(own, wanted)
-	findings = _quality(after, doc.route, _doc_meta(doc))
+	findings = _quality(after, doc.route, _doc_meta(doc), _look(doc.name))
 	for source in fresh.values():
 		findings += source_findings(source, exposure(source))
 	if not dry_run and (after != before or new_script != script):
@@ -274,7 +281,7 @@ def check(page: str) -> dict[str, Any]:
 		"route": doc.route,
 		"published": bool(doc.get("published")),
 		"revision": drafts.revision_of(doc),
-		"findings": _quality(tree, doc.route, _doc_meta(doc)),
+		"findings": _quality(tree, doc.route, _doc_meta(doc), _look(doc.name)),
 		"rendered": _render(doc, tree),
 	}
 	if lint_available():

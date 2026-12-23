@@ -7,11 +7,13 @@
 		"meta": {
 			"description": "Rent, floor area and availability of this home."
 		},
-		"design": {
-			"palette": "mono",
-			"type": "grotesk",
-			"density": "balanced",
-			"radius": "none"
+		"brief": {
+			"for": "Tenants comparing homes",
+			"do": {
+				"label": "Arrange a viewing",
+				"href": "/viewings"
+			},
+			"style": "corporate"
 		},
 		"source": {
 			"doctype": "Rental Home",

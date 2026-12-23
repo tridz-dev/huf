@@ -11,7 +11,10 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from huf.ai.deskai.builder_authoring.style import families
+
 MIN_CONTRAST = 4.5
+LIGHT_ACCENT, VISIBLE_FILL = 3.0, 2.6
 _AIM = 4.6  # leaves room for rounding to 8-bit channels
 BREAKPOINTS = ("desktop", "tablet", "mobile")
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
@@ -72,6 +75,32 @@ TYPES: dict[str, dict[str, Any]] = {
 		"weight": "600", "strong": "600", "tracking": "-0.035em", "leading": "1.0", "width": 0.54,
 	},
 }  # fmt: skip
+# Faces of the style families, each with the stack that replaces it where web fonts are blocked. Builder escapes every
+# space in a font name, so a list has no space after its commas and no quotes.
+_SANS = "Helvetica Neue,Arial,sans-serif"
+STYLE_TYPES: dict[str, dict[str, Any]] = {
+	"product": {
+		"heading": f"Inter Tight,Inter,{_SANS}", "body": f"Inter,{_SANS}", "label": f"Inter,{_SANS}",
+		"weight": "600", "strong": "600", "tracking": "-0.028em", "leading": "1.04", "width": 0.5,
+	},
+	"technical_mono": {
+		"heading": f"IBM Plex Sans,Inter,{_SANS}", "body": f"IBM Plex Sans,Inter,{_SANS}",
+		"label": "IBM Plex Mono,Menlo,Consolas,Liberation Mono,monospace",
+		"weight": "600", "strong": "600", "tracking": "-0.025em", "leading": "1.08", "width": 0.53,
+	},
+	"advisory": {
+		"heading": "Source Serif 4,Charter,Georgia,serif", "body": f"Source Sans 3,{_SANS}", "label": f"Source Sans 3,{_SANS}",
+		"weight": "600", "strong": "600", "tracking": "-0.018em", "leading": "1.1", "width": 0.5,
+	},
+	"industrial": {
+		"heading": "Archivo Narrow,Arial Narrow,Liberation Sans Narrow,Arial,sans-serif", "body": f"Archivo,{_SANS}",
+		"label": f"Archivo,{_SANS}", "weight": "700", "strong": "600", "tracking": "-0.02em", "leading": "1.0", "width": 0.44,
+	},
+	"corporate": {
+		"heading": f"Manrope,Inter,{_SANS}", "body": f"Manrope,Inter,{_SANS}", "label": f"Manrope,Inter,{_SANS}",
+		"weight": "700", "strong": "700", "tracking": "-0.028em", "leading": "1.1", "width": 0.54,
+	},
+}  # fmt: skip
 TYPE_ABOUT = {
 	"editorial": "Gloock headings with Libre Franklin; reading, culture, hospitality",
 	"grotesk": "Schibsted Grotesk throughout; direct and modern",
@@ -105,6 +134,7 @@ GUTTER = (48, 32, 20)
 CONTENT_WIDTH = 1240
 RADII = {"none": "0px", "soft": "6px", "round": "18px"}
 CHOICES: dict[str, tuple[str, ...]] = {
+	"style": tuple(families.FAMILIES),
 	"palette": tuple(PALETTES),
 	"type": tuple(TYPES),
 	"density": tuple(_SECTION),
@@ -158,10 +188,10 @@ class Design:
 			if isinstance(palette, str)
 			else {k: v.upper() for k, v in palette.items()}
 		)
-		self._type = TYPES[spec["type"]]
+		self._type = {**TYPES, **STYLE_TYPES}[spec["type"]]
 		self.density = spec["density"]
 		self.radius = RADII[spec["radius"]]
-		self._tones = self._build_tones(colours)
+		self._tones = self._build_tones(colours, styled=bool(spec.get("style")))
 		self.sizes = SIZES
 		self.section, self.gutter, self.factor = _SECTION[self.density], GUTTER, _FACTOR[self.density]
 		self.width = CONTENT_WIDTH
@@ -170,17 +200,39 @@ class Design:
 		self.heading_style: dict[str, str] = {}  # extra declarations a matched page puts on its headings
 		self.item_style: dict[str, str] = {}  # and on its smallest headings
 		self.button_style: dict[str, str] = {}
+		self.spaces = SPACES
+		self.measure_text = ""  # longest line of running text; empty keeps the section's own
+		self.family = families.get(spec.get("style"))
+		if self.family:
+			self._follow(self.family)
+
+	def _follow(self, family: families.Family) -> None:
+		"""Take scale, space, shape and measure from a style family. Colours, faces and radius are already chosen."""
+		self.sizes, self.spaces = families.sizes(family), families.spaces(family)
+		self.section = tuple(round(size * _FACTOR[self.density]) for size in family.section)
+		self.width, self.measure_text, self.body_leading = family.width, family.measure, "1.6"
+		self.button_style = dict(family.button)
+		if self.spec["type"] == family.type:
+			self._type = {**self._type, "leading": family.leading}
 
 	@staticmethod
-	def _build_tones(colours: dict[str, str]) -> dict[str, dict[str, str]]:
+	def _build_tones(colours: dict[str, str], *, styled: bool = False) -> dict[str, dict[str, str]]:
 		paper, ink, accent = colours["paper"], colours["ink"], colours["accent"]
 		bright = colours.get("bright") or mix(accent, WHITE, 0.45)
 		band = colours.get("band") or accent
 		backgrounds = {"paper": paper, "surface": mix(ink, paper, 0.055), "ink": ink, "accent": band}
+		mark_on_paper = accent
+		if styled:
+			light = contrast(accent, paper) < LIGHT_ACCENT  # yellow and the like work as a fill, not as text
+			mark_on_paper = ink if light else accent
+			# the button on ink keeps the brand colour while it stands out there, and turns to paper when it does not
+			bright = accent if contrast(accent, ink) >= VISIBLE_FILL else paper
+			backgrounds["surface"] = mix(mix(accent, ink, 0.25 if light else 0.6), paper, 0.06)  # neutrals carry the brand hue
 		tones = {}
 		for name, bg in backgrounds.items():
 			fg = legible(max((ink, paper), key=lambda c: contrast(c, bg)), bg)
-			mark = legible({"ink": bright, "accent": fg}.get(name, accent), bg)
+			light_mark = mix(accent, WHITE, 0.6) if styled else bright
+			mark = legible({"ink": light_mark, "accent": fg}.get(name, mark_on_paper), bg)
 			button = {"ink": bright, "accent": fg}.get(name, accent)
 			tones[name] = {
 				"bg": bg,
@@ -212,6 +264,10 @@ class Design:
 	def font(self, role: str = "body") -> str:
 		return self._type[role]
 
+	def face(self, role: str = "body") -> str:
+		"""The family without its fallback stack. The Builder editor loads a web font only by this name."""
+		return self._type[role].split(",")[0]
+
 	@property
 	def weight(self) -> str:
 		return self._type["weight"]
@@ -241,7 +297,7 @@ class Design:
 			return f"{self.section[index]}px"
 		if step == "gutter":
 			return f"{self.gutter[index]}px"
-		return f"{round(SPACES[step][index] * self.factor / 2) * 2}px"
+		return f"{round(self.spaces[step][index] * self.factor / 2) * 2}px"
 
 	def measure(self, text: str) -> float:
 		"""Rough width of ``text`` in the heading face, in em."""
@@ -279,6 +335,7 @@ class Design:
 def catalog() -> dict[str, Any]:
 	"""Presets for the authoring guide."""
 	return {
+		"style": families.about(),
 		"palette": PALETTE_ABOUT,
 		"custom_palette": {"paper": "#RRGGBB page background", "ink": "#RRGGBB text", "accent": "#RRGGBB"},
 		"type": TYPE_ABOUT,
@@ -320,9 +377,14 @@ def _check_palette(value: Any, error: Callable) -> Any:
 	return {n: value[n].upper() for n in names}
 
 
-def validate_design(raw: Any, error: Callable, default: dict | None = None) -> dict[str, Any]:
+def validate_design(raw: Any, error: Callable, default: dict | None = None, *, brand: str = "") -> dict[str, Any]:
 	"""Normalized design spec. ``error(path, code, message, fix=None, allowed=None)`` collects problems."""
 	spec = {**DEFAULTS, **(default or {})}
+	style = raw.get("style") if isinstance(raw, dict) else None
+	family = families.get(style)
+	if family and spec.get("style") != style:  # a new style brings its whole system, not the site's old parts
+		spec = {"style": style, "palette": families.colours(family, brand), **{part: getattr(family, part) for part in ("type", "density", "radius")}}
+	family = families.get(spec.get("style"))
 	if raw is None:
 		return spec
 	if not isinstance(raw, dict):
@@ -331,6 +393,10 @@ def validate_design(raw: Any, error: Callable, default: dict | None = None) -> d
 	for key, value in raw.items():
 		if key not in CHOICES:
 			error(f"design.{key}", "unknown_field", f"design has no '{key}'.", allowed=list(CHOICES))
+		elif key == "palette" and family and isinstance(value, dict) and set(value) < {"paper", "ink", "accent"} and value:
+			spec[key] = _check_palette({**families.colours(family), **value}, error)  # a brand colour alone is enough
+		elif key == "type" and family and value == family.type:
+			spec[key] = value
 		elif key == "palette":
 			spec[key] = _check_palette(value, error)
 		elif value in CHOICES[key]:

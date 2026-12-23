@@ -3,7 +3,7 @@
 from html import escape
 
 from .._kit import Kit, S, Style, fr, rule, tone_above
-from .._slots import check_section, describe, links, many, text
+from .._slots import check_section, describe, link, links, many, text
 
 KIND = "footer"
 ABOUT = (
@@ -17,6 +17,7 @@ FIELDS = {
 		{"title": text(30, required=True), "links": links(6, required=True)}, 1, 4, required=False
 	),
 	"links": links(6),
+	"action": link(),
 	"legal": text(140, about="copyright or registration line"),
 }
 SLOTS = describe(FIELDS)
@@ -80,10 +81,35 @@ def _end(k, sec, *, ruled=True):
 	)
 
 
+def _calm(k, sec):
+	"""Footer of a page with a style family: who this is, where to go next, and the main action when nothing above asks for it."""
+	brand = k.node("brand", "p", k.display(k.design.sizes["item"]), html=escape(sec["brand"]))
+	about = k.box("about", k.stack("tight"), [brand, k.prose("note", sec.get("note"), "body", "40ch"), k.button("action", sec.get("action"), S(marginTop="16px"))])
+	about["baseStyles"]["alignItems"] = "flex-start"
+	nav = _columns(k, sec)
+	links = sec.get("links") or []
+	if not nav and links:
+		half = (len(links) + 1) // 2 if len(links) > 3 else len(links)
+		lists = [k.box(f"list{n}", S(display="flex", flexDirection="column"), [_link(k, f"links/{n}/{i}", item) for i, item in enumerate(part)])
+			for n, part in enumerate((links[:half], links[half:])) if part]
+		nav = k.box("nav", k.grid(fr(*[1] * len(lists)), None, fr(*[1] * len(lists))), lists, element="nav", custom={"aria-label": "Footer"})
+	wide = len(sec.get("columns") or []) > 2
+	top = k.box("top", k.grid(fr(4, 8) if wide else fr(8, 4), fr(1)), [about, nav]) if nav else about
+	legal = k.text("legal", sec.get("legal"), "small", style=rule("Top", k.tone["line"]) | S(paddingTop="18px"), muted=True)
+	line = rule("Top", k.tone["line"]) if tone_above(sec, k.ctx) == k.tone_name else S()
+	d = k.design
+	pad = [round(size * 0.6) for size in d.section]
+	style = Style(*({"paddingTop": "0px", "paddingBottom": "28px"} for _ in range(3)))
+	inner = line | Style(*({"paddingTop": f"{size}px"} for size in pad)) | S(display="flex", flexDirection="column", rowGap="28px")
+	return k.section([top, legal], element="footer", style=style, inner=inner)
+
+
 def compile(sec, ctx):
 	wordmark = sec["variant"] == "wordmark"
 	k = Kit(sec, ctx)
 	d = k.design
+	if k.family and not wordmark:
+		return _calm(k, sec)
 	if sec["variant"] == "line":
 		brand = k.node("brand", "p", k.display((22, 22, 20)), html=escape(sec["brand"]))
 		row = S(
@@ -121,7 +147,7 @@ def compile(sec, ctx):
 		if left or nav
 		else None
 	)
-	children = [top, _end(k, sec)]
+	children = [top, k.button("action", sec.get("action")), _end(k, sec)]
 	style = Style({"paddingBottom": "28px"}, {"paddingBottom": "28px"}, {"paddingBottom": "24px"})
 	if wordmark:
 		share = min(26.0, 90 / (d.measure(sec["brand"]) * 1.03))

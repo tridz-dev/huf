@@ -104,6 +104,10 @@ def compile(sec, ctx):
 	)
 	action = sec.get("action")
 	small = S(minHeight="44px", fontSize="15px", paddingLeft="20px", paddingRight="20px", _mobile=hide)
+	if k.family:  # an outline here, so the solid button of the opening stays the only one on the first screen
+		for edge in ("Top", "Right", "Bottom", "Left"):
+			small = small | rule(edge, k.tone["fg"])
+		small = small | S(backgroundColor=k.tone["bg"], color=k.tone["fg"])
 	button = k.button("action", action, small)
 	menu = _menu(k, sec) if items or action else None
 	if centered:
@@ -117,7 +121,10 @@ def compile(sec, ctx):
 	else:
 		bar = S(display="flex", alignItems="center", justifyContent="space-between", columnGap="32px")
 		end = k.box("end", row | S(_mobile=hide), [nav, button]) if nav or button else None
-		children = [_brand(k, sec), end, menu]
+		name = _brand(k, sec)
+		if k.family:  # the wrapper names the heading face for the Builder editor, which cannot read a fallback stack
+			name = k.box("mark", S(fontFamily=k.design.face("heading"), fontWeight=k.design.weight, minWidth="0px"), [name])
+		children = [name, end, menu]
 	tight = Style(
 		{"paddingTop": "18px", "paddingBottom": "18px", "zIndex": "10"},
 		{"paddingTop": "16px", "paddingBottom": "16px"},

@@ -7,11 +7,21 @@
 		"meta": {
 			"description": "Open evening courses at Quayside Trade Academy, by start date."
 		},
-		"design": {
-			"palette": "plum",
-			"type": "humanist",
-			"density": "balanced",
-			"radius": "round"
+		"brief": {
+			"for": "Working adults who want to learn a trade",
+			"do": {
+				"label": "Plan a visit",
+				"href": "/visit"
+			},
+			"know": [
+				{
+					"say": "Courses with places are here",
+					"in": "collection"
+				}
+			],
+			"proof": [],
+			"tone": "clear",
+			"style": "corporate"
 		},
 		"source": {
 			"doctype": "Course",
@@ -59,15 +69,7 @@
 				}
 			},
 			"cta": {
-				"variant": "split",
-				"heading": "Not sure which level fits?",
-				"body": "Come to a workshop evening and try the machines first.",
-				"actions": [
-					{
-						"label": "Plan a visit",
-						"href": "/visit"
-					}
-				]
+				"heading": "See the rooms before you choose"
 			}
 		}
 	}

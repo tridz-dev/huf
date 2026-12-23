@@ -1,6 +1,6 @@
 """What the thing does, without three equal icon cards."""
 
-from .._kit import Kit, S, corners, fr, rule
+from .._kit import Kit, S, Style, corners, fr, rule
 from .._slots import check_section, describe, link, many, text
 
 KIND = "features"
@@ -88,6 +88,8 @@ def _bento(k, sec, tag):
 			_tablet={"minHeight": "220px"},
 			_mobile={"gridColumnEnd": "auto", "minHeight": "0px", "rowGap": "20px", "paddingTop": "24px", "paddingBottom": "24px", "paddingLeft": "22px", "paddingRight": "22px"},
 		) | corners(k.design.radius)  # fmt: skip
+		if k.family:  # the text belongs to its title, so it stays beside it
+			look = look | Style({"justifyContent": "flex-start", "rowGap": "10px", "minHeight": "176px"}, {"minHeight": "150px"}, {"rowGap": "8px"})
 		tiles.append(on.box(str(i), look, [title, say]))
 	grid = S(
 		display="grid", gridTemplateColumns="repeat(12, minmax(0, 1fr))", columnGap="16px", rowGap="16px",

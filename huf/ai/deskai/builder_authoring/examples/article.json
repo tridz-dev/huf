@@ -7,11 +7,16 @@
 		"meta": {
 			"description": "A joiner compares oak, larch and accoya for doors that face the weather."
 		},
+		"brief": {
+			"for": "Home owners choosing a front door",
+			"do": {
+				"label": "Write to us",
+				"href": "mailto:post@brandt.example"
+			},
+			"style": "advisory"
+		},
 		"design": {
-			"palette": "clay",
-			"type": "editorial",
-			"density": "balanced",
-			"radius": "none"
+			"palette": "clay"
 		},
 		"sections": [
 			{
@@ -43,7 +48,7 @@
 						"value": "Lena Brandt"
 					},
 					{
-						"label": "Workshop",
+						"label": "Place",
 						"value": "Bergen"
 					}
 				],
@@ -55,7 +60,7 @@
 				"heading": "Send a photo of your doorway.",
 				"actions": [
 					{
-						"label": "Write to the workshop",
+						"label": "Write to us",
 						"href": "mailto:post@brandt.example"
 					}
 				]

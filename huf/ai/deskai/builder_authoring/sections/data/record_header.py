@@ -54,7 +54,7 @@ def compile(sec, ctx):
 	title = k.node(
 		"title",
 		"h1",
-		k.display((60, 52, 38) if split else (76, 60, 40)) | S(maxWidth="18ch" if not split else "none"),
+		k.display(k.design.sizes["title"] if k.family else (60, 52, 38) if split else (76, 60, 40)) | S(maxWidth="18ch" if not split else "none"),
 		html="",
 		bind={"innerHTML": "record.title"},
 	)

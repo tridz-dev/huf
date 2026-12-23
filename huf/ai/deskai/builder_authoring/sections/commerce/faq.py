@@ -49,6 +49,9 @@ def compile(sec, ctx):
 		)
 		for i, item in enumerate(sec["items"])
 	]
+	if k.family and len(made) % 2:  # the last answer takes the whole row instead of leaving half of it empty
+		made[-1]["baseStyles"]["gridColumnEnd"] = "span 2"
+		made[-1]["mobileStyles"]["gridColumnEnd"] = "auto"
 	return k.section(
 		[
 			k.intro(sec),
