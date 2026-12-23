@@ -125,6 +125,11 @@ describe('embed policy for an app-owned flow', () => {
     expect(postMessage.mock.calls.find(([m]) => m.type === 'guest.loaded')?.[0].payload.can_write).toBe(true);
   });
 
+  it('leaves the flow name to the host page, so the toolbar has the whole row', async () => {
+    await open();
+    expect(screen.queryByTestId('flow-name')).toBeNull();
+  });
+
   it('has no keyboard or palette path to publish or settings', async () => {
     await open();
     const { runFlowCommand } = await import('@/components/flow/shortcuts/flowCommands');

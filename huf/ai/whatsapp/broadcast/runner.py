@@ -24,7 +24,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from huf.ai.whatsapp.broadcast import limits as broadcast_limits, policy, progress, send as broadcast_send
+from huf.ai.whatsapp.broadcast import limits as broadcast_limits, policy, progress, send as broadcast_send, send_hooks
 from huf.ai.whatsapp.broadcast.checks import gateway_bucket, start_gate
 from huf.ai.whatsapp.broadcast.checks.start_gate import StartRefused
 
@@ -52,9 +52,9 @@ def _sleep(seconds: float) -> None:
 def _gateway_write_ok(gateway: str) -> bool:
 	"""Write authority on the Gateway for the *current* session user."""
 	try:
-		from huf.ai.whatsapp.management import _gateway_write_allowed
+		from huf.ai.whatsapp.management import _broadcast_write_allowed
 
-		return bool(_gateway_write_allowed(gateway))
+		return bool(_broadcast_write_allowed(gateway))
 	except ImportError:
 		return bool(frappe.has_permission("Gateway", "write", doc=gateway))
 
@@ -154,8 +154,14 @@ def _begin(
 		frappe.throw(_("Broadcast has no Gateway"))
 	if not _user_can_write(user, doc.gateway):
 		frappe.throw(_("Not permitted to send from this Gateway"), frappe.PermissionError)
+	start_gate.refuse_uncommitted_writes()  # before the audience refresh and the guard write (and commit) anything
 	if not resuming:
 		_refresh_external_audiences(broadcast)
+	refused = send_hooks.check_start(broadcast, doc.gateway, resuming=resuming)
+	if refused:
+		raise StartRefused(refused, _("The app that owns this broadcast's sending rules held it ({0})").format(refused))
+	if getattr(frappe.db, "transaction_writes", 0):
+		frappe.db.commit()  # the guard's skips/defers and audit rows; the start below refuses uncommitted writes
 
 	preview = broadcast_limits.preview(broadcast) or {}
 	deferred = int(frappe.db.count(RECIPIENT, {"broadcast": broadcast, "status": "deferred"}) or 0)
@@ -448,6 +454,14 @@ def _tick_locked(broadcast: str, key: str, token: str, run_as: str | None = None
 		rows = _due_rows(broadcast, _batch_size(doc, sent_total, throttled))
 		if not rows:
 			break
+		held, rows = send_hooks.check_batch(broadcast, doc.gateway, rows)
+		if held:
+			pause(broadcast, held)
+			frappe.get_doc(BROADCAST, broadcast).recount(commit=True)
+			return {"result": "paused", "reason": held, "sent": sent_total, "outcomes": outcomes}
+		if not rows:
+			frappe.db.commit()
+			continue
 		for name in rows:
 			if time.monotonic() >= deadline:
 				out_of_time = True

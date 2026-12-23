@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
-import { createFrappeSocket } from '../utils/socket';
+import { buildSocketUrl, createFrappeSocket } from '../utils/socket';
 
 type FrappeWindow = Window & {
   frappe?: { boot?: { sitename?: string; socketio_port?: string } };
@@ -60,7 +60,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       console.log('Creating shared socket connection for site:', siteName);
       // Rebuilt here (createFrappeSocket keeps its own copy) so failures can
       // log the exact URL that was attempted.
-      const attemptedUrl = `${window.location.protocol.replace(':', '')}://${window.location.hostname}${port ? `:${port}` : ''}/${siteName}`;
+      const attemptedUrl = buildSocketUrl({ siteName, port });
       const connection = createFrappeSocket({ siteName, port });
 
       connection.on('connect', () => {

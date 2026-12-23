@@ -93,3 +93,17 @@ describe('render_loader upgrade', () => {
     expect(calls).toContain('u:one more');
   });
 });
+
+describe('render_loader numbered lists', () => {
+  it('keeps one numbered list across a nested bullet group', () => {
+    const el = fb('1. one\n   - a\n   - b\n2. two\n3. three');
+    expect(el.querySelectorAll('ol').length).toBe(1);
+    expect(el.querySelectorAll('ol > li').length).toBe(3);
+    expect(el.querySelectorAll('ol > li:first-child > ul > li').length).toBe(2);
+  });
+
+  it('honours the first number of a list', () => {
+    const el = fb('3. three\n4. four');
+    expect(el.querySelector('ol')?.getAttribute('start')).toBe('3');
+  });
+});

@@ -281,6 +281,49 @@ def _may_bypass(trusted: bool) -> bool:
 	return bool(trusted) or _run_bound.get()
 
 
+_trusted_read_gateway: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_read_gateway", default=None)
+
+
+@contextmanager
+def trusted_read(gateway_name: str):
+	"""Server-side scope (never whitelisted) for an app that already authorised the caller with its own roles: READ checks on
+	``gateway_name`` and its WhatsApp account pass without a Huf doctype grant. It never changes the session user and never
+	skips a write, create or send check. The caller masks numbers itself (Huf leaves recipient numbers unmasked here)."""
+	token = _trusted_read_gateway.set(str(gateway_name or "") or None)
+	try:
+		yield
+	finally:
+		_trusted_read_gateway.reset(token)
+
+
+def _template_manager() -> bool:
+	"""The session user holds ``whatsapp.templates.manage`` (create and edit only; never sync, delete or send).
+	Administrator is covered by the doctype permission, never by this path."""
+	if frappe.session.user == "Administrator":
+		return False
+	try:
+		from huf.permissions import has_capability
+
+		return bool(has_capability(frappe.session.user, "whatsapp.templates.manage"))
+	except Exception:
+		return False
+
+
+def trusted_read_gateway() -> str | None:
+	"""The gateway of the active trusted_read scope, or None."""
+	return _trusted_read_gateway.get()
+
+
+def _trusted_read_account() -> str | None:
+	gateway = _trusted_read_gateway.get()
+	if not gateway:
+		return None
+	try:
+		return frappe.db.get_value("Gateway", gateway, "whatsapp_account") or None
+	except Exception:
+		return None
+
+
 def _refuse_if_disconnected(acct: dict[str, Any]) -> None:
 	from huf.ai.whatsapp import account_events as _ae
 
@@ -1539,7 +1582,8 @@ def list_templates(account_name: str | None = None, status: str | None = None) -
 	filters: dict[str, Any] = {"whatsapp_account": account_name}
 	if status:
 		filters["status"] = status
-	rows = frappe.get_list(
+	trusted = bool(account_name) and account_name == _trusted_read_account()
+	rows = (frappe.get_all if trusted else frappe.get_list)(
 		"WhatsApp Templates",
 		filters=filters,
 		fields=[
@@ -1587,9 +1631,34 @@ def _check_sample_reference(sample: str) -> dict[str, str] | None:
 		if parsed.scheme != "https" or _is_private_host(parsed.hostname or ""):
 			return wt._e("sample", "invalid_sample", "Sample URL must be a public https URL.")
 		return None
+	if sample.startswith("/private/files/"):
+		return _check_private_sample(sample)
 	if not frappe.db.exists("File", {"file_url": sample}):
 		return wt._e("sample", "sample_not_found", "No uploaded file matches this sample path.")
 	return None
+
+
+# Inbound "WhatsApp Message" media is customer data and is never a template sample.
+_SAMPLE_ATTACH_DOCTYPES = ("WhatsApp Templates", "WhatsApp Broadcast")
+
+
+def _check_private_sample(sample: str) -> dict[str, str] | None:
+	"""A private file may be a header sample only when some File row with that URL is readable by the caller and
+	attached to a WhatsApp template or broadcast the caller can write; otherwise any private File could reach Meta.
+	Every row sharing the URL is checked, so a duplicate URL never picks an arbitrary row."""
+	names = frappe.get_all("File", filters={"file_url": sample}, pluck="name")
+	if not names:
+		return wt._e("sample", "sample_not_found", "No uploaded file matches this sample path.")
+	for name in names:
+		try:
+			file_doc = frappe.get_doc("File", name)
+			if (file_doc.attached_to_doctype in _SAMPLE_ATTACH_DOCTYPES and file_doc.attached_to_name
+					and frappe.has_permission("File", "read", file_doc)
+					and frappe.has_permission(file_doc.attached_to_doctype, "write", file_doc.attached_to_name)):
+				return None
+		except Exception:
+			continue
+	return wt._e("sample", "sample_not_permitted", "You cannot use this private file as a sample.")
 
 
 def _is_private_host(host: str) -> bool:
@@ -1957,7 +2026,7 @@ def create_template(
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "create"):
+	if not (frappe.has_permission("WhatsApp Templates", "create") or _template_manager()):
 		raise frappe.PermissionError("Not permitted to create WhatsApp Templates")
 	checked = validate_create_payload(payload)
 	if checked.get("error"):
@@ -2715,6 +2784,13 @@ def _existing_header_sample_url(extra: dict[str, Any], state: dict[str, Any]) ->
 	return value if wt.is_http_url(value) else ""
 
 
+def _row_sample_reference(value: Any) -> str:
+	"""The row's own stored header sample (an http(s) URL or a /files path) when Meta's components hold neither a handle
+	nor a URL, so an unchanged media header can still be uploaded again on edit; '' otherwise."""
+	value = str(value or "").strip()
+	return value if wt.is_http_url(value) or value.startswith(("/files/", "/private/files/")) else ""
+
+
 _ROUNDTRIP_SECTIONS = ("HEADER", "BODY", "FOOTER", "BUTTONS")
 _SECTION_RANK = {"HEADER": 0, "BODY": 1, "FOOTER": 3, "BUTTONS": 4}
 _SECTION_KEYS = {
@@ -2800,11 +2876,14 @@ def get_template(name: str) -> dict[str, Any]:
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "read"):
+	trusted = _trusted_read_account()
+	if not trusted and not frappe.has_permission("WhatsApp Templates", "read"):
 		raise frappe.PermissionError("Not permitted to read WhatsApp Templates")
 	if not name or not frappe.db.exists("WhatsApp Templates", name):
 		return _err("not_found")
 	row = frappe.db.get_value("WhatsApp Templates", name, _ROW_FIELDS, as_dict=True)
+	if trusted and (row.get("whatsapp_account") or "") != trusted:
+		return _err("not_found")  # a trusted read sees only its own gateway's account
 	state = _state_row(name, row.get("whatsapp_account")) or {}
 	status = (state.get("status") or row.get("status") or "").upper()
 	quota = edit_quota(status, state.get("edit_log"), blocked_until=_edit_blocked_until(row.get("whatsapp_account"), name))
@@ -2890,7 +2969,7 @@ def edit_template(
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "write"):
+	if not (frappe.has_permission("WhatsApp Templates", "write") or _template_manager()):
 		raise frappe.PermissionError("Not permitted to edit WhatsApp Templates")
 	if not isinstance(payload, dict):
 		return _err("invalid_payload", message="payload must be an object")
@@ -2980,7 +3059,7 @@ def edit_template(
 		if handle:
 			merged["header_handle"] = handle
 		else:
-			url = _existing_header_sample_url(extra, state)
+			url = _existing_header_sample_url(extra, state) or _row_sample_reference(merged.get("sample"))
 			if not url:
 				return _err("media_header_edit_unsupported", message="The current media header cannot be re-sent; provide a new sample file.")
 			# imported header: only Meta's sample URL is known, which is not a handle: fetch and upload it again

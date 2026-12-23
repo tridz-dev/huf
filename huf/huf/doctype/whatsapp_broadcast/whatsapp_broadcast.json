@@ -10,6 +10,7 @@
   "pause_reason",
   "acknowledged_warnings",
   "resumed_by",
+  "send_guard_app",
   "section_target",
   "gateway",
   "whatsapp_account",
@@ -97,6 +98,14 @@
    "label": "Resumed by",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "send_guard_app",
+   "fieldtype": "Data",
+   "label": "Send guard app",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "App whose whatsapp_broadcast_send_guard hook must approve every start and batch. When that app or its hook is missing the broadcast is refused (send_guard_missing)."
   },
   {
    "fieldname": "section_target",

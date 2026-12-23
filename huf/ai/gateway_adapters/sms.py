@@ -37,6 +37,9 @@ from huf.ai.gateway_adapters.types import (
 )
 
 
+_DLT_KEYS = ("template_id", "entity_id", "header_id")
+
+
 def _requests_post(url: str, *, auth: tuple[str, str], data: dict[str, str], timeout: int) -> Any:
 	import requests
 
@@ -223,12 +226,35 @@ class SMSGatewayAdapter(GatewayAdapter):
 			attachments=tuple(attachments),
 		)
 
-	def send_reply(self, reply: GatewayReply) -> OutboundDelivery:
-		"""Deliver SMS. Raises on any failure; never reports an unreal "sent" status."""
+	def send_reply(
+		self, reply: GatewayReply, dlt: Mapping[str, str] | None = None, dlt_required: bool = False
+	) -> OutboundDelivery:
+		"""Deliver SMS. Raises on any failure; never reports an unreal "sent" status.
+
+		``dlt`` ({template_id, entity_id, header_id}, India DLT registration of this body) reaches ``send_sms`` hook handlers
+		in frappe_sms mode as ``frappe.flags.sms_dlt`` for the duration of the send. Twilio takes no DLT fields (its template is
+		registered on the account), so the ids are not sent there.
+
+		Fail closed (frappe_sms): ``dlt_required`` without a template id, a template id with no ``send_sms`` hook registered,
+		or a send after which the consumer did not set ``frappe.flags.sms_dlt_applied`` all raise, so the caller records FAILED."""
 		if self._mode == "frappe_sms":
 			from frappe.core.doctype.sms_settings.sms_settings import send_sms
 
-			send_sms(receiver_list=[reply.conversation_id], msg=reply.text)
+			ids = {k: str(v).strip() for k, v in (dlt or {}).items() if k in _DLT_KEYS and str(v or "").strip()}
+			if (dlt_required or dlt) and not ids.get("template_id"):
+				raise ValueError("SMS_DLT_TEMPLATE_MISSING: DLT is required but no template id was given")
+			if ids and not frappe.get_hooks("send_sms"):
+				raise ValueError("SMS_DLT_NO_CONSUMER: no send_sms hook is registered to pass the DLT template id to the gateway")
+			previous = (getattr(frappe.flags, "sms_dlt", None), getattr(frappe.flags, "sms_dlt_applied", None))
+			frappe.flags.sms_dlt = ids or None
+			frappe.flags.sms_dlt_applied = False
+			try:
+				send_sms(receiver_list=[reply.conversation_id], msg=reply.text)
+				applied = bool(getattr(frappe.flags, "sms_dlt_applied", False))
+			finally:
+				frappe.flags.sms_dlt, frappe.flags.sms_dlt_applied = previous
+			if ids and not applied:
+				raise ValueError("SMS_DLT_NOT_APPLIED: the send_sms handler did not confirm it sent the DLT template id")
 			# Frappe SMS Settings returns no provider id and no delivery receipt.
 			return OutboundDelivery(
 				provider_message_id=f"frappe-sms-unknown-{uuid.uuid4().hex}",
@@ -250,11 +276,18 @@ class SMSGatewayAdapter(GatewayAdapter):
 		return OutboundDelivery(str(body["sid"]), provider_response=body)
 
 
-def send_sms_message(gateway: Mapping[str, str] | SMSGatewayAdapter, to: str, body: str) -> dict[str, Any]:
-	"""Send one SMS for OTP/failover. Returns {ok, id, status, error}; never raises."""
+def send_sms_message(
+	gateway: Mapping[str, str] | SMSGatewayAdapter,
+	to: str,
+	body: str,
+	dlt: Mapping[str, str] | None = None,
+	dlt_required: bool = False,
+) -> dict[str, Any]:
+	"""Send one SMS for OTP/failover. Returns {ok, id, status, error}; never raises. ``dlt``: see ``send_reply``."""
 	try:
 		adapter = gateway if isinstance(gateway, SMSGatewayAdapter) else SMSGatewayAdapter(gateway)
-		delivery = adapter.send_reply(GatewayReply(conversation_id=to, text=body))
+		reply = GatewayReply(conversation_id=to, text=body)
+		delivery = adapter.send_reply(reply, dlt=dlt, dlt_required=True) if dlt_required else (adapter.send_reply(reply, dlt=dlt) if dlt else adapter.send_reply(reply))
 		status = str(delivery.provider_response.get("status", "queued"))
 		return {"ok": True, "id": delivery.provider_message_id, "status": status, "error": None}
 	except Exception as exc:  # noqa: BLE001 - failover callers need a result, not a raise

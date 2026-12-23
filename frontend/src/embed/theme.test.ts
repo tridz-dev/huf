@@ -50,7 +50,7 @@ describe('token mapping', () => {
     for (const [variable, kind] of Object.values(HOST_THEME_TOKENS)) {
       expect(root.style.getPropertyValue(variable)).toBe(SAMPLE[kind]);
     }
-    expect(Object.keys(HOST_THEME_TOKENS)).toHaveLength(18);
+    expect(Object.keys(HOST_THEME_TOKENS)).toHaveLength(19);
   });
 
   it('ignores unknown names, including CSS variable names', () => {

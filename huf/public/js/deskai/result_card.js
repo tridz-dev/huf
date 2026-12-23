@@ -169,6 +169,7 @@
 		titles.appendChild(status);
 		head.appendChild(titles);
 		card.appendChild(head);
+		if (build.summary) card.appendChild(el('p', 'huf-dr-summary', String(build.summary)));
 
 		if (st === 'failed' || st === 'partial') {
 			var warn = el('p', 'huf-dr-note', st === 'failed' ? 'The build stopped part-way. ' + nextStep(build) : 'Some parts were not finished. Open what is ready, or ask DeskAI to finish the rest.');

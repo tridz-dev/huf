@@ -35,6 +35,10 @@ MAX_BUTTONS = 10
 MAX_URL_BUTTONS = 2
 MAX_PHONE_BUTTONS = 1
 MAX_COPY_CODE_BUTTONS = 1
+# verified: https://developers.facebook.com/docs/whatsapp/flows/guides/sendingaflow#templates (one FLOW button per template;
+# flow_id required, flow_action navigate | data_exchange, navigate_screen only for navigate)
+MAX_FLOW_BUTTONS = 1
+FLOW_ACTIONS = ("navigate", "data_exchange")
 # The coupon docs say the copy-code label "cannot be customized" but do not name it.
 COPY_CODE_LABEL = "Copy offer code"  # unverified (from memory)
 MAX_CAPTION = 1024
@@ -75,7 +79,7 @@ CAROUSEL_HEADER_TYPES = ("IMAGE", "VIDEO")
 CAROUSEL_BUTTON_TYPES = ("QUICK_REPLY", "URL")
 CAROUSEL_MAX_CARD_BUTTONS = 2  # verified live 2026-11-18
 CARD_BODY_MAX = 160  # verified live 2026-11-18
-BUTTON_TYPES = ("QUICK_REPLY", "URL", "PHONE_NUMBER", "COPY_CODE")
+BUTTON_TYPES = ("QUICK_REPLY", "URL", "PHONE_NUMBER", "COPY_CODE", "FLOW")
 # Outbound free-form media kinds (sticker added by T5; limits live in whatsapp_messages)
 MEDIA_KINDS = wm.MEDIA_KINDS
 PARAMETER_FORMATS = ("POSITIONAL", "NAMED")
@@ -86,6 +90,7 @@ DOCTYPE_BUTTON_TYPE = {
 	"URL": "Visit Website",
 	"PHONE_NUMBER": "Call Phone",
 	"COPY_CODE": "Copy Code",  # unverified: frappe_whatsapp has no such option today
+	"FLOW": "Flow",
 }
 _BUTTON_ALIASES = {
 	"QUICK_REPLY": "QUICK_REPLY",
@@ -97,6 +102,7 @@ _BUTTON_ALIASES = {
 	"CALL PHONE": "PHONE_NUMBER",
 	"COPY_CODE": "COPY_CODE",
 	"COPY CODE": "COPY_CODE",
+	"FLOW": "FLOW",
 }
 
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*(\d+)\s*\}\}")
@@ -498,6 +504,18 @@ def _validate_buttons(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, st
 				errors.append(_e(f"{field}.example", "required", "A copy-code button needs an example code."))
 			elif len(example) > COPY_CODE_EXAMPLE_MAX:  # verified: .../marketing-templates/coupon-templates
 				errors.append(_e(f"{field}.example", "too_long", f"The example code is longer than {COPY_CODE_EXAMPLE_MAX} characters."))
+		elif btype == "FLOW":
+			flow_id = str(item.get("flow_id") or "").strip()
+			action = str(item.get("flow_action") or "navigate").strip().lower()
+			btn["flow_id"] = flow_id
+			btn["flow_action"] = action
+			if not flow_id.isdigit():
+				errors.append(_e(f"{field}.flow_id", "required", "A flow button needs the published WhatsApp Flow ID."))
+			if action not in FLOW_ACTIONS:
+				errors.append(_e(f"{field}.flow_action", "invalid", "flow_action must be navigate or data_exchange."))
+			screen = str(item.get("navigate_screen") or "").strip()
+			if screen and action == "navigate":
+				btn["navigate_screen"] = screen
 		out.append(btn)
 
 	count = lambda t: sum(1 for b in out if b["type"] == t)  # noqa: E731
@@ -509,6 +527,8 @@ def _validate_buttons(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, st
 		errors.append(_e("buttons", "too_many_phone_buttons", "Only one phone-number button is allowed."))
 	if count("COPY_CODE") > MAX_COPY_CODE_BUTTONS:
 		errors.append(_e("buttons", "too_many_copy_code_buttons", "Only one copy-code button is allowed."))
+	if count("FLOW") > MAX_FLOW_BUTTONS:
+		errors.append(_e("buttons", "too_many_flow_buttons", "Only one flow button is allowed."))
 	kinds = [b["type"] == "QUICK_REPLY" for b in out]
 	switches = sum(1 for a, b in zip(kinds, kinds[1:]) if a != b)
 	if switches > 1:  # verified: .../components/ (quick replies grouped, other buttons grouped)
@@ -566,7 +586,7 @@ def build_meta_components(spec: dict[str, Any], media_header: dict[str, Any] | N
 			auth.append({"type": "FOOTER", "code_expiration_minutes": spec["code_expiration_minutes"]})
 		auth.append({
 			"type": "BUTTONS",
-			"buttons": [{"type": "OTP", "otp_type": "COPY_CODE", "text": spec.get("otp_button_text") or OTP_BUTTON_TEXT_DEFAULT}],
+			"buttons": [authentication.otp_button(spec, OTP_BUTTON_TEXT_DEFAULT)],
 		})
 		return auth
 	named = spec.get("parameter_format") == "NAMED"
@@ -623,6 +643,11 @@ def build_meta_components(spec: dict[str, Any], media_header: dict[str, Any] | N
 					out["example"] = [b["example"]]
 			elif b["type"] == "PHONE_NUMBER":
 				out["phone_number"] = b["phone_number"]
+			elif b["type"] == "FLOW":
+				out["flow_id"] = b["flow_id"]
+				out["flow_action"] = b["flow_action"]
+				if b.get("navigate_screen"):
+					out["navigate_screen"] = b["navigate_screen"]
 			buttons.append(out)
 		components.append({"type": "BUTTONS", "buttons": buttons})
 	return components

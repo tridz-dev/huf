@@ -35,7 +35,7 @@ class TestPrepareCeilings(unittest.TestCase):
 			patch.object(br, "_active_count", return_value=active), \
 			patch.object(br, "_total_count", return_value=total), \
 			patch.object(br, "_policy_reason", return_value=reason), \
-			patch.object(br, "_insert_row", side_effect=lambda *a: inserted.append(a)):
+			patch.object(br, "_row_values", side_effect=lambda *a: inserted.append(a)):
 			res = br.prepare(BC, [{"recipient": r} for r in rows])
 		return res, inserted
 

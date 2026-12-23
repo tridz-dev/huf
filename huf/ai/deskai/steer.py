@@ -144,23 +144,28 @@ def is_guidance_row(client_message_id: Any) -> bool:
 	return isinstance(client_message_id, str) and client_message_id.startswith(ID_PREFIX)
 
 
-def persist_guidance(context: Any, notes: list[str]) -> bool:
+def _batch_key(run_id: str, notes: list[str], seq: Any = None) -> str:
+	"""Stable id of one guidance batch: its per-run ordinal (kept in the run context, so concurrent
+	writers cannot both claim the same number) plus a hash of the notes. A retry of the same batch
+	therefore maps to the same key."""
+	import hashlib
+
+	digest = hashlib.sha1("\n".join(notes).encode("utf-8")).hexdigest()[:10]  # noqa: S324 - id, not security
+	return f"{ID_PREFIX}{run_id}:{seq}:{digest}" if seq is not None else f"{ID_PREFIX}{run_id}:{digest}"
+
+
+def persist_guidance(context: Any, notes: list[str], seq: Any = None) -> bool:
 	"""Store one applied guidance batch as a user Agent Message of the run, so a reload, the History view
-	and the next turn's rebuilt context all still have it. Idempotent per (run, ordinal); never raises."""
+	and the next turn's rebuilt context all still have it. Idempotent per batch (``seq`` + notes hash):
+	a second call for the same batch inserts nothing. Never raises."""
 	try:
 		run_id = context.get("agent_run_id")
 		conversation_id = context.get("conversation_id")
 		if not (run_id and conversation_id and notes):
 			return False
-		existing = frappe.get_all(
-			"Agent Message",
-			filters={"conversation": conversation_id, "agent_run": run_id, "client_message_id": ["like", f"{ID_PREFIX}%"]},
-			pluck="client_message_id",
-			limit_page_length=500,
-		)
 		content = guidance_message(notes)["content"]
-		key = f"{ID_PREFIX}{run_id}:{len(existing)}"
-		if key in existing:
+		key = _batch_key(run_id, notes, seq)
+		if frappe.db.exists("Agent Message", {"client_message_id": key, "conversation": conversation_id}):
 			return False
 		from types import SimpleNamespace
 
@@ -189,6 +194,12 @@ def persist_guidance(context: Any, notes: list[str]) -> bool:
 		return False
 
 
+def _next_seq(context: Any) -> int:
+	seq = int(context.get("_guidance_seq") or 0) + 1
+	context["_guidance_seq"] = seq
+	return seq
+
+
 def write_deferred(context: Any, upto: int | None = None) -> int:
 	"""Persist guidance batches the provider recorded for this run at item offset <= ``upto`` (all when None).
 
@@ -200,7 +211,7 @@ def write_deferred(context: Any, upto: int | None = None) -> int:
 		return 0
 	due = [b for b in pending if upto is None or b["position"] <= upto]
 	context["_guidance_applied"] = [b for b in pending if b not in due]
-	return sum(1 for batch in due if persist_guidance(context, batch["notes"]))
+	return sum(1 for batch in due if persist_guidance(context, batch["notes"], batch.get("seq")))
 
 
 def apply_at_round_boundary(
@@ -217,10 +228,11 @@ def apply_at_round_boundary(
 	if not notes:
 		return 0
 	messages.append(guidance_message(notes))
+	seq = _next_seq(context)
 	if live:
-		persist_guidance(context, notes)
+		persist_guidance(context, notes, seq)
 	elif position is not None:
-		context.setdefault("_guidance_applied", []).append({"position": position, "notes": notes})
+		context.setdefault("_guidance_applied", []).append({"position": position, "notes": notes, "seq": seq})
 	conversation_id = context.get("conversation_id")
 	if conversation_id:
 		try:

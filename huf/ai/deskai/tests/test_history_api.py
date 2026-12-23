@@ -23,7 +23,7 @@ def row(**kw):
 	return SimpleNamespace(**kw)
 
 
-def fake(conversations=None, messages=None, calls=None, owner=ME, channel="deskai", user=ME, perm=True):
+def fake(conversations=None, messages=None, calls=None, owner=ME, channel="deskai", user=ME, perm=True, approvals=None):
 	def get_all(doctype, filters=None, **kw):
 		if doctype == "Agent Conversation":
 			assert filters["owner"] == user and filters["channel"] == "deskai"
@@ -41,7 +41,8 @@ def fake(conversations=None, messages=None, calls=None, owner=ME, channel="deska
 		get_all=get_all,
 		db=SimpleNamespace(
 			get_value=lambda doctype, name, field=None, **kw: (
-				row(owner=owner, channel=channel) if isinstance(field, list) else None
+				(approvals or {}).get(name) if doctype == "Huf DeskAI Action Approval"
+				else row(owner=owner, channel=channel) if isinstance(field, list) else None
 			)
 		),
 		AuthenticationError=frappe.AuthenticationError,
@@ -153,3 +154,33 @@ def test_guidance_notes_fall_back_to_the_stored_bullets(use):
 		client_message_id="guidance:R:0", raw_payload=None, agent_run="R",
 	)])
 	assert api.get_history("C1")["items"][0]["notes"] == ["only this"]
+
+
+def proposal_call(approval_id):
+	result = {"status": "proposed", "kind": "app_blueprint_create", "approval_id": approval_id,
+		"confirm": {"method": "m", "payload": {"approval_id": approval_id}}, "review": {"title": "x"}}
+	return row(name="T9", tool="deskai_propose", tool_result=json.dumps(result), status="Success", creation="2026-01-01 10:00:05")
+
+
+def test_a_proposal_with_a_valid_approval_is_marked_live_and_keeps_its_confirm(use):
+	import time
+
+	use(
+		messages=[msg("C1", "user", "build", "2026-01-01 10:00:00")],
+		calls=[proposal_call("A" * 32)],
+		approvals={"A" * 32: row(status="Pending", expires_at=int(time.time()) + 600)},
+	)
+	tool = api.get_history("C1")["items"][1]
+	assert tool["proposal_live"] is True and tool["result"]["confirm"]["method"] == "m"
+
+
+@pytest.mark.parametrize("record", [None, ("Claimed", 9999999999), ("Pending", 1)])
+def test_a_proposal_without_a_valid_approval_is_dead_and_drops_its_confirm(use, record):
+	use(
+		messages=[msg("C1", "user", "build", "2026-01-01 10:00:00")],
+		calls=[proposal_call("B" * 32)],
+		approvals={"B" * 32: row(status=record[0], expires_at=record[1])} if record else {},
+	)
+	tool = api.get_history("C1")["items"][1]
+	assert tool["proposal_live"] is False
+	assert "confirm" not in tool["result"] and "approval_id" not in tool["result"]

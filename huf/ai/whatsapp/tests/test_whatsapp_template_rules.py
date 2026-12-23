@@ -110,7 +110,7 @@ CASES = [
 	("url bad example", _spec(buttons=[{**URLB, "example": "https://y.example/9"}]), ("buttons[0].example", "invalid_example")),
 	("url not http", _spec(buttons=[{"type": "URL", "text": "u", "url": "ftp://x"}]), ("buttons[0].url", "invalid_url")),
 	("url > 2000", _spec(buttons=[{"type": "URL", "text": "u", "url": "https://x.example/" + "a" * 2000}]), ("buttons[0].url", "too_long")),
-	("button bad type", _spec(buttons=[{"type": "FLOW", "text": "x"}]), ("buttons[0].type", "invalid_type")),
+	("button bad type", _spec(buttons=[{"type": "CATALOG", "text": "x"}]), ("buttons[0].type", "invalid_type")),
 	# category / ttl
 	("category utility", _spec(category="UTILITY"), None),
 	("category marketing", _spec(category="MARKETING"), None),
@@ -255,6 +255,44 @@ class TestAuthentication(unittest.TestCase):
 		self.assertEqual([c["type"] for c in comps], ["BODY", "BUTTONS"])
 		self.assertEqual(comps[1]["buttons"][0]["text"], "Copy")
 
+	APP = {"package_name": "com.example.app", "signature_hash": "K8a/AINcGX7"}
+
+	def test_one_tap_button_matches_meta_schema(self):
+		spec = self._auth(otp_type="one_tap", supported_apps=[self.APP], autofill_text="Autofill")
+		button = wt.build_meta_components(spec)[-1]["buttons"][0]
+		self.assertEqual(button, {
+			"type": "OTP", "otp_type": "ONE_TAP", "text": "Copy code", "autofill_text": "Autofill",
+			"supported_apps": [self.APP],
+		})
+
+	def test_zero_tap_needs_terms_and_sets_flag(self):
+		_, errors = wt.validate_template_spec({"category": "AUTHENTICATION", "otp_type": "ZERO_TAP", "supported_apps": [self.APP]})
+		self.assertIn(("zero_tap_terms_accepted", "required"), [(e["field"], e["code"]) for e in errors])
+		spec = self._auth(otp_type="ZERO_TAP", supported_apps=[self.APP], zero_tap_terms_accepted=True)
+		button = wt.build_meta_components(spec)[-1]["buttons"][0]
+		self.assertEqual(button["otp_type"], "ZERO_TAP")
+		self.assertIs(button["zero_tap_terms_accepted"], True)
+		self.assertEqual(button["supported_apps"], [self.APP])
+
+	def test_one_tap_rejects_missing_or_bad_apps(self):
+		cases = [
+			({"otp_type": "ONE_TAP"}, ("supported_apps", "required")),
+			({"otp_type": "ONE_TAP", "supported_apps": [{"package_name": "noperiod", "signature_hash": "K8a/AINcGX7"}]}, ("supported_apps[0].package_name", "invalid")),
+			({"otp_type": "ONE_TAP", "supported_apps": [{"package_name": "com.x.y", "signature_hash": "short"}]}, ("supported_apps[0].signature_hash", "invalid")),
+			({"otp_type": "ONE_TAP", "supported_apps": [self.APP] * 6}, ("supported_apps", "too_many")),
+			({"otp_type": "SMS"}, ("otp_type", "invalid")),
+			({"supported_apps": [self.APP]}, ("supported_apps", "not_allowed")),
+		]
+		for extra, expected in cases:
+			with self.subTest(extra=extra):
+				_, errors = wt.validate_template_spec({"category": "AUTHENTICATION", **extra})
+				self.assertIn(expected, [(e["field"], e["code"]) for e in errors])
+
+	def test_one_tap_send_components_unchanged(self):
+		comps, errors = wt.build_send_components(self._auth(otp_type="ONE_TAP", supported_apps=[self.APP]), ["123456"])
+		self.assertEqual(errors, [])
+		self.assertEqual(comps[1]["sub_type"], "url")
+
 	def test_send_components_from_spec_and_meta_list(self):
 		expected = [
 			{"type": "body", "parameters": [{"type": "text", "text": "123456"}]},
@@ -273,3 +311,29 @@ class TestAuthentication(unittest.TestCase):
 			self.assertTrue(errors)
 		_, errors = wt.build_send_components(spec, ["12-3456789012345678"])
 		self.assertNotIn("12-3456789012345678", repr(errors))
+
+
+class TestFlowButton(unittest.TestCase):
+	"""FLOW buttons: a published flow id, navigate or data_exchange, one per template, built into the Meta payload."""
+
+	def _flow(self, **extra):
+		btn = {"type": "FLOW", "text": "Book now", "flow_id": "1234567890", "flow_action": "navigate", "navigate_screen": "WELCOME"}
+		btn.update(extra)
+		return btn
+
+	def test_valid_flow_button_builds_meta_component(self):
+		spec, errors = wt.validate_template_spec(_spec(category="MARKETING", buttons=[self._flow()]))
+		self.assertEqual(errors, [])
+		buttons = next(c for c in wt.build_meta_payload(spec)["components"] if c["type"] == "BUTTONS")["buttons"]
+		self.assertEqual(buttons, [{"type": "FLOW", "text": "Book now", "flow_id": "1234567890", "flow_action": "navigate", "navigate_screen": "WELCOME"}])
+
+	def test_flow_button_needs_numeric_id_and_known_action(self):
+		_, errors = wt.validate_template_spec(_spec(buttons=[self._flow(flow_id="", flow_action="jump")]))
+		self.assertEqual({e["field"] for e in errors}, {"buttons[0].flow_id", "buttons[0].flow_action"})
+
+	def test_data_exchange_drops_screen_and_only_one_flow(self):
+		spec, errors = wt.validate_template_spec(_spec(buttons=[self._flow(flow_action="data_exchange")]))
+		self.assertEqual(errors, [])
+		self.assertNotIn("navigate_screen", spec["buttons"][0])
+		_, errors = wt.validate_template_spec(_spec(buttons=[self._flow(), self._flow(text="Again")]))
+		self.assertIn("too_many_flow_buttons", [e["code"] for e in errors])

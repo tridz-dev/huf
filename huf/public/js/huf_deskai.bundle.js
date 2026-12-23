@@ -243,6 +243,8 @@
 	// Lucide glyphs (24px grid, 2px round stroke), drawn inline so they follow the text colour.
 	const ICONS = {
 		'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+		clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+		'alert-triangle': '<path d="m10.3 3.9-8.5 14.7A2 2 0 0 0 3.5 21.6h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
 		'mic-off': '<line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/>',
 		'wifi-off': '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
 		'alert-circle': '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
@@ -274,7 +276,48 @@
 		return match ? `Revision ${match[1]}` : 'Revision';
 	}
 
+	// Per-agent panel branding (settings.agent_display from bootstrap; apps set it with the
+	// deskai_agent_display hook). Only known lucide icons are drawn; anything else keeps the Huf mark.
+	const AGENT_ICONS = {
+		'square-asterisk': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 8v8"/><path d="m8.5 14 7-4"/><path d="m8.5 10 7 4"/>',
+		sparkles: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/>',
+	};
+
+	function agentDisplay(settings) {
+		const raw = settings?.agent_display || {};
+		const text = (value, fallback) => (typeof value === 'string' && value.trim() ? value.trim() : fallback);
+		const title = text(raw.title, 'Huf AI');
+		return {
+			title,
+			name: title === 'Huf AI' ? 'Huf assistant' : title,
+			icon: text(raw.icon, '').toLowerCase().replace(/([a-z])([A-Z])/g, '$1-$2').replace(/[\s_]+/g, '-'),
+			placeholder: text(raw.placeholder, ''),
+			color: /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.%, /a-z-]{1,60}\)|var\(--[a-z0-9_-]{1,64}\))$/i.test(raw.color || '') ? raw.color : '',
+		};
+	}
+
+	function agentMark(display) {
+		const paths = AGENT_ICONS[display.icon];
+		if (!paths) return null;
+		const mark = element('span', 'huf-deskai-mark huf-deskai-mark--agent');
+		mark.dataset.icon = display.icon;
+		mark.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+		if (display.color) mark.style.setProperty('--huf-deskai-agent-color', display.color);
+		return mark;
+	}
+
+	/** What the context chip says: the record (doctype and name) or, off a record, the name of the Desk page. */
+	function contextLabel(context) {
+		if (context?.doctype && context?.docname) return `${context.doctype} \u00b7 ${context.docname}`;
+		const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+		const heading = clean(document.querySelector('.page-head:not(.hide) .title-text, .page-head .title-text')?.textContent);
+		if (heading) return heading;
+		const title = clean(document.title).split(/\s+[|\-\u2013]\s+/)[0];
+		return title && !/^frappe$/i.test(title) ? title : 'This Desk page';
+	}
+
 	function mount(bootstrap, studio, cards = []) {
+		const display = agentDisplay(bootstrap.settings);
 		if (!bootstrap.settings.enabled || document.getElementById(ROOT_ID)) return;
 		const { launcher_position: launcherPosition, launcher_style: launcherStyle } = bootstrap.settings;
 		const position = {
@@ -285,26 +328,29 @@
 		const onList = String(bootstrap.context.route || '').startsWith('List/');
 		const root = element('div', `huf-deskai ${position}${onList ? ' compact' : ''}`);
 		root.id = ROOT_ID;
-		const launcher = element('button', 'huf-deskai-launcher', launcherStyle === 'Icon + Label' ? 'Huf assistant' : '');
+		const launcher = element('button', 'huf-deskai-launcher', launcherStyle === 'Icon + Label' ? display.name : '');
 		launcher.type = 'button';
 		if (launcherStyle === 'Icon + Label') launcher.classList.add('huf-deskai-launcher--label');
 		else launcher.dataset.tip = 'Ask Huf';
 		launcher.setAttribute('aria-expanded', 'false');
 		launcher.setAttribute('aria-controls', 'huf-deskai-panel');
-		launcher.setAttribute('aria-label', 'Open Huf assistant');
-		const mark = window.hufDeskaiLauncher?.mark?.() || element('span', 'huf-deskai-mark', 'H');
+		launcher.setAttribute('aria-label', `Open ${display.name}`);
+		const mark = agentMark(display) || window.hufDeskaiLauncher?.mark?.() || element('span', 'huf-deskai-mark', 'H');
 		mark.setAttribute('aria-hidden', 'true');
 		chat.launcher = launcher;
 		launcher.append(mark);
 
 		const panel = element('section', 'huf-deskai-panel');
 		panel.id = 'huf-deskai-panel';
-		panel.setAttribute('aria-label', 'Huf assistant');
+		panel.setAttribute('aria-label', display.name);
 		panel.setAttribute('aria-modal', 'false');
 		panel.hidden = true;
 		const header = element('header', 'huf-deskai-header');
 		const titleBlock = element('div', 'huf-deskai-title-block');
-		titleBlock.append(element('h2', '', 'Huf AI'));
+		const avatar = agentMark(display);
+		if (avatar) { avatar.classList.add('huf-deskai-avatar'); titleBlock.append(avatar); }
+		titleBlock.append(element('h2', '', display.title));
+		if (display.icon) root.dataset.agentIcon = display.icon;
 		const close = element('button', 'huf-deskai-close', '');
 		close.type = 'button';
 		close.title = 'Close';
@@ -313,13 +359,15 @@
 		header.append(titleBlock, close);
 
 		const context = element('div', 'huf-deskai-context');
-		const record = bootstrap.context.doctype && bootstrap.context.docname
-			? `${bootstrap.context.doctype} · ${bootstrap.context.docname}`
-			: 'Current Desk page';
+		const record = contextLabel(bootstrap.context);
 		const contextIcon = element('span', 'huf-deskai-context-label', '');
 		contextIcon.setAttribute('aria-hidden', 'true');
 		contextIcon.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
-		context.append(contextIcon, element('span', 'huf-deskai-context-text', record));
+		const contextText = element('span', 'huf-deskai-context-text', record);
+		context.append(contextIcon, contextText);
+		// The chip names where the person is now: refresh when the panel opens and when Desk changes page.
+		const refreshContext = () => { contextText.textContent = contextLabel(currentContext() || bootstrap.context); };
+		window.frappe?.router?.on?.('change', refreshContext);
 		const body = element('div', 'huf-deskai-body');
 		body.append(element('p', 'huf-deskai-intro', 'Your Desk context is ready.'));
 		const status = element('div', 'huf-deskai-status', 'Messaging is not available yet. This assistant will open when its action policy is ready.');
@@ -327,7 +375,7 @@
 		body.append(status);
 		const composer = element('form', 'huf-deskai-composer');
 		const input = element('textarea', '', '');
-		input.setAttribute('aria-label', 'Message the Huf assistant');
+		input.setAttribute('aria-label', `Message the ${display.name}`);
 		input.placeholder = 'Messaging is not available yet';
 		input.disabled = true;
 		const send = element('button', 'huf-deskai-send', 'Send');
@@ -365,6 +413,7 @@
 			panel.hidden = !open;
 			launcher.setAttribute('aria-expanded', String(open));
 			root.classList.toggle('open', open);
+			if (open) refreshContext();
 			if (!open) window.hufDeskaiPicker?.disarm?.();
 			if (!focus) return;
 			if (open) close.focus();
@@ -1718,7 +1767,7 @@
 		const section = element('section', 'huf-deskai-publish huf-deskai-voice');
 		section.setAttribute('aria-labelledby', 'huf-deskai-voice-heading');
 		const help = element('p', 'huf-deskai-voice-help', 'Talk instead of typing. Your browser will ask for microphone access.');
-		const heading = element('h3', '', `Voice · ${context.doctype ? `${context.doctype} · ${context.docname}` : 'Current Desk page'}`);
+		const heading = element('h3', '', `Voice · ${contextLabel(context)}`);
 		heading.id = 'huf-deskai-voice-heading';
 		const state = element('p', 'huf-deskai-voice-state');
 		const announcer = element('p', 'huf-deskai-sr');
@@ -1834,6 +1883,74 @@
 	const CHAT_STAMP = 'huf.ai.deskai.tools.session.set_conversation_context';
 	const CHAT_SOFT_TIMEOUT_MS = 120000;
 	const ASK_PLACEHOLDER = 'Ask anything\u2026';
+	const askPlaceholder = () => agentDisplay(chat.settings).placeholder || ASK_PLACEHOLDER;
+	const PENDING_RESOLVE = 'huf.ai.deskai.pending_actions.resolve';
+	const PENDING_STATE = 'huf.ai.deskai.pending_actions.state';
+	const PENDING_EXPIRED = 'This approval has expired. Ask the assistant again.';
+
+	// A tool asked for a human approval (huf.ai.deskai.pending_actions): Approve runs the stored
+	// action once on the server; the chat text is never the approval.
+	function outcomeText(out) {
+		const kind = out?.status || 'done';
+		const result = out?.result;
+		const detail = result && typeof result === 'object' ? (result.message || result.summary || (result.name ? `${result.doctype || 'Record'} ${result.name}` : '')) : '';
+		return kind === 'done' ? `Done.${detail ? ' ' + detail : ''}`
+			: kind === 'cancelled' ? 'Cancelled. Nothing was changed.'
+				: out?.message || 'The action failed.';
+	}
+
+	function pendingActionCard(result) {
+		const action = result.pending_action || {};
+		const card = element('div', 'huf-deskai-pending-card');
+		card.setAttribute('role', 'group');
+		card.dataset.pendingId = String(action.id || '');
+		card.append(element('p', 'huf-deskai-pending-title', String(action.title || 'Needs your approval')));
+		card.append(element('p', 'huf-deskai-pending-summary', String(action.summary || '')));
+		if (Array.isArray(action.details) && action.details.length) {
+			const list = element('dl', 'huf-deskai-pending-details');
+			for (const row of action.details) list.append(element('dt', '', String(row.label)), element('dd', '', String(row.value)));
+			card.append(list);
+		}
+		const bar = element('div', 'huf-deskai-pending-actions');
+		const approve = actionButton(String(action.approve_label || 'Approve'));
+		approve.classList.add('huf-deskai-pending-approve');
+		const cancel = actionButton('Cancel');
+		cancel.classList.add('huf-deskai-pending-cancel');
+		const status = element('p', 'huf-deskai-pending-status', '');
+		status.setAttribute('role', 'status');
+		bar.append(approve, cancel);
+		card.append(bar, status);
+		const conversationId = chat.conversationId;
+		const decide = async (decision) => {
+			approve.disabled = true; cancel.disabled = true;
+			status.textContent = decision === 'approve' ? 'Working\u2026' : 'Cancelling\u2026';
+			try {
+				const out = await call(PENDING_RESOLVE, { action_id: action.id, decision, conversation_id: conversationId });
+				const kind = out?.status || 'done';
+				card.dataset.state = kind;
+				status.textContent = kind === 'already_resolved' ? (out?.outcome ? outcomeText(out.outcome) : 'This approval was already used.') : outcomeText(out);
+				bar.hidden = true;
+			} catch (failure) {
+				const expired = Number(action.expires_at || 0) * 1000 < Date.now();
+				card.dataset.state = expired ? 'expired' : 'failed';
+				status.textContent = expired ? PENDING_EXPIRED : 'The approval could not be completed. Ask the assistant again.';
+				bar.hidden = true;
+			}
+		};
+		approve.addEventListener('click', () => decide('approve'));
+		cancel.addEventListener('click', () => decide('cancel'));
+		// A card re-rendered from history: ask the server whether it is still pending before offering live buttons.
+		bar.hidden = true;
+		call(PENDING_STATE, { action_id: action.id, conversation_id: conversationId }).then((st) => {
+			if (st?.status === 'pending') { bar.hidden = false; return; }
+			card.dataset.state = st?.status === 'resolved' ? (st.outcome?.status || 'done') : 'expired';
+			status.textContent = st?.status === 'resolved' ? outcomeText(st.outcome || {}) : PENDING_EXPIRED;
+		}).catch(() => {
+			if (Number(action.expires_at || 0) * 1000 > Date.now()) bar.hidden = false;
+			else { card.dataset.state = 'expired'; status.textContent = PENDING_EXPIRED; }
+		});
+		return card;
+	}
 	const GUIDE_PLACEHOLDER = 'Guide the agent while it works\u2026';
 	const PLAN_PLACEHOLDER = 'Reply or edit the plan\u2026';
 	const chat = {
@@ -1841,6 +1958,23 @@
 		lastNavigation: null, token: 0, turnContext: null, pollMs: 700,
 		runId: null, activity: null, planFirst: false, planCard: null, guidanceNodes: new Map(),
 	};
+
+	// G-27: a host page says what it is showing (e.g. the selected program) by setting
+	// window.hufDeskaiPageContext to an object or a function returning one: { route?, ...flat scalar values }.
+	// With `route` set, it applies only while that Desk route is open. Sanitized again on the server.
+	function hostPageContext(route) {
+		let raw = window.hufDeskaiPageContext;
+		try { if (typeof raw === 'function') raw = raw(); } catch { return null; }
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+		const { route: forRoute, ...values } = raw;
+		if (forRoute && String(forRoute) !== route) return null;
+		const out = {};
+		for (const [key, value] of Object.entries(values).slice(0, 12)) {
+			if (!/^[a-z][a-z0-9_]{0,39}$/.test(key)) continue;
+			if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) out[key] = typeof value === 'string' ? value.slice(0, 200) : value;
+		}
+		return Object.keys(out).length ? out : null;
+	}
 
 	function chatContext() {
 		let context = currentContext();
@@ -1861,6 +1995,8 @@
 		// Open Desk dialogs travel as sanitized context (untrusted data), never inside the prompt.
 		const dialogs = (window.hufDeskaiDialogs?.getOpenDialogs?.() || []).slice(0, 3);
 		if (dialogs.length) context.dialogs = dialogs;
+		const page = hostPageContext(context.route);
+		if (page) context.page = page;
 		return context;
 	}
 
@@ -1947,13 +2083,19 @@
 				&& ['string', 'number', 'boolean'].includes(typeof value) && value !== '')
 			.map(([key, value]) => [titleCase(key), safeRecordText(value)]).slice(0, 12);
 	}
+	// A row with no label, or an empty "items" field, adds nothing the person can read.
+	function hasRowContent([label, value]) {
+		const empty = value == null || value === '' || (Array.isArray(value) && !value.length) || value === '[]';
+		const name = String(label ?? '').trim();
+		return !!name && !(empty && /^items?$/i.test(name));
+	}
 	const INLINE = {
 		studio_app_draft_create: {
 			rows: ({ blueprint = {} }) => [
 				['Studio app', (blueprint.app || blueprint).title],
 				['Preview route', `/dev/${(blueprint.app || blueprint).slug}`],
 				...(blueprint.pages || []).flatMap((page) => [
-					[`${page.title} · ${page.route}`, page.intro],
+					[page.route && page.route !== '/' ? `${page.title} · ${page.route}` : page.title, page.intro],
 					...(page.sections || []).map((section) => [section.heading, section.body]),
 					...(page.layout || []).map((block) => [block.text || block.label || block.binding, '']),
 				]),
@@ -2085,7 +2227,7 @@
 			card.append(heading, details);
 		} else {
 			const details = element('dl', 'huf-deskai-diff');
-			for (const [label, value] of spec.rows(result.review || {}, result)) {
+			for (const [label, value] of spec.rows(result.review || {}, result).filter(hasRowContent)) {
 				details.append(element('dt', '', label), element('dd', '', String(value ?? '')));
 			}
 			card.append(heading, details);
@@ -2100,8 +2242,9 @@
 		}
 		const note = element('p', 'huf-deskai-review-note');
 		note.hidden = true;
-		const expiry = element('p', 'huf-deskai-review-note');
-		expiry.setAttribute('role', 'status');
+		const expiry = element('p', 'huf-deskai-review-note huf-deskai-expiry');
+		expiry.setAttribute('role', 'timer');
+		expiry.setAttribute('aria-live', 'off'); // a ticking countdown must not be read out every second
 		const apply = actionButton(typeof KIND_CONFIRM[result.kind] === 'function'
 			? KIND_CONFIRM[result.kind](result.review || {}) : KIND_CONFIRM[result.kind]);
 		apply.classList.add('huf-deskai-apply');
@@ -2130,10 +2273,11 @@
 			const remaining = remainingSeconds();
 			if (remaining === null) return;
 			if (remaining > 0) {
-				expiry.textContent = `Approval expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}.`;
+				expiry.replaceChildren(icon('clock'), ` Approval expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}.`);
 				return;
 			}
-			expiry.textContent = 'Approval has expired. Review again to renew it.';
+			expiry.replaceChildren(icon('alert-triangle'), ' Expired: approval has expired. Review again to renew it.');
+			expiry.setAttribute('role', 'status');
 			apply.disabled = true;
 			again.hidden = false;
 		}
@@ -2143,7 +2287,7 @@
 				if (!card.isConnected) return window.clearInterval(countdown);
 				showExpiry();
 			}, 1000);
-			card.addEventListener('deskai:applied', () => window.clearInterval(countdown), { once: true });
+			card.addEventListener('deskai:applied', () => { window.clearInterval(countdown); expiry.remove(); }, { once: true });
 		}
 		apply.addEventListener('click', async () => {
 			if (pending || used) return;
@@ -2173,8 +2317,11 @@
 				status.lastChild.append(element('strong', '', 'Applied'), element('span', '', spec.success(outcome)));
 				card.classList.add('is-applied');
 				const link = spec.link?.(outcome);
-				const built = outcome.status === 'queued' ? null : resultCard({ status: 'Completed', title: KIND_DONE[result.kind] || 'Change applied', artefacts: studioResultItems(outcome) });
+				note.remove();
+				const built = outcome.status === 'queued' ? null : resultCard({ status: 'Completed', title: KIND_DONE[result.kind] || 'Change applied', summary: spec.success(outcome), artefacts: studioResultItems(outcome) });
 				if (built && studioResultItems(outcome).length) {
+					// One block shows the outcome: the result card carries the Applied summary itself.
+					status.hidden = true;
 					linkSlot.replaceChildren(built);
 				} else if (link?.href) {
 					const anchor = element('a', 'huf-deskai-studio-link', link.label);
@@ -2454,6 +2601,7 @@
 		const result = parseResult(row.tool_result);
 		if (!result) return null;
 		if (result.status === 'error') return element('p', 'huf-deskai-publish-error', result.error || 'The assistant could not do that.');
+		if (result.status === 'confirmation_required' && result.pending_action?.id) return pendingActionCard(result);
 		if (result.status === 'auto_applied') return autoAppliedNotice(result);
 		if (result.status === 'plan_proposed') return showPlan(result);
 		if (result.status === 'proposed' && result.auto_approval?.applied === false) {
@@ -2553,10 +2701,47 @@
 	}
 
 	// The run's own error text, only when it reads like a short user-facing sentence (never a traceback or markup).
+	// ST2-3: setup failures (no key, no model, chat off) become a next step with a link; mirrors huf/ai/deskai/setup_help.py.
+	const SETUP_ROUTE = /^\/app\/[a-z0-9][a-z0-9/_-]{0,120}$/;
+	function setupHelp(text) {
+		const raw = String(text || '');
+		const own = agentDisplayRaw().setup_route;
+		const route = (fallback) => (typeof own === 'string' && SETUP_ROUTE.test(own) ? own : fallback);
+		const key = raw.match(/Password not found for AI Provider (.+?) api_key/);
+		if (key) {
+			const name = key[1].replace(/[^\w .@&()-]+/g, '').trim().slice(0, 80);
+			return { message: `The AI provider ${name} has no API key saved, so the assistant cannot answer yet. An administrator can add the key.`,
+				link: route('/app/ai-provider/' + encodeURIComponent(name)), link_label: 'Add the API key' };
+		}
+		if (/Agent model is not configured/i.test(raw)) {
+			const agent = chat.settings?.default_agent;
+			return { message: 'This assistant has no AI model yet, so it cannot answer. An administrator can choose a provider and model for it.',
+				link: route(agent ? '/app/agent/' + encodeURIComponent(agent) : '/app/agent'), link_label: 'Choose a model' };
+		}
+		if (/DeskAI is disabled/i.test(raw)) {
+			return { message: 'Desk chat is not switched on for this site. An administrator can turn it on in Huf DeskAI Settings.',
+				link: '/app/huf-deskai-settings', link_label: 'Open Huf DeskAI Settings' };
+		}
+		return null;
+	}
+	function agentDisplayRaw() { return chat.settings?.agent_display || {}; }
+	function setupHelpEntry(help) {
+		const box = element('p', 'huf-deskai-publish-error', String(help.message || ''));
+		if (typeof help.link === 'string' && SETUP_ROUTE.test(help.link)) {
+			const a = element('a', 'huf-deskai-setup-link', String(help.link_label || 'Open settings'));
+			a.href = help.link;
+			box.append(' ', a);
+		}
+		return box;
+	}
 	function runFailureText(run) {
 		const text = String(run?.error_message || '').replace(/\s+/g, ' ').trim();
-		if (!text || text.length > 300 || /Traceback|File "|<[^>]+>|\bat \S+:\d+/.test(text)) return 'The assistant could not finish this request.';
+		if (!text || text.length > 300 || /Traceback|File "|<[^>]+>|\bat \S+:\d+|Password not found|\b[A-Z]\w*(?:Error|Exception)\b/.test(text)) return 'The assistant could not finish this request.';
 		return text;
+	}
+	function runFailureEntry(run) {
+		const help = setupHelp(run?.error_message);
+		return help ? setupHelpEntry(help) : element('p', 'huf-deskai-publish-error', runFailureText(run));
 	}
 
 	async function chatFinishRun(runId, token, turnContext, waiting, softTimeoutMs) {
@@ -2565,7 +2750,7 @@
 			if (!chatTurnIsCurrent(token, turnContext)) { stopWorking(waiting); return; } // the chat moved on: release its timers and socket
 			stopWorking(waiting);
 			if (outcome.timedOut) addEntry(chatResumeButton(runId, token, turnContext));
-			else if (outcome.run?.status === 'Failed') addEntry(element('p', 'huf-deskai-publish-error', runFailureText(outcome.run)));
+			else if (outcome.run?.status === 'Failed') addEntry(runFailureEntry(outcome.run));
 			else if (outcome.run && chat.cardThisTurn) {
 				const line = element('p', 'huf-deskai-voice-turn assistant', proposalLine(outcome.run.response));
 				line.prepend(element('strong', '', 'Assistant: '));
@@ -2707,7 +2892,9 @@
 		const card = element('section', 'huf-deskai-plan');
 		card.setAttribute('aria-label', 'Proposed plan');
 		const head = element('div', 'huf-deskai-plan-head');
-		head.append(element('strong', '', 'Proposed plan'), element('span', 'huf-deskai-plan-note', 'Nothing is built until you approve.'));
+		const title = element('h3', 'huf-deskai-plan-title', 'Proposed plan');
+		title.tabIndex = -1;
+		head.append(title, element('span', 'huf-deskai-plan-note', 'Nothing is built until you approve.'));
 		const body = markdownBody(state.plan);
 		const editor = element('textarea', 'huf-deskai-plan-editor');
 		editor.setAttribute('aria-label', 'Edit the plan');
@@ -2788,7 +2975,7 @@
 				return;
 			}
 			status.textContent = 'Approved. Starting the build…';
-			await chatSend('Plan approved — go ahead', { approving: true });
+			await chatSend('Plan approved, go ahead', { approving: true });
 		}
 		reject.addEventListener('click', async () => {
 			busy(true);
@@ -2805,7 +2992,7 @@
 	}
 
 	// One live plan card: a revised plan updates it in place; a decided one is never reopened.
-	function showPlan(state) {
+	function showPlan(state, { focus = true } = {}) {
 		const text = String(state?.plan || '').trim();
 		if (!text) return null;
 		const live = chat.planCard;
@@ -2818,6 +3005,11 @@
 		}
 		if (live?.isConnected && live.dataset.plan === text) return null;
 		chat.planCard = planCardNode({ plan: text });
+		if (focus) {
+			// The card is appended by the caller; move keyboard and screen reader focus to it once it is there.
+			const card = chat.planCard;
+			window.setTimeout(() => card.isConnected && card.querySelector('.huf-deskai-plan-title')?.focus({ preventScroll: true }), 0);
+		}
 		chat.planFirst = true;
 		chat.planView?.sync();
 		return chat.planCard;
@@ -2830,7 +3022,7 @@
 			const state = await steer.loadPlan(chat.conversationId);
 			chat.planFirst = planFirstOf(state);
 			chat.planView?.sync();
-			if (state.status === 'proposed') { const node = showPlan(state); if (node) addEntry(node); }
+			if (state.status === 'proposed') { const node = showPlan(state, { focus: false }); if (node) addEntry(node); }
 		} catch { /* no plan state for this chat */ }
 	}
 
@@ -2894,19 +3086,20 @@
 		node.remove();
 	}
 
-	// Runs already on the conversation before this send; the new turn's run is never one of them.
-	async function knownRunIds(conversationId) {
+	// The newest run already on the conversation before this send (its server-side creation time). The new
+	// turn's run is created after it, so discovery filters by creation instead of excluding a capped list of ids.
+	async function latestRunCreation(conversationId) {
 		try {
-			const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name'], filters: { conversation: conversationId }, order_by: 'creation desc', limit_page_length: 100 });
-			return (rows || []).map((row) => row.name).filter(Boolean);
-		} catch { return []; }
+			const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name', 'creation'], filters: { conversation: conversationId }, order_by: 'creation desc', limit_page_length: 1 });
+			return rows?.[0]?.creation || null;
+		} catch { return null; }
 	}
 
-	async function discoverRun(conversationId, active, before = []) {
+	async function discoverRun(conversationId, active, since = null) {
 		while (active()) {
 			try {
 				const filters = { conversation: conversationId, status: ['not in', ['Success', 'Failed', 'Cancelled']] };
-				if (before.length) filters.name = ['not in', before];
+				if (since) filters.creation = ['>', since];
 				const rows = await call('frappe.client.get_list', { doctype: 'Agent Run', fields: ['name'], filters, order_by: 'creation desc', limit_page_length: 1 });
 				if (rows?.[0]?.name) return rows[0].name;
 			} catch { /* keep looking until the call itself answers */ }
@@ -2965,7 +3158,7 @@
 			// Some agents run inside the request, so the call can return only when the run is over. The run
 			// is therefore found by polling the conversation while the call is still in flight; status,
 			// timeline and guidance work during the run instead of after it.
-			const before = await knownRunIds(chat.conversationId);
+			const since = await latestRunCreation(chat.conversationId);
 			if (!chatTurnIsCurrent(token, turnContext)) return;
 			const sending = call(CHAT_RUN, {
 				agent_name: settings.default_agent, prompt, channel_id: 'deskai',
@@ -2973,7 +3166,7 @@
 			});
 			let settled = false;
 			sending.then(() => { settled = true; }, () => { settled = true; });
-			const found = discoverRun(chat.conversationId, () => !settled && chatTurnIsCurrent(token, turnContext), before);
+			const found = discoverRun(chat.conversationId, () => !settled && chatTurnIsCurrent(token, turnContext), since);
 			const first = await Promise.race([sending.then((queued) => queued.agent_run_id), found]);
 			const runId = first || (await sending).agent_run_id;
 			sending.catch(() => {}); // a late failure shows up as the run's own Failed status
@@ -2985,7 +3178,8 @@
 		} catch (failure) {
 			if (chatTurnIsCurrent(token, turnContext)) {
 				stopWorking(waiting);
-				addEntry(element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
+				const help = setupHelp(failure.serverMessage);
+				addEntry(help ? setupHelpEntry(help) : element('p', 'huf-deskai-publish-error', failure.serverMessage || 'The message could not be sent.'));
 			}
 		} finally {
 			if (chatTurnIsCurrent(token, turnContext)) {
@@ -3010,7 +3204,7 @@
 			studio: ['Rewrite the page heading', 'Suggest a clearer intro', 'What would you improve on this page?'],
 		}[kind];
 		const wrap = element('div', 'huf-deskai-empty');
-		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun} or draft a change \u2014 nothing saves until you Apply.`));
+		wrap.append(element('p', 'huf-deskai-intro', `Ask about this ${kind === 'studio' ? 'Studio page' : noun} or draft a change. Nothing saves until you Apply.`));
 		const chips = element('div', 'huf-deskai-prompts');
 		chips.setAttribute('role', 'group');
 		chips.setAttribute('aria-label', 'Suggested prompts');
@@ -3174,7 +3368,7 @@
 		toggle.append(check, element('span', 'huf-deskai-planfirst-label', 'Plan first'));
 		toggle.type = 'button';
 		toggle.title = 'Ask for a plan and approve it before anything is built';
-		const banner = element('div', 'huf-deskai-planmode', 'Plan mode \u2014 nothing is built until you approve');
+		const banner = element('div', 'huf-deskai-planmode', 'Plan mode: nothing is built until you approve');
 		banner.setAttribute('role', 'status');
 		banner.hidden = true;
 		bar.parentNode?.prepend(banner);
@@ -3204,18 +3398,32 @@
 	}
 
 	function chatAttach(body, bootstrap) {
+		// An app may route this page to its own assistant (deskai_agent_resolvers): a chat with another
+		// assistant is not continued with this one.
+		const switched = chat.settings?.default_agent && chat.settings.default_agent !== bootstrap.settings.default_agent;
 		chat.settings = bootstrap.settings;
+		if (switched && chat.conversationId) {
+			resetChat();
+			saveConversationId(null);
+		}
 		if (!chat.log) {
 			chat.log = element('div', 'huf-deskai-chat-log');
 			chat.log.setAttribute('role', 'log');
 			chat.log.setAttribute('aria-live', 'polite');
 		}
 		body.prepend(chat.log);
+		// ST2-3: an assistant that cannot answer yet says why before the first message (bootstrap setup_issue)
+		const issue = bootstrap.settings?.setup_issue;
+		if (issue && issue.message && !chat.log.querySelector('.huf-deskai-setup-issue')) {
+			const entry = setupHelpEntry(issue);
+			entry.classList.add('huf-deskai-setup-issue');
+			chat.log.append(entry);
+		}
 		const form = element('form', 'huf-deskai-composer');
 		const card = element('div', 'huf-deskai-composer-card');
 		const input = element('textarea', '', '');
-		input.setAttribute('aria-label', 'Message the Huf assistant');
-		input.placeholder = ASK_PLACEHOLDER;
+		input.setAttribute('aria-label', `Message the ${agentDisplay(bootstrap.settings).name}`);
+		input.placeholder = askPlaceholder();
 		input.rows = 1;
 		const bar = element('div', 'huf-deskai-composer-bar');
 		const send = element('button', 'huf-deskai-send is-empty', '');
@@ -3291,7 +3499,7 @@
 			send.classList.toggle('is-guiding', guiding);
 			send.title = guiding ? 'Send guidance (Enter)' : chat.busy ? 'Starting\u2026' : 'Send (Enter)';
 			send.setAttribute('aria-label', guiding ? 'Send guidance' : 'Send');
-			input.placeholder = guiding ? GUIDE_PLACEHOLDER : (planPending() ? PLAN_PLACEHOLDER : ASK_PLACEHOLDER);
+			input.placeholder = guiding ? GUIDE_PLACEHOLDER : (planPending() ? PLAN_PLACEHOLDER : askPlaceholder());
 			guideHint.hidden = !guiding;
 			form.classList.toggle('is-guiding', guiding);
 			window.hufDeskaiLauncher?.setBusy?.(chat.launcher, chat.busy);
@@ -3355,6 +3563,11 @@
 			return notice;
 		}
 		if (result.status === 'proposed') {
+			// A still-valid approval keeps the actionable card; otherwise the line says to ask again.
+			if (item.proposal_live) {
+				const card = inlineCard(result, '');
+				if (card) return card;
+			}
 			const heading = KIND_HEADING[result.kind] || 'Change';
 			return element('div', 'huf-deskai-chip huf-deskai-history-note', `Proposed earlier: ${heading}. Ask again to apply it.`);
 		}
@@ -3367,11 +3580,15 @@
 
 	// A stored guidance note is an applied chip, never one of the person's own prompts. A chip already on
 	// screen for the same run and text (live, from this session) is not drawn a second time.
-	function liveGuidanceShows(run, text) {
-		return (window.hufDeskaiSteer?.getChips() || []).some((chip) => {
-			const node = chat.guidanceNodes.get(chip.id);
-			return !!node?.isConnected && chip.text === text && (!run || chip.runId === run);
+	// Keyed by (run, text, index): each live chip hides at most one stored note, so the same note
+	// sent twice still shows two chips after a reload.
+	function liveGuidanceShows(run, text, claimed = new Set()) {
+		const chip = (window.hufDeskaiSteer?.getChips() || []).find((c) => {
+			const node = chat.guidanceNodes.get(c.id);
+			return !claimed.has(c.id) && !!node?.isConnected && c.text === text && (!run || c.runId === run);
 		});
+		if (chip) claimed.add(chip.id);
+		return !!chip;
 	}
 
 	function historyGuidanceNode(text, run) {
@@ -3382,22 +3599,44 @@
 		return node;
 	}
 
+	// The assistant line that sent the person to "the card" must not point at a card that is not there.
+	const CARD_PROMPT = /[^.!?\n]*\b(?:review|check|look at)\b[^.!?\n]*\b(?:card|proposal)\b[^.!?\n]*\b(?:apply|approve|confirm)\b[^.!?\n]*[.!?]?|[^.!?\n]*\b(?:press|click|tap|use)\b[^.!?\n]*\bApply\b[^.!?\n]*[.!?]?/gi;
+	function withoutCardPrompt(text) {
+		const kept = String(text ?? '').replace(CARD_PROMPT, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+		return `${kept}${kept ? '\n\n' : ''}That proposal is no longer active. Ask again to get a fresh one to apply.`;
+	}
+	// True when this assistant message follows a proposal (in the same stretch, before the next person
+	// message) whose approval can no longer be applied.
+	function deadProposalAhead(items, index) {
+		for (let i = index - 1; i >= 0; i -= 1) {
+			const item = items[i];
+			if (item.type === 'message' && item.role === 'user') return false;
+			if (item.type === 'tool' && item.result?.status === 'proposed') return !item.proposal_live;
+		}
+		return false;
+	}
+
 	function renderHistoryItems(items) {
-		for (const item of items || []) {
+		const claimed = new Set();
+		const list = items || [];
+		for (const [index, item] of list.entries()) {
 			if (item.type === 'message') {
 				const mine = item.role === 'user';
 				if (mine) {
 					const row = element('p', 'huf-deskai-voice-turn you', String(item.content));
 					row.prepend(element('strong', '', 'You: '));
 					chat.log.append(row);
-				} else chat.log.append(assistantMessage(item.content));
+				} else chat.log.append(assistantMessage(deadProposalAhead(list, index) ? withoutCardPrompt(item.content) : item.content));
 			} else if (item.type === 'guidance') {
 				for (const note of item.notes || []) {
-					if (!liveGuidanceShows(item.run, note)) chat.log.append(historyGuidanceNode(note, item.run));
+					if (!liveGuidanceShows(item.run, note, claimed)) chat.log.append(historyGuidanceNode(note, item.run));
 				}
 			} else if (item.type === 'tool') {
 				const node = historyToolNode(item);
 				if (node) chat.log.append(node);
+				if (item.result?.status === 'proposed' && item.proposal_live && node?.classList?.contains('huf-deskai-inline-card')) {
+					node.dataset.restored = 'true';
+				}
 			}
 		}
 		if (chat.empty) chat.empty.hidden = !!chat.log.children.length;

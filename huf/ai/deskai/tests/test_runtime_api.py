@@ -100,3 +100,88 @@ def test_start_conversation_rejects_generic_execution_fields():
 			runtime_api.start_conversation(
 				{"version": 1, "agent_name": "agent", "prompt": "go", "context": _context(), "now": True}
 			)
+
+
+def test_resolver_hook_routes_context_to_an_app_assistant():
+	stack, authorize_agent = _authorized_runtime()
+	resolver = Mock(return_value="app-agent")
+	with stack, patch.object(runtime_api.frappe, "get_hooks", return_value=["app.resolver"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=resolver), \
+		patch.object(runtime_api, "agent_display", return_value={"title": "App"}):
+		result = runtime_api.bootstrap(_context())
+	assert result["settings"]["default_agent"] == "app-agent"
+	resolver.assert_called_once()
+	assert resolver.call_args.kwargs["default_agent"] == "agent-1"
+	assert authorize_agent.call_args_list[-1].args == ("app-agent", "u@example.test")
+
+
+def test_resolver_naming_an_unusable_agent_keeps_the_default():
+	def authorize(name, user):
+		if name == "app-agent":
+			raise runtime_api.frappe.PermissionError("no")
+
+	with patch.object(runtime_api.frappe, "get_hooks", return_value=["app.resolver"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=Mock(return_value="app-agent")), \
+		patch.object(runtime_api, "_authorize_agent", side_effect=authorize):
+		assert runtime_api.resolve_agent(_context(), "u@example.test", "agent-1") == "agent-1"
+
+
+def test_failing_resolver_is_skipped():
+	with patch.object(runtime_api.frappe, "get_hooks", return_value=["app.bad"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=Mock(side_effect=ValueError("boom"))), \
+		patch.object(runtime_api.frappe, "log_error"):
+		assert runtime_api.resolve_agent(_context(), "u@example.test", "agent-1") == "agent-1"
+
+
+def test_agent_display_defaults_from_agent_and_hook_overrides():
+	row = {"agent_name": "Shop Assistant", "agent_icon": "", "agent_color": "#123456"}
+	hook = Mock(return_value={"title": "Shop helper", "icon": "square-asterisk", "placeholder": "Ask the shop"})
+	with patch.object(runtime_api.frappe, "db", SimpleNamespace(get_value=Mock(return_value=row))), \
+		patch.object(runtime_api.frappe, "get_hooks", return_value=["app.display"]), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=hook):
+		display = runtime_api.agent_display("shop-agent")
+	assert display == {"title": "Shop helper", "icon": "square-asterisk", "placeholder": "Ask the shop", "color": "#123456"}
+	hook.assert_called_once_with(agent_name="shop-agent")
+
+
+def test_agent_display_without_agent_is_huf_default():
+	assert runtime_api.agent_display(None)["title"] == "Huf AI"
+
+
+def _display_with(row, hook_result=None):
+	hook = Mock(return_value=hook_result)
+	with patch.object(runtime_api.frappe, "db", SimpleNamespace(get_value=Mock(return_value=row))), \
+		patch.object(runtime_api.frappe, "get_hooks", return_value=["app.display"] if hook_result is not None else []), \
+		patch.object(runtime_api.frappe, "get_attr", return_value=hook):
+		return runtime_api.agent_display("a-1")
+
+
+def test_agent_display_drops_unsafe_colour_and_icon_from_the_agent_row():
+	display = _display_with({"agent_name": "Shop", "agent_icon": "<img src=x onerror=1>", "agent_color": "red;background:url(x)"})
+	assert display["icon"] == "" and display["color"] == ""
+	assert display["title"] == "Shop"
+
+
+def test_agent_display_hook_values_are_validated_too():
+	display = _display_with(
+		{"agent_name": "Shop", "agent_icon": "", "agent_color": ""},
+		{"title": "Line1\nLine2\x07", "icon": "Not An Icon!", "color": "#12345", "placeholder": "x" * 500},
+	)
+	assert display["title"] == "Line1 Line2"
+	assert display["icon"] == "" and display["color"] == ""
+	assert len(display["placeholder"]) == 120
+
+
+def test_agent_display_title_is_one_capped_line():
+	display = _display_with({"agent_name": "A\r\nB" + "z" * 300, "agent_icon": "square-asterisk", "agent_color": "#abc"})
+	assert "\n" not in display["title"] and len(display["title"]) <= 120
+	assert display["icon"] == "square-asterisk" and display["color"] == "#abc"
+
+
+def test_agent_display_keeps_alpha_hex_rgb_hsl_and_var_colours():
+	from huf.ai.deskai.runtime_api import _clean_display
+
+	for colour in ("#abcd", "#11223344", "rgb(1, 2, 3)", "rgba(1,2,3,0.5)", "hsl(210 50% 40% / 0.8)", "var(--brand-primary)"):
+		assert _clean_display("color", colour) == colour, colour
+	for colour in ("#12345", "rgb(1,2,3);x:url(y)", "var(--a);color:red", "url(x)", "expression(alert(1))"):
+		assert _clean_display("color", colour) == "", colour
