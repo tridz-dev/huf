@@ -7,6 +7,7 @@ from unittest import mock
 
 import frappe
 
+from huf.ai.subscription import agent_hooks
 from huf.ai.subscription import executor as passthrough
 from huf.ai.subscription.brain import context as brain_context
 from huf.ai.subscription.brain import executor
@@ -177,6 +178,46 @@ class TestRouting(BrainExecutorCase):
 		self.runtime.check_tenancy.return_value = False
 		self.assertIn("not authorized", self._execute()["response"])
 		self.broker.enqueue.assert_not_called()
+
+
+class TestBilling(BrainExecutorCase):
+	def test_a_refused_run_is_not_counted_as_an_api_run(self):
+		self.runtime.check_tenancy.return_value = False
+		documents = {
+			"AI Provider": SimpleNamespace(name="PROVIDER", subscription_runtime="MAC"),
+			"Agent Conversation": _conversation(),
+			"Agent Run": SimpleNamespace(name="RUN-1", owner=OWNER),
+			"Subscription Runtime": self.runtime,
+		}
+		with (
+			mock.patch.object(frappe, "get_doc", side_effect=lambda doctype, _name: documents[doctype]),
+			mock.patch.object(frappe, "get_cached_value", return_value="Subscription CLI"),
+			mock.patch.object(frappe, "flags", SimpleNamespace()),
+			mock.patch("huf.ai.agent.integration.set_current_budget"),
+			mock.patch("huf.ai.agent.integration.RunBudget"),
+			mock.patch("huf.ai.agent.integration._emit_run_lifecycle_event"),
+			mock.patch("huf.ai.agent.integration.safe_commit"),
+		):
+			result = agent_hooks.run_passthrough_if_subscription(
+				agent_doc=SimpleNamespace(name="AGENT", agent_name="AGENT", model="MODEL"),
+				agent_name="AGENT",
+				run_id="RUN-1",
+				conversation_id="CONV-1",
+				resolved_provider="PROVIDER",
+				resolved_model="MODEL",
+				resolved_model_name="MODEL",
+				prompt="hello",
+				files=None,
+				skip_user_message=True,
+				channel_id=None,
+				external_id=None,
+			)
+		self.assertFalse(result["success"])
+		stored = {}
+		for call in self.db.set_value.call_args_list:
+			self.assertEqual(call.args[:2], ("Agent Run", "RUN-1"))
+			stored.update(call.args[2])
+		self.assertEqual((stored["status"], stored["billing_mode"]), ("Failed", "subscription"))
 
 
 class TestActingAs(unittest.TestCase):
