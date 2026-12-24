@@ -44,8 +44,8 @@ one site.
 
 `huf connect claude --at-login` installs a LaunchAgent for your user in `~/Library/LaunchAgents`, one per
 site. Nothing is installed unless you ask for it. macOS then starts the connector when you log in, and again
-about 60 seconds after it ends because of an error that may pass. It does not start it again after
-`huf disconnect`, or when you have to sign in first; `huf status` then says what to do.
+if it crashes or ends because of an error that may pass, but at most once every 60 seconds. It does not
+start it again after `huf disconnect`, or when you have to sign in first; `huf status` then says what to do.
 
 The LaunchAgent holds the site address and the folder of the `claude` command, but no key. Proxy settings
 from your shell are not copied, because they can hold a password. Run the command again after moving
