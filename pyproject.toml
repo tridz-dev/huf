@@ -9,7 +9,12 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=15.0.0" # Installed and managed by bench.
-    "openai-agents",
+    # Ceiling <0.21: from 0.21 the SDK requires openai>=3, but Frappe Builder
+    # caps litellm<1.104, and those litellm releases require openai<3. Bench
+    # resolves each app on its own, so installing or updating Builder after Huf
+    # downgraded openai under the SDK and `import agents` failed. Raise it once
+    # Builder allows a litellm that accepts openai 3.
+    "openai-agents<0.21",
     # Ceiling <1.113: the range must include Frappe v16's exact pin
     # (litellm==1.103.2, in frappe's pyproject and frappe-flow). The older
     # Python 3.14 rationale is stale: 1.103.2 requires Python >=3.10,<3.15,
