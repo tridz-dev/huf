@@ -53,12 +53,12 @@ describe('renderMessage', () => {
 
   it('renders code fences and JSON blocks with text intact; short blocks have no Expand', async () => {
     const { el } = await mount('```json\n{"a": 1, "b": [1, 2]}\n```\n\n```python\nprint("hi")\n```');
-    // Code blocks render asynchronously (lazy highlighter); a loaded CI runner can take longer than mount()'s 50 ms.
-    await act(async () => { await vi.waitFor(() => expect(el.querySelectorAll('pre').length).toBe(2), { timeout: 5000 }); });
+    // Code blocks are a lazy chunk (React.lazy); in the full parallel CI run its import can take seconds, not mount()'s 50 ms.
+    await act(async () => { await vi.waitFor(() => expect(el.querySelectorAll('pre').length).toBe(2), { timeout: 20000, interval: 100 }); });
     expect(el.textContent).toContain('"a": 1');
     expect(el.textContent).toContain('print("hi")');
     expect(el.querySelector('.huf-dsr-expand-btn')).toBeNull();
-  });
+  }, 30000);
 
   it('adds Expand and Copy to large code blocks', async () => {
     const big = Array.from({ length: 30 }, (_, i) => `{"k${i}": ${i}}`).join('\n');
