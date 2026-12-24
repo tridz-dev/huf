@@ -308,7 +308,7 @@ def _run_get_stream(context, params: dict):
 # ------------------------------------------------------------------ huf_guide
 @lru_cache(maxsize=1)
 def _guide_text() -> str:
-	return (Path(__file__).parent / "guides" / "agents.md").read_text(encoding="utf-8")
+	return (Path(__file__).parent / "guide.md").read_text(encoding="utf-8")
 
 
 def _guide(context, params: dict) -> str:

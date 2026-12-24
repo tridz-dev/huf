@@ -11,7 +11,7 @@ client is always a credential, which is also what the capability client list mat
 Methods: ``initialize``, ``ping``, ``tools/list``, ``tools/call`` and notifications (no reply), plus the
 SEP-2640 skills methods in ``skill_methods`` when ``huf_mcp_publish_skills`` is on.
 Two groups of tools, each behind its own site flag: ``TOOLS`` below (published capabilities,
-``huf_mcp_published_capabilities``) and ``agent_tools.TOOLS`` (``huf_mcp_agent_tools``). A tool whose group
+``huf_mcp_published_capabilities``) and ``agents.tools.TOOLS`` (``huf_mcp_agent_tools``). A tool whose group
 is off is not listed and answers as unknown. No tool of either group decides an approval.
 
 A reply is one JSON body. Only a ``tools/call`` of a tool with a ``stream`` handler answers as SSE, when
@@ -25,7 +25,8 @@ from collections.abc import Iterator
 
 import frappe
 
-from huf.ai.external import agent_tools, audit, skill_methods
+from huf.ai.external import audit, skill_methods
+from huf.ai.external.agents import tools as agent_tools
 from huf.ai.external.capabilities import CapabilityError, discover
 from huf.ai.external.invoke import invoke
 from huf.ai.external.limits import count_call

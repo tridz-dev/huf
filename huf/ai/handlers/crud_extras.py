@@ -2,7 +2,8 @@ import json
 
 import frappe
 
-from huf.ai.handlers.crud import _check_doctype_allowed, _read_denied, _readable_name, _type_read_allowed
+from huf.ai.handlers.crud import _check_doctype_allowed
+from huf.ai.handlers.crud_read_access import _read_denied, _readable_name, _type_read_allowed
 from huf.ai.tools.functions import (
     get_report_result,
     attach_file_to_document,
