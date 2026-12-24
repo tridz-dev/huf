@@ -2819,7 +2819,7 @@ Fetch the transcript/captions for a YouTube video (no SerpApi key required). Acc
 
 ### `list_tool_groups`
 
-List the groups your available tools are organized into (by service), with a tool count and a one-line summary for each group. Use this first when you have many tools and are not sure which ones are relevant yet - then call describe_tool_group on a promising group to see its individual tools, and load_tools to actually make the ones you need callable. If you already know roughly what you're looking for, call search_tools instead and skip straight to load_tools.
+List the groups your available tools are organized into (by service or MCP server), with a tool count and a one-line summary for each group. Use this first when you have many tools and are not sure which ones are relevant yet - then call describe_tool_group on a promising group to see its individual tools, and load_tools to actually make the ones you need callable. If you already know roughly what you're looking for, call search_tools instead and skip straight to load_tools.
 
 - **Function**: `huf.ai.tools.lazy_discovery.handle_list_tool_groups`
 
@@ -2848,7 +2848,7 @@ List every tool in a specific service group (as returned by list_tool_groups), w
 
 ### `load_tools`
 
-Make the named tools callable for the rest of this conversation. Call this after list_tool_groups + describe_tool_group, or after search_tools, once you know exactly which tool(s) you need. Returns each accepted tool's description and parameters so you can call it immediately, plus any requested names you're not permitted to use.
+Make the named tools callable for the rest of this conversation. Call this after list_tool_groups + describe_tool_group, or after search_tools, once you know exactly which tool(s) you need. Returns each accepted tool's description and parameters so you can call it right away in your next step, plus any names you're not permitted to use.
 
 - **Function**: `huf.ai.tools.lazy_discovery.handle_load_tools`
 - **Parameters**:

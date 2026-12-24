@@ -294,28 +294,12 @@ class AgentManager:
         # Merge skill MCP servers with agent-level MCP servers so attached
         # skills can contribute runtime tools without replacing direct tools.
         try:
-            from huf.ai.mcp_client import create_mcp_tools
-            from huf.ai.skills.loader import get_agent_skill_mcp_servers
+            from huf.ai.tools.lazy.mcp import agent_mcp_tools, visible_mcp_tools
 
-            agent_mcp_servers = [
-                row.mcp_server
-                for row in getattr(self.agent_doc, "agent_mcp_server", [])
-                if getattr(row, "enabled", True)
-            ]
-            skill_mcp_servers = get_agent_skill_mcp_servers(self.agent_doc.agent_name)
-
-            merged_server_names = []
-            seen_servers = set()
-            from huf.ai.remote_site.binding import filter_server_names
-            for name in filter_server_names(self.agent_doc, agent_mcp_servers + skill_mcp_servers):
-                if name and name not in seen_servers:
-                    seen_servers.add(name)
-                    merged_server_names.append(name)
-
-            if merged_server_names:
-                merged_mcp_tools = create_mcp_tools(
-                    self.agent_doc, mcp_server_names=merged_server_names
-                )
+            merged_mcp_tools = visible_mcp_tools(
+                self.agent_doc, agent_mcp_tools(self.agent_doc), {"conversation_id": self.conversation_id}
+            )
+            if merged_mcp_tools:
                 tool_map = {tool.name: tool for tool in self.tools}
                 for tool in merged_mcp_tools:
                     tool_map[tool.name] = tool
@@ -552,10 +536,11 @@ class AgentManager:
         instructions = resolve_prompt(self.agent_doc) or ""
 
         from huf.ai.orchestration.deskai_fast_turn import try_fast_agent
+        from huf.ai.tools.lazy.activation import attach_lazy_loader
 
         fast_agent = try_fast_agent(self, instructions, memory_query, conversation_id)
         if fast_agent is not None:
-            return fast_agent
+            return attach_lazy_loader(self, fast_agent)
 
         # Append skill instructions, optional skill preamble, and skill prompts
         # (System usage) to the system prompt.
@@ -762,7 +747,7 @@ class AgentManager:
         if not hasattr(agent, "tools") or agent.tools is None:
             agent.tools = []
 
-        return agent
+        return attach_lazy_loader(self, agent)
 
 def _is_user_allowed(agent_doc, user: str) -> bool:
     """Check if user is allowed to run this agent.

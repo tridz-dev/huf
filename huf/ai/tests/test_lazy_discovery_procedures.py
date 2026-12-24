@@ -150,18 +150,7 @@ class TestSearchToolsIncludesProcedures(unittest.TestCase):
 	def test_search_matches_bound_procedure_by_name(self):
 		bound = _bound(procedure_id="refund-check", procedure_name="Refund Eligibility Check")
 
-		# handle_search_tools unconditionally imports
-		# huf.ai.capability_discovery.actions at call time (even with zero allowed
-		# tools) -- that module chain pulls in real frappe.model.document, which is
-		# not importable standalone. Stub the module out so the *procedure* addition
-		# under test here can be exercised without a bench; the atomic-tool search
-		# path that actually calls search_app_actions is covered on a real bench by
-		# test_lazy_tool_discovery.test_search_tools_only_covers_allowed_tools.
-		fake_actions_module = types.ModuleType("huf.ai.capability_discovery.actions")
-		fake_actions_module.search_app_actions = lambda *a, **k: []
-
 		with (
-			patch.dict(sys.modules, {"huf.ai.capability_discovery.actions": fake_actions_module}),
 			patch.object(lazy_discovery, "_resolve_agent_doc", return_value=_Agent()),
 			patch.object(lazy_discovery.PermissionAwareToolRegistry, "get_allowed_tools", return_value=[]),
 			patch.object(lazy_discovery, "get_bound_procedures_for_agent", return_value=[bound]),

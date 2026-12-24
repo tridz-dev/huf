@@ -842,7 +842,7 @@
   },
   {
    "default": "0",
-   "description": "Enable lazy discovery of tools to reduce token usage by loading tools on-demand instead of eager loading.",
+   "description": "Load tool definitions (including MCP tools) only when the agent needs them, to reduce token usage. The agent searches for a tool, loads it, and can use it in the same run.",
    "fieldname": "enable_lazy_tools",
    "fieldtype": "Check",
    "label": "Enable Lazy Tool Discovery"
@@ -1330,7 +1330,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 09:00:00.000000",
+ "modified": "2026-12-24 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent",

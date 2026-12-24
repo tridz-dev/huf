@@ -10,7 +10,7 @@ from agents import FunctionTool
 from frappe import _
 
 from huf.ai.conversation_data_tools import *
-from huf.ai.conversation_data_tools import _load_state
+from huf.ai.conversation_data_tools import _load_state  # noqa: F401 - re-exported
 from huf.ai.gateways.slack.flow_hooks import tool_executed, tool_gate
 from huf.ai.results.sdk_registration import add_result_tools
 from huf.ai.handlers.agent_runner import *
@@ -23,6 +23,8 @@ from huf.ai.handlers.crud import _sanitize_for_doctype
 from huf.ai.handlers.media import *
 from huf.ai.handlers.media import _resolve_tts_config
 from huf.ai.desktop.run_pin import pin_run_identity as _pin_run_identity
+from huf.ai.tools.lazy.mcp import visible_mcp_tools
+from huf.ai.tools.lazy.state import DISCOVERY_TOOL_NAMES, discovered_tool_names
 from huf.ai.tools.invocation import (
     CLIENT_SIDE_TOOL_FUNCTION_PATH,
     CLIENT_SIDE_TOOL_TYPE,
@@ -108,36 +110,10 @@ def _merge_run_context(args_dict: dict, ctx) -> dict:
 # Tools that must always be built eagerly for a lazy-discovery agent: the
 # discovery tools themselves (without them the agent could never unlock
 # anything else) plus the small set of always-on utility tools.
-_LAZY_DISCOVERY_TOOL_NAMES = {"list_tool_groups", "search_tools", "describe_tool_group", "load_tools"}
-_LAZY_DISCOVERY_ALWAYS_EAGER_TOOL_NAMES = _LAZY_DISCOVERY_TOOL_NAMES | {
+_LAZY_DISCOVERY_ALWAYS_EAGER_TOOL_NAMES = DISCOVERY_TOOL_NAMES | {
     "get_conversation_data", "set_conversation_data", "load_conversation_data",
     "ask_user", "get_result_context",
 }
-
-
-def _get_lazy_discovered_tool_names(kwargs: dict) -> set:
-    """Tool names already unlocked via lazy discovery for the current conversation.
-
-    Fails safe (empty set) whenever no conversation context is available or
-    conversation_data can't be read, so lazy-tool agents never break outside
-    a conversation run (e.g. no conversation_id in this run context yet).
-    """
-    conversation_id = (kwargs or {}).get("conversation_id")
-    if not conversation_id:
-        return set()
-
-    try:
-        data_json = frappe.db.get_value("Agent Conversation", conversation_id, "conversation_data")
-        state = _load_state(data_json)
-        for item in state["items"]:
-            if item.get("name") == "_lazy_tools":
-                discovered = (item.get("value") or {}).get("discovered") or []
-                return set(discovered)
-    except Exception as e:
-        logger.debug(f"Could not resolve lazy-discovered tools for {conversation_id}: {e!s}")
-        return set()
-
-    return set()
 
 
 def _is_desktop_workspace_tool_doc(function_doc) -> bool:
@@ -519,11 +495,12 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
     registry so an AI Model's capability overrides (see huf.ai.capability_discovery)
     can gate tools like ask_user regardless of the agent's own setting.
 
-    When agent.enable_lazy_tools is set, native tools not yet unlocked via the
-    lazy-discovery flow (see huf.ai.tools.lazy_discovery) are skipped entirely
-    instead of being built, to save tokens on the tool schema payload sent to
-    the model. This is gated on kwargs["conversation_id"]; callers that don't
-    pass one get the fail-safe (nothing discovered yet) rather than an error.
+    When agent.enable_lazy_tools is set, native and MCP tools not yet unlocked
+    via the lazy-discovery flow (see huf.ai.tools.lazy_discovery) are left out,
+    to save tokens on the tool schema payload sent to the model. This is gated
+    on kwargs["conversation_id"]; callers that don't pass one get the fail-safe
+    (nothing discovered yet) rather than an error. Callers that cannot add tools
+    mid-session (realtime voice) pass load_all_tools=True to get every tool.
 
     desktop_ctx is the run's pinned Huf Desktop executor
     ({executor_id, fingerprint, user, label}) or None. Desktop Workspace tools
@@ -532,15 +509,15 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
     executor whose lease is live; otherwise they are absent from the schema.
     """
     tools = []
-    lazy_enabled = bool(getattr(agent, "enable_lazy_tools", False))
-    discovered_tool_names = _get_lazy_discovered_tool_names(kwargs) if lazy_enabled else set()
+    lazy_enabled = bool(getattr(agent, "enable_lazy_tools", False)) and not kwargs.pop("load_all_tools", False)
+    unlocked_tool_names = discovered_tool_names(kwargs) if lazy_enabled else set()
 
     # Load MCP tools from linked MCP servers
     if hasattr(agent, "agent_mcp_server") and agent.agent_mcp_server:
         try:
             from huf.ai.mcp_client import create_mcp_tools
             mcp_tools = create_mcp_tools(agent)
-            tools.extend(mcp_tools)
+            tools.extend(visible_mcp_tools(agent, mcp_tools, kwargs) if lazy_enabled else mcp_tools)
         except (ImportError, frappe.DoesNotExistError, frappe.ValidationError, ValueError, KeyError) as e:
             frappe.logger("huf").warning(
                 f"Error loading MCP tools for agent: {e!s}"
@@ -566,7 +543,7 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
                     tool_name in _LAZY_DISCOVERY_ALWAYS_EAGER_TOOL_NAMES
                     or "memory" in tool_name.lower()
                 )
-                if not is_always_eager and tool_name not in discovered_tool_names:
+                if not is_always_eager and tool_name not in unlocked_tool_names:
                     # Deferred: skip building this tool entirely (don't even
                     # fetch its schema) until the model discovers it.
                     continue
@@ -665,7 +642,8 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
         # Agent Tool Function records synced from LAZY_DISCOVERY_TOOLS
         # (huf.ai.tools._registry), not gated on the agent's tool list.
         existing_tool_names = {getattr(t, "name", "") for t in tools}
-        for tool_name in _LAZY_DISCOVERY_TOOL_NAMES:
+        # Sorted: a set's order differs per process, which would break prompt caching.
+        for tool_name in sorted(DISCOVERY_TOOL_NAMES):
             if tool_name in existing_tool_names:
                 continue
             function_name = frappe.db.get_value("Agent Tool Function", {"tool_name": tool_name}, "name")
@@ -804,10 +782,10 @@ def create_agent_tools(agent, model_name: str = None, desktop_ctx: dict | None =
             tool_name = getattr(tool, "name", "")
             # T-34: when lazy discovery is on, a bound procedure's schema only enters
             # context once the model has unlocked it via load_tools (same
-            # discovered_tool_names / "_lazy_tools" mechanism as ordinary tools above).
+            # unlocked_tool_names / "_lazy_tools" mechanism as ordinary tools above).
             # When lazy discovery is off this branch never runs and behaviour is
             # byte-for-byte the T-31 eager path.
-            if lazy_enabled and tool_name not in discovered_tool_names:
+            if lazy_enabled and tool_name not in unlocked_tool_names:
                 continue
             if tool_name not in existing_tool_names:
                 tools.append(tool)
