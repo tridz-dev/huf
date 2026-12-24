@@ -43,11 +43,14 @@ def _error(message, **extra):
 	return {"success": False, "error": message, **extra}
 
 
-def _check_delegation(target_agent_name, calling_agent):
+def _check_delegation(target_agent_name, calling_agent, calling_run=None):
 	"""Reuse ``handle_run_agent``'s checks. Returns (agent_doc, None) or (None, error dict)."""
 	from huf.ai.agent.integration import _is_user_allowed
+	from huf.ai.agent.key_restriction import sub_agent_refusal
 	from huf.ai.run_budget import estimate_run_cost, get_current_budget
 
+	if refused := sub_agent_refusal(calling_run, target_agent_name):
+		return None, _error(refused)
 	if not target_agent_name or not frappe.db.exists("Agent", target_agent_name):
 		return None, _error(f"Agent '{target_agent_name}' does not exist")
 	target = frappe.get_doc("Agent", target_agent_name)
@@ -124,7 +127,7 @@ async def delegate_to_agent(
 	``agent_run_id`` and ``agent_name`` are injected from the run context (the calling run and agent).
 	"""
 	try:
-		target, err = _check_delegation(target_agent_name, agent_name)
+		target, err = _check_delegation(target_agent_name, agent_name, agent_run_id)
 		if err:
 			return err
 		external_id, conversation_id, run_id = _start_child(target, prompt, agent_run_id, agent_name)

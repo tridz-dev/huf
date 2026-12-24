@@ -70,6 +70,11 @@ added to an existing server.
 
 ## Client configuration
 
+The user behind the key or token needs desk access (the `Desk User` role) or a role listed under
+System Settings > Additional MCP Roles, as for Frappe's own MCP server. Otherwise the answer is 403.
+A key limited to selected agents also limits the agents that those agents start with the Run Agent
+and delegate tools.
+
 Any MCP client that speaks JSON-RPC over HTTP (streamable HTTP) can connect.
 For example:
 

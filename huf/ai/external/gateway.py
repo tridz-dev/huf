@@ -27,6 +27,7 @@ import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
 
+from huf.ai.external.access import REFUSED, may_use_mcp
 from huf.ai.external.bridge import dispatch, sessions
 from huf.ai.external.core import jsonrpc
 from huf.ai.external.core.states import TERMINAL_STATES
@@ -62,6 +63,11 @@ def _require_token_auth() -> None:
 	scheme = pieces[0].lower() if pieces else ""
 	if scheme not in AUTH_SCHEMES:
 		frappe.throw(_("Authentication required"), frappe.AuthenticationError)
+
+
+def _require_mcp_role() -> None:
+	if not may_use_mcp(frappe.session.user):
+		frappe.throw(_(REFUSED), frappe.PermissionError)
 
 
 def _load_connection(connection_name: str):
@@ -161,6 +167,7 @@ def _handle_notification(request: dict) -> None:
 @rate_limit(limit=MCP_RATE_LIMIT, seconds=MCP_RATE_WINDOW_SECONDS)
 def mcp() -> None:
 	_require_token_auth()
+	_require_mcp_role()
 
 	try:
 		request = jsonrpc.parse_request(frappe.request.get_data())

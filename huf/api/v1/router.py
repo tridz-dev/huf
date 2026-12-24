@@ -18,6 +18,7 @@ import json
 import frappe
 from frappe.website.page_renderers.base_renderer import BaseRenderer
 
+from huf.ai.agent.key_restriction import request_restriction
 from huf.api.v1 import registry
 from huf.api.v1.auth import resolve_mcp_principal, resolve_principal
 from huf.api.v1.context import AuthMode, RequestContext
@@ -170,7 +171,8 @@ class ApiV1Router(BaseRenderer):
 				if route_def is not None and route_def.streaming_variant and _wants_stream(frappe.local.form_dict):
 					return registry.handle_responses_stream(context)
 
-				data = handler(context)
+				with request_restriction(context.credential_agent_restriction):
+					data = handler(context)
 				if hasattr(data, "iter_encoded") or hasattr(data, "get_data"):
 					return data  # pre-built werkzeug Response (e.g. run-event SSE)
 				if route_def is not None and route_def.raw_response:

@@ -10,6 +10,11 @@ def handle_run_agent(target_agent_name: str, prompt: str, **kwargs):
     Queue another agent execution instead of blocking.
     """
     try:
+        from huf.ai.agent.key_restriction import sub_agent_refusal
+
+        if refused := sub_agent_refusal(kwargs.get("agent_run_id"), target_agent_name):
+            return {"success": False, "error": refused}
+
         if not frappe.db.exists("Agent", target_agent_name):
             return {"success": False, "error": f"Agent '{target_agent_name}' does not exist"}
 
