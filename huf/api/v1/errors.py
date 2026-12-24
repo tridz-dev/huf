@@ -5,7 +5,10 @@ catches these and converts them to the stable JSON error envelope via
 `error_response`.
 """
 
+from contextlib import contextmanager
 from typing import Optional
+
+import frappe
 
 
 class ApiError(Exception):
@@ -100,3 +103,25 @@ def error_response(exc: ApiError, request_id: Optional[str] = None) -> dict:
 	if exc.details:
 		error["details"] = exc.details
 	return {"error": error}
+
+
+def _plain_message(exc: Exception, default: str) -> str:
+	text = frappe.utils.strip_html(str(exc)).strip() if str(exc) else ""
+	return text or default
+
+
+@contextmanager
+def frappe_errors():
+	"""Translate Frappe exceptions raised by the wrapped code into ApiErrors."""
+	try:
+		yield
+	except (frappe.PermissionError, frappe.AuthenticationError) as exc:
+		raise AuthorizationError(_plain_message(exc, "Not permitted.")) from exc
+	except frappe.DuplicateEntryError as exc:
+		raise ConflictError("A record with this name already exists.") from exc
+	except frappe.DoesNotExistError as exc:
+		raise NotFoundError(_plain_message(exc, "Not found.")) from exc
+	except frappe.RateLimitExceededError as exc:
+		raise RateLimitError() from exc
+	except frappe.ValidationError as exc:
+		raise ValidationError(_plain_message(exc, "The request was invalid.")) from exc

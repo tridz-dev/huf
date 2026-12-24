@@ -1,4 +1,5 @@
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
@@ -22,3 +23,11 @@ def test_only_the_standard_library_is_imported(source):
 			top = name.split(".")[0]
 			assert top not in ("frappe", "huf")
 			assert top in allowed, f"{source.name} imports {name}"
+
+
+def test_output_appears_at_once_when_it_goes_to_a_pipe(tmp_path):
+	"""The sign-in code has to be readable while the command is still waiting for approval."""
+	code = "import sys; from huf_cli.main import main; main(['status']); print(sys.stdout.line_buffering)"
+	env = {"HOME": str(tmp_path), "PATH": "/nonexistent"}
+	done = subprocess.run([sys.executable, "-c", code], env=env, cwd=Path(huf_cli.__file__).parent.parent, capture_output=True, text=True)
+	assert done.stdout.splitlines()[-1] == "True", done.stderr

@@ -226,6 +226,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
 	args = build_parser().parse_args(argv)
+	if hasattr(sys.stdout, "reconfigure"):
+		sys.stdout.reconfigure(line_buffering=True)  # show the sign-in code at once in a pipe or log file too
 	try:
 		return args.handler(args)
 	except (UsageError, ValueError, LoginFailed, ApiError, NetworkError, claude.ClaudeUnavailable) as exc:

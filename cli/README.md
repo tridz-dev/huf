@@ -20,8 +20,9 @@ To install from a checkout instead: `pipx install ./cli`.
 1. Create a Subscription Runtime with provider family **Claude**, transport **Your computer
    (connector)**, tenancy policy `owner_only` and yourself as the owner user.
 2. Link it to an AI Provider in Subscription CLI mode, and pick that provider for the agent.
+   Set the AI Model's **runtime model name** to a name Claude knows, such as `sonnet`.
 3. Open the Agent in Desk and turn on **Allow on connected computers** (Permissions tab). It is off by
-   default, and runs of the agent are refused while it is off.
+   default, and runs of the agent are refused while it is off. **Allow Chat** must be on as well.
 
 ## Commands
 
