@@ -14,7 +14,9 @@ def _alive(pid):
 		os.kill(pid, 0)
 	except ProcessLookupError:
 		return False
-	return True
+	# In a container whose first process does not clean up, a killed process stays listed as a zombie.
+	stat = Path(f"/proc/{pid}/stat")
+	return not (stat.exists() and stat.read_text().rpartition(")")[2].split()[0] == "Z")
 
 
 def test_turn_returns_the_answer_and_usage(fake_claude, turn):
