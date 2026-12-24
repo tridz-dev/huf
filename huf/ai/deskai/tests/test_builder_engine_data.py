@@ -293,6 +293,17 @@ def test_entries_say_how_a_value_reads(site):
 	assert [row[f"meta_{i}"] for i in range(1, 4)] == ["", "", "Sold"]
 
 
+@pytest.mark.parametrize(
+	"key,price,shown",
+	[("1000", 1000, "Full"), ("1,000", 1000, "Full"), ("1250000", 1250000.0, "Full"), ("1000.5", 1000.5, "Full"), ("0", 0, "Full"), ("1000", 1001, "1,001")],
+)
+def test_value_labels_match_large_numbers(site, key, price, shown):
+	raw = {**fakes.SOURCE, "fields": {"title": "title", "meta": [{"field": "price", "values": {key: "Full"}}]}}
+	source, errors = normalize(raw)
+	site.tables["Book"]["B 1"]["price"] = price
+	assert not errors and run(data.page_script(source), site).records[0]["meta_1"] == shown
+
+
 def test_facts_labels_and_bad_entries(site):
 	raw = fakes.detail()["source"]
 	raw["fields"]["facts"] = [{"field": "isbn", "label": "Number"}, {"field": "published", "values": {"0": "Out"}}]

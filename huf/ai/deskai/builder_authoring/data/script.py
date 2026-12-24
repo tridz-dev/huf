@@ -168,12 +168,21 @@ def _shown(source: Mapping[str, Any], role: str, position: int) -> str:
 	if how.get("values") and source["types"].get(name) in NUMBERS:
 		# "Free" stands alone; the currency belongs to the other rows
 		stored = f"number(row.get({name!r}))"
-		shown = {key: escape(value) for key, value in how["values"].items()}
+		shown = {_number_key(key): escape(value) for key, value in how["values"].items()}
 		plain = _value(source, name)
 		before, after = _around(how, role)
 		return f"pick({stored}, {shown!r}, dress({plain}, {escape(before)!r}, {escape(after)!r}))"
 	before, after = _around(how, role)
 	return f"dress({text}, {escape(before)!r}, {escape(after)!r})" if before or after else text
+
+
+def _number_key(key: str) -> str:
+	"""A number as the author wrote it, in the form the ``number`` helper gives it: 1000 becomes 1,000."""
+	try:
+		value = float(key.replace(",", ""))
+	except ValueError:
+		return key
+	return f"{value:,.2f}".removesuffix(".00") if round(value, 2) == value else key
 
 
 def _around(how: Mapping[str, Any], role: str) -> tuple[str, str]:
