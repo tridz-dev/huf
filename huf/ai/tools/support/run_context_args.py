@@ -13,7 +13,13 @@ INJECTED_KEYS_MARKER = "_huf_injected_keys"
 # Function-path prefixes whose tools always get conversation/run/agent from the server-side run
 # context (the model's values are overwritten). Apps add their own with the
 # ``huf_pinned_tool_prefixes`` hook (a list of dotted prefixes, e.g. "myapp.ai_tools.").
-_BUILTIN_PINNED_PREFIXES = ("huf.ai.deskai.tools.",)
+# The tools that start another agent are here because the key restriction is read from the calling run.
+_BUILTIN_PINNED_PREFIXES = (
+	"huf.ai.deskai.tools.",
+	"huf.ai.sdk_tools.handle_run_agent",
+	"huf.ai.handlers.agent_runner.",
+	"huf.ai.tools.hub.delegate.",
+)
 
 
 def pinned_tool_prefixes() -> tuple[str, ...]:

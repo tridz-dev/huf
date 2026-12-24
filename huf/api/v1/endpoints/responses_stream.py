@@ -95,6 +95,7 @@ from huf.ai.agent.integration import (
 from huf.api.v1.context import RequestContext
 from huf.api.v1.endpoints.conversations import _get_owned_conversation
 from huf.api.v1.errors import ConflictError, NotFoundError, ValidationError
+from huf.ai.agent.key_restriction import request_restriction
 from huf.api.v1.scopes import require_agent_allowed, require_scope
 
 # Internal chunk "type" (as yielded by run_agent_stream / used by
@@ -274,7 +275,9 @@ def handle_stream_response(
 
 			while True:
 				try:
-					chunk = loop.run_until_complete(async_gen.__anext__())
+					# The router's own block ended when this generator was returned.
+					with request_restriction(context.credential_agent_restriction):
+						chunk = loop.run_until_complete(async_gen.__anext__())
 					if chunk.get("type") == "run_started":
 						continue  # internal handshake for the desktop client; not part of the public v1 events
 					public_type, payload = _map_chunk(chunk)

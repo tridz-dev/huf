@@ -13,7 +13,7 @@ from huf.ai.agent.access import assert_agent_access
 from huf.ai.chat_api import run_agent_sync_chat
 from huf.api.v1.context import RequestContext
 from huf.api.v1.endpoints.conversations import _get_owned_conversation
-from huf.api.v1.errors import NotFoundError, ValidationError
+from huf.api.v1.errors import NotFoundError, ValidationError, frappe_errors
 from huf.api.v1.scopes import require_agent_allowed, require_scope
 
 
@@ -61,7 +61,8 @@ def handle_create_response(
 		raise NotFoundError(f"Agent '{agent_id}' was not found.")
 
 	agent_doc = frappe.get_doc("Agent", agent_id)
-	assert_agent_access(agent_doc, user=context.user)
+	with frappe_errors():
+		assert_agent_access(agent_doc, user=context.user)
 
 	create_new = False
 	if conversation_id:
@@ -69,11 +70,12 @@ def handle_create_response(
 	else:
 		create_new = True
 
-	result = run_agent_sync_chat(
-		agent_name=agent_id,
-		prompt=input_text,
-		conversation_id=conversation_id,
-		create_new=create_new,
-	)
+	with frappe_errors():
+		result = run_agent_sync_chat(
+			agent_name=agent_id,
+			prompt=input_text,
+			conversation_id=conversation_id,
+			create_new=create_new,
+		)
 
 	return _to_public_shape(result, conversation_id)

@@ -14,6 +14,7 @@ are unrestricted by credential scope, governed only by the underlying
 capability/ownership checks, same as before this module existed.
 """
 
+from huf.ai.agent.key_restriction import agents_of, refusal
 from huf.api.v1.context import RequestContext
 from huf.api.v1.errors import AuthorizationError
 from huf.api.v1.registry import derived_action_scopes
@@ -58,6 +59,7 @@ ALLOWED_SCOPES = frozenset(
 		"pages:read",
 		"pages:write",
 		"pages:publish",
+		"brains:connect",
 	]
 )
 
@@ -86,9 +88,6 @@ def require_agent_allowed(context: RequestContext, agent_id: str) -> None:
 	in effect (session/OAuth auth). Mode "all" always passes; mode
 	"selected" requires `agent_id` to be in the restricted agent list.
 	"""
-	restriction = context.credential_agent_restriction
-	if restriction is None:
-		return
-
-	if restriction.get("mode") == "selected" and agent_id not in (restriction.get("agents") or []):
-		raise AuthorizationError(f"This API key is not permitted to use agent '{agent_id}'.")
+	allowed = agents_of(context.credential_agent_restriction)
+	if allowed is not None and agent_id not in allowed:
+		raise AuthorizationError(refusal(agent_id))

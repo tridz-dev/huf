@@ -102,7 +102,7 @@ class FakeCLIAdapter(ClaudeAdapter):
 	"""
 
 	DEFAULT_EXECUTABLE = sys.executable
-	_FAKE_CLI_UNSUPPORTED_FLAGS = {"--strict-mcp-config", "--restricted"}
+	_FAKE_CLI_UNSUPPORTED_FLAGS = {"--strict-mcp-config", "--restricted", "--disable-slash-commands"}
 
 	def _build_argv(self, **kwargs):
 		argv = super()._build_argv(**kwargs)
@@ -406,6 +406,18 @@ def test_argv_includes_tools_disabled_alongside_restricted():
 	assert argv[argv.index("--tools") + 1] == ""
 
 
+def test_chat_text_cannot_run_a_built_in_command():
+	"""/config, /usage and others stay active under --restricted and --tools ""."""
+	adapter = ClaudeAdapter(transport=None)
+	for resume_id in (None, str(uuid.uuid4())):
+		for text in ("/config theme=light", " \n/usage", "\ufeff/usage"):
+			argv = adapter._build_argv(text=text, session_id=str(uuid.uuid4()), resume_id=resume_id, model_override=None)
+			assert "--disable-slash-commands" in argv
+			assert argv[2] == f"Message:\n\n{text}"
+	argv = adapter._build_argv(text="what is /etc?", session_id=str(uuid.uuid4()), resume_id=None, model_override=None)
+	assert argv[2] == "what is /etc?"
+
+
 # ---------------------------------------------------------------------------
 # H4: turn-execution argv must use runtime.cli_path, not a hardcoded "claude"
 # ---------------------------------------------------------------------------
@@ -486,6 +498,28 @@ def test_run_turn_passes_configured_working_directory_as_cwd(tmp_path):
 	_run(adapter.run_turn(runtime, request))
 
 	assert seen_kwargs and seen_kwargs[0].get("cwd") == str(tmp_path)
+
+
+def test_run_turn_attaches_no_files_for_mentions(tmp_path):
+	"""'@name' would attach a file of the working directory even with every tool off."""
+	adapter = ClaudeAdapter(_fake_transport())
+	seen: list[tuple] = []
+
+	class _RecordingTransport:
+		async def run(self, argv, **kwargs):
+			seen.append((argv, kwargs))
+			return ProcessResult(stdout=json.dumps({"result": "OK"}), stderr="", exit_code=0)
+
+	adapter.transport = _RecordingTransport()
+	text = "mail bob@example.com about @notes.txt"
+	for directory in (str(tmp_path), None):
+		for session_id in (None, str(uuid.uuid4())):
+			runtime = SimpleNamespace(cli_path="claude", working_directory=directory)
+			_run(adapter.run_turn(runtime, _make_request(text=text, provider_session_id=session_id)))
+	assert len(seen) == 4
+	for argv, kwargs in seen:
+		assert kwargs["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+		assert text in argv
 
 
 def test_run_turn_passes_a_scratch_cwd_when_no_working_directory_configured():

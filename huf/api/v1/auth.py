@@ -10,7 +10,7 @@ from typing import Callable, Optional
 import frappe
 
 from huf.api.v1.context import AuthMode, RequestContext
-from huf.api.v1.errors import AuthenticationError
+from huf.api.v1.errors import AuthenticationError, AuthorizationError
 
 
 def _resolve_session(request) -> Optional[RequestContext]:
@@ -115,9 +115,28 @@ def _resolve_oauth(request) -> Optional[RequestContext]:
 	if scheme.lower() != "bearer" or not token:
 		return None
 
+	return _context_for_oauth_token(token)
+
+
+def _stored_access_token(token: str) -> str:
+	"""The value Frappe keeps in `OAuth Bearer Token.access_token` for this token.
+
+	Frappe v16+ stores a hash (its upgrade patch also hashes older rows). There the raw
+	value must never be looked up: a hash read from the database would work as a token.
+	Older versions store the token itself.
+	"""
+	try:
+		from frappe.integrations.doctype.oauth_bearer_token.oauth_bearer_token import get_oauth_token_hash
+	except ImportError:
+		return token
+	return get_oauth_token_hash(token)
+
+
+def _context_for_oauth_token(token: str) -> Optional[RequestContext]:
+	"""The principal of an active, unexpired token of an enabled user, or `None`."""
 	row = frappe.db.get_value(
 		"OAuth Bearer Token",
-		{"access_token": token},
+		{"access_token": _stored_access_token(token)},
 		["name", "user", "scopes", "status", "expiration_time"],
 		as_dict=True,
 	)
@@ -157,3 +176,60 @@ def resolve_principal(request=None) -> RequestContext:
 			return context
 
 	raise AuthenticationError()
+
+
+def _bearer_token(request, header: str) -> Optional[str]:
+	"""The bearer token in `header`: `None` when there is no bearer scheme, `""` when it is empty."""
+	scheme, _, token = (request.headers.get(header) or "").strip().partition(" ")
+	return token.strip() if scheme.lower() == "bearer" else None
+
+
+def resolve_mcp_principal(request) -> RequestContext:
+	"""The principal for `/huf/api/v1/mcp`, refused when its user's roles do not allow MCP."""
+	from huf.ai.external.access import REFUSED, may_use_mcp
+
+	context = _mcp_principal(request)
+	if not may_use_mcp(context.user):
+		raise AuthorizationError(REFUSED)
+	return context
+
+
+def _mcp_principal(request) -> RequestContext:
+	"""Resolve the principal for `/huf/api/v1/mcp`, the endpoint external MCP clients sign in to.
+
+	Differs from `resolve_principal` for OAuth only:
+
+	- the standard `Authorization: Bearer <token>` header works as well as `X-Huf-Authorization`;
+	- a request that carries a bearer token stands or falls with it, never with a cookie session;
+	- a token with the catch-all `all` scope is refused, and any other token is limited to the
+	  scopes in this endpoint's metadata.
+	"""
+	from huf.ai.external.oauth import API_SCOPES, set_insufficient_scope_challenge
+
+	context = _resolve_api_key(request)
+	if context is not None:
+		return context
+
+	token = _bearer_token(request, OAUTH_HEADER)
+	standard_header = token is None
+	if standard_header:
+		token = _bearer_token(request, "Authorization")
+	if token is None:
+		context = _resolve_session(request)
+		if context is None:
+			raise AuthenticationError()
+		return context
+
+	context = _context_for_oauth_token(token) if token else None
+	# Frappe has already checked an `Authorization` token and switched to its user. If it did not,
+	# it refused the token (for example the client lost a scope) and left a cookie user in place.
+	if context is None or (standard_header and frappe.session.user != context.user):
+		raise AuthenticationError("The access token is invalid, expired or revoked.")
+	if context.credential_scopes is None:
+		set_insufficient_scope_challenge()
+		raise AuthorizationError(
+			"Tokens with the 'all' scope are not accepted here. Sign in again and request only: "
+			+ " ".join(API_SCOPES)
+		)
+	context.credential_scopes = [scope for scope in context.credential_scopes if scope in API_SCOPES]
+	return context

@@ -71,6 +71,7 @@ NEW_SCOPES = {
 	"pages:read",
 	"pages:write",
 	"pages:publish",
+	"brains:connect",
 }
 
 

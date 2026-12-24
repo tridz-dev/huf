@@ -14,7 +14,7 @@ export interface SubscriptionRuntimeDoc {
   provider_family: 'Claude' | 'Codex' | 'Gemini';
   cli_type?: string;
   cli_path?: string;
-  transport_type: 'Local' | 'Docker' | 'SSH';
+  transport_type: 'Local' | 'Docker' | 'SSH' | 'Connector';
   working_directory?: string;
   execution_user_hint?: string;
   ssh_connection?: string;
