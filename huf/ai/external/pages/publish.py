@@ -190,6 +190,13 @@ def _finished(context, surface: str, page: str, revision: str, approval_id: str,
 
 
 # ------------------------------------------------------------------ the deciding side
+def _draft_changed() -> Exception:
+	"""The refusal for an edited draft; the code tells it apart from a missing permission."""
+	err = frappe.PermissionError("the draft changed since the request")
+	err.code = "draft_changed"
+	return err
+
+
 def recheck(confirmation, user: str) -> None:
 	"""Approve-time check, run as the approver: same user, feature on, and the draft is still the reviewed one."""
 	if user != confirmation.user or user != frappe.session.user:
@@ -205,9 +212,11 @@ def recheck(confirmation, user: str) -> None:
 	except Exception as exc:
 		if getattr(exc, "code", None) == "source_not_permitted":
 			raise frappe.PermissionError(str(exc)) from exc
+		if getattr(exc, "code", None) in ("stale_revision", "stale_digest"):
+			raise _draft_changed() from exc
 		raise frappe.PermissionError("the page changed or is no longer available to this user") from exc
 	if _arguments(surface, review, home) != asked:
-		raise frappe.PermissionError("the draft changed since the request")
+		raise _draft_changed()
 
 
 def _condition(field: str, want: Any) -> str:

@@ -52,7 +52,9 @@ export function CapabilityApprovalsPanel() {
       await decideCapabilityRequest(req.id, approve);
       toast.success(approve ? 'Approved. The client can now run it once.' : 'Denied');
     } catch (e) {
-      toast.error(getConfirmationErrorCode(e) ? confirmationErrorMessage(e) : getFrappeErrorMessage(e));
+      const code = getConfirmationErrorCode(e);
+      if (code === 'args_changed' && req.card) toast.error('The page changed after this request, so it was not approved. Ask the client to request it again.');
+      else toast.error(code ? confirmationErrorMessage(e) : getFrappeErrorMessage(e));
     } finally {
       setBusy(null);
       invalidateCapabilityData();
