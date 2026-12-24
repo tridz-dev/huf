@@ -152,7 +152,8 @@ def _request(context, review: dict, bound: dict, detail: dict) -> dict[str, Any]
 		"route": review["route"],
 		"guest_visible": review.get("guest_visible"),
 		**({"becomes_home": True} if review.get("becomes_home") else {}),
-		"message": "Nothing is published yet. Ask the user to approve it in Huf (approvals bell), then call "
+		"message": "Nothing is published yet. Ask the user to approve it in Huf (MCP servers > Published to "
+		"clients > Approvals), then call "
 		"huf_page_publish with the same arguments, this approval_id and wait_seconds. Any edit before that voids the approval.",
 	}
 

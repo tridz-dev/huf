@@ -92,6 +92,10 @@ Two risks remain with the site owner:
 
 The approved draft is promoted in the call. When the bench can build bundles, the build runs in a background job, and `huf_page_check` reports `build: queued | built | failed`. The result says `verified: "stored"`: Huf confirmed the approved draft is what is stored, but did not open the live page, because an access key has no browser session. No restore point is kept, unlike a DeskAI publish.
 
+## Huf tab in the Builder editor
+
+Huf ships a Builder plugin named Huf that checks the open page. Builder installs an app's plugin turned off, so the tab is missing until someone with the System Manager or Website Manager role opens **Plugins** in Builder's settings and turns **Huf** on. Page tools and publishing work without it.
+
 ## Code map
 
 | File in `huf/ai/external/pages/` | Role |
