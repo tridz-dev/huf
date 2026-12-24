@@ -128,7 +128,7 @@ def mcp(monkeypatch):
 	install(monkeypatch, site)  # again, for the names those modules have just imported
 	for module in (tool_confirmation, hashing):  # time zone lookup needs a bench
 		monkeypatch.setattr(module, "iso_utc", lambda value: str(value) if value else None)
-	frappe.conf[FLAG] = 1
+	monkeypatch.setitem(frappe.conf, FLAG, 1)
 	return site
 
 

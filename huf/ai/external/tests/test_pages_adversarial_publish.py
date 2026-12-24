@@ -238,13 +238,13 @@ def test_decision_recheck_accepts_only_the_owner_and_an_unchanged_page(mcp):  # 
 		recheck_for_decision(doc, SITE_USER)
 
 
-def test_decision_recheck_stops_when_the_feature_is_turned_off(mcp):  # noqa: F811
+def test_decision_recheck_stops_when_the_feature_is_turned_off(mcp, monkeypatch):  # noqa: F811
 	from huf.ai.external.invoke import recheck_for_decision
 	from huf.ai.external.tests.test_pages_adversarial_env import FLAG
 
 	client = Client(mcp)
 	doc = row(mcp, client.park(client.create()))
-	frappe.conf[FLAG] = 0
+	monkeypatch.setitem(frappe.conf, FLAG, 0)
 	with pytest.raises(frappe.PermissionError):
 		recheck_for_decision(doc, SITE_USER)
 
