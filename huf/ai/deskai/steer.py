@@ -15,6 +15,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_permission
+
 MAX_MESSAGES = 5
 MAX_CHARS = 2000
 QUEUE_TTL = 3600
@@ -256,6 +258,14 @@ def apply_at_round_boundary(
 @frappe.whitelist(methods=["POST"])
 def send_guidance(run_id: str | None = None, text: str | None = None) -> dict[str, Any]:
 	"""Queue guidance for the caller's own running DeskAI run; it is applied at the next round."""
+	user = _user()
+	if not user:
+		frappe.throw("Authentication is required", frappe.AuthenticationError)
+	# Same answer for a missing run and someone else's run: ids cannot be probed.
+	require_permission(
+		lambda: bool(user) and isinstance(run_id, str) and bool(run_id.strip()) and _owns_run(run_id, user),
+		"Run not found or access denied",
+	)
 	return enqueue(run_id, text)
 
 
@@ -263,6 +273,5 @@ def send_guidance(run_id: str | None = None, text: str | None = None) -> dict[st
 def guidance_status(run_id: str | None = None) -> dict[str, Any]:
 	"""How much guidance is still waiting for the caller's run; lets a client without realtime see what was applied."""
 	user = _user()
-	if not user or not isinstance(run_id, str) or not run_id or not _owns_run(run_id, user):
-		frappe.throw("Not permitted", frappe.PermissionError)
+	require_permission(lambda: bool(user) and isinstance(run_id, str) and bool(run_id) and _owns_run(run_id, user))
 	return {"pending": int(frappe.cache().llen(_key(run_id)) or 0)}
