@@ -291,24 +291,25 @@ export function SubscriptionRuntimeFormPage() {
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
+      {/* The buttons move below the name when both do not fit on one line, so none is pushed off a small screen. */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3">
           <Cpu className="h-8 w-8 text-steel-soft shrink-0 mt-1" strokeWidth={1.6} />
-          <div>
+          <div className="min-w-0">
             <InlineEditName
               value={form.watch('runtime_name') || (isNew ? 'New Subscription Runtime' : id!)}
               onChange={(name: string) => form.setValue('runtime_name', name, { shouldDirty: true })}
               placeholder="e.g. claude-primary"
-              className="[&_h1]:font-display [&_h1]:text-display [&_h1]:leading-tight"
+              className="[&_h1]:font-display [&_h1]:text-display [&_h1]:leading-tight max-sm:[&_h1]:whitespace-normal max-sm:[&_h1]:break-words"
               disabled={!isNew}
             />
-            <p className="font-mono text-micro text-steel mt-1">
+            <p className="font-mono text-micro text-steel mt-1 break-words">
               {isNew ? 'Create a new subscription CLI runtime' : `ID ${id}`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!isNew && (
             <>
               <Button variant="outline" size="sm" onClick={handleTestRuntime} disabled={testing} className="border-line hover:border-ink hover:bg-paper-deep">
@@ -328,7 +329,7 @@ export function SubscriptionRuntimeFormPage() {
                   </Button>
                 </>
               )}
-              <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
+              <Button variant="outline" size="sm" aria-label="Delete runtime" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
               </Button>
             </>
