@@ -109,8 +109,8 @@ def _findings(checked: Mapping[str, Any]) -> list[dict[str, str]]:
 			_finding(
 				{
 					"severity": "error",
-					"message": "The page does not render.",
-					"fix": "Check the page's data script and its dynamic values.",
+					"message": rendered.get("message") or "The page does not render.",
+					"fix": "" if rendered.get("message") else "Check the page's data script and its dynamic values.",
 				}
 			)
 		)

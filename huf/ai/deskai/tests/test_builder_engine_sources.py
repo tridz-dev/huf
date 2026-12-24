@@ -72,7 +72,7 @@ def test_served_page_keeps_its_script_until_publish(site, flag):
 	assert stored(site)["page_data_script"].count("# huf:begin") == 1 and live["digest"] == review["digest"]
 	assert provenance.recall("page-hand")["pending"] is None
 	seen = service.read("page-hand")
-	assert seen["digest"] == live["digest"] and "builder.api" in seen["preview_url"]
+	assert seen["digest"] == live["digest"] and "store.preview.page" in seen["preview_url"]
 	# taking the section away also takes its query away, again only at publish
 	out = patch("page-hand", {"op": "remove_section", "block": "more"})
 	assert "# huf:begin" in stored(site)["page_data_script"]
