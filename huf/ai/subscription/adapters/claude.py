@@ -68,6 +68,10 @@ _FLAG_DISABLE_SLASH_COMMANDS = "--disable-slash-commands"
 # The class also covers invisible characters, in case a build skips them.
 _COMMAND_RE = re.compile("[\\s\\x00-\\x1f\\u200b-\\u200f\\u2060\\ufeff]*/")
 _COMMAND_GUARD_PREFIX = "Message:\n\n"
+# "@name" in a chat message otherwise attaches that file from the working
+# directory, even with --restricted and --tools "". The text itself still
+# reaches the model unchanged. Checked against Claude Code 2.1.358.
+_TURN_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
 
 
 # Substrings from the REAL captured malformed-resume error
@@ -428,7 +432,9 @@ class ClaudeAdapter(ClaudeAuthMixin, SubscriptionCLIAdapter):
 
 		cwd, scratch_dir = self._resolve_working_directory(runtime)
 		try:
-			result = await self.transport.run(argv, cwd=cwd, timeout=request.timeout_seconds)
+			result = await self.transport.run(
+				argv, cwd=cwd, env=dict(_TURN_ENV), timeout=request.timeout_seconds
+			)
 		finally:
 			if scratch_dir is not None:
 				shutil.rmtree(scratch_dir, ignore_errors=True)

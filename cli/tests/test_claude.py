@@ -60,6 +60,15 @@ def test_a_prompt_cannot_be_read_as_a_command(fake_claude, turn, text):
 	assert ordinary == "what is /etc?"
 
 
+def test_mentions_attach_no_files_and_stay_in_the_text(fake_claude, turn, monkeypatch):
+	monkeypatch.setenv("CLAUDE_CODE_DISABLE_ATTACHMENTS", "0")
+	text = "mail bob@example.com about @notes.txt"
+	claude.run_turn(fake_claude.path, SITE, {**turn, "prompt": text, "knowledge": "see @facts.txt"})
+	call = fake_claude.calls[0]
+	assert call["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+	assert call["prompt"].endswith(text) and "see @facts.txt" in call["prompt"]
+
+
 def test_instruction_file_is_private_and_removed(fake_claude, turn):
 	claude.run_turn(fake_claude.path, SITE, turn)
 	call = fake_claude.calls[0]

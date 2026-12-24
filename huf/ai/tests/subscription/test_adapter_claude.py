@@ -500,6 +500,28 @@ def test_run_turn_passes_configured_working_directory_as_cwd(tmp_path):
 	assert seen_kwargs and seen_kwargs[0].get("cwd") == str(tmp_path)
 
 
+def test_run_turn_attaches_no_files_for_mentions(tmp_path):
+	"""'@name' would attach a file of the working directory even with every tool off."""
+	adapter = ClaudeAdapter(_fake_transport())
+	seen: list[tuple] = []
+
+	class _RecordingTransport:
+		async def run(self, argv, **kwargs):
+			seen.append((argv, kwargs))
+			return ProcessResult(stdout=json.dumps({"result": "OK"}), stderr="", exit_code=0)
+
+	adapter.transport = _RecordingTransport()
+	text = "mail bob@example.com about @notes.txt"
+	for directory in (str(tmp_path), None):
+		for session_id in (None, str(uuid.uuid4())):
+			runtime = SimpleNamespace(cli_path="claude", working_directory=directory)
+			_run(adapter.run_turn(runtime, _make_request(text=text, provider_session_id=session_id)))
+	assert len(seen) == 4
+	for argv, kwargs in seen:
+		assert kwargs["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+		assert text in argv
+
+
 def test_run_turn_passes_a_scratch_cwd_when_no_working_directory_configured():
 	"""Never let the transport's own default (often $HOME) apply -- see the
 	review's finding that an unconfigured working directory currently lets

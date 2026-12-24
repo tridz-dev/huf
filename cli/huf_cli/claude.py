@@ -36,6 +36,9 @@ _ENV_NAMES = {
 	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
 }  # fmt: skip
+# Otherwise "@name" in a message or in knowledge attaches that file from the working folder, even with
+# every tool off. The text itself still reaches Claude unchanged.
+_TURN_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*")
 # A slash after characters that a reader would not see, in case Claude ever skips them.
 _COMMAND_RE = re.compile("[\\s\x00-\x1f\u200b-\u200f\u2060\ufeff]*/")
@@ -217,7 +220,7 @@ def _execute(argv: list[str], cwd: Path, turn: dict, should_stop) -> dict:
 	timeout = turn["timeout_seconds"]
 	try:
 		process = subprocess.Popen(
-			argv, cwd=cwd, env=child_env(), start_new_session=True, text=True, encoding="utf-8", errors="replace",
+			argv, cwd=cwd, env={**child_env(), **_TURN_ENV}, start_new_session=True, text=True, encoding="utf-8", errors="replace",
 			stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
 		)  # fmt: skip
 	except OSError as exc:
