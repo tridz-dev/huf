@@ -226,7 +226,8 @@ def handle_mcp_request(context) -> dict:
 	"""v1 route handler for ``POST /mcp`` (raw JSON-RPC response, no v1 envelope)."""
 	from werkzeug.wrappers import Response
 
-	http_method = getattr(getattr(frappe, "request", None), "method", None)
+	request = getattr(frappe, "request", None)
+	http_method = getattr(request, "method", None) if request else None  # an unbound request proxy is falsy
 	if isinstance(http_method, str) and http_method.upper() != "POST":
 		# Streamable HTTP: a client may probe with GET for an event stream, and 405 tells it there is none.
 		return Response(status=405, headers={"Allow": "POST"})
