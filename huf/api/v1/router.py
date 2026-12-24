@@ -19,7 +19,7 @@ import frappe
 from frappe.website.page_renderers.base_renderer import BaseRenderer
 
 from huf.api.v1 import registry
-from huf.api.v1.auth import resolve_principal
+from huf.api.v1.auth import resolve_mcp_principal, resolve_principal
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.errors import ApiError, AuthorizationError, NotFoundError, RateLimitError, ValidationError, error_response
 from huf.api.v1.responses import success_response, take_response_headers, version_headers
@@ -147,7 +147,11 @@ class ApiV1Router(BaseRenderer):
 		handler, requires_auth = route
 
 		try:
-			context = self._build_context(requires_auth)
+			# Keyed on the resolved endpoint, as the handler is, so no other spelling of the path skips it.
+			if endpoint == "mcp":
+				context = resolve_mcp_principal(frappe.request)
+			else:
+				context = self._build_context(requires_auth)
 			_enforce_session_csrf(context)
 			previous_user = frappe.session.user
 			try:
