@@ -13,6 +13,7 @@ from huf.ai.deskai.builder_authoring.store import drafts, preview, provenance, p
 
 MODULES = (archetypes, availability, service, validator, fields, source, drafts, preview, provenance, publish, source_access)
 PAGE = "Builder Page"
+SETTINGS = "Builder Settings"
 
 
 class FakePermissionError(Exception):
@@ -32,12 +33,15 @@ class Doc:
 	def __getattr__(self, name):
 		if name.startswith("__"):
 			raise AttributeError(name)
-		if name not in self._v and name in ("claim_site_root", "get_preview_html"):
+		if name not in self._v and name == "get_preview_html":
 			raise AttributeError(name)
 		return self._v.get(name)
 
 	def __setattr__(self, name, value):
-		self._v[name] = value
+		if callable(value):
+			self.__dict__[name] = value
+		else:
+			self._v[name] = value
 
 	def get(self, name, default=None):
 		return self._v.get(name, default)
@@ -49,7 +53,7 @@ class Doc:
 			raise FakePermissionError(doctype)
 		fake.count += 1
 		name = self._v.get("spec_key") or f"page-{fake.count:08d}"
-		self._v.update(name=name, creation=fake.stamp(), modified=fake.stamp())
+		self._v.update(name=name, owner=fake.session.user, creation=fake.stamp(), modified=fake.stamp())
 		if doctype == PAGE:
 			self._v.setdefault("blocks", "[]")
 			self._v["dynamic_route"] = int(":" in self._v["route"])
@@ -76,6 +80,14 @@ class Doc:
 		if self._v.get("draft_blocks"):
 			self._v["blocks"], self._v["draft_blocks"] = self._v["draft_blocks"], None
 		self.save()
+		self.claim_site_root()
+
+	def claim_site_root(self):
+		"""As Builder does it: the only live page of a site without a home page becomes the home page."""
+		live = [p for p in self._fake.tables[PAGE].values() if p.get("published") and p["name"] != self.name]
+		settings = self._fake.tables[SETTINGS][SETTINGS]
+		if not live and not settings.get("home_page"):
+			settings["home_page"] = self.route
 
 
 class FakeFrappe:
@@ -92,6 +104,7 @@ class FakeFrappe:
 		self.utils = SimpleNamespace(get_url=lambda path="": f"https://site.test{path}")
 		self.db = SimpleNamespace(
 			exists=self.exists, get_value=self.get_value, savepoint=self.savepoint, rollback=self.rollback,
+			get_single_value=lambda doctype, field: self.tables.get(doctype, {}).get(doctype, {}).get(field),
 			count=lambda doctype, filters=None: len(self.get_all(doctype, filters=filters)),
 		)
 		page_fields = [
@@ -100,6 +113,7 @@ class FakeFrappe:
 		self.add_meta(PAGE, "Builder", [(name, "Data") for name in page_fields])
 		self.add_meta("Huf Studio Action Spec", "Huf", [])
 		self.add_meta("Web Page", "Website", [])
+		self.add_rows(SETTINGS, [{"name": SETTINGS, "modified": self.stamp()}])
 		self.add_meta("Web Form", "Website", [])
 
 	def stamp(self):

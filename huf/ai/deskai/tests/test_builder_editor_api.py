@@ -159,6 +159,20 @@ def test_exposure_lists_fields_filter_and_personal_data(service):
 	]
 
 
+def test_exposure_lists_every_source(service):
+	event = {"doctype": "Event", "fields": ["subject", "email"], "filter": {}, "all_public": True}
+	service.page_exposure.return_value = {
+		"doctype": "Book", "fields": ["title"], "filter": {"published": ("=", 1)}, "all_public": False,
+		"matching_records": 3, "personal_fields": ["email"], "text": "", "also": [event],
+	}  # fmt: skip
+	first, second = report()["exposure"]["items"]
+	assert (first["doctype"], first["personal_fields"]) == ("Book", [])
+	assert (second["doctype"], second["personal_fields"], second["all_records"]) == ("Event", ["email"], True)
+	service.page_exposure.return_value = {"unknown": True, "text": "x", "also": [event]}
+	exposure = report()["exposure"]
+	assert not exposure["known"] and exposure["reason"] and exposure["items"] == [second]
+
+
 @pytest.mark.parametrize("raw", [{"unknown": True, "text": "Hand-written."}, {"surprise": 1}, ["Book"], "Book"])
 def test_unreadable_exposure_is_unknown_not_empty(service, raw):
 	service.page_exposure.return_value = raw

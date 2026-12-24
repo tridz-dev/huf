@@ -293,3 +293,23 @@ def test_footer_with_only_a_note_and_links(variant):
 	section = REGISTRY["footer"].validate(raw, ctx)
 	shown = [b.get("innerHTML") for b in walk(REGISTRY["footer"].compile(section, ctx))]
 	assert ctx.errors == [] and {"Open daily.", "Rentals"} <= set(shown)
+
+
+def test_a_long_footer_word_gets_the_full_width_of_a_phone():
+	def nav(label):
+		raw = {
+			"kind": "footer", "variant": "columns", "brand": "Harbour",
+			"columns": [
+				{"title": "Pages", "links": [{"label": "Home", "href": "/"}]},
+				{"title": "Contact", "links": [{"label": label, "href": "mailto:a@b.example"}]},
+			],
+		}  # fmt: skip
+		ctx = Ctx()
+		tree = REGISTRY["footer"].compile(REGISTRY["footer"].validate(raw, ctx), ctx)
+		assert ctx.errors == []
+		link = next(b for b in walk(tree) if b.get("innerHTML") == label)
+		assert link["baseStyles"]["overflowWrap"] == "anywhere" and link["baseStyles"]["maxWidth"] == "100%"
+		return next(b for b in walk(tree) if b["element"] == "nav")["mobileStyles"]["gridTemplateColumns"]
+
+	assert nav("hello@cedarlane.example") == "minmax(0, 1fr)"
+	assert nav("+971 4 555 0142") == "minmax(0, 1fr) minmax(0, 1fr)"

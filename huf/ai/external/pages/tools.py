@@ -131,7 +131,7 @@ def _check(context, args: dict) -> dict:
 def _publish(context, args: dict) -> dict:
 	return publish.publish(
 		context, args["surface"], args["page"], args["revision"], args.get("approval_id"),
-		wait_seconds=args.get("wait_seconds") or 0,
+		wait_seconds=args.get("wait_seconds") or 0, home=bool(args.get("home")),
 	)
 
 
@@ -212,6 +212,9 @@ TOOLS: dict[str, dict[str, Any]] = {
 		"Ask to publish a draft; only when the user wants it live. A person approves in Huf, then repeat with approval_id.",
 		["page", "revision"], page=_PAGE, revision=_REVISION,
 		approval_id={"type": "string", "maxLength": 140},
+		home={"type": "boolean",
+			"description": "builder only: also make this page the site's home page; works on a live page too. "
+			"Never happens without it"},
 		wait_seconds={"type": "integer", "minimum": 0, "maximum": publish.MAX_WAIT,
 			"description": "with approval_id: wait this long for the person's decision instead of calling again"},
 	),

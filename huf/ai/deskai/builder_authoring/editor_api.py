@@ -139,10 +139,14 @@ def _exposure(doc: Any) -> dict[str, Any]:
 		return _unknown("You cannot read the records behind this page, so Huf cannot list them.")
 	if raw is None:
 		return {"known": True, "reason": "", "items": []}
+	others = [_exposed(row) for row in raw.get("also") or []] if isinstance(raw, Mapping) else []
+	if others and raw.get("unknown"):
+		reason = "Part of this page's data script is hand-written, so Huf cannot tell everything it shows. It also shows:"
+		return {**_unknown(reason), "items": others}
 	if not isinstance(raw, Mapping) or raw.get("unknown") or not raw.get("doctype"):
 		text = raw.get("text") if isinstance(raw, Mapping) else None
 		return _unknown(_text(text) or "Huf cannot tell which records this page shows. Check its data script.")
-	return {"known": True, "reason": "", "items": [_exposed(raw)]}
+	return {"known": True, "reason": "", "items": [_exposed(raw), *others]}
 
 
 def _unknown(reason: str) -> dict[str, Any]:
@@ -150,11 +154,15 @@ def _unknown(reason: str) -> dict[str, Any]:
 
 
 def _exposed(raw: Mapping[str, Any]) -> dict[str, Any]:
+	"""One source. The engine merges the personal fields of all sources, so they are told apart by name here."""
+	from huf.ai.deskai.builder_authoring.data.fields import PERSONAL_FIELD
+
 	matching = raw.get("matching_records")
+	fields = [_text(name) for name in raw.get("fields") or []]
 	return {
 		"doctype": _text(raw["doctype"]),
-		"fields": [_text(name) for name in raw.get("fields") or []],
-		"personal_fields": [_text(name) for name in raw.get("personal_fields") or []],
+		"fields": fields,
+		"personal_fields": [name for name in fields if PERSONAL_FIELD.search(name)],
 		"filter": _filter_text(raw.get("filter")),
 		"all_records": bool(raw.get("all_public")) or not raw.get("filter"),
 		"matching": "more than 1000" if matching and matching > 1000 else _text(matching),

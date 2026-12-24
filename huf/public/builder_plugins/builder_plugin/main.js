@@ -148,13 +148,13 @@ const exposureItem = (item, index) =>
 
 const exposureSection = (report) => {
 	const { known, items, reason } = report.exposure;
-	let body;
-	if (!known) body = hint(reason || "Huf cannot tell which records this page shows.");
-	else if (!items.length) body = hint("This page has no data script, so it shows no site records.");
-	else body = h("ul", { class: "flex flex-col gap-2" }, items.map(exposureItem));
+	const list = items.length ? h("ul", { class: "flex flex-col gap-2" }, items.map(exposureItem)) : null;
+	let note = null;
+	if (!known) note = hint(reason || "Huf cannot tell which records this page shows.");
+	else if (!list) note = hint("This page has no data script, so it shows no site records.");
 	const reader = report.guest_visible ? "Visitors" : "Signed-in users";
 	const title = report.published ? `${reader} can read` : `${reader} can read once published`;
-	return h("section", { class: "flex flex-col gap-2" }, [heading(title), body]);
+	return h("section", { class: "flex flex-col gap-2" }, [heading(title), note, list]);
 };
 
 const statusSection = (report) =>

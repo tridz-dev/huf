@@ -224,7 +224,9 @@ def _require_confirmation_request(method: str) -> None:
 		frappe.throw("Builder confirmation requires its dedicated POST endpoint", frappe.PermissionError)
 
 
-def _request(payload: Any, *, confirming: bool, kind: str, args: set[str]) -> tuple[Mapping, dict[str, Any]]:
+def _request(
+	payload: Any, *, confirming: bool, kind: str, args: set[str], optional: set[str] = frozenset()
+) -> tuple[Mapping, dict[str, Any]]:
 	user = getattr(getattr(frappe, "session", None), "user", None)
 	if not user or user == "Guest":
 		frappe.throw("Authentication is required", frappe.AuthenticationError)
@@ -252,7 +254,7 @@ def _request(payload: Any, *, confirming: bool, kind: str, args: set[str]) -> tu
 		or (kind == PAGE_KIND) != (action["expected_revision"] == NEW_REVISION)
 	):
 		raise ContractError("Builder action does not match the reviewed context")
-	if set(action["args"]) != args:
+	if set(action["args"]) - optional != args:
 		raise ContractError("Builder action has missing or unrecognized arguments")
 	return payload, action
 

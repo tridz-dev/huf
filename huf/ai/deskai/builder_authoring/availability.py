@@ -9,6 +9,7 @@ import frappe
 from huf.ai.deskai.builder_authoring.errors import BuilderError
 
 PAGE = "Builder Page"
+SETTINGS = "Builder Settings"
 NEEDED_FIELDS = frozenset(
 	{"page_title", "route", "blocks", "draft_blocks", "page_data_script", "published", "meta_description"}
 )

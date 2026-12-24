@@ -2148,7 +2148,7 @@
 			rows: (review) => [['Page', safeRecordText(review.title || review.page)], ['Address', `/${safeRecordText(review.route)}`],
 				['Visible to', review.guest_visible === false ? 'Signed-in users only' : 'Anyone on the internet, without signing in'],
 				...exposureRows(review.exposure),
-				...(review.becomes_home ? [['Home page', 'This page also becomes the home page of the site']] : []),
+				...(review.becomes_home ? [['Home page', `This page also becomes the home page of the site${review.replaces_home ? `, instead of /${safeRecordText(review.replaces_home)}` : ''}`]] : []),
 				...(review.replaces_live ? [['Replaces', 'The version that is live now']] : []),
 				...(review.custom_code ? [['Custom code', 'This page runs code that Huf did not write. Check it in Builder first']] : [])],
 			confirmed: (r) => ['published_verified', 'published_unverified'].includes(r.status),

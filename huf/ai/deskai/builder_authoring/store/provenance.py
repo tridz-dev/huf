@@ -6,10 +6,10 @@ Like studio_authoring.plan_store, it keeps one keyed JSON row in the private "Hu
 was written with the caller's permissions.
 
 A row holds ``{v, page, page_key, spec, spec_sha256, plan: {design, source, meta}, script_sha256, tree_sha256,
-customized, sources, pending}``. ``script_sha256`` covers the page's own script; ``sources`` maps the namespace of each
+customized, sources, pending, served}``. ``script_sha256`` covers the page's own script; ``sources`` maps the namespace of each
 source added later to ``{source, text}`` (see data.blocks). ``pending`` lists the namespaces the page will have after
 its next publish, or is None when the stored script is already right: Builder keeps no draft of a data script, so a
-served page waits for its approval here. A page Huf only added sources to has ``external: true`` and no spec. The page is ``huf`` while its tree is what Huf last wrote, ``customized`` once somebody else changed it
+served page waits for its approval here. ``served`` lists the namespaces the stored script had then. A page Huf only added sources to has ``external: true`` and no spec. The page is ``huf`` while its tree is what Huf last wrote, ``customized`` once somebody else changed it
 and ``external`` when Huf did not create it.
 """
 
@@ -116,11 +116,19 @@ def added_sources(record: Mapping[str, Any] | None, script: str) -> dict[str, di
 
 
 def working_script(record: Mapping[str, Any] | None, script: str, tree: Any) -> str:
-	"""The data script the page has after its next publish. Follows every change of the stored one."""
+	"""The data script the page has after its next publish. Follows every change of the stored one.
+
+	A block that is not as Huf wrote it belongs to whoever changed it: it stays as it is stored, and one that somebody
+	deleted stays away.
+	"""
 	if not record or record.get("pending") is None:
 		return script or ""
-	own, _ = blocks.split(script or "")
-	return blocks.join(own, {name: record["sources"][name]["text"] for name in record["pending"] if blocks.used(name, tree)})
+	own, now = blocks.split(script or "")
+	known, served = record["sources"], record.get("served") or []
+	wanted = [name for name in record["pending"] if blocks.used(name, tree)]
+	texts = {name: text for name, text in now.items() if name in wanted or (known.get(name) or {}).get("text") != text}
+	waiting = [name for name in wanted if name in known and name not in now and name not in served]
+	return blocks.join(own, {**texts, **{name: known[name]["text"] for name in waiting}})
 
 
 def with_sources(
@@ -133,7 +141,7 @@ def with_sources(
 	for name, text in then.items():
 		if name in sources:
 			kept[name] = {"source": sources[name], "text": text}
-	return {**record, "sources": kept, "pending": None if stored == wanted else list(then)}
+	return {**record, "sources": kept, "pending": None if stored == wanted else list(then), "served": list(now)}
 
 
 def settle(page: str, script: str) -> None:
@@ -157,19 +165,19 @@ def site_design() -> dict[str, Any] | None:
 
 
 def site_memory() -> dict[str, Any]:
-	"""Design, brand, links and legal line of the latest page Huf built that still exists, so new pages match it."""
-	rows = frappe.get_all(
-		SPEC_DOCTYPE,
-		filters={"action": ACTION},
-		fields=["app", "spec"],
-		order_by="creation desc",
-		limit=20,
-		ignore_permissions=True,
+	"""Design, brand, links and legal line of the newest page Huf built, so new pages match it.
+
+	Only pages that are live or the caller's own count: a draft of somebody else is not the site's look. Newest by the
+	creation of the page, because the record is written again with every edit.
+	"""
+	built = set(frappe.get_all(SPEC_DOCTYPE, filters={"action": ACTION}, pluck="app", ignore_permissions=True))
+	pages = frappe.get_list(
+		PAGE, filters={"is_template": 0}, fields=["name", "published", "owner"], order_by="creation desc", limit_page_length=0
 	)
-	for row in rows:
-		if frappe.db.exists(PAGE, row["app"]):
-			record = json.loads(row["spec"])
-			if record.get("external"):
+	for page in pages:
+		if page["name"] in built and (page["published"] or page.get("owner") == frappe.session.user):
+			record = recall(page["name"])
+			if not record or record.get("external"):
 				continue
 			content = record["spec"].get("content") if isinstance(record["spec"], dict) else None
 			shared = {key: content[key] for key in ("brand", "links", "legal") if content.get(key)} if content else {}

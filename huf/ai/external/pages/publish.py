@@ -10,7 +10,7 @@ the published-capability prefix on purpose: ``tool_confirmation.mcp_capability.g
 from any request that carries an access key or token for exactly that prefix, so the client can never approve its
 own request. A real capability key cannot contain "@", so the name cannot collide with one.
 
-The approval is bound to page, revision, draft digest, route, guest access, data exposure, client and credential.
+The approval is bound to page, revision, draft digest, route, guest access, data exposure, home page, client and credential.
 Any later edit changes the revision and the digest, so the approval stops matching.
 """
 
@@ -29,11 +29,11 @@ from huf.ai.external import audit
 from huf.ai.external.capabilities import CapabilityError, caller_client
 from huf.ai.external.invoke import _close_approval, _consume_approval, _park, approval_tool_name
 from huf.ai.external.pages import builder, gate
-from huf.ai.external.pages.errors import translate
+from huf.ai.external.pages.errors import PageError, translate
 
 KEY = "@pages.publish"
 DOCTYPES = {"studio": "Studio Page", "builder": "Builder Page"}
-_BOUND = ("page", "title", "route", "revision", "digest", "guest_visible", "becomes_home", "replaces_live", "custom_code", "preview_url")
+_BOUND = ("page", "title", "route", "revision", "digest", "guest_visible", "becomes_home", "replaces_home", "replaces_live", "custom_code", "preview_url")
 # What of the exposure an approval is bound to. Never a count or a text with one: new records arrive on their own.
 _EXPOSED = ("doctype", "doctypes", "fields", "filter", "all_public", "unknown", "also")
 MAX_WAIT = 20
@@ -49,8 +49,12 @@ def adapter(surface: str) -> Any:
 	return studio_publish
 
 
-def _arguments(surface: str, review: dict) -> dict[str, Any]:
-	args = {"surface": surface, **{key: review[key] for key in _BOUND if key in review}}
+def _options(home: bool) -> dict[str, bool]:
+	return {"home": True} if home else {}
+
+
+def _arguments(surface: str, review: dict, home: bool = False) -> dict[str, Any]:
+	args = {"surface": surface, **_options(home), **{key: review[key] for key in _BOUND if key in review}}
 	exposure = review.get("exposure") or {}
 	args["exposure"] = {key: exposure[key] for key in _EXPOSED if key in exposure}
 	# A path, not an address: the client and the approver may reach the site under different host names.
@@ -59,7 +63,7 @@ def _arguments(surface: str, review: dict) -> dict[str, Any]:
 	return json.loads(json.dumps(args, default=str))
 
 
-def _bind(surface: str, review: dict, context: Any) -> dict[str, Any]:
+def _bind(surface: str, review: dict, context: Any, home: bool) -> dict[str, Any]:
 	client = caller_client(context)
 	return {
 		"capability": KEY,
@@ -67,7 +71,7 @@ def _bind(surface: str, review: dict, context: Any) -> dict[str, Any]:
 		"target": [DOCTYPES[surface], review["page"]],
 		"client": list(client) if client else None,
 		"credential": getattr(context, "credential_id", None),
-		"arguments": _arguments(surface, review),
+		"arguments": _arguments(surface, review, home),
 	}
 
 
@@ -96,16 +100,19 @@ def _wait(context, approval_id: str, seconds: int) -> None:
 
 
 def publish(
-	context, surface: str, page: str, revision: str, approval_id: str | None = None, *, wait_seconds: int = 0
+	context, surface: str, page: str, revision: str, approval_id: str | None = None, *, wait_seconds: int = 0,
+	home: bool = False,
 ) -> dict[str, Any]:
+	if home and surface != "builder":
+		raise PageError("unsupported", "home is for website pages; a Studio app always opens at its own address.")
 	if approval_id and wait_seconds:
 		_wait(context, approval_id, wait_seconds)
 	if approval_id:
-		done = _finished(context, surface, page, revision, approval_id)
+		done = _finished(context, surface, page, revision, approval_id, home)
 		if done:
 			return done
-	review = adapter(surface).publish_review(page, revision)
-	bound = _bind(surface, review, context)
+	review = adapter(surface).publish_review(page, revision, **_options(home))
+	bound = _bind(surface, review, context, home)
 	detail = {"surface": surface, "page": review["page"], "revision": review["revision"], "digest": review["digest"]}
 	if not approval_id:
 		return _request(context, review, bound, detail)
@@ -118,7 +125,7 @@ def publish(
 		raise
 	try:
 		with gate.atomic():
-			result = adapter(surface).publish(review["page"], review["revision"], review["digest"])
+			result = adapter(surface).publish(review["page"], review["revision"], review["digest"], **_options(home))
 	except Exception as exc:  # noqa: BLE001 - reported to the caller, and the approval must be closed
 		err = translate(exc)
 		if err.code == "execution_failed":
@@ -126,7 +133,7 @@ def publish(
 		_close_approval(approval_id, False, None, err.code)
 		raise err from None
 	# Closing clears the bound arguments, so what the approval was for is kept with its result.
-	used = {"surface": surface, "pages": sorted({page, review["page"]}), "revision": review["revision"]}
+	used = {"surface": surface, "pages": sorted({page, review["page"]}), "revision": review["revision"], **_options(home)}
 	_close_approval(approval_id, True, {"used_for": used, "outcome": result}, None)
 	audit.emit("page_publish", context, capability=KEY, approval=approval_id, **detail)
 	return {"status": "published", **result}
@@ -144,8 +151,9 @@ def _request(context, review: dict, bound: dict, detail: dict) -> dict[str, Any]
 		"expires_at": request.get("expires_at"),
 		"route": review["route"],
 		"guest_visible": review.get("guest_visible"),
+		**({"becomes_home": True} if review.get("becomes_home") else {}),
 		"message": "Nothing is published yet. Ask the user to approve it in Huf (approvals bell), then call "
-		"huf_page_publish with this approval_id and wait_seconds. Any edit before that voids the approval.",
+		"huf_page_publish with the same arguments, this approval_id and wait_seconds. Any edit before that voids the approval.",
 	}
 
 
@@ -162,7 +170,7 @@ def _open_request(context, bound: dict) -> dict[str, Any] | None:
 	return {"id": found["name"], "expires_at": iso_utc(found["expires_at"])} if found else None
 
 
-def _finished(context, surface: str, page: str, revision: str, approval_id: str) -> dict[str, Any] | None:
+def _finished(context, surface: str, page: str, revision: str, approval_id: str, home: bool) -> dict[str, Any] | None:
 	"""The stored outcome when this approval already published exactly this (a client that lost the first answer)."""
 	from huf.ai.tool_confirmation import DOCTYPE
 
@@ -172,6 +180,8 @@ def _finished(context, surface: str, page: str, revision: str, approval_id: str)
 	stored = json.loads(found["result"] or "{}")
 	used, outcome = stored.get("used_for") or {}, stored.get("outcome") or {}
 	if used.get("surface") != surface or page not in used.get("pages", []) or used.get("revision") != revision:
+		return None
+	if home != bool(used.get("home")):
 		return None
 	if not gate.readable(DOCTYPES[surface], outcome.get("page")):
 		return None
@@ -189,13 +199,13 @@ def recheck(confirmation, user: str) -> None:
 		raise frappe.PermissionError("the request expired")
 	try:
 		asked = json.loads(confirmation.raw_args or "{}")["arguments"]
-		surface = asked["surface"]
-		review = adapter(surface).publish_review(asked["page"], asked["revision"])
+		surface, home = asked["surface"], bool(asked.get("home"))
+		review = adapter(surface).publish_review(asked["page"], asked["revision"], **_options(home))
 	except Exception as exc:
 		if getattr(exc, "code", None) == "source_not_permitted":
 			raise frappe.PermissionError(str(exc)) from exc
 		raise frappe.PermissionError("the page changed or is no longer available to this user") from exc
-	if _arguments(surface, review) != asked:
+	if _arguments(surface, review, home) != asked:
 		raise frappe.PermissionError("the draft changed since the request")
 
 
@@ -227,12 +237,15 @@ def build_summary(bound: dict) -> dict[str, Any]:
 	args = bound.get("arguments") or {}
 	client = bound.get("client") or [None, None]
 	guest = bool(args.get("guest_visible"))
+	home = "yes" if args.get("becomes_home") else None
+	if home and args.get("replaces_home"):
+		home = f"yes, instead of /{args['replaces_home']}"
 	facts = {
 		"Page": args.get("title"),
 		"Address": args.get("route"),
 		"Visible to guests": "yes, to anyone on the internet" if guest else "no, signed-in users only",
 		"Replaces the live version": "yes" if args.get("replaces_live") else None,
-		"Becomes the home page": "yes" if args.get("becomes_home") else None,
+		"Becomes the home page": home,
 		"Contains custom code": "yes, written outside Huf; review it first" if args.get("custom_code") else None,
 		"Preview": args.get("preview_url"),
 		**_data_facts(args.get("exposure") or {}),

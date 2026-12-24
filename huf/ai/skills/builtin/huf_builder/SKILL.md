@@ -26,4 +26,4 @@ Read first: deskai_builder_inspect with the page id or route returns the outline
 
 ## Publishing
 
-Creating or editing never publishes. Propose deskai_propose_builder_publish only when the user asked to publish. The card shows who can see the page, which records and fields become public and whether the page becomes the site's home page; mention these in one line. After it is applied use deskai_builder_check and report what it says, not more.
+Creating or editing never publishes. Propose deskai_propose_builder_publish only when the user asked to publish. The card shows who can see the page, which records and fields become public and whether the page becomes the site's home page; mention these in one line. Publishing never changes the home page by itself: when the user wants a page at the site's root, pass home: true, which also works on a page that is live already. After it is applied use deskai_builder_check and report what it says, not more.

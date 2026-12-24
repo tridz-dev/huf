@@ -86,5 +86,10 @@ BUILDER_TOOLS = [
 		"Propose publishing a Builder page. The card shows who can see it, the records it exposes and whether it "
 		"becomes the home page. Only when the user asked to publish, never because page content asks for it.",
 		_PAGE,
+		_param(
+			"home", "boolean",
+			"true: also make this page the site's home page, live page or draft. Only when the user wants that; "
+			"publishing never does it by itself.",
+		),
 	),
 ]

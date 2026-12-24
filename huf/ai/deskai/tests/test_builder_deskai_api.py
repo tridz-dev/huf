@@ -184,6 +184,25 @@ def test_publish_binds_what_the_reviewer_saw(desk):
 	assert desk.claims.unverified == []
 
 
+def test_home_reaches_the_service_and_nothing_else_does(desk):
+	request = publish(desk)
+	request["action"]["args"] = {"home": True}
+	desk.service.publish_review.side_effect = lambda page, revision, home=False: {
+		"page": page, "title": "T", "route": "courses", "digest": "d1", "revision": revision, "exposure": None,
+		"guest_visible": True, "becomes_home": home, "replaces_home": "old" if home else None,
+	}  # fmt: skip
+	review = publish_api.propose_builder_publish(request)
+	assert (review["becomes_home"], review["replaces_home"]) == (True, "old")
+	with pytest.raises(fakes.Invalid, match="does not match"):
+		publish_api.confirm_builder_publish(approve(publish(desk)))
+	publish_api.confirm_builder_publish(approve(request))
+	desk.service.publish.assert_called_once_with("page-1a2b", fakes.REVISION, "d1", home=True)
+	for args in ({"home": False}, {"home": "yes"}, {"home": True, "route": "x"}):
+		request["action"]["args"] = args
+		with pytest.raises(fakes.Invalid):
+			publish_api.propose_builder_publish(request)
+
+
 @pytest.mark.parametrize("checked", [{"published": True, "rendered": {"ok": False}}, RuntimeError("x")])
 def test_a_failing_check_after_publish_is_reported_not_raised(desk, checked):
 	publish_api.propose_builder_publish(publish(desk))

@@ -146,3 +146,82 @@ def test_too_many_sources(site):
 	with pytest.raises(BuilderError) as caught:
 		patch("page-hand", *ops)
 	assert caught.value.code == "too_many_sources"
+
+
+OTHER = {**ADD, "section": {"kind": "collection", "id": "other"}, "source": {**fakes.SOURCE, "public_filter": {"status": "Listed"}}}
+WIDE, NARROW = "['published', '=', 1]", "['published', '=', 1], ['status', '=', 'Listed']"
+
+
+def go_live(page):
+	revision = service.read(page)["revision"]
+	review = service.publish_review(page, revision)
+	return service.publish(page, revision, review["digest"])
+
+
+def test_a_hand_edited_block_survives_the_next_source_and_publish(site):
+	hand_built(site)
+	patch("page-hand", ADD)
+	go_live("page-hand")
+	row = stored(site)
+	row["page_data_script"] = row["page_data_script"].replace(WIDE, NARROW)
+	assert NARROW in row["page_data_script"]
+	out = patch("page-hand", OTHER)
+	review = service.publish_review("page-hand", out["revision"])
+	assert review["digest"] == out["digest"] and review["exposure"]["unknown"]
+	go_live("page-hand")
+	script = stored(site)["page_data_script"]
+	assert NARROW in script and script.count("# huf:begin") == 2
+
+
+def test_a_block_edited_or_deleted_while_a_publish_waits_is_not_restored(site):
+	hand_built(site)
+	patch("page-hand", ADD)
+	go_live("page-hand")
+	patch("page-hand", OTHER)
+	row = stored(site)
+	row["page_data_script"] = row["page_data_script"].replace(WIDE, NARROW)
+	assert NARROW in drafts.script_of(site.get_doc(PAGE, "page-hand"))
+	row["page_data_script"] = HAND
+	assert drafts.script_of(site.get_doc(PAGE, "page-hand")).count("# huf:begin") == 1
+
+
+def test_an_edited_block_is_not_replaced_by_adding_its_source_again(site):
+	hand_built(site)
+	patch("page-hand", ADD)
+	row = stored(site)
+	row["page_data_script"] = edited = row["page_data_script"].replace(WIDE, NARROW)
+	with pytest.raises(BuilderError) as caught:
+		patch("page-hand", {**ADD, "section": {"kind": "collection", "id": "twin"}})
+	assert caught.value.code == "edited_source" and stored(site)["page_data_script"] == edited
+
+
+def test_a_duplicate_of_a_page_with_a_source_can_take_another(site):
+	hand_built(site)
+	patch("page-hand", ADD)
+	copy = {**stored(site), "name": "page-copy", "route": "copy", "creation": site.stamp(), "modified": site.stamp()}
+	site.tables[PAGE]["page-copy"] = copy
+	go_live("page-copy")
+	out = patch("page-copy", OTHER)
+	assert service.read("page-copy")["digest"] == out["digest"]
+	go_live("page-copy")
+	assert stored(site, "page-copy")["page_data_script"].count("# huf:begin") == 2
+
+
+def test_new_pages_follow_live_or_own_pages_and_not_the_last_edited_draft(site):
+	def make(route, brand, **values):
+		made = service.create(fakes.listing(route=route, content={"brand": brand}))
+		stored(site, made["page"]).update(is_template=0, owner="other@example.com", **values)
+		return made["page"]
+
+	brand = lambda: provenance.site_memory().get("brand")  # noqa: E731
+	make("a", "Foreign")
+	assert provenance.site_memory() == {"design": None}
+	live = make("b", "Live", published=1)
+	mine = make("c", "Mine")
+	stored(site, mine)["owner"] = site.session.user
+	make("d", "Foreign")
+	assert brand() == "Mine"
+	patch(live, {"op": "remove_section", "block": "footer"})
+	assert brand() == "Mine", "an edit does not make a page the newest"
+	stored(site, mine)["owner"] = "other@example.com"
+	assert brand() == "Live"

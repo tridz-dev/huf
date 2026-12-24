@@ -1,6 +1,6 @@
 """Explicit approval for making one reviewed Builder draft live.
 
-The card shows who can see the page, which records it exposes and whether it takes over the home page.
+The card shows who can see the page, which records it exposes and whether it becomes the home page.
 All three are part of the approval, so any change to them after the review is refused.
 """
 
@@ -29,7 +29,7 @@ from huf.ai.deskai.contracts import VERSION, ContractError
 ACTION_KIND = "builder_publish_page"
 CONFIRM_METHOD = f"{__name__}.confirm_builder_publish"
 CONFIRM_PATHS = frozenset(f"{prefix}/method/{CONFIRM_METHOD}" for prefix in ("/api", "/api/v1", "/api/v2"))
-REVIEWED = ("page", "title", "route", "digest", "revision", "exposure", "guest_visible", "becomes_home")
+REVIEWED = ("page", "title", "route", "digest", "revision", "exposure", "guest_visible", "becomes_home", "replaces_home")
 OPTIONAL = ("replaces_live", "custom_code", "provenance")  # told to the reviewer when the engine knows them
 
 if ACTION_KIND not in action_registry.kinds():
@@ -40,7 +40,7 @@ if ACTION_KIND not in action_registry.kinds():
 def propose_builder_publish(payload: Any = None) -> dict[str, Any]:
 	"""Review the saved draft and what publishing it exposes. Nothing goes live."""
 	try:
-		_, action = _request(payload, confirming=False, kind=ACTION_KIND, args=set())
+		_, action = _publish_request(payload, confirming=False)
 		generation = _require_policy(ACTION_KIND)
 		review = _review(action)
 		approval_id = action_claims.issue_approval(_bind(action, review), policy_generation=generation)
@@ -54,13 +54,13 @@ def confirm_builder_publish(payload: Any = None) -> dict[str, Any]:
 	"""Publish the reviewed draft, then render it once and say whether that worked."""
 	_require_confirmation_request(CONFIRM_METHOD)
 	try:
-		data, action = _request(payload, confirming=True, kind=ACTION_KIND, args=set())
+		data, action = _publish_request(payload, confirming=True)
 		generation = _require_policy(ACTION_KIND)
 		review = _review(action)
 		approval_id = data["approval_id"]
 		action_claims.claim_approval(approval_id, _bind(action, review), policy_generation=generation)
 		with action_claims.recorded_outcome(approval_id):
-			result = service.publish(review["page"], review["revision"], review["digest"])
+			result = service.publish(review["page"], review["revision"], review["digest"], **action["args"])
 			if not result.get("published"):
 				raise ContractError("Builder did not publish the reviewed draft")
 	except ContractError as exc:
@@ -82,10 +82,18 @@ def confirm_builder_publish(payload: Any = None) -> dict[str, Any]:
 	}
 
 
+def _publish_request(payload: Any, *, confirming: bool) -> tuple[Mapping, dict[str, Any]]:
+	"""The one argument is ``home: true``: also make the page the site's home page."""
+	data, action = _request(payload, confirming=confirming, kind=ACTION_KIND, args=set(), optional={"home"})
+	if action["args"].get("home", True) is not True:
+		raise ContractError("home must be true or left out")
+	return data, action
+
+
 def _review(action: Mapping[str, Any]) -> dict[str, Any]:
 	page = action["target"]["docname"]
 	frappe.get_doc(TARGET_DOCTYPE, page).check_permission("write")
-	review = service.publish_review(page, action["expected_revision"])
+	review = service.publish_review(page, action["expected_revision"], **action["args"])
 	return {key: review.get(key) for key in REVIEWED} | {key: review[key] for key in OPTIONAL if key in review}
 
 

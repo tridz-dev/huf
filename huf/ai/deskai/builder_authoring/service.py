@@ -86,6 +86,7 @@ def inspect(query: str | None = None, doctypes: list[str] | None = None) -> dict
 		{"page": row["name"], "title": row["page_title"], "route": row["route"], "published": bool(row["published"])}
 		for row in rows
 	]
+	out["home_page"] = publishing.home_route() or None
 	out["design"] = provenance.site_design()
 	return out
 
@@ -248,7 +249,15 @@ def patch(page: str, revision: str, ops: list[dict], dry_run: bool = False) -> d
 			after, diff, sources = apply(stored_look)  # the page has styles a compiled section may not carry
 	fresh = {name: source for name, source in sources.items() if name not in added}
 	wanted = {name: text for name, text in texts.items() if name in sources or name not in added}
-	wanted.update({name: blocks.block_text(source, name) for name, source in fresh.items()})
+	for name, source in fresh.items():
+		text = blocks.block_text(source, name)
+		if texts.get(name, text) != text:
+			raise BuilderError(
+				"edited_source",
+				"The page already reads this source, and somebody changed that part of its data script by hand.",
+				"Keep it, or remove that block from the page's data script in Builder first.",
+			)
+		wanted[name] = text
 	if fresh:
 		blocks.require_extendable(own, wanted)
 	new_script = script if wanted == texts else blocks.join(own, wanted)
@@ -310,14 +319,14 @@ def _render(doc: Any, tree: list[dict]) -> dict[str, Any]:
 	return {"ok": sections >= always and "<body" in text, "h1": h1, "sections": sections, "bytes": len(text.encode())}
 
 
-def publish_review(page: str, revision: str) -> dict[str, Any]:
+def publish_review(page: str, revision: str, home: bool = False) -> dict[str, Any]:
 	"""What the approval must show. Nothing is written."""
-	return publishing.review(page, revision)
+	return publishing.review(page, revision, home)
 
 
-def publish(page: str, revision: str, digest: str) -> dict[str, Any]:
-	"""Publish the reviewed content. The caller must already hold a person's approval of this digest."""
-	return publishing.publish(page, revision, digest)
+def publish(page: str, revision: str, digest: str, home: bool = False) -> dict[str, Any]:
+	"""Publish the reviewed content. The caller must already hold a person's approval of this digest and of ``home``."""
+	return publishing.publish(page, revision, digest, home)
 
 
 __all__ = [

@@ -167,6 +167,28 @@ class TestBuilderSourcePermissions(IntegrationTestCase):
 		review = service.publish_review(self.page, self._revision())
 		self.assertTrue(service.publish(self.page, review["revision"], review["digest"])["published"])
 
+	def test_only_an_asked_for_publish_changes_the_home_page(self):
+		def home():
+			return frappe.db.get_single_value("Builder Settings", "home_page")
+
+		before = home()
+		frappe.db.savepoint("huf_home_test")
+		try:
+			review = service.publish_review(self.page, self._revision())
+			self.assertFalse(review["becomes_home"])
+			with patch.object(type(frappe.get_doc(PAGE, self.page)), "claim_site_root") as claim:
+				live = service.publish(self.page, review["revision"], review["digest"])
+			claim.assert_not_called()
+			self.assertEqual((live["home"], home()), (False, before))
+			review = service.publish_review(self.page, live["revision"], home=True)
+			self.assertEqual((review["becomes_home"], review["replaces_live"]), (True, False))
+			live = service.publish(self.page, live["revision"], review["digest"], home=True)
+			self.assertEqual((live["home"], home()), (True, ROUTE))
+		finally:
+			frappe.db.rollback(save_point="huf_home_test")
+			frappe.clear_document_cache("Builder Settings", "Builder Settings")
+			frappe.cache.delete_key("home_page")
+
 	def test_the_approver_is_told_why(self):
 		from huf.ai.external.pages import gate, publish
 
