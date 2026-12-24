@@ -27,8 +27,18 @@ def validate(raw, ctx):
 	return check_section(raw, ctx, KIND, VARIANTS, FIELDS)
 
 
+PHONE_WORD = 18  # characters of small text that fit half a phone screen, next to another column
+
+
+def _phone(labels, columns=2):
+	"""Columns on a phone. A long word such as an email address gets the full width instead of running out of its column."""
+	longest = max((len(word) for label in labels for word in label.split()), default=0)
+	return fr(1) if longest > PHONE_WORD else fr(*[1] * columns)
+
+
 def _link(k, path, item):
 	look = k.type("small") | S(
+		maxWidth="100%", overflowWrap="anywhere",
 		display="inline-flex", alignItems="center", minHeight="44px", textDecorationLine="none", textUnderlineOffset="5px"
 	) | Style({"hover:textDecorationLine": "underline"}) | k.focus()  # fmt: skip
 	return k.node(path, "a", look, html=escape(item["label"]), attrs={"href": item["href"]})
@@ -49,7 +59,7 @@ def _columns(k, sec):
 		return None
 	return k.box(
 		"nav",
-		k.grid(fr(*[1] * len(made)), None, fr(1, 1)),
+		k.grid(fr(*[1] * len(made)), None, _phone(item["label"] for group in groups for item in group["links"])),
 		made,
 		element="nav",
 		custom={"aria-label": "Footer"},
@@ -92,7 +102,7 @@ def _calm(k, sec):
 		half = (len(links) + 1) // 2 if len(links) > 3 else len(links)
 		lists = [k.box(f"list{n}", S(display="flex", flexDirection="column"), [_link(k, f"links/{n}/{i}", item) for i, item in enumerate(part)])
 			for n, part in enumerate((links[:half], links[half:])) if part]
-		nav = k.box("nav", k.grid(fr(*[1] * len(lists)), None, fr(*[1] * len(lists))), lists, element="nav", custom={"aria-label": "Footer"})
+		nav = k.box("nav", k.grid(fr(*[1] * len(lists)), None, _phone((item["label"] for item in links), len(lists))), lists, element="nav", custom={"aria-label": "Footer"})
 	wide = len(sec.get("columns") or []) > 2
 	top = k.box("top", k.grid(fr(4, 8) if wide else fr(8, 4), fr(1)), [about, nav]) if nav else about
 	legal = k.text("legal", sec.get("legal"), "small", style=rule("Top", k.tone["line"]) | S(paddingTop="18px"), muted=True)
