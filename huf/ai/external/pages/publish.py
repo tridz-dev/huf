@@ -192,6 +192,8 @@ def recheck(confirmation, user: str) -> None:
 		surface = asked["surface"]
 		review = adapter(surface).publish_review(asked["page"], asked["revision"])
 	except Exception as exc:
+		if getattr(exc, "code", None) == "source_not_permitted":
+			raise frappe.PermissionError(str(exc)) from exc
 		raise frappe.PermissionError("the page changed or is no longer available to this user") from exc
 	if _arguments(surface, review) != asked:
 		raise frappe.PermissionError("the draft changed since the request")

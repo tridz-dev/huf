@@ -13,6 +13,7 @@ from huf.ai.deskai.builder_authoring.data import blocks, merge_exposures
 from huf.ai.deskai.builder_authoring.data.source import route_variables
 from huf.ai.deskai.builder_authoring.errors import BuilderError, Collector, SpecError
 from huf.ai.deskai.builder_authoring.store import drafts, provenance
+from huf.ai.deskai.builder_authoring.store.source_access import require_readable_sources
 
 UNKNOWN = "This page has a hand-written data script. Huf cannot tell which records it shows; read it first."
 
@@ -30,6 +31,7 @@ def _ready(page: str, revision: str, *, lock: bool) -> Any:
 		raise BuilderError("empty_page", "This page has no content to publish.")
 	if doc.get("published") and not drafts.has_draft(doc) and not drafts.waits(doc):
 		raise BuilderError("nothing_to_publish", "This page is live and has no unpublished changes.")
+	require_readable_sources(doc)
 	from huf.ai.deskai.builder_authoring.validator import check_free
 
 	problems = Collector()
@@ -52,7 +54,7 @@ def _review(doc: Any) -> dict[str, Any]:
 		"guest_visible": not doc.get("authenticated_access"),
 		"replaces_live": bool(doc.get("published")),
 		"provenance": provenance.state(provenance.recall(doc.name), tree),
-		"preview_url": drafts.preview_url(doc.name, waiting=drafts.waits(doc)),
+		"preview_url": drafts.preview_url(doc),
 		"becomes_home": becomes_home(doc),
 	}
 

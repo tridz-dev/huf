@@ -214,10 +214,12 @@ def save_draft(doc: Any, before: list[dict], after: list[dict], script: str, sou
 	return frappe.get_doc(PAGE, doc.name)
 
 
-def preview_url(page: str, *, waiting: bool = False) -> str:
-	"""Builder's own preview; Huf's when a data script waits for publishing, which Builder cannot know."""
-	method = "huf.ai.deskai.builder_authoring.store.preview.page" if waiting else "builder.api.get_page_preview_html"
-	return f"/api/method/{method}?page={page}"
+def preview_url(doc: Any) -> str:
+	"""Builder's own preview; Huf's for a page with data, which knows a waiting script and checks who may see it."""
+	tree = tree_of(doc)
+	data = script_of(doc, None, tree) or any(script for _, _, script in components(tree))
+	method = "huf.ai.deskai.builder_authoring.store.preview.page" if data else "builder.api.get_page_preview_html"
+	return f"/api/method/{method}?page={doc.name}"
 
 
 def waits(doc: Any) -> bool:

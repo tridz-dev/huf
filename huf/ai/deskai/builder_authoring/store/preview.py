@@ -12,6 +12,7 @@ from huf.ai.deskai.builder_authoring.availability import PAGE
 from huf.ai.deskai.builder_authoring.data.source import filter_rows
 from huf.ai.deskai.builder_authoring.errors import BuilderError
 from huf.ai.deskai.builder_authoring.store import drafts, provenance
+from huf.ai.deskai.builder_authoring.store.source_access import CODE, require_readable_sources
 from huf.ai.deskai.contracts import user_message
 
 
@@ -21,16 +22,17 @@ def page(page: str) -> Any:
 	if not frappe.has_permission(PAGE, "read", doc=page):
 		frappe.throw("You cannot preview this page", frappe.PermissionError)
 	try:
-		doc = drafts.load(page)
+		html = render(drafts.load(page))
 	except BuilderError as exc:
-		frappe.throw(user_message(exc), frappe.ValidationError)
+		frappe.throw(user_message(exc), frappe.PermissionError if exc.code == CODE else frappe.ValidationError)
 	from werkzeug.wrappers import Response
 
-	return Response(render(doc), content_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+	return Response(html, content_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
 
 
 def render(doc: Any) -> str:
 	"""HTML of the draft; a record page shows its first public record. Leaves request and form values as they were."""
+	require_readable_sources(doc)
 	variables, script = route_values(doc), drafts.script_of(doc)
 	request, form = getattr(frappe.local, "request", None), getattr(frappe.local, "form_dict", None)
 	try:

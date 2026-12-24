@@ -9,9 +9,9 @@ from huf.ai.deskai import builder_authoring as package
 from huf.ai.deskai import quality
 from huf.ai.deskai.builder_authoring import archetypes, availability, service, validator
 from huf.ai.deskai.builder_authoring.data import fields, source
-from huf.ai.deskai.builder_authoring.store import drafts, preview, provenance, publish
+from huf.ai.deskai.builder_authoring.store import drafts, preview, provenance, publish, source_access
 
-MODULES = (archetypes, availability, service, validator, fields, source, drafts, preview, provenance, publish)
+MODULES = (archetypes, availability, service, validator, fields, source, drafts, preview, provenance, publish, source_access)
 PAGE = "Builder Page"
 
 

@@ -171,7 +171,7 @@ def create(spec: Any) -> dict[str, Any]:
 		"route": doc.route,
 		"revision": drafts.revision_of(doc),
 		"digest": drafts.digest_of(doc),
-		"preview_url": drafts.preview_url(doc.name),
+		"preview_url": drafts.preview_url(doc),
 		"editor_url": drafts.editor_url(doc.name),
 		"findings": made["findings"],
 		"exposure": made["exposure"],
@@ -190,7 +190,7 @@ def read(page: str, block: str | None = None) -> dict[str, Any]:
 		"route": doc.route,
 		"published": bool(doc.get("published")),
 		"has_draft": drafts.has_draft(doc),
-		"preview_url": drafts.preview_url(doc.name, waiting=drafts.waits(doc)),
+		"preview_url": drafts.preview_url(doc),
 		"revision": drafts.revision_of(doc),
 		"digest": drafts.digest_of(doc),
 		"provenance": provenance.state(provenance.recall(doc.name), tree),
@@ -296,6 +296,8 @@ def _render(doc: Any, tree: list[dict]) -> dict[str, Any]:
 	"""Render the draft as Builder does, with the data script that goes live with it."""
 	try:
 		text = preview.render(doc)
+	except BuilderError as exc:
+		return {"ok": False, "error": exc.code, "message": str(exc), "h1": 0, "sections": 0, "bytes": 0}
 	except Exception as exc:  # noqa: BLE001 - a page that does not render is the finding
 		return {"ok": False, "error": type(exc).__name__, "h1": 0, "sections": 0, "bytes": 0}
 	h1 = len(re.findall(r"<h1[\s>]", text))
