@@ -957,7 +957,8 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                 if result is not None:
                     # JSON field: store valid JSON-serializable value
                     if isinstance(result, (dict, list)):
-                        update_data["tool_result"] = result
+                        # Frappe refuses a raw list on a JSON field, so a list is stored as JSON text.
+                        update_data["tool_result"] = json.dumps(result, default=str) if isinstance(result, list) else result
                     else:
                         val = str(result)
                         if len(val) > 140000:
@@ -1019,6 +1020,8 @@ def process_tool_call(agent_run, conversation, name=None, args=None, result=None
                     if len(val) > 140000:
                         val = val[:140000]
                     result_val = {"output": val}
+                elif isinstance(result_val, list):
+                    result_val = json.dumps(result_val, default=str)
 
             # Idempotency: a client-side tool call (see client_side_tool.py's
             # ``_get_or_create_call``) already inserted an ``Agent Tool Call``

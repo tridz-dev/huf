@@ -187,6 +187,34 @@ class TestProcessToolCallArgsEncoding(unittest.TestCase):
         self.assertIsInstance(parsed, dict)
         self.assertEqual(parsed, {"city": "Chennai"})
 
+    def test_list_tool_result_is_saved(self):
+        """A tool may answer with a JSON list (search_tools does). Frappe refuses a raw list on a
+        JSON field, which used to leave the row Queued and the run flagged audit_incomplete."""
+        agent = self._make_agent()
+        conversation = self._make_conversation(agent)
+        agent_run = self._make_agent_run(agent, conversation)
+        result = [{"tool_name": "create_issue"}]
+
+        for request_first in (True, False):
+            with self.subTest(request_first=request_first):
+                call_id = f"call_{frappe.generate_hash(length=10)}"
+                if request_first:
+                    self._calls.append(
+                        process_tool_call(agent_run.name, conversation.name, name="search_tools", args="{}", tool_call_id=call_id)
+                    )
+                doc_name = process_tool_call(
+                    agent_run.name, conversation.name, name="search_tools", result=result,
+                    is_output=request_first, tool_call_id=call_id,
+                )
+                self.assertTrue(doc_name)
+                self._calls.append(doc_name)
+                call_doc = frappe.get_doc("Agent Tool Call", doc_name)
+                self.assertEqual(json.loads(call_doc.tool_result), result)
+                if request_first:
+                    self.assertEqual(call_doc.status, "Completed")
+
+        self.assertFalse(frappe.db.get_value("Agent Run", agent_run.name, "audit_incomplete"))
+
 
 if __name__ == "__main__":
     unittest.main()

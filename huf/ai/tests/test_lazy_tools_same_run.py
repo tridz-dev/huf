@@ -233,6 +233,36 @@ class TestLazyToolsSameRun(IntegrationTestCase):
 		self.assertEqual(offered[0], offered[1])
 		self.assertIn("not", results["delete_everything"].lower())
 
+	def test_approval_still_applies_to_a_tool_loaded_mid_run(self):
+		self.server.tools[1].requires_approval = 1
+		self.server.save(ignore_permissions=True)
+		for stream in (False, True):
+			with self.subTest(stream=stream):
+				_, results = self._drive(
+					[
+						[("load_tools", {"tool_names": ["tracker_create_issue"]})],
+						[("tracker_create_issue", {"title": "x"})],
+						[],
+					],
+					stream=stream,
+				)
+				self.assertNotIn("ran create_issue", results["tracker_create_issue"])
+				self.assertIn("approv", results["tracker_create_issue"].lower())
+
+	def test_role_restricted_tool_cannot_be_loaded_mid_run(self):
+		self.native.required_roles = "System Manager"
+		self.native.save(ignore_permissions=True)
+		name = self.native.tool_name
+		with patch("huf.ai.tools.registry.frappe.get_roles", return_value=["All"]):
+			frappe.session.user = "someone@example.com"
+			try:
+				loaded = self._discover(lazy_discovery.handle_load_tools, tool_names=[name])
+				built = {tool.name for tool in create_agent_tools(self.agent, lazy_loaded_names={name})}
+			finally:
+				frappe.session.user = "Administrator"
+		self.assertEqual(loaded["rejected"], [name])
+		self.assertNotIn(name, built)  # naming it is not enough: the build checks permission again
+
 	def test_large_schemas_are_not_cut_off(self):
 		for row in self.server.tools:
 			row.description = "d" * 1500
