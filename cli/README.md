@@ -30,13 +30,29 @@ To install from a checkout instead: `pipx install ./cli`.
 |---|---|
 | `huf login [--site URL]` | Sign in to a Huf site: approve a short code in the browser. |
 | `huf connect claude [--site URL]` | Keep a connector running. Signs in first if needed. |
+| `huf connect claude --at-login` | macOS: start the connector now and each time you log in. |
 | `huf run <agent> --message TEXT` | Start a conversation and print the answer. |
 | `huf message <conversation> <text>` | Continue a conversation. |
-| `huf status` | Show the version, Claude's sign-in, the connector on this computer and what the site sees. |
+| `huf status` | Show the version, Claude's sign-in, the connector on this computer, whether it starts at login, and what the site sees. |
 | `huf disconnect [--forget]` | Stop the connector; `--forget` also deletes the saved Huf sign-in. |
+| `huf disconnect --at-login` | Stop the connector and no longer start it at login. |
 
 Give `--site` or set `HUF_SITE` the first time. Later it can be left out while you are signed in to only
 one site.
+
+## Start at login (macOS)
+
+`huf connect claude --at-login` installs a LaunchAgent for your user in `~/Library/LaunchAgents`, one per
+site. Nothing is installed unless you ask for it. macOS then starts the connector when you log in, and again
+about 60 seconds after it ends because of an error that may pass. It does not start it again after
+`huf disconnect`, or when you have to sign in first; `huf status` then says what to do.
+
+The LaunchAgent holds the site address and the folder of the `claude` command, but no key. Proxy settings
+from your shell are not copied, because they can hold a password. Run the command again after moving
+Claude or reinstalling `huf`. The log is in `~/.local/state/huf`.
+
+`huf disconnect --at-login` or `huf connect claude --no-at-login` turns it off. Do that before you uninstall
+`huf`. On other systems, use your own service manager.
 
 ## What is sent to your computer
 

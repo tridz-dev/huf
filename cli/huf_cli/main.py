@@ -8,10 +8,10 @@ import signal
 import sys
 import time
 
-from huf_cli import __version__, claude, credentials, local_state
+from huf_cli import __version__, at_login, claude, credentials, local_state
 from huf_cli.api import ApiError, Client, NetworkError, normalize_site, quote
 from huf_cli.connector import Connector, ConnectorStopped
-from huf_cli.login import LoginFailed, device_login
+from huf_cli.login import LoginFailed, SignInNeeded, device_login
 from huf_cli.retry import is_transient
 
 RUN_POLL_SECONDS = 2
@@ -57,6 +57,10 @@ def _connector_error(exc: Exception, site: str) -> str:
 
 def cmd_connect(args) -> int:
 	site = _pick_site(args)
+	if args.at_login is not None:
+		return _set_at_login(site, args.parallel) if args.at_login else _unset_at_login(site)
+	if args.started_at_login:
+		at_login.trim_log(site)
 	state = local_state.LocalState(site)
 	state.start()
 
@@ -65,30 +69,54 @@ def cmd_connect(args) -> int:
 
 	signal.signal(signal.SIGTERM, interrupt)
 	try:
-		_serve(site, args.parallel, state)
+		_serve(site, args.parallel, state, may_sign_in=not args.started_at_login)
 	except ConnectorStopped as exc:
 		state.stopped(str(exc))
 		print(exc)
 	except KeyboardInterrupt:
 		state.stopped("Stopped on this computer.")
 		print("Connector stopped.")
-	except (ApiError, NetworkError, LoginFailed, claude.ClaudeUnavailable) as exc:
+	except (ApiError, NetworkError, LoginFailed, SignInNeeded, claude.ClaudeUnavailable) as exc:
 		message = _connector_error(exc, site)
-		signed_out = isinstance(exc, (LoginFailed, claude.ClaudeSignedOut)) or getattr(exc, "status", 0) == 401
+		signed_out = isinstance(exc, (LoginFailed, SignInNeeded, claude.ClaudeSignedOut)) or getattr(exc, "status", 0) == 401
 		state.stopped(message, needs_sign_in=signed_out)
 		print(f"huf: {message}", file=sys.stderr)
-		return EXIT_ERROR if is_transient(exc) or isinstance(exc, LoginFailed) else EXIT_NEEDS_ATTENTION
+		if is_transient(exc) or isinstance(exc, LoginFailed):
+			return EXIT_ERROR
+		# macOS starts a login item again after every failure, which cannot help here.
+		return 0 if args.started_at_login else EXIT_NEEDS_ATTENTION
 	finally:
 		state.close()
 	return 0
 
 
-def _serve(site: str, parallel: int, state: local_state.LocalState) -> None:
+def _set_at_login(site: str, parallel: int) -> int:
+	at_login.require_supported()
+	executable = claude.find_claude()
+	claude.require_subscription(executable)
+	if site not in credentials.load_all():
+		device_login(site)
+	at_login.turn_on(site, executable, parallel)
+	print(f"The connector for {site} is starting, and will start each time you log in to this Mac.")
+	print(f"See `huf status`. Its log is {at_login.log_path(site)}.")
+	print("Turn this off with `huf disconnect --at-login`.")
+	return 0
+
+
+def _unset_at_login(site: str) -> int:
+	was_on = at_login.turn_off(site)
+	print(f"The connector for {site} " + ("no longer starts" if was_on else "was not set to start") + " at login.")
+	return 0
+
+
+def _serve(site: str, parallel: int, state: local_state.LocalState, may_sign_in: bool = True) -> None:
 	executable = claude.find_claude()
 	status = claude.require_subscription(executable)
 	print(f"Claude is signed in with a subscription ({status.get('subscriptionType') or 'Claude account'}).")
 	credential = credentials.load_all().get(site)
 	if not credential:
+		if not may_sign_in:  # nobody would see the code
+			raise SignInNeeded(f"Not signed in to {site}. Run `huf connect claude --at-login` again.")
 
 		def on_retry(error, delay):
 			print(f"{str(error).rstrip('.')}. Trying again in {delay:.0f} s.")
@@ -166,22 +194,32 @@ def cmd_status(args) -> int:
 	print(f"huf {__version__}")
 	print(f"Claude: {_claude_line()}")
 	saved = credentials.load_all()
-	sites = [normalize_site(args.site)] if args.site else sorted({*saved, *local_state.running_sites()})
+	sites = [normalize_site(args.site)] if args.site else sorted({*saved, *local_state.running_sites(), *at_login.sites()})
 	if not sites:
 		print("Huf: not signed in")
 	for site in sites:
 		credential = saved.get(site)
 		print(site + (f" ({credential.get('user')})" if credential else ""))
 		print(f"  This computer: {local_state.describe(site)}")
+		print(f"  Start at login: {at_login.describe(site)}")
 		print(f"  Site: {_site_line(site, credential)}")
 	return 0
 
 
 def cmd_disconnect(args) -> int:
+	site = _pick_site(args)
+	if args.at_login:
+		_unset_at_login(site)
+		if site not in credentials.load_all():
+			return 0
+	elif args.forget and at_login.is_on(site):
+		_unset_at_login(site)  # it cannot work without the sign-in
 	client = _signed_in_client(args)
 	try:
 		stopped = client.post("/brains/disconnect")["disconnected"]
 		print("Connector stopped." if stopped else "No connector was online.")
+		if at_login.is_on(site):
+			print("It starts again at your next login. To turn that off, run `huf disconnect --at-login`.")
 	finally:
 		if args.forget and credentials.forget(client.site):
 			print(f"Forgot the sign-in for {client.site}. Revoke its API key on the site to end it for good.")
@@ -203,6 +241,14 @@ def build_parser() -> argparse.ArgumentParser:
 	connect = commands.add_parser("connect", parents=[common], help="answer your agent turns on this computer")
 	connect.add_argument("brain", choices=["claude"])
 	connect.add_argument("--parallel", type=int, choices=range(1, 5), default=2, help="turns to run at once")
+	start = connect.add_mutually_exclusive_group()
+	start.add_argument(
+		"--at-login", action="store_true", default=None, help="macOS: start now and each time you log in"
+	)
+	start.add_argument(
+		"--no-at-login", action="store_false", dest="at_login", help="macOS: no longer start when you log in"
+	)
+	start.add_argument("--started-at-login", action="store_true", help=argparse.SUPPRESS)
 	connect.set_defaults(handler=cmd_connect)
 
 	run = commands.add_parser("run", parents=[common, turn], help="start a conversation with an agent")
@@ -220,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 	disconnect = commands.add_parser("disconnect", parents=[common], help="stop your connector")
 	disconnect.add_argument("--forget", action="store_true", help="also delete the saved Huf sign-in")
+	disconnect.add_argument("--at-login", action="store_true", help="macOS: also no longer start when you log in")
 	disconnect.set_defaults(handler=cmd_disconnect)
 	return parser
 
@@ -230,7 +277,9 @@ def main(argv: list[str] | None = None) -> int:
 		sys.stdout.reconfigure(line_buffering=True)  # show the sign-in code at once in a pipe or log file too
 	try:
 		return args.handler(args)
-	except (UsageError, ValueError, LoginFailed, ApiError, NetworkError, claude.ClaudeUnavailable) as exc:
+	except (
+		UsageError, ValueError, LoginFailed, ApiError, NetworkError, claude.ClaudeUnavailable, at_login.AtLoginError,
+	) as exc:  # fmt: skip
 		print(f"huf: {exc}", file=sys.stderr)
 		return EXIT_ERROR
 	except KeyboardInterrupt:

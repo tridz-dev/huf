@@ -22,6 +22,10 @@ class LoginFailed(Exception):
 	pass
 
 
+class SignInNeeded(Exception):
+	"""There is no saved sign-in, and nobody is there to approve a new one."""
+
+
 def device_login(site: str, say=print, sleep=time.sleep, on_retry=None) -> dict:
 	"""Sign in and save the credential. Waits for a site that cannot be reached yet."""
 

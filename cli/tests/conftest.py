@@ -7,6 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from huf_cli import at_login
 from huf_cli.api import API_PREFIX
 
 FAKE_CLAUDE = r'''#!{python}
@@ -80,6 +81,39 @@ def home(tmp_path, monkeypatch):
 	monkeypatch.setenv("HOME", str(path))
 	monkeypatch.delenv("HUF_SITE", raising=False)
 	return path
+
+
+# Remembers what was loaded, as launchd does, and starts nothing.
+FAKE_LAUNCHCTL = r'''#!{python}
+import json, os, sys
+
+folder, args = os.path.dirname(os.path.abspath(__file__)), sys.argv[1:]
+with open(os.path.join(folder, "launchctl.jsonl"), "a") as f:
+    f.write(json.dumps(args) + "\n")
+loaded = os.path.join(folder, "loaded-" + os.path.basename(args[-1]).replace(".plist", ""))
+if args[0] == "bootstrap":
+    if os.path.exists(os.path.join(folder, "refuse")):
+        print("Bootstrap failed: 125: Domain does not support specified action", file=sys.stderr); sys.exit(125)
+    open(loaded, "w").close()
+elif args[0] in ("print", "bootout"):
+    if not os.path.exists(loaded):
+        print("Could not find service", file=sys.stderr); sys.exit(113)
+    if args[0] == "bootout":
+        os.unlink(loaded)
+'''
+
+
+@pytest.fixture(autouse=True)
+def launchctl(tmp_path, monkeypatch):
+	"""Applies to every test, so that none can reach the real launchd."""
+	folder = tmp_path / "launchd"
+	folder.mkdir()
+	script = folder / "launchctl"
+	script.write_text(FAKE_LAUNCHCTL.format(python=sys.executable))
+	script.chmod(0o755)
+	monkeypatch.setattr(at_login, "LAUNCHCTL", str(script))
+	monkeypatch.setattr(at_login, "supported", lambda: True)
+	return folder
 
 
 @pytest.fixture
