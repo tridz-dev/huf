@@ -10,7 +10,9 @@ client is always a credential, which is also what the capability client list mat
 
 Methods: ``initialize``, ``ping``, ``tools/list``, ``tools/call`` and notifications (no reply), plus the
 SEP-2640 skills methods in ``skill_methods`` when ``huf_mcp_publish_skills`` is on.
-The tool registry is ``TOOLS`` below. It deliberately has no tool that decides an approval.
+Two groups of tools, each behind its own site flag: ``TOOLS`` below (published capabilities,
+``huf_mcp_published_capabilities``) and ``agent_tools.TOOLS`` (``huf_mcp_agent_tools``). A tool whose group
+is off is not listed and answers as unknown. No tool of either group decides an approval.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import json
 
 import frappe
 
-from huf.ai.external import audit, skill_methods
+from huf.ai.external import agent_tools, audit, skill_methods
 from huf.ai.external.capabilities import CapabilityError, discover
 from huf.ai.external.invoke import invoke
 from huf.ai.external.limits import count_call
@@ -82,10 +84,21 @@ TOOLS = {
 }
 
 
+def capabilities_on() -> bool:
+	return bool(frappe.conf.get("huf_mcp_published_capabilities"))
+
+
+def active_tools() -> dict:
+	"""The tools of every group that is on. The transport refuses tools/* when all groups are off."""
+	if not agent_tools.enabled():
+		return TOOLS
+	return {**(TOOLS if capabilities_on() else {}), **agent_tools.TOOLS}
+
+
 def list_tools() -> list[dict]:
 	return [
 		{"name": n, "description": t["description"], "inputSchema": t["inputSchema"]}
-		for n, t in TOOLS.items()
+		for n, t in active_tools().items()
 	]
 
 
@@ -97,7 +110,9 @@ def _error(rpc_id, code: int, message: str) -> dict:
 	return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
 
 
-def _tool_result(data: dict, is_error: bool = False) -> dict:
+def _tool_result(data: dict | str, is_error: bool = False) -> dict:
+	if isinstance(data, str):  # plain Markdown
+		return {"content": [{"type": "text", "text": data}], "isError": is_error}
 	return {
 		"content": [{"type": "text", "text": json.dumps(data, default=str)}],
 		"structuredContent": data,
@@ -118,7 +133,7 @@ def _check_tool_arguments(tool: dict, arguments: dict) -> str | None:
 
 def call_tool(context, params: dict) -> dict:
 	name = params.get("name")
-	tool = TOOLS.get(name) if isinstance(name, str) else None  # a list or dict name is unhashable
+	tool = active_tools().get(name) if isinstance(name, str) else None  # a list or dict name is unhashable
 	if tool is None:
 		raise LookupError(str(name)[:64])
 	arguments = params.get("arguments") or {}
@@ -157,13 +172,14 @@ def handle_message(context, message) -> dict | None:
 	if not isinstance(params, dict):
 		return _error(rpc_id, INVALID_PARAMS, "params must be an object.")
 	if method == "initialize":
-		tools_on = bool(frappe.conf.get("huf_mcp_published_capabilities"))
+		tools_on = capabilities_on() or agent_tools.enabled()
 		return _result(
 			rpc_id,
 			{
 				"protocolVersion": skill_methods.negotiate_version(params.get("protocolVersion")),
 				"capabilities": skill_methods.capabilities(tools_on or not skills_enabled()),
 				"serverInfo": SERVER_INFO,
+				**({"instructions": agent_tools.INSTRUCTIONS} if agent_tools.enabled() else {}),
 			},
 		)
 	if method in skill_methods.METHODS:
@@ -220,7 +236,7 @@ def handle_mcp_request(context) -> dict:
 	if error is None and scopes is not None and "mcp:read" not in scopes:
 		error = _error(None, UNAUTHORIZED, "This credential lacks the 'mcp:read' scope.")
 		_audit_skill_refusal(context, method, "scope_missing")
-	tools_on = frappe.conf.get("huf_mcp_published_capabilities")
+	tools_on = capabilities_on() or agent_tools.enabled()
 	if error is None and not (tools_on or skills_enabled()):
 		error = _error(None, METHOD_NOT_FOUND, "Published capabilities are not enabled on this site.")
 	if error is None and not tools_on and method in ("tools/list", "tools/call"):
