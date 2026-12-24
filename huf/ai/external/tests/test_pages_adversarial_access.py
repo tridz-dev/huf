@@ -43,9 +43,8 @@ def arguments(tool, made=None):
 
 # ------------------------------------------------------------------ flag
 @pytest.mark.parametrize("others", [{}, {"huf_mcp_published_capabilities": 1}, {"huf_mcp_publish_skills": 1}])
-def test_flag_off_hides_and_refuses_every_tool(mcp, others):  # noqa: F811
-	frappe.conf.clear()
-	frappe.conf.update(others)
+def test_flag_off_hides_and_refuses_every_tool(mcp, monkeypatch, others):  # noqa: F811
+	monkeypatch.setattr(frappe, "conf", type(frappe.conf)(others))
 	client = Client(mcp)
 	assert "huf_page_" not in json.dumps(client.rpc("tools/list"), default=str)
 	unknown = client.raw("huf_page_nothing")
