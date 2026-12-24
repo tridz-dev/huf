@@ -135,6 +135,7 @@ export function ModelsPage({ addModelKey }: ModelsPageProps) {
         limit: params.limit,
         start: params.start,
         search: params.search,
+        includeDisabled: true,
         provider: params.provider && params.provider !== 'all' ? params.provider : undefined,
         modality: params.modality && params.modality !== 'all' ? params.modality : undefined,
       });

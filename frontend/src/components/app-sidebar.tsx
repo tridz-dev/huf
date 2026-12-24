@@ -1,6 +1,7 @@
 import { ConnectionIndicator } from './common/ConnectionIndicator';
 import * as React from "react"
-import { ArrowLeft, Home, ChartColumnIncreasing, SquareAsterisk, FileText, Workflow, Database, Layers, MessageSquare, Clock, Activity, Cpu, Server, Users, BookOpen, Link2, Terminal, Settings, LayoutGrid, Brain, Sparkles, SquareChevronRight, ChevronsLeftRightEllipsis, GlobeLock, MessageCircle, Send, Keyboard, SlidersHorizontal, Boxes, Scale, type LucideIcon } from "lucide-react"
+import { ArrowLeft, Home, ChartColumnIncreasing, SquareAsterisk, FileText, Workflow, Database, Layers, MessageSquare, Clock, Activity, Cpu, Server, Users, BookOpen, Link2, Terminal, Settings, LayoutGrid, Brain, Sparkles, SquareChevronRight, ChevronsLeftRightEllipsis, GlobeLock, MessageCircle, Send, Keyboard, SlidersHorizontal, Boxes, Scale, Wallet, type LucideIcon } from "lucide-react"
+import { WALLET_COPY } from "@/components/hufInference/walletCopy"
 import { SOLUTIONS_WORD } from "@/components/solutions/labels"
 import { useLocation } from "react-router-dom"
 
@@ -136,10 +137,12 @@ export const libraryNavItems = [
     capability: "agent.use",
   },
   {
-    title: "Providers",
-    url: "/providers",
-    icon: Cpu,
+    title: WALLET_COPY.nav_ai,
+    url: "/ai",
+    icon: Wallet,
     capability: "system.providers.manage",
+    tag: WALLET_COPY.nav_ai_tag,
+    matchPrefixes: ["/ai", "/providers"],
   },
   {
     title: "Tables",
@@ -278,7 +281,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     }))
     .filter((group) => group.items.length > 0)
   const settingsItems = settingsGroups.flatMap((group) => group.items)
-  const settingsActive = isPathInItems(settingsItems)
+  // /providers is owned by the main-rail "AI" item (spec D5); the Settings rail only
+  // stays open there when the user already came from Settings.
+  const settingsActive = isPathInItems(settingsItems.filter((item) => item.url !== "/providers"))
   const [settingsMode, setSettingsMode] = React.useState(settingsActive)
 
   React.useEffect(() => {

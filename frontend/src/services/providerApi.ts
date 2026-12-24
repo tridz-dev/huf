@@ -66,6 +66,8 @@ export interface GetModelsParams {
   search?: string;
   provider?: string;
   modality?: string;
+  /** Admin lists only: also return models the catalog sync disabled. */
+  includeDisabled?: boolean;
 }
 
 /**
@@ -294,7 +296,9 @@ export async function getModels(
       const providerId = typeof params === 'string' ? params : undefined;
       const models = await db.getDocList(doctype['AI Model'], {
         fields: MODEL_LIST_FIELDS,
-        filters: providerId ? [['provider', '=', providerId]] : undefined,
+        filters: providerId
+          ? [['provider', '=', providerId], ['disabled', '=', 0]]
+          : [['disabled', '=', 0]],
         limit: 1000,
       });
       return models.map((m: Record<string, unknown>) => mapModelListItem(m));
@@ -307,10 +311,12 @@ export async function getModels(
       search,
       provider,
       modality,
+      includeDisabled = false,
     } = params;
 
-    // Build filters
+    // Build filters (models disabled by the catalog sync stay out of pickers and counts)
     const filters: Filter<Record<string, unknown>>[] = [];
+    if (!includeDisabled) filters.push(['disabled', '=', 0]);
 
     if (search && search.trim()) {
       filters.push(['model_name', 'like', `%${search.trim()}%`]);

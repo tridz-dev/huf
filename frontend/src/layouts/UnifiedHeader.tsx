@@ -15,6 +15,7 @@ import { useViewport } from '@/lib/ui/responsive';
 import { ApprovalsBell } from '../components/ApprovalsBell';
 import { ExecutionApprovalsBell } from '../components/ExecutionApprovalsBell';
 import { getPageTitle as routeTitle } from './pageTitle';
+import { WalletChip } from '../components/hufInference/WalletChip';
 import { cn } from '../lib/utils';
 
 interface UnifiedHeaderProps {
@@ -83,7 +84,7 @@ export function AncestryCrumb({
                     <span className="font-mono text-[11px] uppercase tracking-widest text-steel">{crumb.label}</span>
                   )}
                 </BreadcrumbItem>
-                {(!showCurrentCrumb || index < items.length - 1) && (
+                {index < items.length - 1 && (
                   <BreadcrumbSeparator className="hidden md:block mt-0.5" />
                 )}
               </Fragment>
@@ -139,6 +140,7 @@ export function HeaderApprovals({ hideCodeApprovals }: { hideCodeApprovals?: boo
   const { hasCapability } = usePermissions();
   return (
     <>
+      {hasCapability('system.providers.manage') && <WalletChip />}
       {/* Approvals are only asked for by people who use flows: for anyone else the server would refuse every poll. */}
       {hasCapability('flows.use') && <ApprovalsBell />}
       {/* Code-run approvals: in the flow editor they move into the header's "..." menu at 1200px and narrower (no room beside Run and Publish).

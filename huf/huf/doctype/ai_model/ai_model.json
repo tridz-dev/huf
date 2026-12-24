@@ -9,6 +9,7 @@
   "model_name",
   "provider",
   "runtime_model_name",
+  "disabled",
   "modalities",
   "capabilities_section",
   "supports_reasoning",
@@ -181,6 +182,13 @@
    "label": "Disable Document Artifacts",
    "description": "Force off document-artifact authoring/export/redline for agents using this model.",
    "default": "0"
+  },
+  {
+   "default": "0",
+   "description": "Set automatically when the model is no longer offered upstream. Disabled models are hidden from model pickers.",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled"
   }
  ],
  "grid_page_length": 50,

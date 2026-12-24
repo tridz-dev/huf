@@ -1128,6 +1128,12 @@ def _normalize_model_name(model: str, provider: str, brand: str = None) -> str:
     This allows users to keep existing model names while supporting LiteLLM format.
     """
     provider_lower = provider.lower()
+    # HUF Inference is an OpenAI-compatible gateway: the whole model id (which may
+    # itself be "anthropic/claude-...") rides behind the "openai/" prefix.
+    if (brand or "").lower() == "huf-inference":
+        # A gateway id that clashed with another provider's AI Model is stored as "huf-inference/<id>".
+        return f"openai/{model.removeprefix('huf-inference/')}"
+
     # An OpenRouter provider routes via the "openrouter/" prefix whatever the record is
     # named: model ids look like "mistralai/mistral-small", which LiteLLM would otherwise
     # read as a provider prefix.
@@ -1317,6 +1323,12 @@ def _resolve_api_base(provider_doc) -> str | None:
 
     api_base = (provider_doc.get("api_base_url") or "").strip()
     if api_base:
+        # The gateway serves its OpenAI-compatible API under /v1, but the connect flow
+        # stores the bare gateway URL (it is also the base of the account endpoints).
+        if (provider_doc.get("provider_brand") or "").lower() == "huf-inference":
+            api_base = api_base.rstrip("/")
+            if not api_base.endswith("/v1"):
+                api_base += "/v1"
         return api_base
 
     if not provider_doc.get("is_local_llm", 0):
@@ -1351,8 +1363,23 @@ def _resolve_extra_headers(provider_doc) -> dict:
     return {str(k): str(v) for k, v in data.items() if str(k).strip() and v is not None}
 
 
-def _apply_provider_headers(completion_kwargs: dict, provider_doc) -> None:
+def _apply_provider_headers(completion_kwargs: dict, provider_doc, context=None, agent=None) -> None:
     headers = _resolve_extra_headers(provider_doc)
+    if context:
+        from huf.ai.huf_inference.headers import (
+            build_attribution_headers,
+            installation_version,
+            resolve_run_context,
+        )
+
+        brand = provider_doc.get("provider_brand") if provider_doc else None
+        if (brand or "").lower() == "huf-inference":
+            headers = {
+                **headers,
+                **build_attribution_headers(
+                    brand, resolve_run_context(context, agent=agent), version=installation_version()
+                ),
+            }
     if headers:
         completion_kwargs["extra_headers"] = {**(completion_kwargs.get("extra_headers") or {}), **headers}
 
@@ -1795,7 +1822,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
             if api_base:
                 completion_kwargs["api_base"] = api_base
 
-            _apply_provider_headers(completion_kwargs, provider_doc)
+            _apply_provider_headers(completion_kwargs, provider_doc, context, getattr(agent, "name", None))
 
             # Trim messages to fit context window, then sanitize tool-call pairs.
             # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
@@ -2650,7 +2677,7 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
         if api_base:
             completion_kwargs["api_base"] = api_base
 
-        _apply_provider_headers(completion_kwargs, provider_doc)
+        _apply_provider_headers(completion_kwargs, provider_doc, context, getattr(agent, "name", None))
 
         # Trim messages to fit context window, then sanitize tool-call pairs.
         # Local model tokenizers are unknown to LiteLLM — skip trimming and rely
