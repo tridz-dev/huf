@@ -8,6 +8,7 @@ import {
   upsertAgentRunStatusFromSocket,
   upsertToolUpdateFromSocket,
 } from './chatMessageList.mappers';
+import { linkPlaceholderToRun } from './message/runStatusSocketUpsert';
 import type { MessageType } from './types';
 import type { ChatMessage, PendingConversationRun } from '@/services/chatApi';
 
@@ -857,5 +858,31 @@ describe('mergeConversationItemsIntoMessages: live shapes captured after Approve
     expect(calls.map((t) => t.tool_call_id)).toEqual(['call_SCHEMA', 'call_CREATE']);
     expect(calls[1].status).toBe('output-available');
     expect(next.find((m) => m.key === 'M-answer')?.tools).toBeUndefined();
+  });
+});
+
+describe('linkPlaceholderToRun', () => {
+  const placeholder: MessageType = { key: 'assistant-1', from: 'assistant', versions: [{ id: 'assistant-1', content: '' }] };
+  const user: MessageType = { key: 'user-1', from: 'user', agentRunId: 'AR-1', versions: [{ id: 'user-1', content: 'hi' }] };
+  const event = (status: string, response?: string) => ({
+    type: 'agent_run_status', agent_run_id: 'AR-1', conversation_id: 'C1', status, response,
+  });
+
+  it('turns the placeholder into the queued run', () => {
+    const [, bubble] = linkPlaceholderToRun([user, placeholder], 'assistant-1', 'AR-1');
+    expect(bubble).toMatchObject({ key: 'AR-1', runStatus: 'Queued' });
+  });
+
+  it('leaves one bubble, and no running one, when the socket was faster than the answer to the request', () => {
+    let list = upsertAgentRunStatusFromSocket([user, placeholder], event('Queued'));
+    list = linkPlaceholderToRun(list, 'assistant-1', 'AR-1');
+    for (const e of [event('Started'), event('Success', 'done')]) list = upsertAgentRunStatusFromSocket(list, e);
+    expect(list.map((m) => [m.key, m.runStatus])).toEqual([['user-1', undefined], ['AR-1', 'Success']]);
+    expect(list[1].versions[0].content).toBe('done');
+  });
+
+  it('keeps a run that already ended', () => {
+    const list = upsertAgentRunStatusFromSocket([user, placeholder], event('Success', 'done'));
+    expect(linkPlaceholderToRun(list, 'assistant-1', 'AR-1').map((m) => m.runStatus)).toEqual([undefined, 'Success']);
   });
 });
