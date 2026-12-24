@@ -17,7 +17,7 @@ def safe_name(value: str) -> str:
 	if _SAFE_NAME_RE.fullmatch(value):
 		return value
 	cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", value)[:60]
-	return f"{cleaned}-{hashlib.sha256(value.encode()).hexdigest()[:12]}"
+	return f"{cleaned}-{hashlib.sha256(value.encode(errors='surrogatepass')).hexdigest()[:12]}"
 
 
 def private_folder(path: Path) -> None:

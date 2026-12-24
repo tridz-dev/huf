@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from huf_cli import __version__, claude, retry
 from huf_cli.api import ApiError, Client, NetworkError, quote
 from huf_cli.local_state import LocalState
+from huf_cli.terminal import clean_line
 
 HEARTBEAT_SECONDS = 3
 RESULT_RETRY_SECONDS = 60
@@ -144,9 +145,8 @@ class Connector:
 		if result.get("error_code") == claude.AUTH_REQUIRED:
 			self.signed_out.set()
 		detail = f" ({result['error']})" if result["status"] == "error" else ""
-		self.say(
-			f"{turn['conversation_id']}: {result['status']} in {time.monotonic() - started:.1f} s, {outcome}{detail}"
-		)
+		seconds = time.monotonic() - started
+		self.say(clean_line(f"{turn['conversation_id']}: {result['status']} in {seconds:.1f} s, {outcome}{detail}"))
 
 	def _beat(self, path: str, token: str, ended: threading.Event, finished: threading.Event) -> None:
 		body = {"claim": token, "connector_id": self.connector_id}

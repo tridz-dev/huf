@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -18,6 +19,9 @@ from huf_cli.files import safe_name
 SUBSCRIPTION_AUTH_METHOD = "claude.ai"
 KILL_GRACE_SECONDS = 3
 POLL_SECONDS = 0.5
+# The site gives up on a turn before this, so a longer timeout can only be a mistake or an attack.
+MAX_TIMEOUT_SECONDS = 600
+MAX_INPUT_CHARS = 1_000_000
 
 AUTH_REQUIRED = "SUBSCRIPTION_AUTH_REQUIRED"
 SESSION_NOT_FOUND = "SUBSCRIPTION_SESSION_NOT_FOUND"
@@ -146,6 +150,21 @@ def _prompt_text(turn: dict) -> str:
 	return f"Message:\n\n{prompt}" if _COMMAND_RE.match(prompt) else prompt
 
 
+def _check_turn(turn: dict) -> dict:
+	"""Refuse a turn with unusable or oversized values, and limit how long it may run."""
+	timeout = turn["timeout_seconds"]
+	if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+		raise ValueError("The timeout is not valid.")
+	for name in ("prompt", "knowledge", "instructions"):
+		if not isinstance(turn.get(name) or "", str):
+			raise ValueError(f"The {name} must be text.")
+	if not (turn["prompt"] or "").strip():
+		raise ValueError("The prompt is empty.")
+	if sum(len(turn.get(name) or "") for name in ("prompt", "knowledge", "instructions")) > MAX_INPUT_CHARS:
+		raise ValueError("The message is too long.")
+	return {**turn, "timeout_seconds": min(timeout, MAX_TIMEOUT_SECONDS)}
+
+
 def _kill_group(process: subprocess.Popen) -> None:
 	for sig in (signal.SIGTERM, signal.SIGKILL):
 		try:
@@ -165,6 +184,10 @@ def _error(code: str, message: str) -> dict:
 def run_turn(executable: str, site: str, turn: dict, should_stop=lambda: False) -> dict:
 	"""Run a turn and return the result to post. ``should_stop`` is polled while Claude works."""
 	try:
+		turn = _check_turn(turn)
+	except (ValueError, KeyError) as exc:
+		return _error(PROCESS_FAILED, f"The site sent a turn that cannot be run: {exc}")
+	try:
 		require_subscription(executable)
 	except ClaudeNotAnswering as exc:
 		return _error(PROCESS_FAILED, str(exc))
@@ -177,7 +200,7 @@ def run_turn(executable: str, site: str, turn: dict, should_stop=lambda: False) 
 		instructions = (turn.get("instructions") or "").strip()
 		if instructions:
 			handle, system_file = tempfile.mkstemp(dir=cwd, prefix=".instructions-")  # created with mode 0600
-			with os.fdopen(handle, "w", encoding="utf-8") as stream:
+			with os.fdopen(handle, "w", encoding="utf-8", errors="replace") as stream:
 				stream.write(instructions)
 		try:
 			argv = build_argv(executable, turn, system_file)
@@ -190,6 +213,8 @@ def run_turn(executable: str, site: str, turn: dict, should_stop=lambda: False) 
 
 
 def _execute(argv: list[str], cwd: Path, turn: dict, should_stop) -> dict:
+	prompt: str | None = _prompt_text(turn)
+	timeout = turn["timeout_seconds"]
 	try:
 		process = subprocess.Popen(
 			argv, cwd=cwd, env=child_env(), start_new_session=True, text=True, encoding="utf-8", errors="replace",
@@ -197,20 +222,23 @@ def _execute(argv: list[str], cwd: Path, turn: dict, should_stop) -> dict:
 		)  # fmt: skip
 	except OSError as exc:
 		return _error(PROCESS_FAILED, f"Claude could not be started: {exc.strerror}")
-	deadline = time.monotonic() + turn["timeout_seconds"]
-	prompt: str | None = _prompt_text(turn)
-	while True:
-		try:
-			stdout, stderr = process.communicate(prompt, timeout=POLL_SECONDS)
-			break
-		except subprocess.TimeoutExpired:
-			prompt = None  # already being written; communicate() keeps it across calls
-		if time.monotonic() >= deadline:
-			_kill_group(process)
-			return _error(PROCESS_TIMEOUT, "Claude did not finish in time.")
-		if should_stop():
-			_kill_group(process)
-			return _error(PROCESS_FAILED, "The connector stopped this turn.")
+	try:
+		deadline = time.monotonic() + timeout
+		while True:
+			try:
+				stdout, stderr = process.communicate(prompt, timeout=POLL_SECONDS)
+				break
+			except subprocess.TimeoutExpired:
+				prompt = None  # already being written; communicate() keeps it across calls
+			if time.monotonic() >= deadline:
+				_kill_group(process)
+				return _error(PROCESS_TIMEOUT, "Claude did not finish in time.")
+			if should_stop():
+				_kill_group(process)
+				return _error(PROCESS_FAILED, "The connector stopped this turn.")
+	except BaseException:
+		_kill_group(process)  # whatever went wrong here, Claude must not keep running unwatched
+		raise
 	return parse_output(stdout, stderr)
 
 

@@ -8,13 +8,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from huf_cli.terminal import clean_line
+
 API_PREFIX = "/huf/api/v1"
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_ERROR_BYTES = 64 * 1024
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 class ApiError(Exception):
 	def __init__(self, status: int, code: str, message: str, details: dict | None = None, retry_after: float = 0):
-		super().__init__(message)
+		super().__init__(clean_line(message))
 		self.status = status
 		self.code = code
 		self.details = details or {}
@@ -30,6 +34,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 	def redirect_request(self, *args, **kwargs):
 		return None
+
+
+def _read(response, limit: int) -> bytes:
+	data = response.read(limit + 1)
+	if len(data) > limit:
+		raise ValueError("the answer is too large")
+	return data
 
 
 def is_loopback(host: str) -> bool:
@@ -80,7 +91,7 @@ class Client:
 		request = urllib.request.Request(self._base + API_PREFIX + path, data=data, headers=headers, method=method)
 		try:
 			with self._opener.open(request, timeout=timeout) as response:
-				payload = json.loads(response.read())
+				payload = json.loads(_read(response, MAX_RESPONSE_BYTES))
 		except urllib.error.HTTPError as exc:
 			raise self._api_error(exc) from None
 		except (OSError, ValueError, http.client.HTTPException) as exc:
@@ -92,7 +103,7 @@ class Client:
 
 	def _api_error(self, exc: urllib.error.HTTPError) -> ApiError:
 		try:
-			error = json.loads(exc.read())["error"]
+			error = json.loads(_read(exc, MAX_ERROR_BYTES))["error"]
 			code, message, details = error["code"], error["message"], error.get("details")
 		except (OSError, ValueError, KeyError, TypeError):
 			code, message, details = "http_error", f"{self.site} answered with HTTP {exc.code}.", None

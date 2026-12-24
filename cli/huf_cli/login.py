@@ -6,6 +6,7 @@ import time
 
 from huf_cli import credentials, retry
 from huf_cli.api import ApiError, Client, NetworkError
+from huf_cli.terminal import clean_line
 
 SCOPES = [
 	"agents:read",
@@ -35,7 +36,7 @@ def device_login(site: str, say=print, sleep=time.sleep, on_retry=None) -> dict:
 	client = Client(site)
 	request = {"client_name": "huf-cli", "scopes": SCOPES}
 	start = retry.first_connect(lambda: client.post("/auth/device/code", request), on_retry or tell, sleep)
-	say(f"Open {start['verification_uri']} and enter the code {start['user_code']}")
+	say(f"Open {clean_line(start['verification_uri'])} and enter the code {clean_line(start['user_code'])}")
 	interval = max(1, int(start.get("interval") or 5))
 	deadline = time.monotonic() + int(start.get("expires_in") or 600)
 	while time.monotonic() < deadline:
@@ -54,6 +55,6 @@ def device_login(site: str, say=print, sleep=time.sleep, on_retry=None) -> dict:
 			continue  # the code stays valid until its deadline
 		credential = {k: token.get(k) for k in ("api_key", "key_id", "user", "scopes", "expires_at")}
 		credentials.save(client.site, credential)
-		say(f"Signed in to {client.site} as {credential['user']}.")
+		say(f"Signed in to {client.site} as {clean_line(credential['user'])}.")
 		return credential
 	raise LoginFailed("The code expired before it was approved.")

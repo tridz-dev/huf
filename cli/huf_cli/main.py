@@ -13,6 +13,7 @@ from huf_cli.api import ApiError, Client, NetworkError, normalize_site, quote
 from huf_cli.connector import Connector, ConnectorStopped
 from huf_cli.login import LoginFailed, SignInNeeded, device_login
 from huf_cli.retry import is_transient
+from huf_cli.terminal import clean, clean_line
 
 RUN_POLL_SECONDS = 2
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
@@ -131,12 +132,12 @@ def _run_turn(client: Client, agent: str, text: str, conversation: str | None, t
 	if conversation:
 		body["conversation_id"] = conversation
 	started = client.post("/responses", body, timeout=timeout)  # some agents answer directly
-	print(f"Conversation: {started['conversation_id']}", file=sys.stderr)
+	print(f"Conversation: {clean_line(started['conversation_id'])}", file=sys.stderr)
 	run = {"status": started["status"], "output": started.get("output")}
 	deadline = time.monotonic() + timeout
 	while run["status"] not in TERMINAL_STATUSES:
 		if time.monotonic() >= deadline:
-			print(f"Still running after {timeout:.0f} s. Run: {started['response_id']}", file=sys.stderr)
+			print(f"Still running after {timeout:.0f} s. Run: {clean_line(started['response_id'])}", file=sys.stderr)
 			return 1
 		time.sleep(RUN_POLL_SECONDS)
 		try:
@@ -146,9 +147,9 @@ def _run_turn(client: Client, agent: str, text: str, conversation: str | None, t
 				raise
 			time.sleep(exc.retry_after or 5)
 	if run["status"] == "completed":
-		print(run.get("output") or "")
+		print(clean(run.get("output") or ""))
 		return 0
-	print(run.get("output") or f"The run {run['status']}.", file=sys.stderr)
+	print(clean(run.get("output") or f"The run {run['status']}."), file=sys.stderr)
 	return 1
 
 
@@ -187,7 +188,7 @@ def _site_line(site: str, credential: dict | None) -> str:
 	if not brain["online"]:
 		return "no connector online"
 	version = brain.get("connector_version")
-	return f"connector online on {brain.get('label') or 'a computer'}" + (f", version {version}" if version else "")
+	return clean_line(f"connector online on {brain.get('label') or 'a computer'}" + (f", version {version}" if version else ""))
 
 
 def cmd_status(args) -> int:
@@ -199,7 +200,7 @@ def cmd_status(args) -> int:
 		print("Huf: not signed in")
 	for site in sites:
 		credential = saved.get(site)
-		print(site + (f" ({credential.get('user')})" if credential else ""))
+		print(site + (f" ({clean_line(credential.get('user'))})" if credential else ""))
 		print(f"  This computer: {local_state.describe(site)}")
 		print(f"  Start at login: {at_login.describe(site)}")
 		print(f"  Site: {_site_line(site, credential)}")

@@ -140,6 +140,46 @@ def test_values_from_the_site_cannot_become_flags(fake_claude, turn, change):
 	assert fake_claude.calls == []
 
 
+@pytest.mark.parametrize(
+	"change",
+	[
+		*({"timeout_seconds": value} for value in (None, "5", True, 0, -1, float("nan"), float("inf"))),
+		*({"prompt": value} for value in (None, "", " ", 5, ["x"], "x" * (claude.MAX_INPUT_CHARS + 1))),
+		{"knowledge": ["x"]},
+		{"instructions": "x" * claude.MAX_INPUT_CHARS},
+	],
+	ids=lambda change: str(change)[:40],
+)
+def test_unusable_values_are_refused_before_claude_starts(fake_claude, turn, change):
+	result = claude.run_turn(fake_claude.path, SITE, {**turn, **change})
+	assert result["error_code"] == claude.PROCESS_FAILED
+	assert fake_claude.calls == []
+
+
+def test_a_turn_without_a_timeout_is_refused(fake_claude, turn):
+	del turn["timeout_seconds"]
+	assert claude.run_turn(fake_claude.path, SITE, turn)["error_code"] == claude.PROCESS_FAILED
+	assert fake_claude.calls == []
+
+
+def test_a_long_timeout_is_capped(fake_claude, turn, monkeypatch):
+	monkeypatch.setattr(claude, "MAX_TIMEOUT_SECONDS", 1)
+	result = claude.run_turn(fake_claude.path, SITE, {**turn, "prompt": "HANG", "timeout_seconds": 10**9})
+	assert result["error_code"] == claude.PROCESS_TIMEOUT
+
+
+def test_an_unexpected_error_does_not_leave_claude_running(fake_claude, turn, home):
+	def should_stop():
+		if (home / "child.pid").exists():
+			raise RuntimeError
+		return False
+
+	with pytest.raises(RuntimeError):
+		claude.run_turn(fake_claude.path, SITE, {**turn, "prompt": "HANG"}, should_stop)
+	child = int((home / "child.pid").read_text())
+	assert wait_until(lambda: not _alive(child), 5)
+
+
 @pytest.mark.parametrize("name", ["../../etc", "..", "a/b", ".hidden", ""])
 def test_conversation_folder_stays_inside_its_root(home, name):
 	root = home / ".local" / "share" / "huf" / "brains" / "huf.example.com"
