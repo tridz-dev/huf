@@ -55,6 +55,7 @@ ALLOWED_SCOPES = frozenset(
 		"decisions:run",
 		"decisions:evaluate",
 		"decisions:admin",
+		"brains:connect",
 	]
 )
 

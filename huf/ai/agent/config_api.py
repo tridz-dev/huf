@@ -86,6 +86,7 @@ AGENT_SECTIONS: dict[str, tuple[str, ...]] = {
 	"decisions": ("decision_bindings",),
 	"permissions": (
 		"allow_all_users",
+		"allow_connected_computers",
 		"allow_guest",
 		"allowed_users",
 		"allowed_roles",

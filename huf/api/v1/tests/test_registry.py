@@ -68,6 +68,7 @@ NEW_SCOPES = {
 	"decisions:run",
 	"decisions:evaluate",
 	"decisions:admin",
+	"brains:connect",
 }
 
 

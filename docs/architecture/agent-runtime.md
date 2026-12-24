@@ -53,6 +53,8 @@ The old "Core Classes and Methods" section already flagged queue-first behavior 
 
 Direct/inline execution (bypassing the queue) requires either the caller passing `now=true` or the agent's `run_immediately` policy field being set. It still takes the same per-conversation lock (`_conversation_lock_key`, `huf/ai/agent/integration.py:2113`), re-checks state under the lock, and must never be called from code that might already hold that lock (e.g. sub-agent completion hooks) — doing so deadlocks. `recover_stalled_agent_runs` (`huf/ai/agent/integration.py:2336`) exists to un-stick runs left in `Started`/`Queued` by crashed workers.
 
+Runs through a Subscription Runtime with the `Connector` transport are answered by `claude` on the run owner's own computer (`huf/ai/subscription/brain/`, client in `cli/`). The agent's instructions, attached skills and mandatory knowledge leave the site only if the saved Agent has `allow_connected_computers` on (default off) and the run owner passes `check_agent_access`; `brain/context.py` checks both each time it builds that context, and a refusal fails the run.
+
 Both paths converge on `_execute_agent_run` (`huf/ai/agent/integration.py:1302`), which:
 
 - Loads bounded conversation history (`agent_doc.history_limit` + buffer) via `ConversationManager.get_conversation_history`, trimming the just-persisted user turn out of history since `prompt` already carries it.
