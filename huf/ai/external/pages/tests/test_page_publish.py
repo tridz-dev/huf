@@ -69,7 +69,7 @@ def test_an_edit_voids_a_pending_and_a_given_approval(client, draft):
 	)["revision"]
 	asked = client.call("publish", **draft)
 	revision = edit(draft["revision"], "One")
-	with pytest.raises(client.confirmation.RoleDenied):
+	with pytest.raises(client.confirmation.ArgsChanged):
 		decide(client, asked["approval_id"])
 	again = {**draft, "revision": revision}
 	second = client.call("publish", **again)

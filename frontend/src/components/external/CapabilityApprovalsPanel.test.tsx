@@ -60,6 +60,15 @@ describe('CapabilityApprovalsPanel', () => {
     await waitFor(() => expect(api.decideCapabilityRequest).toHaveBeenLastCalledWith('ATC-1', false));
   });
 
+  it('says that the page changed when the draft is not the one that was asked for', async () => {
+    api.listCapabilityRequests.mockResolvedValue({ requests: [req({ card: { title: 'Publish page: X', facts: [], preview_url: null, shortened: false } })], scope: 'own' });
+    api.decideCapabilityRequest.mockRejectedValueOnce(new Error('confirmation_args_changed'));
+    const { toast } = await import('sonner');
+    render(<CapabilityApprovalsPanel />);
+    await userEvent.click(await screen.findByRole('button', { name: /Approve/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/page changed after this request/)));
+  });
+
   it('shows the empty state', async () => {
     api.listCapabilityRequests.mockResolvedValue({ requests: [], scope: 'own' });
     render(<CapabilityApprovalsPanel />);

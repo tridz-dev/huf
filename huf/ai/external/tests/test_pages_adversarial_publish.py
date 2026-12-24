@@ -236,6 +236,10 @@ def test_decision_recheck_accepts_only_the_owner_and_an_unchanged_page(mcp):  # 
 	)
 	with pytest.raises(frappe.PermissionError):
 		recheck_for_decision(doc, SITE_USER)
+	from huf.ai.tool_confirmation import ArgsChanged, mcp_capability
+
+	with pytest.raises(ArgsChanged):  # the person is told that the page changed, not that a permission is missing
+		mcp_capability.assert_decision_allowed(doc, SITE_USER, True)
 
 
 def test_decision_recheck_stops_when_the_feature_is_turned_off(mcp, monkeypatch):  # noqa: F811
