@@ -97,8 +97,10 @@ def _read_owned_source() -> str:
 
 def _component_block() -> dict[str, Any]:
 	# Inline forms (legacy action_button blocks) hide whenever a compact mode prop is set.
+	from huf.ai.deskai.studio_authoring.blocks._render import mark_containers  # _render imports this module
+
 	inline = "!props.trigger && !props.loan && "
-	return {
+	block = {
 		"componentId": "huf-lending-controls-root",
 		"componentName": "div",
 		"originalElement": "div",
@@ -115,6 +117,7 @@ def _component_block() -> dict[str, Any]:
 			_row_return_block(),
 		],
 	}
+	return mark_containers([block])[0]
 
 
 def _issue_return_forms(prefix: str, gate: str, *, boxed: bool) -> list[dict[str, Any]]:

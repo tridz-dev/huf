@@ -5,13 +5,17 @@ app's creation stamp) with one row per page, action key ``__plan__:<page id>``. 
 needed: the row is a keyed JSON blob like the access and generic-action specs, it is deleted with the app by
 ``revoke_specs``, and the key cannot collide with an action ID because IDs cannot contain a colon.
 
-Row JSON: ``{"v": 1, "page": <Studio Page name>, "page_id", "plan": <normalized v2 plan as compiled for that page>,
+Row JSON: ``{"v": 2, "page": <Studio Page name>, "page_id", "plan": <normalized v2 plan as compiled for that page>,
 "params": <archetype params or null>, "plan_sha256", "blocks_sha256"}``.
 
 ``plan`` is the exact snapshot the page was compiled from (including the navigation entries it had then), so
 ``recompile`` reproduces ``draft_blocks`` byte for byte (canonical JSON) while Link title lookups and the theme are
 unchanged. ``provenance`` is ``huf_plan`` when the page's current draft still hashes to ``blocks_sha256`` and
 ``customized`` otherwise (hand edits, or no plan stored): customized pages are never regenerated.
+
+Version 1 rows hash the older block form: layout divs without ``originalElement``, and "main"/"nav" as the element
+instead of ``attributes.role``. An untouched version 1 page keeps its provenance; ``regenerable`` converts its blocks
+to the current form before comparing them with a recompile.
 
 The helpers (hashing, recompile, provenance) need no database; only the storage functions touch Frappe.
 """
@@ -26,7 +30,9 @@ from typing import Any
 import frappe
 
 PLAN_PREFIX = "__plan__:"
-VERSION = 1
+VERSION = 2
+_VERSIONS = {1, VERSION}
+_V1_ROLES = {"main": "main", "nav": "navigation"}
 HUF_PLAN = "huf_plan"
 CUSTOMIZED = "customized"
 
@@ -74,7 +80,7 @@ def recompile(record: Mapping[str, Any]) -> list[dict]:
 
 def provenance(record: Mapping[str, Any] | None, current_blocks: Any) -> str:
 	"""huf_plan only when a plan is stored and the page's draft is exactly what that plan compiled to."""
-	if not record or record.get("v") != VERSION:
+	if not record or record.get("v") not in _VERSIONS:
 		return CUSTOMIZED
 	if isinstance(current_blocks, str):
 		try:
@@ -84,12 +90,26 @@ def provenance(record: Mapping[str, Any] | None, current_blocks: Any) -> str:
 	return HUF_PLAN if digest(current_blocks) == record["blocks_sha256"] else CUSTOMIZED
 
 
+def _from_v1(blocks: Any) -> list[dict]:
+	"""Version 1 blocks in the current compiled form; the input is not changed."""
+	from huf.ai.deskai.restore.studio_patch_rules import walk
+	from huf.ai.deskai.studio_authoring.blocks._render import mark_containers
+
+	blocks = json.loads(blocks if isinstance(blocks, str) else canonical(blocks))
+	for block in walk(blocks):
+		role = _V1_ROLES.get(block.get("originalElement"))
+		if role:
+			block["originalElement"], block["attributes"] = "div", {"role": role}
+	return mark_containers(blocks)
+
+
 def regenerable(record: Mapping[str, Any] | None, current_blocks: Any) -> bool:
-	"""True when the page is untouched AND recompiling the stored plan still yields the stored hash (no drift)."""
+	"""True when the page is untouched AND recompiling the stored plan still yields it (no drift)."""
 	if provenance(record, current_blocks) != HUF_PLAN:
 		return False
 	try:
-		return digest(recompile(record)) == record["blocks_sha256"]
+		expected = record["blocks_sha256"] if record["v"] == VERSION else digest(_from_v1(current_blocks))
+		return digest(recompile(record)) == expected
 	except Exception:  # noqa: BLE001 - a plan that no longer compiles is not regenerable
 		return False
 

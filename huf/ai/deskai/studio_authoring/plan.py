@@ -8,7 +8,7 @@ import re
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.layout import compile_plan as compile_typed_plan
-from huf.ai.deskai.studio_authoring.validator import validate_typed_plan
+from huf.ai.deskai.studio_authoring.validator import check_page_titles, validate_typed_plan
 
 _SLUG = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
@@ -45,8 +45,7 @@ def validate_plan(plan: object, *, existing_app: bool = False) -> dict:
 		)
 	if "/" not in routes:
 		raise ContractError("Include a home page at /")
-	if len({page["title"].casefold() for page in pages}) != len(pages):
-		raise ContractError("Page titles must be unique")
+	check_page_titles(page["title"] for page in pages)
 	return {"title": title, "slug": slug, "pages": sorted(pages, key=lambda page: page["route"] != "/")}
 
 
@@ -56,7 +55,7 @@ def compile_page(page: dict) -> list[dict]:
 		{
 			"componentId": f"section-{index}",
 			"componentName": "div",
-			"originalElement": "section",
+			"originalElement": "div",
 			"baseStyles": {
 				"display": "flex",
 				"flexDirection": "column",
@@ -82,7 +81,8 @@ def compile_page(page: dict) -> list[dict]:
 				{
 					"componentId": "content",
 					"componentName": "div",
-					"originalElement": "main",
+					"originalElement": "div",
+					"attributes": {"role": "main"},
 					"baseStyles": {
 						"display": "flex",
 						"flexDirection": "column",

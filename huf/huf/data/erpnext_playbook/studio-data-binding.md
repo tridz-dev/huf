@@ -13,9 +13,9 @@ User wants a Studio page to show, filter or search records of a DocType, or asks
 
 ## Steps
 1. Each data source is a typed Document List: a DocType, readable fields, up to 10 filters, a sort, and a limit of 1 to 30 rows. Child tables are not supported.
-2. Filters are `[field, operator, value]`. Operators: `=`, `!=`, `>`, `<`, `>=`, `<=`, `like`, `not like`, `in`, `not in`, `is`, `between`. The value must fit the field type.
+2. In a new page or app, filters are `[field, operator, value]`. Operators: `=`, `!=`, `>`, `<`, `>=`, `<=`, `like`, `in`, `not in`. The value must fit the field type.
 3. Blocks read the rows through the resource (`source.data`). `search` and `filter_chips` bind a page variable into a filter, so they refine the same source.
-4. Edit a filter on a saved draft with the patch op `set_filter {resource, field, operator, value}` (operator `remove` drops it).
+4. Edit a filter on a saved draft with the patch op `set_filter {resource, field, operator, value}` (operator `remove` drops it). Only this op also accepts `not like`, `is` and `between`.
 5. Only thin accessors such as `{{ source.data }}` are allowed in values or text; no other expressions.
 
 ## Verify

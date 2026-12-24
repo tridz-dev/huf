@@ -1,0 +1,107 @@
+{
+	"when": "Software or an open-source tool: concrete points beside the headline, held heading with a scrolling list, no testimonials needed.",
+	"spec": {
+		"route": "tidemark",
+		"title": "Tidemark",
+		"archetype": "landing",
+		"meta": {
+			"description": "Open-source schema migrations for Postgres that can be paused and rolled back."
+		},
+		"brief": {
+			"for": "Teams that change a busy Postgres database",
+			"do": {
+				"label": "Install Tidemark",
+				"href": "/docs/install"
+			},
+			"also": {
+				"label": "Read the source",
+				"href": "https://git.example/tidemark"
+			},
+			"know": [
+				{
+					"say": "It never locks a table",
+					"in": "why"
+				}
+			],
+			"proof": [
+				"Apache 2.0 licence"
+			],
+			"tone": "technical",
+			"style": "technical"
+		},
+		"sections": [
+			{
+				"kind": "nav",
+				"brand": "Tidemark",
+				"links": [
+					{
+						"label": "Why",
+						"href": "#why"
+					},
+					{
+						"label": "Docs",
+						"href": "/docs"
+					}
+				]
+			},
+			{
+				"kind": "hero",
+				"kicker": "Apache 2.0 licence",
+				"heading": "Change the schema while people are using it",
+				"lead": "Tidemark runs Postgres migrations in small batches, and stops when the database gets busy.",
+				"points": [
+					{
+						"title": "Pause",
+						"body": "Stop halfway and carry on tomorrow."
+					},
+					{
+						"title": "Undo",
+						"body": "Each step is written with its reverse."
+					},
+					{
+						"title": "Watch",
+						"body": "Lock waits show in the terminal."
+					}
+				]
+			},
+			{
+				"kind": "features",
+				"id": "why",
+				"heading": "Built for tables you cannot lock",
+				"items": [
+					{
+						"title": "Batches that adapt",
+						"body": "Batch size shrinks when replication lag grows."
+					},
+					{
+						"title": "Plain SQL files",
+						"body": "Migrations live in your repository. There is no new language to learn."
+					},
+					{
+						"title": "Dry run on a copy",
+						"body": "See the locks a change takes before it reaches production."
+					}
+				]
+			},
+			{
+				"kind": "cta",
+				"heading": "Try it on a copy first",
+				"body": "The dry run shows every lock before anything changes."
+			},
+			{
+				"kind": "footer",
+				"brand": "Tidemark",
+				"links": [
+					{
+						"label": "Docs",
+						"href": "/docs"
+					},
+					{
+						"label": "Changelog",
+						"href": "/changelog"
+					}
+				]
+			}
+		]
+	}
+}

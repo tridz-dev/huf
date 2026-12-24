@@ -88,4 +88,28 @@ describe('AddOnsTab DeskAI allowed actions', () => {
       'report_builder_save',
     ]);
   });
+
+  it('offers every draft and publish kind for Studio and website pages', async () => {
+    api.get.mockResolvedValue(settings([]));
+    api.save.mockResolvedValue(settings(['studio_draft_patch']));
+    render(<AddOnsTab />);
+    const drafts = await screen.findByRole('group', { name: 'Draft changes' });
+    for (const label of [
+      'Edit Studio draft layout',
+      'Create website page draft',
+      'Edit website page draft',
+    ]) {
+      await userEvent.click(within(drafts).getByRole('switch', { name: label }));
+    }
+    const publish = screen.getByRole('group', { name: 'Publish and create' });
+    await userEvent.click(within(publish).getByRole('switch', { name: 'Publish website page' }));
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(api.save).toHaveBeenCalled());
+    expect(api.save.mock.calls[0][0].allowed_actions).toEqual([
+      'studio_draft_patch',
+      'builder_page_draft_create',
+      'builder_draft_patch',
+      'builder_publish_page',
+    ]);
+  });
 });

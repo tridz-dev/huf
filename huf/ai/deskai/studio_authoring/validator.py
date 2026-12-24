@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import frappe
@@ -13,6 +13,7 @@ import frappe
 from huf.ai.deskai.contracts import ContractError, SchemaError
 from huf.ai.deskai.studio_authoring import generic_actions, schema
 from huf.ai.deskai.studio_authoring.blocks import REGISTRY, top_level
+from huf.ai.deskai.studio_authoring.blocks._routes import is_record_route, shape, suggest_record_route
 from huf.ai.deskai.studio_authoring.blocks._util import _id, _list, _object, _text
 from huf.ai.deskai.studio_authoring.blocks.context import BlockValidationContext
 from huf.ai.tools.doctype_guard import is_denylisted
@@ -24,10 +25,11 @@ _OPERATORS = {"=", "!=", "in", "not in", ">", ">=", "<", "<=", "like"}
 _STANDARD_COLUMNS = ("name", "owner", "creation", "modified")
 _SYSTEM_FIELDS = {"name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"}
 _MAX_PAGES = 8
-_MAX_BINDINGS = 12
+_MAX_BINDINGS = 24
 _MAX_ACTIONS = 12
-_MAX_ROWS = 30
+_MAX_ROWS = 100
 _NAVIGATION = {"sidebar", "header"}
+_ROUTE_KEYS = re.compile(r"'(?:route|opens|back)': ")
 
 
 def _observe_pattern(page) -> None:
@@ -41,6 +43,23 @@ def _observe_pattern(page) -> None:
 		pass
 
 
+def title_stem(title: str) -> str:
+	"""The name Studio derives from a page title (frappe.scrub); it must be unique in the app."""
+	return title.replace(" ", "_").replace("-", "_").lower()
+
+
+def check_page_titles(titles: Iterable[str]) -> None:
+	"""Apply Studio's page title rules, so a reviewed plan cannot fail when its draft is saved."""
+	seen: dict[str, str] = {}
+	for title in titles:
+		if title in {".", ".."} or "/" in title or "\\" in title:
+			raise ContractError(f"Page title {title!r} cannot contain a slash or be only dots")
+		stem = title_stem(title)
+		if stem in seen:
+			raise ContractError(f"Page titles must be unique: {seen[stem]!r} and {title!r} get the same name in Studio (case, spaces and hyphens do not count)")
+		seen[stem] = title
+
+
 def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, Any]:
 	"""Return a normalized plan after resolving every local reference and field.
 
@@ -52,7 +71,7 @@ def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, 
 	plan = _object(value, {"version", "app", "pages", "bindings", "actions"})
 	if type(plan["version"]) is not int or plan["version"] != 2:
 		raise ContractError("unsupported Studio plan version")
-	app = _object(plan["app"], {"title", "slug", "show_on_desktop"}, {"navigation"})
+	app = _object(plan["app"], {"title", "slug"}, {"navigation"})
 	navigation = app.get("navigation")
 	if "navigation" in app and navigation not in _NAVIGATION:
 		raise ContractError("navigation must be sidebar or header")
@@ -60,8 +79,6 @@ def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, 
 	slug = app["slug"]
 	if not isinstance(slug, str) or not _SLUG.fullmatch(slug):
 		raise ContractError("Use lowercase letters, numbers and hyphens for the app route")
-	if type(app["show_on_desktop"]) is not bool:
-		raise ContractError("show_on_desktop must be a boolean")
 
 	bindings = _unique_rows(plan["bindings"], _MAX_BINDINGS, "binding", {"id", "kind", "doctype", "fields", "filters", "sort", "limit"})
 	normal_bindings = _each("bindings", bindings, _binding)
@@ -71,44 +88,78 @@ def validate_typed_plan(value: Any, *, existing_app: bool = False) -> dict[str, 
 	action_ids = {row["id"] for row in normal_actions}
 
 	pages = _unique_rows(plan["pages"], _MAX_PAGES, "page", {"id", "title", "route", "guest_access"}, {"layout", "pattern"})
-	known_routes = {row["route"] for row in pages if isinstance(row["route"], str)}
 	binding_rows = {row["id"]: row for row in normal_bindings}
 	action_rows = {row["id"]: row for row in normal_actions}
+	known_routes, record_routes = _known_routes(pages, binding_rows, slug, existing_app)
+	vctx = BlockValidationContext(binding_ids, binding_rows, action_ids, action_rows, known_routes, _field_map, record_routes)
 	routes: set[str] = set()
-	normal_pages = []
-	for page in pages:
-		if not isinstance(page["route"], str) or (page["route"] != "/" and not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", page["route"])):
-			raise ContractError(f"Page route {page['route']!r} is invalid; use / or one lowercase segment such as /open-loans (letters, digits, hyphens)")
-		if page["route"] in routes:
-			raise ContractError("Page routes must be unique")
-		routes.add(page["route"])
-		if type(page["guest_access"]) is not bool:
-			raise ContractError("guest_access must be a boolean")
-		vctx = BlockValidationContext(binding_ids, binding_rows, action_ids, action_rows, known_routes, _field_map)
-		if ("layout" in page) == ("pattern" in page):
-			raise ContractError("A page needs exactly one of layout or pattern")
-		if "pattern" in page:
-			_observe_pattern(page)
-		layout = _list(expand_pattern(page["pattern"], vctx) if "pattern" in page else page["layout"], 1, 20, "page layout")
-		page_index = len(normal_pages)
-		blocks = _each(
-			f"pages[{page_index}].layout",
-			layout,
-			lambda block: _block_module(block).validate(block, vctx),
-		)
-		_check_page_shape(blocks)
-		if page["guest_access"] and any(getattr(top_level(block["kind"]), "guest_blocked", lambda _b: True)(block) for block in blocks):
-			raise ContractError("Guest pages cannot contain book lending controls")
-		# Store only validated component properties; arbitrary props/scripts are rejected.
-		normal_pages.append({"id": _id(page["id"]), "title": _text(page["title"], 80), "route": page["route"], "guest_access": page["guest_access"], "layout": blocks})
+	normal_pages, errors, first = [], [], None
+	for index, page in enumerate(pages):
+		try:
+			normal_pages.append(_page(page, index, vctx, routes))
+		except ContractError as exc:
+			first = first or exc
+			errors += exc.errors if isinstance(exc, SchemaError) else [f"pages[{index}]: {exc}"]
+	if first is not None:
+		raise first if len(errors) == 1 else SchemaError(errors)
 	if "/" not in routes and not existing_app:
 		raise ContractError("Include a home page at /")
-	if len({p["title"].casefold() for p in normal_pages}) != len(normal_pages):
-		raise ContractError("Page titles must be unique")
-	normal_app = {"title": title, "slug": slug, "show_on_desktop": app["show_on_desktop"]}
+	check_page_titles(p["title"] for p in normal_pages)
+	normal_app = {"title": title, "slug": slug}
 	if navigation:
 		normal_app["navigation"] = navigation
 	return {"version": 2, "app": normal_app, "pages": sorted(normal_pages, key=lambda p: p["route"] != "/"), "bindings": normal_bindings, "actions": normal_actions}
+
+
+def _page(page: dict[str, Any], index: int, vctx: BlockValidationContext, routes: set[str]) -> dict[str, Any]:
+	route = page["route"]
+	record = is_record_route(route)
+	if not record and (not isinstance(route, str) or not re.fullmatch(schema.STATIC_ROUTE, route)):
+		hint = f"; for a record page use {suggest_record_route(route)!r}" if re.search(r"[:{<\[]", str(route)) else ""
+		raise ContractError(f"Page route {route!r} is invalid; use / or one lowercase segment such as /open-loans (letters, digits, hyphens){hint}")
+	if shape(route) in routes:
+		raise ContractError("Page routes must be unique")
+	routes.add(shape(route))
+	if type(page["guest_access"]) is not bool:
+		raise ContractError("guest_access must be a boolean")
+	if ("layout" in page) == ("pattern" in page):
+		raise ContractError("A page needs exactly one of layout or pattern")
+	if "pattern" in page:
+		_observe_pattern(page)
+	layout = _list(expand_pattern(page["pattern"], vctx) if "pattern" in page else page["layout"], 1, 20, "page layout")
+	blocks = _each(f"pages[{index}].layout", layout, lambda block: _block_module(block).validate(block, vctx))
+	_check_page_shape(blocks)
+	if record != any(block["kind"] == "record" for block in blocks):
+		raise ContractError(
+			f"Route {route!r} has a parameter, so the page needs a record block (archetype record)" if record
+			else f"A record page needs a route that ends in one parameter, such as {suggest_record_route(route)!r}"
+		)
+	if page["guest_access"] and any(getattr(top_level(block["kind"]), "guest_blocked", lambda _b: True)(block) for block in blocks):
+		raise ContractError("Guest pages cannot contain book lending controls")
+	# Store only validated component properties; arbitrary props/scripts are rejected.
+	return {"id": _id(page["id"]), "title": _text(page["title"], 80), "route": route, "guest_access": page["guest_access"], "layout": blocks}
+
+
+def _known_routes(pages: list[dict], bindings: dict[str, dict], slug: str, existing_app: bool) -> tuple[set[str], dict[str, str | None]]:
+	"""(routes a plain link may open, {record route: DocType}) of the plan and, when it adds to an app, of that app."""
+	plain = {page["route"] for page in pages if isinstance(page["route"], str) and not is_record_route(page["route"])}
+	records: dict[str, str | None] = {}
+	if existing_app and any(_ROUTE_KEYS.search(str(page.get("layout") or page.get("pattern"))) for page in pages):
+		from huf.ai.deskai.studio_authoring import existing_app as current
+
+		plain_now, records = current.linkable_routes(slug)
+		plain |= plain_now
+	for page in pages:
+		if is_record_route(page["route"]):
+			records[page["route"]] = (bindings.get(_record_binding(page)) or {}).get("doctype")
+	return plain, records
+
+
+def _record_binding(page: dict) -> Any:
+	pattern = page.get("pattern")
+	if isinstance(pattern, Mapping):
+		return pattern["slots"].get("binding") if pattern.get("name") == "record" else None
+	return next((b.get("binding") for b in page.get("layout") or [] if isinstance(b, Mapping) and b.get("kind") == "record"), None)
 
 
 def _block_module(block: Any):
@@ -245,7 +296,7 @@ def _typed_value(field: Any, operator: str, value: Any) -> bool:
 		return type(value) in {int, float} and abs(value) < 1e12
 	if field.fieldtype in {"Date", "Datetime"}:
 		return isinstance(value, str) and len(value) <= 32 and bool(re.fullmatch(r"[0-9T:+. -]+", value))
-	return isinstance(value, str) and len(value) <= 160 and not any(c in value for c in "<>\x00")
+	return isinstance(value, str) and len(value) <= 160 and "{{" not in value and not any(c in value for c in "<>\x00")
 
 
 def _unique_rows(value: Any, limit: int, name: str, required: set[str], optional: set[str] | None = None) -> list[dict[str, Any]]:

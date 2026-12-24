@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 
 from huf.ai.deskai.contracts import ContractError
+from huf.ai.deskai.restore.studio_patch_rules import is_text_section, valid_tree, walk
 
 VERSION = 1
 FORBIDDEN_CONTENT = re.compile(
@@ -21,7 +22,7 @@ FORBIDDEN_CONTENT = re.compile(
 
 
 def studio_draft_supported() -> bool:
-	"""Return whether this installed Studio exposes the required v16 draft contract."""
+	"""Return whether this installed Studio exposes the required draft contract."""
 	try:
 		from frappe.studio.doctype.studio_page.studio_page import StudioPage
 	except (ImportError, AttributeError):
@@ -84,15 +85,15 @@ def _prepare_edit(payload: Any, *, for_update: bool):
 		raise ContractError("Studio draft editing requires a database-backed app and page")
 	page.reject_if_stale(data["known_modified"])
 	blocks = _decode_blocks(page.draft_blocks or page.blocks)
-	matches = [block for block in _walk(blocks) if block.get("componentId") == data["section_id"]]
+	matches = [block for block in walk(blocks) if block.get("componentId") == data["section_id"]]
 	if len(matches) != 1:
 		raise ContractError("section_id must identify exactly one existing block")
 	section = matches[0]
-	if section.get("componentName") not in {"container", "div"} or section.get("originalElement") != "div":
+	if not is_text_section(section):
 		raise ContractError("target block is not a supported HTML container")
 	text_blocks = [
 		block
-		for block in _walk(section.get("children") or [])
+		for block in walk(section.get("children") or [])
 		if block.get("componentId") == data["text_block_id"]
 	]
 	if len(text_blocks) != 1 or text_blocks[0].get("componentName") != "TextBlock":
@@ -154,24 +155,9 @@ def _decode_blocks(value: Any) -> list[dict[str, Any]]:
 		blocks = json.loads(value or "[]") if isinstance(value, str) else value
 	except (TypeError, ValueError) as exc:
 		raise ContractError("Studio page blocks are invalid JSON") from exc
-	if not _valid_tree(blocks):
+	if not valid_tree(blocks, max_depth=None):
 		raise ContractError("Studio page blocks must be a tree of objects")
 	return blocks
-
-
-def _valid_tree(blocks: Any) -> bool:
-	return isinstance(blocks, list) and all(
-		isinstance(block, dict) and ("children" not in block or _valid_tree(block["children"]))
-		for block in blocks
-	)
-
-
-def _walk(blocks):
-	for block in blocks:
-		yield block
-		children = block.get("children") or []
-		if isinstance(children, list):
-			yield from _walk(children)
 
 
 # --------------------------------------------------------------------------- allowlisted patch

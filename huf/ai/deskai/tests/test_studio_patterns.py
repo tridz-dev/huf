@@ -26,9 +26,10 @@ def _ctx(doctype, fields):
 		"title": SimpleNamespace(fieldname="title", fieldtype="Data", options=""),
 		"when": SimpleNamespace(fieldname="when", fieldtype="Date", options=""),
 		"owner_name": SimpleNamespace(fieldname="owner_name", fieldtype="Data", options=""),
+		"parent_thing": SimpleNamespace(fieldname="parent_thing", fieldtype="Link", options=doctype),
 	}
 	return SimpleNamespace(binding_ids=set(rows), binding_rows=rows, action_ids={"create_x", "close_x"}, action_rows={
-		"create_x": {"id": "create_x", "doctype": doctype}, "close_x": {"id": "close_x", "doctype": doctype}}, routes={"/", "/more"}, field_map=lambda dt: meta)
+		"create_x": {"id": "create_x", "doctype": doctype}, "close_x": {"id": "close_x", "doctype": doctype}}, routes={"/", "/more"}, record_routes={"/things/:thing": doctype}, field_map=lambda dt: meta)
 
 
 COLS = [{"field": "title", "label": "Title"}, {"field": "status", "label": "Status", "kind": "badge"}]
@@ -38,6 +39,7 @@ SLOTS = {
 	"overview": {"title": "Overview", "stats": [{"label": "All", "binding": "all_items"}], "chart": {"binding": "items", "chart_kind": "bar", "group_by": "status"}, "top": {"binding": "items", "columns": COLS}},
 	"board": {"title": "Board", "binding": "items", "status_field": "status", "title_field": "title", "meta_fields": ["owner_name"], "filter_field": "status"},
 	"schedule": {"title": "Agenda", "binding": "items", "date_field": "when", "title_field": "title"},
+	"record": {"title": "Thing", "binding": "items", "title_field": "title", "detail_fields": [{"field": "when", "label": "When", "kind": "date"}], "back": {"route": "/", "label": "Things"}, "related": [{"binding": "all_items", "link_field": "parent_thing", "title": "Parts", "columns": COLS, "empty_title": "No parts", "opens": "/things/:thing", "load_more": True}]},
 	"entry": {"title": "Add", "primary_action": "create_x", "binding": "items", "columns": COLS},
 }
 
@@ -54,7 +56,7 @@ def test_registry_complete():
 @pytest.mark.parametrize("name", sorted(SLOTS))
 def test_each_pattern_expands_to_valid_blocks(name):
 	raw, blocks = _expand_and_validate(name, SLOTS[name], _ctx("Thing", _fields()))
-	assert blocks[0]["kind"] == "page_header"
+	assert blocks[0]["kind"] == ("record" if name == "record" else "page_header")
 	assert all(b["kind"] in REGISTRY for b in blocks)
 	for module in REGISTRY.values():
 		if hasattr(module, "check_page"):

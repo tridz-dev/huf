@@ -5,7 +5,6 @@
    "app": {
     "title": "Library",
     "slug": "library",
-    "show_on_desktop": false,
     "navigation": "sidebar"
    },
    "pages": [
@@ -186,7 +185,7 @@
     }
    ]
   },
-  "blocks_sha256": "29b5afa64d34e95256f7687cc7138d57da7d3677ea275ccdce2a142b6a16cae0",
+  "blocks_sha256": "8551382b14db4cd3233b0db61d86756311f478f5ed08c9c366d7706d7deb4920",
   "resources": [
    "deskai-8631cafe1a9c1e909185a5ff5e048914af9a065ccbc551203b5e0387480c55d7",
    "deskai-5a892a8037757404f8d809b1e9f95a3d368c147cebb161305beba7fcc01e6109",
@@ -202,7 +201,6 @@
    "app": {
     "title": "Library",
     "slug": "library",
-    "show_on_desktop": false,
     "navigation": "sidebar"
    },
    "pages": [
@@ -304,7 +302,7 @@
    ],
    "actions": []
   },
-  "blocks_sha256": "c63f762f1987b08cdd7c770de39261ef8b37181a7c51c79def94e54ee73f069c",
+  "blocks_sha256": "9bac23fe2a205416b3707e11f4eb10cf26398a43a3f6a7bee6fad532ddfb3306",
   "resources": [
    "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
    "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
@@ -316,7 +314,6 @@
    "app": {
     "title": "Library",
     "slug": "library",
-    "show_on_desktop": false,
     "navigation": "sidebar"
    },
    "pages": [
@@ -461,7 +458,7 @@
    ],
    "actions": []
   },
-  "blocks_sha256": "97ba9939fbc3b9ee9ed9f4ea1a9da9d1d0b07c5f45bb62fa2ca283ccb3ac0517",
+  "blocks_sha256": "7b27c59cf42c2b7047b07a14af7406da82149e647a90ca51a3dfc4a5f9578547",
   "resources": [
    "deskai-8631cafe1a9c1e909185a5ff5e048914af9a065ccbc551203b5e0387480c55d7",
    "deskai-5a892a8037757404f8d809b1e9f95a3d368c147cebb161305beba7fcc01e6109",
@@ -477,7 +474,6 @@
    "app": {
     "title": "Library",
     "slug": "library",
-    "show_on_desktop": false,
     "navigation": "sidebar"
    },
    "pages": [
@@ -528,7 +524,7 @@
    ],
    "actions": []
   },
-  "blocks_sha256": "b7b009eba9f49efa5d23fd335f6a5898c3dcff39a88f31f8ba1adf169d14a943",
+  "blocks_sha256": "f9f26890a2cc4b7ed0cbaed1a056b15adbf97c03e9de64b4e18d0c7939b36a38",
   "resources": [
    "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
    "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
@@ -540,7 +536,6 @@
    "app": {
     "title": "Library",
     "slug": "library",
-    "show_on_desktop": false,
     "navigation": "sidebar"
    },
    "pages": [
@@ -583,7 +578,7 @@
    ],
    "actions": []
   },
-  "blocks_sha256": "1fa3f29bdb230f350fada2f9144ae7aee57d04dbf24c4e1ea4f37bc26d57e83e",
+  "blocks_sha256": "57c523636017241f4a75a0b189f78b7b6ce83947437a76af9ea50d521960ff2a",
   "resources": [
    "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
    "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"
@@ -595,7 +590,6 @@
    "app": {
     "title": "Library",
     "slug": "library",
-    "show_on_desktop": false,
     "navigation": "sidebar"
    },
    "pages": [
@@ -675,7 +669,7 @@
     }
    ]
   },
-  "blocks_sha256": "bcec37336f31375c2010d7b425ae451794c4959c7e9d2307d9a353918b5e26cf",
+  "blocks_sha256": "85c12b86f3db242f01c01556d1ca4a07b8da696a6ec19b41e4f9634b454e1061",
   "resources": [
    "deskai-e88534cc1a159596cfd2ac48a9bcd67b85b5b9a9f712006fe9df9e3268108464",
    "deskai-d451dd7a1d303117b3cd5e2bca5460c682a5c0533de314eac168ce12be13355d"

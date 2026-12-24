@@ -43,3 +43,11 @@ studio-publish-verify | Publish and Verify a Studio Page | User explicitly asks 
 studio-permissions-preview | Studio Permissions and Preview | A role user cannot open `/dev/<app>`, or the user asks who can see a Studio page.
 studio-errors-fixes | Studio Authoring Errors and Fixes | A Studio propose tool or draft save was rejected and the call must be fixed in one retry.
 studio-theme-and-design | Studio Theme and Design Rules | User asks how a Studio page should look, or a style edit was rejected.
+builder-overview | Builder Overview for DeskAI | User wants a public website page and you must decide how DeskAI builds it.
+builder-archetypes | Builder Page Archetypes | User wants a new website page and you must pick its type and fill the spec.
+builder-section-catalog | Builder Section Catalog | You fill the content or sections of a website page, or insert or replace a section with a patch.
+builder-data-binding | Builder Data and Public Records | A website page must show records of a DocType, or a list on a page is empty.
+builder-design | Builder Design Rules | User asks how a website page should look, or quality findings mention design.
+builder-edit-existing-page | Edit an Existing Builder Page | User wants a change to a website page that exists: a text, a link, a style, a section.
+builder-publish-verify | Publish and Verify a Builder Page | User explicitly asks to publish a website page, or asks who can see it.
+builder-errors-fixes | Builder Authoring Errors and Fixes | A Builder propose tool was rejected and the call must be fixed in one retry.

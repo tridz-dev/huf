@@ -25,6 +25,6 @@ Routes: `/studio` is the editor, `/dev/<app>` previews the draft (needs Studio P
 
 ## Pitfalls
 - Standard (file-backed) apps and pages cannot be edited by DeskAI.
-- Scripts and `router_script` stay human-only.
-- Studio is part of Frappe v16; check `/studio` exists before promising anything.
+- Page scripts and app source files (such as `router.js`) stay human-only.
+- Studio ships inside newer Frappe Framework versions only; check `/studio` exists before promising anything.
 - Not for a simple field change: use customize-form-and-custom-fields.

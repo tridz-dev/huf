@@ -4,7 +4,6 @@
   "app": {
    "title": "Library",
    "slug": "library-desk",
-   "show_on_desktop": true,
    "navigation": "sidebar"
   },
   "pages": [
@@ -291,7 +290,9 @@
         {
          "componentId": "shell-navigation",
          "componentName": "div",
-         "originalElement": "nav",
+         "attributes": {
+          "role": "navigation"
+         },
          "baseStyles": {
           "display": "flex",
           "flexDirection": "column",
@@ -387,12 +388,15 @@
             "minHeight": "40px"
            }
           }
-         ]
+         ],
+         "originalElement": "div"
         },
         {
          "componentId": "content",
          "componentName": "div",
-         "originalElement": "main",
+         "attributes": {
+          "role": "main"
+         },
          "baseStyles": {
           "flex": "1",
           "minWidth": "0px",
@@ -470,7 +474,8 @@
                   "color": "var(--ink-gray-7)"
                  }
                 }
-               ]
+               ],
+               "originalElement": "div"
               },
               {
                "componentId": "page-header-primary",
@@ -586,7 +591,8 @@
                           "color": "var(--ink-gray-7)"
                          }
                         }
-                       ]
+                       ],
+                       "originalElement": "div"
                       },
                       {
                        "componentId": "head-3-2",
@@ -608,7 +614,8 @@
                           "color": "var(--ink-gray-7)"
                          }
                         }
-                       ]
+                       ],
+                       "originalElement": "div"
                       },
                       {
                        "componentId": "head-3-3",
@@ -630,7 +637,8 @@
                           "color": "var(--ink-gray-7)"
                          }
                         }
-                       ]
+                       ],
+                       "originalElement": "div"
                       },
                       {
                        "componentId": "head-3-4",
@@ -652,9 +660,11 @@
                           "color": "var(--ink-gray-7)"
                          }
                         }
-                       ]
+                       ],
+                       "originalElement": "div"
                       }
-                     ]
+                     ],
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "rows-3",
@@ -719,7 +729,8 @@
                          "tabletStyles": {
                           "gridColumn": "1",
                           "gridRow": "1"
-                         }
+                         },
+                         "originalElement": "div"
                         },
                         {
                          "componentId": "cell-3-2",
@@ -745,7 +756,8 @@
                          ],
                          "tabletStyles": {
                           "display": "none"
-                         }
+                         },
+                         "originalElement": "div"
                         },
                         {
                          "componentId": "cell-3-3",
@@ -771,7 +783,8 @@
                          ],
                          "tabletStyles": {
                           "display": "none"
-                         }
+                         },
+                         "originalElement": "div"
                         },
                         {
                          "componentId": "cell-3-4",
@@ -801,7 +814,8 @@
                           "gridColumn": "2",
                           "gridRow": "1",
                           "justifySelf": "end"
-                         }
+                         },
+                         "originalElement": "div"
                         },
                         {
                          "componentId": "meta-3",
@@ -849,13 +863,16 @@
                            }
                           }
                          ],
-                         "visibilityCondition": "{{ dataItem.status !== 'Returned' }}"
+                         "visibilityCondition": "{{ dataItem.status !== 'Returned' }}",
+                         "originalElement": "div"
                         }
-                       ]
+                       ],
+                       "originalElement": "div"
                       }
                      ]
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "empty-3",
@@ -891,7 +908,8 @@
                         "icon": "lucide-inbox"
                        }
                       }
-                     ]
+                     ],
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "empty-3-title",
@@ -931,11 +949,14 @@
                       "variant": "subtle"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   }
-                 ]
+                 ],
+                 "originalElement": "div"
                 }
-               ]
+               ],
+               "originalElement": "div"
               },
               {
                "componentId": "content-rail",
@@ -1010,7 +1031,8 @@
                         "borderRadius": "9999px",
                         "flex": "none",
                         "backgroundColor": "var(--ink-blue-5)"
-                       }
+                       },
+                       "originalElement": "div"
                       },
                       {
                        "componentId": "stat-2-1-label",
@@ -1025,7 +1047,8 @@
                         "color": "var(--ink-gray-7)"
                        }
                       }
-                     ]
+                     ],
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "stat-2-1-value",
@@ -1043,7 +1066,8 @@
                    ],
                    "tabletStyles": {
                     "flex": "1 1 40%"
-                   }
+                   },
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "stat-2-2",
@@ -1084,7 +1108,8 @@
                         "borderRadius": "9999px",
                         "flex": "none",
                         "backgroundColor": "var(--ink-green-5)"
-                       }
+                       },
+                       "originalElement": "div"
                       },
                       {
                        "componentId": "stat-2-2-label",
@@ -1099,7 +1124,8 @@
                         "color": "var(--ink-gray-7)"
                        }
                       }
-                     ]
+                     ],
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "stat-2-2-value",
@@ -1117,7 +1143,8 @@
                    ],
                    "tabletStyles": {
                     "flex": "1 1 40%"
-                   }
+                   },
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "stat-2-3",
@@ -1168,19 +1195,26 @@
                    ],
                    "tabletStyles": {
                     "flex": "1 1 40%"
-                   }
+                   },
+                   "originalElement": "div"
                   }
-                 ]
+                 ],
+                 "originalElement": "div"
                 }
-               ]
+               ],
+               "originalElement": "div"
               }
-             ]
+             ],
+             "originalElement": "div"
             }
-           ]
+           ],
+           "originalElement": "div"
           }
-         ]
+         ],
+         "originalElement": "div"
         }
-       ]
+       ],
+       "originalElement": "div"
       },
       {
        "componentId": "access-panel",
@@ -1245,7 +1279,8 @@
          },
          "visibilityCondition": "{{ !!(app_access.data && app_access.data.guest) }}"
         }
-       ]
+       ],
+       "originalElement": "div"
       }
      ]
     }
@@ -1371,7 +1406,9 @@
         {
          "componentId": "shell-navigation",
          "componentName": "div",
-         "originalElement": "nav",
+         "attributes": {
+          "role": "navigation"
+         },
          "baseStyles": {
           "display": "flex",
           "flexDirection": "column",
@@ -1467,12 +1504,15 @@
             "minHeight": "40px"
            }
           }
-         ]
+         ],
+         "originalElement": "div"
         },
         {
          "componentId": "content",
          "componentName": "div",
-         "originalElement": "main",
+         "attributes": {
+          "role": "main"
+         },
          "baseStyles": {
           "flex": "1",
           "minWidth": "0px",
@@ -1550,7 +1590,8 @@
                   "color": "var(--ink-gray-7)"
                  }
                 }
-               ]
+               ],
+               "originalElement": "div"
               },
               {
                "componentId": "page-header-primary",
@@ -1628,7 +1669,8 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "head-2-2",
@@ -1650,7 +1692,8 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "head-2-3",
@@ -1672,9 +1715,11 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   }
-                 ]
+                 ],
+                 "originalElement": "div"
                 },
                 {
                  "componentId": "rows-2",
@@ -1739,7 +1784,8 @@
                      "tabletStyles": {
                       "gridColumn": "1",
                       "gridRow": "1"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "cell-2-2",
@@ -1765,7 +1811,8 @@
                      ],
                      "tabletStyles": {
                       "display": "none"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "cell-2-3",
@@ -1791,7 +1838,8 @@
                      ],
                      "tabletStyles": {
                       "display": "none"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "meta-2",
@@ -1814,11 +1862,13 @@
                       "gridRow": "2"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   }
                  ]
                 }
-               ]
+               ],
+               "originalElement": "div"
               },
               {
                "componentId": "empty-2",
@@ -1854,7 +1904,8 @@
                     "icon": "lucide-inbox"
                    }
                   }
-                 ]
+                 ],
+                 "originalElement": "div"
                 },
                 {
                  "componentId": "empty-2-title",
@@ -1882,15 +1933,20 @@
                   "color": "var(--ink-gray-7)"
                  }
                 }
-               ]
+               ],
+               "originalElement": "div"
               }
-             ]
+             ],
+             "originalElement": "div"
             }
-           ]
+           ],
+           "originalElement": "div"
           }
-         ]
+         ],
+         "originalElement": "div"
         }
-       ]
+       ],
+       "originalElement": "div"
       },
       {
        "componentId": "access-panel",
@@ -1955,7 +2011,8 @@
          },
          "visibilityCondition": "{{ !!(app_access.data && app_access.data.guest) }}"
         }
-       ]
+       ],
+       "originalElement": "div"
       }
      ]
     }
@@ -2027,7 +2084,9 @@
         {
          "componentId": "shell-navigation",
          "componentName": "div",
-         "originalElement": "nav",
+         "attributes": {
+          "role": "navigation"
+         },
          "baseStyles": {
           "display": "flex",
           "flexDirection": "column",
@@ -2123,12 +2182,15 @@
             "minHeight": "40px"
            }
           }
-         ]
+         ],
+         "originalElement": "div"
         },
         {
          "componentId": "content",
          "componentName": "div",
-         "originalElement": "main",
+         "attributes": {
+          "role": "main"
+         },
          "baseStyles": {
           "flex": "1",
           "minWidth": "0px",
@@ -2206,7 +2268,8 @@
                   "color": "var(--ink-gray-7)"
                  }
                 }
-               ]
+               ],
+               "originalElement": "div"
               }
              ]
             },
@@ -2281,7 +2344,8 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "head-2-2",
@@ -2303,7 +2367,8 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "head-2-3",
@@ -2325,7 +2390,8 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "head-2-4",
@@ -2347,7 +2413,8 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   },
                   {
                    "componentId": "head-2-5",
@@ -2369,9 +2436,11 @@
                       "color": "var(--ink-gray-7)"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   }
-                 ]
+                 ],
+                 "originalElement": "div"
                 },
                 {
                  "componentId": "rows-2",
@@ -2436,7 +2505,8 @@
                      "tabletStyles": {
                       "gridColumn": "1",
                       "gridRow": "1"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "cell-2-2",
@@ -2462,7 +2532,8 @@
                      ],
                      "tabletStyles": {
                       "display": "none"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "cell-2-3",
@@ -2488,7 +2559,8 @@
                      ],
                      "tabletStyles": {
                       "display": "none"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "cell-2-4",
@@ -2514,7 +2586,8 @@
                      ],
                      "tabletStyles": {
                       "display": "none"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "cell-2-5",
@@ -2544,7 +2617,8 @@
                       "gridColumn": "2",
                       "gridRow": "1",
                       "justifySelf": "end"
-                     }
+                     },
+                     "originalElement": "div"
                     },
                     {
                      "componentId": "meta-2",
@@ -2567,11 +2641,13 @@
                       "gridRow": "2"
                      }
                     }
-                   ]
+                   ],
+                   "originalElement": "div"
                   }
                  ]
                 }
-               ]
+               ],
+               "originalElement": "div"
               },
               {
                "componentId": "empty-2",
@@ -2607,7 +2683,8 @@
                     "icon": "lucide-inbox"
                    }
                   }
-                 ]
+                 ],
+                 "originalElement": "div"
                 },
                 {
                  "componentId": "empty-2-title",
@@ -2622,15 +2699,20 @@
                   "fontSize": "14px"
                  }
                 }
-               ]
+               ],
+               "originalElement": "div"
               }
-             ]
+             ],
+             "originalElement": "div"
             }
-           ]
+           ],
+           "originalElement": "div"
           }
-         ]
+         ],
+         "originalElement": "div"
         }
-       ]
+       ],
+       "originalElement": "div"
       },
       {
        "componentId": "access-panel",
@@ -2695,7 +2777,8 @@
          },
          "visibilityCondition": "{{ !!(app_access.data && app_access.data.guest) }}"
         }
-       ]
+       ],
+       "originalElement": "div"
       }
      ]
     }

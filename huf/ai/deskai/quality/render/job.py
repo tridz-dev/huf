@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from typing import Any
 
@@ -25,13 +26,18 @@ APPROVAL_DOCTYPE = "Huf DeskAI Action Approval"
 CACHE_PREFIX = "huf-deskai-render:"
 CACHE_TTL = 24 * 3600
 ROUTE_PREFIXES = ("/app/", "/desk/", "/dev/")
+# The two whitelisted reads that serve a Builder draft; nothing else with a query string is rendered.
+BUILDER_PREVIEW = re.compile(
+	r"/api/method/(?:builder\.api\.get_page_preview_html|huf\.ai\.deskai\.builder_authoring\.store\.preview\.page)"
+	r"\?page=[A-Za-z0-9_-]+"
+)
 
 
 def result_route(outcome: dict[str, Any]) -> str | None:
-	"""Pick the route to render from an apply outcome; only same-site desk/studio paths."""
+	"""Pick the route to render from an apply outcome; only same-site desk, studio and Builder preview paths."""
 	for key in ("preview_url", "route"):
 		value = outcome.get(key)
-		if isinstance(value, str) and value.startswith(ROUTE_PREFIXES):
+		if isinstance(value, str) and (value.startswith(ROUTE_PREFIXES) or BUILDER_PREVIEW.fullmatch(value)):
 			return value
 	return None
 

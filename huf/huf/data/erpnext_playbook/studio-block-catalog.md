@@ -26,6 +26,7 @@ User asks which building blocks a Huf-authored Studio page can contain, or an ed
 - `board` - Read-only kanban board: one column per Select option, cards of a data source's records
 - `schedule` - Agenda grouped by day (Today, Tomorrow, dated); overdue items flagged red
 - `chart` - Chart of record counts grouped by one field, on Studio's native chart components [BarChart, LineChart, DonutChart]
+- `record` - One record from the route's parameter: title, facts, up to three related lists
 
 ## Agent can apply
 Kinds are the `kind` values of the authoring registry. Archetypes already pick the right blocks; name kinds explicitly only in a hand-built v2 plan. A Huf-authored page compiles blocks into Studio components such as `TextBlock`.
@@ -37,5 +38,5 @@ Kinds are the `kind` values of the authoring registry. Archetypes already pick t
 - Nested-only blocks (empty_state) are rejected as top-level page blocks.
 - Guest pages reject action_button, stat_cards and a page_header with an action.
 - One page_header (first block) and one stat strip per page; stat_cards holds 1-4 counts.
-- One primary action per page: header action or button, not both.
+- At most one primary action per page: header action or button, not both.
 - Source of truth: `studio_authoring/blocks/README.md`.

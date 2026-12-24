@@ -109,6 +109,10 @@ def build_summary(bound: dict) -> dict:
 	card keys ``action``/``sample`` so every existing approval view renders it)."""
 	bound = bound if isinstance(bound, dict) else {}
 	key = str(bound.get("capability") or "")
+	if key.startswith("@"):  # a reserved name (publishing a page), not a published capability
+		from huf.ai.external.pages import publish
+
+		return publish.build_summary(bound)
 	title = frappe.db.get_value("MCP Published Capability", {"capability_key": key}, "title") if key else None
 	lines, truncated = argument_lines(bound.get("arguments") or {})
 	target = bound.get("target") or [None, None]

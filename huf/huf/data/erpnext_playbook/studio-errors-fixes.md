@@ -20,9 +20,10 @@ Message, then fix:
 5. "route ... must be a slash followed by lowercase words joined by hyphens" - e.g. `/open-loans`.
 6. "A page can have only one primary action" - keep the header action or the button.
 7. "Studio draft editing requires a database-backed app and page" - the app is standard; edit its files instead.
-8. Stale `modified` - re-read with `deskai_read_studio_page`, then propose again.
-9. "style ... must be a design token" - use `var(--ink-gray-8)`, not a color.
-10. "cannot carry events, conditions or scripts" or "expressions or raw HTML" - drop them; scripts are human-only.
+8. "Page titles must be unique" or "Page title ... cannot contain a slash" - rename the page; "Open loans" and "Open-loans" count as the same title.
+9. Stale `modified` - re-read with `deskai_read_studio_page`, then propose again.
+10. "style ... must be a design token" - use `var(--ink-gray-8)`, not a color.
+11. "cannot carry events, conditions or scripts" or "expressions or raw HTML" - drop them; scripts are human-only.
 
 ## Verify
 The retry returns an approval card, not another rejection.

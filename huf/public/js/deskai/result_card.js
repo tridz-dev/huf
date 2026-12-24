@@ -20,14 +20,14 @@
 	};
 	var KIND_ICON = {
 		studio_app: 'app', studio_page: 'page', doctype: 'doctype', report: 'report', relative_report: 'report',
-		web_page: 'page', workspace: 'workspace', dashboard: 'dashboard', desk_page: 'workspace', form: 'doc', list: 'doctype',
+		web_page: 'page', workspace: 'workspace', dashboard: 'dashboard', desk_page: 'workspace', form: 'doc', list: 'doctype', builder_page: 'page',
 	};
 	var KIND_LABEL = {
 		studio_app: 'Studio app', studio_page: 'Studio page', doctype: 'DocType', report: 'Report', relative_report: 'Report',
-		web_page: 'Web Page', workspace: 'Workspace', dashboard: 'Dashboard', desk_page: 'Desk page', form: 'Document', list: 'List',
+		web_page: 'Web Page', workspace: 'Workspace', dashboard: 'Dashboard', desk_page: 'Desk page', form: 'Document', list: 'List', builder_page: 'Website page',
 	};
 	// Higher wins the primary "Open ..." button; Studio pages first, as the brief asks.
-	var PRIORITY = { studio_page: 6, studio_app: 5, workspace: 4, web_page: 3, dashboard: 3, desk_page: 3, report: 2, relative_report: 2, doctype: 1, list: 1, form: 1 };
+	var PRIORITY = { studio_page: 6, studio_app: 5, workspace: 4, web_page: 3, builder_page: 3, dashboard: 3, desk_page: 3, report: 2, relative_report: 2, doctype: 1, list: 1, form: 1 };
 
 	function slug(text) { return String(text == null ? '' : text).trim().toLowerCase().replace(/\s+/g, '-'); }
 	function seg(text) {
@@ -62,6 +62,9 @@
 			href = join('/desk/', [slug(name)]);
 		} else if (kind === 'dashboard') {
 			href = join('/desk/dashboard-view/', [name]);
+		} else if (kind === 'builder_page') {
+			// The editor path is configurable, so the server's own route wins over the default one.
+			href = /^\/[A-Za-z0-9_\-/]+$/.test(item.route || '') && item.route.indexOf('//') !== 0 ? item.route : join('/builder/page/', [item.page_name || name]);
 		} else if (kind === 'web_page') {
 			var route = typeof item.route === 'string' ? item.route.replace(/^\/+|\/+$/g, '') : '';
 			var parts = route ? route.split('/') : [];

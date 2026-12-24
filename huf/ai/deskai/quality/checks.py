@@ -42,7 +42,7 @@ def _is_control(node: dict) -> bool:
 
 
 def _in_nav(path: tuple) -> bool:
-	return any(p.get("originalElement") in {"nav", "aside"} or "nav" in str(p.get("componentId", "")) for p in path)
+	return any((p.get("attributes") or {}).get("role") == "navigation" or p.get("originalElement") in {"nav", "aside"} or "nav" in str(p.get("componentId", "")) for p in path)
 
 
 def _sentence_case_bad(text: str) -> bool:
@@ -88,15 +88,13 @@ def check_compiled_page(
 		out.append(finding("page_header", where, "The page has no header or h1 title.", "Start the layout with a page_header block."))
 
 	solid = [n for n, _ in nodes if _is_control(n) and _props(n).get("variant") == "solid"]
-	if len(solid) != 1:
+	if len(solid) > 1:  # none is fine: a list or a record can be read-only
 		out.append(
 			finding(
 				"primary_action",
 				where,
-				f"The page has {len(solid)} primary actions; it needs exactly one.",
-				"Keep one solid primary action (the page_header primary_action) and make the rest outline or subtle."
-				if solid
-				else "Give the page_header a primary_action so the page has one clear next step.",
+				f"The page has {len(solid)} primary actions; it needs at most one.",
+				"Keep one solid primary action (the page_header primary_action) and make the rest outline or subtle.",
 			)
 		)
 
@@ -142,11 +140,11 @@ def check_compiled_page(
 				finding(
 					"empty_state",
 					cid,
-					"This list has no empty state with a next action.",
-					"Use a data_table with an empty state and a cta action instead of a bare record_list.",
+					"This list has no empty state.",
+					"Use a data_table with an empty state instead of a bare record_list.",
 				)
 			)
-		elif not any(_is_control(n) for e in matched for n, _ in _walk([e])):
+		elif solid and not any(_is_control(n) for e in matched for n, _ in _walk([e])):
 			out.append(
 				finding("empty_state", cid, "The empty state has no next action.", "Add a cta action to the table's empty state.")
 			)

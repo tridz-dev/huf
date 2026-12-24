@@ -14,7 +14,7 @@ MAX_DOCTYPES = 4
 MAX_FIELDS = 8
 MAX_WORKSPACES = 2
 MAX_BLOCKS = 12
-PATTERNS = ("work_queue", "browse_detail", "overview", "board", "schedule", "entry")
+PATTERNS = ("work_queue", "browse_detail", "overview", "board", "schedule", "entry", "record")
 STOPWORDS = frozenset(
 	"build create design generate make app apps application desk tracker portal staff users team give them "
 	"workspace studio native blueprint that with from for the and our their this page pages role".split()
@@ -22,7 +22,7 @@ STOPWORDS = frozenset(
 INSTRUCTION = (
 	"Choose one layout pattern per page by its slots (" + ", ".join(PATTERNS) + "): work_queue for items "
 	"needing action, browse_detail for catalog plus detail, overview for counts and summaries, board for "
-	"status columns, schedule for dated items, entry for forms. Reuse the DocTypes above instead of "
+	"status columns, schedule for dated items, entry for forms, record for one record. Reuse the DocTypes above instead of "
 	"inventing new ones; follow the structure of the existing workspaces."
 )
 

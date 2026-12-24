@@ -98,6 +98,11 @@ def test_unlisted_kind_defaults_to_destructive(monkeypatch):
 		action_registry.register("odd", None, "odd", True, "harmless")
 
 
+def test_changing_the_home_page_always_shows_its_card():
+	assert am.classify("builder_publish_page", {"becomes_home": False}) == "risky"
+	assert am.classify("builder_publish_page", {"becomes_home": True}) == "destructive"
+
+
 def test_classify_refines_from_review():
 	assert am.classify("web_page_create", {"published": False}) == "reversible"
 	assert am.classify("web_page_create", {"published": True}) == "risky"

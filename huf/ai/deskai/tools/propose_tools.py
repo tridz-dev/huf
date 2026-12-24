@@ -347,7 +347,7 @@ def _studio_page_schema() -> dict:
 		"title": {"type": "string", "maxLength": 80},
 		"doctype": {"type": "string", "description": "an existing DocType"},
 		"fields": {"type": "array", "items": text, "description": f"fieldnames or labels, up to {a.MAX_COLUMNS} columns"},
-		"route": {"type": "string", "description": "page route such as /open-loans (existing app only; a new app's page is /)"},
+		"route": {"type": "string", "description": "page route such as /open-loans (existing app only; a new app's page is /); a record page needs one parameter: /customers/:customer"},
 		"filters": {"type": "array", "items": {"type": "array"}, "description": "[field, operator, value]; operators: " + ", ".join(a.OPERATORS)},
 		"group_by": text,
 		"date_field": text,
@@ -356,7 +356,12 @@ def _studio_page_schema() -> dict:
 		"primary_action": {"type": "object", "description": "{kind: " + "|".join(a.ACTION_KINDS) + ", field, to}"},
 		"app_title": text,
 		"sort": {},
-		"limit": {"type": "integer"},
+		"limit": {"type": "integer", "minimum": 1, "maximum": a.MAX_LIMIT},
+		"load_more": {"type": "boolean", "description": "list pages: a Load more button and the true total"},
+		"filter_field": {"type": "string", "description": "Select field shown as filter chips over all records"},
+		"opens": {"type": "string", "description": "list pages: route of a record page of this app, e.g. /customers/:customer; the whole row opens it"},
+		"back": {"type": "string", "description": "record page: route of the list page it is opened from"},
+		"related": {"type": "array", "items": {"type": "object"}, "description": "record page: up to 3 lists {doctype, title, fields, link_field?, sort?, limit?, empty?, opens?}"},
 	}
 	return {
 		"type": "object",

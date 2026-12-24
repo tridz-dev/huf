@@ -65,6 +65,8 @@ def _event(script: str) -> dict:
 
 
 def _component_block() -> dict[str, Any]:
+	from huf.ai.deskai.studio_authoring.blocks._render import mark_containers  # _render imports this module
+
 	field_input = {
 		"componentId": "generic-field-input",
 		"componentName": "TextInput",
@@ -107,7 +109,7 @@ def _component_block() -> dict[str, Any]:
 			{"componentId": "generic-close", "componentName": "Button", "mobileStyles": {"minHeight": "44px"}, "componentProps": {"label": "Close", "variant": "ghost"}, "componentEvents": _event("open.value = false")},
 		],
 	}
-	return {
+	block = {
 		"componentId": "huf-generic-actions-root",
 		"componentName": "div",
 		"originalElement": "div",
@@ -135,3 +137,4 @@ def _component_block() -> dict[str, Any]:
 			},
 		],
 	}
+	return mark_containers([block])[0]

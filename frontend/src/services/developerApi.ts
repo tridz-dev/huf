@@ -12,7 +12,13 @@ export type ApiKeyScope =
   | 'files:read'
   | 'files:write'
   | 'voice:use'
-  | 'ocr:use';
+  | 'ocr:use'
+  | 'mcp:read'
+  | 'skills:read'
+  | 'knowledge:read'
+  | 'pages:read'
+  | 'pages:write'
+  | 'pages:publish';
 
 export type ApiKeyAgentRestrictionMode = 'all' | 'selected';
 
