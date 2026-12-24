@@ -48,7 +48,7 @@ export function CapabilityAuditPanel({ scope }: { scope?: 'all' | 'own' }) {
                 {requests.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-sm">{r.requested_at ? formatTimeAgo(r.requested_at) : ''}</TableCell>
-                    <TableCell className="font-mono text-xs">{r.capability}</TableCell>
+                    <TableCell className={r.card ? 'text-sm' : 'font-mono text-xs'}>{r.card?.title ?? r.capability}</TableCell>
                     <TableCell className="text-sm">{r.requested_by}</TableCell>
                     <TableCell>
                       <Badge variant={STATE_VARIANT[r.state] ?? 'secondary'}>{r.state}</Badge>

@@ -2329,7 +2329,7 @@
 		again.hidden = true;
 		const error = element('p', 'huf-deskai-publish-error');
 		error.setAttribute('role', 'alert');
-		const status = element('p', 'huf-deskai-status', 'Nothing is changed until you press Apply.');
+		const status = element('p', 'huf-deskai-status', `Nothing is changed until you press "${apply.textContent}".`);
 		status.setAttribute('role', 'status');
 		const linkSlot = element('div');
 		const actions = element('div', 'huf-deskai-draft-actions huf-deskai-publish-actions');

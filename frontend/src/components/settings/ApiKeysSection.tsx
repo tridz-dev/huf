@@ -25,6 +25,7 @@ import { Plus } from 'lucide-react';
 import { CreateApiKeyDialog } from '@/components/settings/CreateApiKeyDialog';
 import { ApiKeyCreatedDialog } from '@/components/settings/ApiKeyCreatedDialog';
 import {
+  API_KEY_SCOPE_OPTIONS,
   listApiKeys,
   revokeApiKey,
   type ApiKey,
@@ -41,6 +42,11 @@ function formatDate(value: string | null): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+/** The words of the key dialog; a scope that is not offered there keeps its own name. */
+function scopeLabel(scope: string): string {
+  return API_KEY_SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope;
 }
 
 function maskKeyId(keyId: string): string {
@@ -152,7 +158,7 @@ export function ApiKeysSection() {
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {key.scopes.map((scope) => (
-                        <Badge key={scope} variant="outline">{scope}</Badge>
+                        <Badge key={scope} variant="outline" title={scope}>{scopeLabel(scope)}</Badge>
                       ))}
                     </div>
                   </TableCell>

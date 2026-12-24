@@ -15,7 +15,7 @@ import {
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { toast } from 'sonner';
 import { getAgents } from '@/services/agentApi';
-import { createApiKey, type ApiKeyScope, type ApiKeyAgentRestrictionMode, type CreatedApiKey } from '@/services/developerApi';
+import { API_KEY_SCOPE_OPTIONS, createApiKey, type ApiKeyScope, type ApiKeyAgentRestrictionMode, type CreatedApiKey } from '@/services/developerApi';
 import { handleFrappeError } from '@/lib/frappe-error';
 
 interface CreateApiKeyDialogProps {
@@ -23,23 +23,6 @@ interface CreateApiKeyDialogProps {
   onOpenChange: (open: boolean) => void;
   onCreated: (key: CreatedApiKey) => void;
 }
-
-const SCOPE_OPTIONS: { value: ApiKeyScope; label: string }[] = [
-  { value: 'agents:read', label: 'Read agents' },
-  { value: 'agents:run', label: 'Run agents' },
-  { value: 'conversations:read', label: 'Read conversations' },
-  { value: 'conversations:write', label: 'Write conversations' },
-  { value: 'files:read', label: 'Read files' },
-  { value: 'files:write', label: 'Write files' },
-  { value: 'voice:use', label: 'Use voice' },
-  { value: 'ocr:use', label: 'Use OCR' },
-  { value: 'mcp:read', label: 'Connect a coding agent' },
-  { value: 'skills:read', label: 'Read shared skills' },
-  { value: 'knowledge:read', label: 'Search knowledge' },
-  { value: 'pages:read', label: 'Read pages' },
-  { value: 'pages:write', label: 'Create and edit page drafts' },
-  { value: 'pages:publish', label: 'Ask to publish pages' },
-];
 
 /** Everything a coding agent needs to build pages. Publishing still waits for a person's approval. */
 const CODING_AGENT_SCOPES: ApiKeyScope[] = ['mcp:read', 'pages:read', 'pages:write', 'pages:publish'];
@@ -204,7 +187,7 @@ export function CreateApiKeyDialog({ open, onOpenChange, onCreated }: CreateApiK
               own AI model, and cannot publish a page until you approve it.
             </p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-              {SCOPE_OPTIONS.map((option) => (
+              {API_KEY_SCOPE_OPTIONS.map((option) => (
                 <div key={option.value} className="flex items-center gap-2">
                   <Checkbox
                     id={`scope-${option.value}`}

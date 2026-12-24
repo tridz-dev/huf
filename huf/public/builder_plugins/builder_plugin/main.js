@@ -10,6 +10,8 @@ import { Badge, Button, frappeRequest, LoadingIndicator, toast } from "frappe-ui
 import { computed, h, onMounted, ref, shallowRef, watch } from "vue";
 
 const TAB = "huf-page-check";
+// The editor keeps the browser's own list indent.
+const LIST = "list-style:none;margin:0;padding:0";
 const REPORT_METHOD = "huf.ai.deskai.builder_authoring.editor_api.page_report";
 
 /** Huf drops empty microseconds from a revision, so drop them here too before comparing. */
@@ -125,7 +127,7 @@ const findingsSection = (report, findBlock, onSelect) => {
 		findings.length
 			? h(
 					"ul",
-					{ class: "flex flex-col gap-2" },
+					{ class: "flex flex-col gap-2", style: LIST },
 					findings.map((finding, index) => findingRow(finding, index, findBlock, onSelect)),
 			  )
 			: hint("The check found nothing to fix."),
@@ -148,7 +150,7 @@ const exposureItem = (item, index) =>
 
 const exposureSection = (report) => {
 	const { known, items, reason } = report.exposure;
-	const list = items.length ? h("ul", { class: "flex flex-col gap-2" }, items.map(exposureItem)) : null;
+	const list = items.length ? h("ul", { class: "flex flex-col gap-2", style: LIST }, items.map(exposureItem)) : null;
 	let note = null;
 	if (!known) note = hint(reason || "Huf cannot tell which records this page shows.");
 	else if (!list) note = hint("This page has no data script, so it shows no site records.");
