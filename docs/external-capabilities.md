@@ -50,11 +50,23 @@ added to an existing server.
    - API key: create a **Huf API Key** for the user, with the scopes `mcp:read` plus the run
      scope for each target type: `procedures:run`, `flows:run`, `agents:run` or
      `knowledge:read`. Send it as `X-Huf-Api-Key: <key>`.
-   - OAuth: a Frappe OAuth bearer token, sent as `X-Huf-Authorization: Bearer <token>`. A token
-     with the `all` scope acts with the user's own authority. Any other token is limited to
-     the Huf scopes it lists.
+   - OAuth: a Frappe OAuth bearer token, sent as `Authorization: Bearer <token>` (or
+     `X-Huf-Authorization: Bearer <token>`). Tokens with the `all` scope are refused here
+     (403 `insufficient_scope`). Each token is limited to the Huf scopes it lists:
+     `mcp:read skills:read agents:read agents:run conversations:read knowledge:read
+     procedures:run flows:run`. A bad bearer token never falls back to a browser session.
+     The scope limit applies to this endpoint only; a token still works on other Frappe APIs
+     with the user's own authority.
 
-   Browser sessions are refused on this endpoint.
+   Browser sessions are refused on this endpoint. An unauthenticated request gets a 401 whose
+   `WWW-Authenticate` header points at the protected-resource metadata, so clients can start
+   the sign-in on their own.
+
+   Claude Code connects with one command, then signs in from `/mcp`:
+
+   ```
+   claude mcp add --transport http huf https://<site>/huf/api/v1/mcp
+   ```
 
 ## Client configuration
 
