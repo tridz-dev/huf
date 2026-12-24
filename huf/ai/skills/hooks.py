@@ -14,12 +14,11 @@ from __future__ import annotations
 import importlib
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
 
 from huf.ai.skills.app_folders.guard import SOURCE_PREFIX
 from huf.ai.skills.app_folders.scan import (
@@ -38,13 +37,13 @@ CACHE_DOCTYPE = "Agent Settings"
 
 
 def _get_app_modified_time(app_name: str):
-    """Return the modification time of an app's hooks.py as a datetime."""
+    """Return the modification time of an app's hooks.py as an aware UTC datetime."""
     try:
         app_path = frappe.get_app_path(app_name)
         hooks_path = os.path.join(app_path, "hooks.py")
         if os.path.exists(hooks_path):
             mtime = os.path.getmtime(hooks_path)
-            return datetime.fromtimestamp(mtime)
+            return datetime.fromtimestamp(mtime, tz=timezone.utc)
     except Exception:
         pass
     return None
@@ -73,7 +72,8 @@ def _update_cached_scans(apps_scanned: list[str]) -> None:
             return
 
         cache = _get_cached_scans()
-        current_time = now_datetime().isoformat()
+        # UTC, like the file times it is compared with (site time may be hours apart).
+        current_time = datetime.now(timezone.utc).isoformat()
 
         for app in apps_scanned:
             cache[app] = current_time
@@ -119,7 +119,8 @@ def _get_apps_to_scan() -> list[str]:
         else:
             try:
                 last_scan = datetime.fromisoformat(last_scan_str)
-                if app_modified > last_scan:
+                # Older entries hold site time without a zone: not comparable, so scan again.
+                if last_scan.tzinfo is None or app_modified > last_scan:
                     apps_to_scan.append(app)
             except Exception:
                 apps_to_scan.append(app)
@@ -234,9 +235,15 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
     synced_count = 0
     valid_skill_names: set[str] = set()
     skipped_apps: set[str] = set()
+    cached_apps: set[str] = set()
 
     try:
-        skills_by_app = get_skills_by_app(apps_to_scan, use_cache=cache_enabled)
+        if cache_enabled:
+            scan_now = _get_apps_to_scan()
+            cached_apps = set(frappe.get_installed_apps()) - set(scan_now)
+        else:
+            scan_now = apps_to_scan
+        skills_by_app = get_skills_by_app(scan_now, use_cache=cache_enabled)
     except Exception as e:
         frappe.log_error(title="Skill Sync Error", message=f"Failed to get skills from apps: {str(e)}")
         return {
@@ -328,36 +335,30 @@ def sync_app_skills(apps_to_scan=None, use_cache=True) -> dict[str, Any]:
         _drop_cached_scans(sorted(skipped_apps))
 
     # Skills shipped as files in an app's skills/ folder (the hook path above wins on a name clash).
-    folders = sync_app_skill_folders(apps_to_scan, hook_names=_declared_hook_names(), use_cache=cache_enabled)
+    declared_names = _declared_hook_names()
+    folders = sync_app_skill_folders(apps_to_scan, hook_names=declared_names, use_cache=cache_enabled)
     for item in folders["skipped"]:
         errors.append(f"App '{item['app']}': folder skill '{item['skill']}' skipped: {item['reason']}")
 
-    # Cleanup orphaned app-provided skills.
-    # During a full scan, remove any app-provided skill no longer declared.
-    # During an app-specific scan (e.g. after_uninstall), remove app-provided
-    # skills whose provider_app matches the scanned app.
+    # Cleanup orphaned app-provided skills: those no installed app declares any more.
+    # An app-specific scan (e.g. after an app install) only looks at the skills of those apps.
+    # A skill that is still declared stays even if it was not synced in this run, and so do the
+    # skills of apps the scan cache skipped: their hooks were not read, so nothing is known to be gone.
     try:
-        if apps_to_scan is None:
-            existing_skills = frappe.get_all(
-                SKILL_DOCTYPE,
-                filters={"source_type": "App Provided"},
-                fields=["name", "skill_name", "provider_app", "source_path"],
-            )
-            skills_to_remove = [
-                skill for skill in existing_skills if skill.skill_name not in valid_skill_names
-            ]
-        else:
-            apps_set = set(apps_to_scan)
-            existing_skills = frappe.get_all(
-                SKILL_DOCTYPE,
-                filters={"source_type": "App Provided", "provider_app": ["in", list(apps_set)]},
-                fields=["name", "skill_name", "provider_app", "source_path"],
-            )
-            skills_to_remove = [
-                skill
-                for skill in existing_skills
-                if skill.skill_name not in valid_skill_names or skill.provider_app in apps_set
-            ]
+        filters: dict[str, Any] = {"source_type": "App Provided"}
+        if apps_to_scan is not None:
+            filters["provider_app"] = ["in", list(set(apps_to_scan))]
+        existing_skills = frappe.get_all(
+            SKILL_DOCTYPE,
+            filters=filters,
+            fields=["name", "skill_name", "provider_app", "source_path"],
+        )
+        current_names = valid_skill_names | declared_names
+        skills_to_remove = [
+            skill
+            for skill in existing_skills
+            if skill.skill_name not in current_names and skill.provider_app not in cached_apps
+        ]
         # Records read from a skills/ folder are disabled when their folder goes, never deleted here.
         skills_to_remove = [
             skill for skill in skills_to_remove if not (skill.source_path or "").startswith(SOURCE_PREFIX)
