@@ -58,7 +58,9 @@ def _drop_fixtures():
 	frappe.db.commit()
 
 
-class TestAgentTools(IntegrationTestCase):
+class AgentToolsCase(IntegrationTestCase):
+	"""Users, agents and helpers shared with ``test_mcp_streaming``."""
+
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -144,6 +146,8 @@ class TestAgentTools(IntegrationTestCase):
 		with patch("huf.ai.run.RunProvider.run", new=AsyncMock(**mock)):
 			_run_queued_agent(conversation_id=conversation_id)
 
+
+class TestAgentTools(AgentToolsCase):
 	# ------------------------------------------------------------ flag
 	def test_flag_off_hides_and_refuses(self):
 		for published in (0, 1):

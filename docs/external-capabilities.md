@@ -70,7 +70,7 @@ added to an existing server.
 
 ## Client configuration
 
-Any MCP client that speaks JSON-RPC over HTTP (streamable HTTP, JSON responses) can connect.
+Any MCP client that speaks JSON-RPC over HTTP (streamable HTTP) can connect.
 For example:
 
 ```json
@@ -87,6 +87,14 @@ For example:
 
 Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get an
 empty `202` response. Batches are refused.
+
+Replies are JSON. The agent tools `huf_agent_run` and `huf_run_get` (site flag
+`huf_mcp_agent_tools`) answer as an SSE stream when the request has `Accept: text/event-stream`:
+`notifications/progress` events with the run status, if the request carries
+`params._meta.progressToken`, then the JSON-RPC response as the last event. In a stream
+`huf_agent_run` waits up to 10 seconds for the run to end, if the credential has
+`conversations:read`; `huf_run_get` waits for its `wait_seconds`. Both share the limit of one
+waiting call per credential.
 
 ## Tools
 

@@ -233,26 +233,34 @@ def _read_run(context, run_id: str) -> dict:
 	return run
 
 
-def _wait(context, run_id: str, seconds: int) -> dict:
-	"""Poll until the run ends or the time is up.
+def _watch(context, run_id: str, seconds: int):
+	"""Yield the run, then again at each status change, until it ends or the time is up.
 
 	A waiting call occupies a web worker, so a credential may have one at a time; another call does not wait.
 	"""
 	run = _read_run(context, run_id)
+	yield run
 	if not seconds or run["status"] not in UNFINISHED:
-		return run
+		return
 	slot = frappe.cache.make_key(f"huf:mcp-agents:wait:{context.user}:{context.credential_id}")
 	if not frappe.cache.set(slot, "1", ex=MAX_WAIT + 10, nx=True):
-		return run
+		return
 	until = time.monotonic() + min(seconds, MAX_WAIT)
 	try:
 		while run["status"] in UNFINISHED and (left := until - time.monotonic()) > 0:
 			time.sleep(min(POLL_SECONDS, left))
 			# This call writes nothing. Ending the transaction gives the next read a fresh snapshot.
 			frappe.db.commit()  # nosemgrep: huf-no-explicit-frappe-commit
-			run = _read_run(context, run_id)
+			before, run = run["status"], _read_run(context, run_id)
+			if run["status"] != before:
+				yield run
 	finally:
 		frappe.cache.delete(slot)
+
+
+def _wait(context, run_id: str, seconds: int) -> dict:
+	"""The run once it has ended or the time is up."""
+	*_, run = _watch(context, run_id, seconds)
 	return run
 
 
@@ -261,6 +269,40 @@ def _run_get(context, params: dict) -> dict:
 	item = _shape(run["id"], run["conversation_id"], run["status"], run["output"])
 	audit.emit("executed", context, capability="@agents.run_get", run_id=run["id"], status=item["status"])
 	return {**item, "agent": run["agent_id"]}
+
+
+# ------------------------------------------------------------------ streaming
+def _follow(context, item: dict, seconds: int):
+	"""Yield ``item``, then the same run at each status change. The last item is the tool's result.
+
+	If the run can no longer be read, the last item stands: it holds the run_id the client needs.
+	"""
+	yield item
+	if not seconds or item["status"] not in UNFINISHED:
+		return
+	status = item["status"]
+	try:
+		for run in _watch(context, item["run_id"], seconds):
+			if run["status"] != status:
+				status = run["status"]
+				yield {**item, **_shape(run["id"], run["conversation_id"], status, run["output"])}
+	except Exception as exc:  # noqa: BLE001 - the response has started, so it must still end normally
+		audit.emit("failed", context, capability="@agents.follow", code=_translate(exc).code)
+		return
+	if status != item["status"]:
+		audit.emit("executed", context, capability="@agents.follow", run_id=item["run_id"], status=status)
+
+
+def _agent_run_stream(context, params: dict):
+	"""Start the run now; the returned iterator waits for the answer if the credential may read it."""
+	scopes = context.credential_scopes
+	may_read = scopes is None or "conversations:read" in scopes
+	return _follow(context, _agent_run(context, params), MAX_WAIT if may_read else 0)
+
+
+def _run_get_stream(context, params: dict):
+	item = _run_get(context, {**params, "wait_seconds": 0})
+	return _follow(context, item, int(params.get("wait_seconds") or 0))
 
 
 # ------------------------------------------------------------------ huf_guide
@@ -288,6 +330,7 @@ def _schema(required: list[str], **properties) -> dict:
 
 _ID = {"type": "string", "minLength": 1, "maxLength": 140}
 
+# ``stream`` replaces ``handler`` for a client that accepts SSE. It returns an iterator of results.
 TOOLS = {
 	"huf_agent_list": {
 		"handler": _tool("list", "agents:read", _agent_list),
@@ -296,6 +339,7 @@ TOOLS = {
 	},
 	"huf_agent_run": {
 		"handler": _tool("run", "agents:run", _agent_run),
+		"stream": _tool("run", "agents:run", _agent_run_stream),
 		"description": "Start a run of one Huf agent and get its run_id. The status is usually 'queued': read "
 		"the answer with huf_run_get. Pass conversation_id to continue that conversation.",
 		"inputSchema": _schema(
@@ -307,6 +351,7 @@ TOOLS = {
 	},
 	"huf_run_get": {
 		"handler": _tool("run_get", "conversations:read", _run_get),
+		"stream": _tool("run_get", "conversations:read", _run_get_stream),
 		"description": "Get the status and output of a run you started. With wait_seconds it waits up to that "
 		"long for the run to end.",
 		"inputSchema": _schema(
