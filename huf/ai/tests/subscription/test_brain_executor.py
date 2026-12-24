@@ -246,6 +246,7 @@ class TestBilling(BrainExecutorCase):
 			self.assertEqual(call.args[:2], ("Agent Run", "RUN-1"))
 			stored.update(call.args[2])
 		self.assertEqual((stored["status"], stored["billing_mode"]), ("Failed", "subscription"))
+		self.assertIsNotNone(stored["start_time"])  # without it the run is missing from "Last 24h"
 
 
 class TestActingAs(unittest.TestCase):
