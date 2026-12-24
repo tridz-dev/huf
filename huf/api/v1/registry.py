@@ -417,6 +417,10 @@ ROUTES = ROUTES + (
 	),
 )
 
+from huf.api.v1.brains.routes import build_brain_routes  # noqa: E402
+
+ROUTES = ROUTES + build_brain_routes(Route)
+
 # Extra action -> scope pairs that are not backed by a route in this PR.
 EXTRA_ACTION_SCOPES = {"responses:stream": "agents:run", "channels:reply": "channels:reply"}
 

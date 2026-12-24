@@ -25,6 +25,7 @@ import type { MessageType } from './types';
 import { useAudioRecordedHandler } from './composer/voice/useAudioRecordedHandler';
 import { useStagedFiles, type PendingFile } from './composer/staging/useStagedFiles';
 import { cacheReasoning } from './chatMessageList.mappers';
+import { linkPlaceholderToRun } from './message/runStatusSocketUpsert';
 import { cacheAgentNameForChat } from './useChatAgentIdentity';
 import { useVoiceCall } from '@/hooks/useVoiceCall';
 import { VoiceCallOverlay } from './VoiceCallOverlay';
@@ -523,13 +524,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             );
             if (queued && agentRunId) {
                 if (!regenerate) linkUserMessageToRun(userMessageKey, agentRunId);
-                setMessages((prev) =>
-                    prev.map((msg) =>
-                        msg.key === assistantMessageId
-                            ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
-                            : msg
-                    )
-                );
+                setMessages((prev) => linkPlaceholderToRun(prev, assistantMessageId, agentRunId));
             }
             if (agentMessageId && !queued) {
                 syncAssistantMessageId(assistantKey, agentMessageId);
@@ -829,13 +824,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 );
                 if (queued && agentRunId) {
                     linkUserMessageToRun(userMessageKey, agentRunId);
-                    setMessages((prev) =>
-                        prev.map((msg) =>
-                            msg.key === assistantMessageId
-                                ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
-                                : msg
-                        )
-                    );
+                    setMessages((prev) => linkPlaceholderToRun(prev, assistantMessageId, agentRunId));
                 }
 
                 if (agentMessageId && !queued) {

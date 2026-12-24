@@ -50,15 +50,32 @@ added to an existing server.
    - API key: create a **Huf API Key** for the user, with the scopes `mcp:read` plus the run
      scope for each target type: `procedures:run`, `flows:run`, `agents:run` or
      `knowledge:read`. Send it as `X-Huf-Api-Key: <key>`.
-   - OAuth: a Frappe OAuth bearer token, sent as `X-Huf-Authorization: Bearer <token>`. A token
-     with the `all` scope acts with the user's own authority. Any other token is limited to
-     the Huf scopes it lists.
+   - OAuth: a Frappe OAuth bearer token, sent as `Authorization: Bearer <token>` (or
+     `X-Huf-Authorization: Bearer <token>`). Tokens with the `all` scope are refused here
+     (403 `insufficient_scope`). Each token is limited to the Huf scopes it lists:
+     `mcp:read skills:read agents:read agents:run conversations:read knowledge:read
+     procedures:run flows:run`. A bad bearer token never falls back to a browser session.
+     The scope limit applies to this endpoint only; a token still works on other Frappe APIs
+     with the user's own authority.
 
-   Browser sessions are refused on this endpoint.
+   Browser sessions are refused on this endpoint. An unauthenticated request gets a 401 whose
+   `WWW-Authenticate` header points at the protected-resource metadata, so clients can start
+   the sign-in on their own.
+
+   Claude Code connects with one command, then signs in from `/mcp`:
+
+   ```
+   claude mcp add --transport http huf https://<site>/huf/api/v1/mcp
+   ```
 
 ## Client configuration
 
-Any MCP client that speaks JSON-RPC over HTTP (streamable HTTP, JSON responses) can connect.
+The user behind the key or token needs desk access (the `Desk User` role) or a role listed under
+System Settings > Additional MCP Roles, as for Frappe's own MCP server. Otherwise the answer is 403.
+A key limited to selected agents also limits the agents that those agents start with the Run Agent
+and delegate tools.
+
+Any MCP client that speaks JSON-RPC over HTTP (streamable HTTP) can connect.
 For example:
 
 ```json
@@ -75,6 +92,14 @@ For example:
 
 Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get an
 empty `202` response. Batches are refused.
+
+Replies are JSON. The agent tools `huf_agent_run` and `huf_run_get` (site flag
+`huf_mcp_agent_tools`) answer as an SSE stream when the request has `Accept: text/event-stream`:
+`notifications/progress` events with the run status, if the request carries
+`params._meta.progressToken`, then the JSON-RPC response as the last event. In a stream
+`huf_agent_run` waits up to 10 seconds for the run to end, if the credential has
+`conversations:read`; `huf_run_get` waits for its `wait_seconds`. Both share the limit of one
+waiting call per credential.
 
 ## Tools
 

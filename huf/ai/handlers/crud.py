@@ -19,6 +19,12 @@ from huf.ai.tools.functions import (
     attach_file_to_document,
     send_email,
 )
+from huf.ai.handlers.crud_read_access import (
+    _permitted_values,
+    _read_denied,
+    _readable_name,
+    _type_read_allowed,
+)
 from huf.ai.transaction import commit_if_background
 from huf.ai.tools.doctype_guard import _check_doctype_allowed
 from huf.ai.tools.numeric_fields import coerce_numeric_values
@@ -129,33 +135,6 @@ def _sanitize_for_doctype(doctype: str, data: dict) -> dict:
     except (frappe.DoesNotExistError, frappe.ValidationError, frappe.PermissionError, ValueError, KeyError, TypeError):
         # Defensive fallback: if meta lookup fails, return original data unchanged.
         return data or {}
-
-
-def _type_read_allowed(doctype: str, meta=None) -> bool:
-    """Doctype-level read check, to run before any record is looked up.
-
-    A child table has no permission of its own without a parent, so it is
-    left to the record-level check.
-    """
-    if meta is not None and meta.istable:
-        return True
-    return bool(frappe.has_permission(doctype, "read"))
-
-
-def _readable_name(doctype: str, name_or_filters):
-    """The record's name if it exists and may be read, else None (the caller cannot tell which)."""
-    name = frappe.db.exists(doctype, name_or_filters) if name_or_filters else None
-    if name and frappe.has_permission(doctype, "read", doc=name):
-        return name
-    return None
-
-
-def _read_denied(doctype: str) -> dict:
-    """One answer for a missing record and a forbidden one."""
-    return {
-        "success": False,
-        "error": f"You do not have read permission on {doctype}, or no matching record exists",
-    }
 
 
 # Standard CRUD function generators
@@ -838,6 +817,9 @@ def handle_get_value(doctype: str = None, filters: dict = None, fieldname=None, 
     if _guard_err:
         return json.loads(_guard_err)
 
+    if isinstance(filters, (list, tuple)) and not ignore_permissions:
+        return {"success": False, "error": "filters must be an object of field names and values"}
+
     try:
         if not ignore_permissions and not _type_read_allowed(doctype, _meta):
             return _read_denied(doctype)
@@ -857,14 +839,13 @@ def handle_get_value(doctype: str = None, filters: dict = None, fieldname=None, 
                 "error": f"No {doctype} found matching filters {filters}"
             }
 
-        value = frappe.db.get_value(doctype, doc_name, fieldname)
-        return {
-            "success": True,
-            "doctype": doctype,
-            "filters": filters,
-            "fieldname": fieldname,
-            "value": value,
-        }
+        if ignore_permissions:
+            result = {"success": True, "value": frappe.db.get_value(doctype, doc_name, fieldname)}
+        else:
+            result = _permitted_values(frappe.get_doc(doctype, doc_name), filters, fieldname)
+        if not result["success"]:
+            return result
+        return {"doctype": doctype, "filters": filters, "fieldname": fieldname, **result}
     except Exception as e:
         logger.warning(f"handle_get_value failed: {e!s}\n{frappe.get_traceback()}")
         return {"success": False, "error": str(e)}

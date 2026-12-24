@@ -126,3 +126,19 @@ export function upsertAgentRunStatusFromSocket(
 
   return prev;
 }
+
+/**
+ * The send request was answered: turn its placeholder bubble into the queued run's bubble.
+ * The run's socket events can arrive before that answer and have created the bubble already.
+ * Then the placeholder goes away: two bubbles with one key would leave the second one running forever.
+ */
+export function linkPlaceholderToRun(prev: MessageType[], placeholderKey: string, runId: string): MessageType[] {
+  if (prev.some((msg) => msg.from === 'assistant' && (msg.key === runId || msg.agentRunId === runId))) {
+    return prev.filter((msg) => msg.key !== placeholderKey);
+  }
+  return prev.map((msg) =>
+    msg.key === placeholderKey
+      ? { ...msg, key: runId, runStatus: 'Queued' as const, versions: [{ id: runId, content: '' }] }
+      : msg
+  );
+}

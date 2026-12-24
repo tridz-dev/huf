@@ -26,7 +26,7 @@ const subscriptionRuntimeSchema = z.object({
   provider_family: z.enum(['Claude', 'Codex', 'Gemini']),
   cli_type: z.string().optional(),
   cli_path: z.string().optional(),
-  transport_type: z.enum(['Local', 'Docker', 'SSH']),
+  transport_type: z.enum(['Local', 'Docker', 'SSH', 'Connector']),
   working_directory: z.string().optional(),
   ssh_connection: z.string().optional(),
   docker_container: z.string().optional(),
@@ -290,40 +290,47 @@ export function SubscriptionRuntimeFormPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-12">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
+    <div className="flex-1 overflow-y-auto">
+    <div className="space-y-6 max-w-4xl mx-auto p-4 pb-12 sm:p-6 sm:pb-12">
+      {/* The buttons move below the name when both do not fit on one line, so none is pushed off a small screen. */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3">
           <Cpu className="h-8 w-8 text-steel-soft shrink-0 mt-1" strokeWidth={1.6} />
-          <div>
+          <div className="min-w-0">
             <InlineEditName
               value={form.watch('runtime_name') || (isNew ? 'New Subscription Runtime' : id!)}
               onChange={(name: string) => form.setValue('runtime_name', name, { shouldDirty: true })}
               placeholder="e.g. claude-primary"
-              className="[&_h1]:font-display [&_h1]:text-display [&_h1]:leading-tight"
+              className="[&_h1]:font-display [&_h1]:text-display [&_h1]:leading-tight max-sm:[&_h1]:whitespace-normal max-sm:[&_h1]:break-words"
               disabled={!isNew}
             />
-            <p className="font-mono text-micro text-steel mt-1">
+            <p className="font-mono text-micro text-steel mt-1 break-words">
               {isNew ? 'Create a new subscription CLI runtime' : `ID ${id}`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!isNew && (
             <>
               <Button variant="outline" size="sm" onClick={handleTestRuntime} disabled={testing} className="border-line hover:border-ink hover:bg-paper-deep">
                 {testing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2 text-steel" />}
                 Test runtime
               </Button>
-              <Button variant="outline" size="sm" onClick={handleReauthenticate} disabled={reauthenticating} className="border-line hover:border-ink hover:bg-paper-deep">
-                {reauthenticating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2 text-steel" />}
-                Re-authenticate
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut} className="border-line hover:border-ink hover:bg-paper-deep">
-                {loggingOut ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <LogOut className="h-4 w-4 mr-2 text-steel" />}
-                Logout
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
+              {/* Through a connector, Claude is signed in on each person's computer: nothing to sign in to or out of here. */}
+              {runtimeDoc?.transport_type !== 'Connector' && (
+                <>
+                  <Button variant="outline" size="sm" onClick={handleReauthenticate} disabled={reauthenticating} className="border-line hover:border-ink hover:bg-paper-deep">
+                    {reauthenticating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2 text-steel" />}
+                    Re-authenticate
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut} className="border-line hover:border-ink hover:bg-paper-deep">
+                    {loggingOut ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <LogOut className="h-4 w-4 mr-2 text-steel" />}
+                    Logout
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" size="sm" aria-label="Delete runtime" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
               </Button>
             </>
@@ -478,6 +485,7 @@ export function SubscriptionRuntimeFormPage() {
           {!isNew && runtimeDoc && <RuntimeStatusCard runtimeDoc={runtimeDoc} />}
         </form>
       </Form>
+    </div>
     </div>
   );
 }

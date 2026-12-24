@@ -29,6 +29,12 @@ describe('AccessTab', () => {
     expect(f().getValues('allow_guest')).toBe(true);
   });
 
+  it('toggles connected computers', async () => {
+    const f = mount();
+    await userEvent.click(screen.getByRole('switch', { name: 'Allow on connected computers' }));
+    expect(f().getValues('allow_connected_computers')).toBe(true);
+  });
+
   it('reveals the execution profile and shared dir limit only when code execution is on', async () => {
     mount();
     expect(screen.queryByText('Execution profile')).not.toBeInTheDocument();

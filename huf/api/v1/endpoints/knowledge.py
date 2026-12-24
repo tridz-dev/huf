@@ -10,8 +10,6 @@ exceptions onto the v1 error envelope and returns allow-listed shapes
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-
 import frappe
 
 from huf.api.v1.context import RequestContext
@@ -21,6 +19,7 @@ from huf.api.v1.errors import (
 	NotFoundError,
 	ValidationError,
 )
+from huf.api.v1.errors import frappe_errors as _frappe_errors
 from huf.api.v1.scopes import require_scope
 
 MAX_PAGE_LENGTH = 50
@@ -47,26 +46,6 @@ _SOURCE_FIELDS = [
 	"creation",
 ]
 _CREATE_FIELDS = ("description", "embedding_provider", "embedding_model", "chunk_size", "chunk_overlap")
-
-
-@contextmanager
-def _frappe_errors():
-	"""Translate Frappe exceptions raised by the wrapped engine into ApiErrors."""
-	try:
-		yield
-	except (frappe.PermissionError, frappe.AuthenticationError) as exc:
-		raise AuthorizationError(_message(exc, "Not permitted.")) from exc
-	except frappe.DuplicateEntryError as exc:
-		raise ConflictError("A record with this name already exists.") from exc
-	except frappe.DoesNotExistError as exc:
-		raise NotFoundError(_message(exc, "Not found.")) from exc
-	except frappe.ValidationError as exc:
-		raise ValidationError(_message(exc, "The request was invalid.")) from exc
-
-
-def _message(exc: Exception, default: str) -> str:
-	text = frappe.utils.strip_html(str(exc)).strip() if str(exc) else ""
-	return text or default
 
 
 def _body() -> dict:

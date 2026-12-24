@@ -181,6 +181,18 @@ def _require_runtime_manage(runtime_name: str):
 	return _get_runtime_or_throw(runtime_name)
 
 
+def _refuse_connector_sign_in(runtime) -> None:
+	"""A connector runtime has no login on the server: Claude is signed in on each person's computer."""
+	if runtime.transport_type == "Connector":
+		frappe.throw(
+			_(
+				"This runtime uses the Claude sign-in on each person's computer. "
+				"Run `claude auth login` or `claude auth logout` there."
+			),
+			frappe.ValidationError,
+		)
+
+
 def _auth_status_to_dict(status: AuthStatus) -> dict[str, Any]:
 	return asdict(status)
 
@@ -243,6 +255,7 @@ def begin_subscription_auth(runtime_name: str) -> dict[str, Any]:
 	returning.
 	"""
 	runtime = _require_runtime_use(runtime_name)
+	_refuse_connector_sign_in(runtime)
 
 	existing = auth_service.get_or_create_active_challenge(runtime)
 
@@ -456,6 +469,7 @@ def logout_subscription_runtime(runtime_name: str) -> dict[str, Any]:
 	it, so only a manager may trigger it.
 	"""
 	runtime = _require_runtime_manage(runtime_name)
+	_refuse_connector_sign_in(runtime)
 
 	adapter = _build_adapter(runtime)
 	try:

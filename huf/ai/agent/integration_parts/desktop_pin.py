@@ -49,6 +49,7 @@ def _sign_run_desktop_pin(run_doc, runtime_context, conversation_id):
 	is treated as remote, so a failure here fails closed."""
 	from huf.ai.agent import integration
 
+	from huf.ai.agent.key_restriction import keep
 	from huf.ai.desktop.executor import sign_pin
 
 	pin = dict((runtime_context or {}).get("desktop") or {})
@@ -57,6 +58,7 @@ def _sign_run_desktop_pin(run_doc, runtime_context, conversation_id):
 	pin.pop("sig", None)
 	pin["sig"] = sign_pin(pin, conversation_id, run_doc)
 	runtime_context["desktop"] = pin
+	keep(run_doc, runtime_context)
 	integration.frappe.db.set_value(
 		"Agent Run",
 		run_doc.name,

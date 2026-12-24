@@ -106,7 +106,7 @@
    "fieldname": "transport_type",
    "fieldtype": "Select",
    "label": "Transport Type",
-   "options": "Local\nDocker\nSSH",
+   "options": "Local\nDocker\nSSH\nConnector",
    "reqd": 1
   },
   {
@@ -317,7 +317,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-26 09:00:00.000000",
+ "modified": "2026-12-24 01:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Subscription Runtime",

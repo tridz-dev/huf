@@ -12,6 +12,8 @@ export interface RunKnowledge {
   agent?: string;
   /** The answer text, used to count which citations were actually cited. */
   response?: string;
+  /** The run was refused, failed or stopped: its text is an error message, not an answer. */
+  failed?: boolean;
 }
 
 export const hasKnowledge = (k: RunKnowledge | null | undefined): boolean =>
@@ -32,6 +34,7 @@ function load(runId: string): Promise<RunKnowledge | null> {
         chunksInjected: typeof d.chunks_injected === 'number' ? d.chunks_injected : 0,
         agent: typeof d.agent === 'string' ? d.agent : undefined,
         response: typeof d.response === 'string' ? d.response : undefined,
+        failed: d.status === 'Failed',
       } satisfies RunKnowledge;
     })
     .catch(() => { cache.delete(runId); return null; });

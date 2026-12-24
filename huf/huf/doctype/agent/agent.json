@@ -154,6 +154,7 @@
   "allowed_roles",
   "access_control_section",
   "allow_all_users",
+  "allow_connected_computers",
   "allowed_models",
   "desktop_access_section",
   "desktop_access_cli",
@@ -827,6 +828,13 @@
    "label": "Allow All Users"
   },
   {
+   "default": "0",
+   "description": "If checked, runs of this agent may be answered on the computer of the person who started them. The agent's instructions, attached skills and knowledge are then sent to that computer. If unchecked, such runs are refused.",
+   "fieldname": "allow_connected_computers",
+   "fieldtype": "Check",
+   "label": "Allow on connected computers"
+  },
+  {
    "description": "Allowed provider/model overrides. An empty list means only the agent's configured model is accepted; any override attempt requires the agent.model.override capability. A non-empty list restricts overrides to the models in it (subject to the same capability check for access control).",
    "fieldname": "allowed_models",
    "fieldtype": "Table",
@@ -1330,7 +1338,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-11 09:00:00.000000",
+ "modified": "2026-12-24 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Agent",
