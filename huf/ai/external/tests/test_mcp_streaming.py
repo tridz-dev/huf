@@ -14,7 +14,8 @@ import frappe
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request, Response
 
-from huf.ai.external import agent_tools, dispatch
+from huf.ai.external import dispatch
+from huf.ai.external.agents import tools as agent_tools
 from huf.ai.external.tests import test_agent_tools as base
 from huf.api.v1.context import AuthMode, RequestContext
 

@@ -14,7 +14,8 @@ from unittest.mock import AsyncMock, patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from huf.ai.external import agent_tools, audit, dispatch
+from huf.ai.external import audit, dispatch
+from huf.ai.external.agents import tools as agent_tools
 from huf.api.v1.context import AuthMode, RequestContext
 
 USER = "mcp-agents-a@example.com"

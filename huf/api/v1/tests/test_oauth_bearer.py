@@ -23,6 +23,8 @@ PORTAL_USER = "huf-mcp-bearer-portal@example.com"
 MCP = "/huf/api/v1/mcp"
 PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
 SCOPES = " ".join(API_SCOPES)
+# MCP clients must send this. Without it Frappe renders an HTML page for a refused token, which needs built assets.
+ACCEPT = "application/json, text/event-stream"
 
 
 def _ensure_user(email, enabled, roles=("Huf User",)):
@@ -94,7 +96,7 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 		def run():
 			import frappe.app
 
-			send = {"X-Frappe-Site-Name": site, **(headers or {})}
+			send = {"X-Frappe-Site-Name": site, "Accept": ACCEPT, **(headers or {})}
 			if sid:
 				send["Cookie"] = f"sid={sid}"
 			kwargs = {"json": body or PING} if method == "POST" else {}
@@ -128,6 +130,7 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 				frappe.local.login_manager = LoginManager()
 				frappe.local.login_manager.login_as(self.user)
 				result["csrf"] = frappe.sessions.get_csrf_token()
+				frappe.local.session_obj.update(force=True)  # Frappe skips this save while tests run
 				result["sid"] = frappe.session.sid
 				frappe.db.commit()
 			finally:
@@ -172,8 +175,9 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 		self._assert_reaches_handler(self._request(headers={OAUTH_HEADER: f"Bearer {token}"}))
 
 	def test_bearer_wins_over_a_cookie_session(self):
-		sid, _csrf = self._cookie_session()
-		self._assert_reaches_handler(self._bearer(self._token(), sid=sid))
+		sid, csrf = self._cookie_session()
+		headers = {"Authorization": f"Bearer {self._token()}", "X-Frappe-CSRF-Token": csrf}
+		self._assert_reaches_handler(self._request(headers=headers, sid=sid))
 
 	# -- refused tokens
 
@@ -209,7 +213,7 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 
 	def test_cookie_only_request_is_refused(self):
 		sid, csrf = self._cookie_session()
-		self.assertEqual(self._request(sid=sid)[0], 403)
+		self.assertIn(self._request(sid=sid)[0], (400, 403))  # 400 when Frappe's own CSRF check comes first
 		_status, _headers, body = self._request(sid=sid, headers={"X-Frappe-CSRF-Token": csrf})
 		self.assertEqual(body["error"]["code"], -32001)
 
@@ -267,7 +271,9 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 		refused, allowed = self._api_key(self.portal_user), self._api_key(self.user)
 		for body in (PING, {**PING, "method": "tools/list"}):
 			self._assert_role_refused(self._request(headers={"X-Huf-Api-Key": refused}, body=body))
-		status, _headers, body = self._request(headers={"X-Huf-Api-Key": allowed})
+		# The site config of a request is read from disk, so a patched `frappe.conf` would not reach it.
+		with patch("huf.ai.external.dispatch.capabilities_on", return_value=True):
+			status, _headers, body = self._request(headers={"X-Huf-Api-Key": allowed})
 		self.assertEqual((status, body.get("result")), (200, {}), body)
 
 	def test_oauth_token_of_a_user_without_desk_access_is_refused(self):
