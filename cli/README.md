@@ -93,7 +93,7 @@ owner. Turn the switch on only for agents whose content may be handled that way.
 
 Only a Claude subscription login is used. `ANTHROPIC_API_KEY` and similar variables in your shell are not
 passed to Claude, and a Claude that is signed in with an API key is refused. Claude runs with every
-built-in tool, MCP server and personal customization switched off.
+built-in tool, slash command, MCP server and personal customization switched off.
 
 ## When something goes wrong
 

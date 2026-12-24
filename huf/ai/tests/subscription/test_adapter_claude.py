@@ -102,7 +102,7 @@ class FakeCLIAdapter(ClaudeAdapter):
 	"""
 
 	DEFAULT_EXECUTABLE = sys.executable
-	_FAKE_CLI_UNSUPPORTED_FLAGS = {"--strict-mcp-config", "--restricted"}
+	_FAKE_CLI_UNSUPPORTED_FLAGS = {"--strict-mcp-config", "--restricted", "--disable-slash-commands"}
 
 	def _build_argv(self, **kwargs):
 		argv = super()._build_argv(**kwargs)
@@ -404,6 +404,18 @@ def test_argv_includes_tools_disabled_alongside_restricted():
 	)
 	assert "--tools" in argv
 	assert argv[argv.index("--tools") + 1] == ""
+
+
+def test_chat_text_cannot_run_a_built_in_command():
+	"""/config, /usage and others stay active under --restricted and --tools ""."""
+	adapter = ClaudeAdapter(transport=None)
+	for resume_id in (None, str(uuid.uuid4())):
+		for text in ("/config theme=light", " \n/usage", "\ufeff/usage"):
+			argv = adapter._build_argv(text=text, session_id=str(uuid.uuid4()), resume_id=resume_id, model_override=None)
+			assert "--disable-slash-commands" in argv
+			assert argv[2] == f"Message:\n\n{text}"
+	argv = adapter._build_argv(text="what is /etc?", session_id=str(uuid.uuid4()), resume_id=None, model_override=None)
+	assert argv[2] == "what is /etc?"
 
 
 # ---------------------------------------------------------------------------

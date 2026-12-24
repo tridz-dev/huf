@@ -41,11 +41,23 @@ def test_argv_flags(fake_claude, turn):
 	claude.run_turn(fake_claude.path, SITE, turn)
 	argv = fake_claude.calls[0]["argv"]
 	assert argv[:6] == ["-p", "--output-format", "json", "--restricted", "--tools", ""]
+	assert "--disable-slash-commands" in argv
 	assert "--strict-mcp-config" in argv and "--safe-mode" in argv and "--mcp-config" not in argv
 	assert argv[argv.index("--system-prompt-snapshot") + 1] == "off"
 	assert argv[argv.index("--session-id") + 1] == turn["session_id"]
 	assert argv[argv.index("--model") + 1] == "haiku"
 	assert "--resume" not in argv
+
+
+@pytest.mark.parametrize("text", ["/config theme=light", " \n/usage", "\ufeff/usage"])
+def test_a_prompt_cannot_be_read_as_a_command(fake_claude, turn, text):
+	claude.run_turn(fake_claude.path, SITE, {**turn, "prompt": text, "knowledge": ""})
+	claude.run_turn(fake_claude.path, SITE, {**turn, "prompt": text})
+	claude.run_turn(fake_claude.path, SITE, {**turn, "prompt": "what is /etc?", "knowledge": ""})
+	alone, with_knowledge, ordinary = [call["prompt"] for call in fake_claude.calls]
+	assert alone == f"Message:\n\n{text}"
+	assert with_knowledge.startswith("Reference material")
+	assert ordinary == "what is /etc?"
 
 
 def test_instruction_file_is_private_and_removed(fake_claude, turn):

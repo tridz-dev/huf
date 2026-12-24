@@ -60,6 +60,14 @@ _FLAG_MODEL = "--model"
 # tool costs nothing functionally and closes the "read the working directory
 # for secrets" vector the review flagged.
 _FLAG_TOOLS = "--tools"
+# Built-in commands (/config, /usage, ...) act on the host and stay on under
+# --restricted and --tools "", so a chat message could run them. Documented in
+# help_output.txt; checked against Claude Code 2.1.358.
+_FLAG_DISABLE_SLASH_COMMANDS = "--disable-slash-commands"
+# Second guard: Claude reads a command only at the very start of the prompt.
+# The class also covers invisible characters, in case a build skips them.
+_COMMAND_RE = re.compile("[\\s\\x00-\\x1f\\u200b-\\u200f\\u2060\\ufeff]*/")
+_COMMAND_GUARD_PREFIX = "Message:\n\n"
 
 
 # Substrings from the REAL captured malformed-resume error
@@ -167,6 +175,8 @@ class ClaudeAdapter(ClaudeAuthMixin, SubscriptionCLIAdapter):
 		"""
 		exe = executable or self.DEFAULT_EXECUTABLE
 		argv = [exe, _FLAG_PRINT]
+		if _COMMAND_RE.match(text):
+			text = _COMMAND_GUARD_PREFIX + text
 		# Argv-injection guard (review finding): `text` is a positional argv
 		# entry, so a message starting with "-"/"--" could otherwise be
 		# parsed as a CLI flag instead of literal prompt text (e.g. a user
@@ -197,6 +207,7 @@ class ClaudeAdapter(ClaudeAuthMixin, SubscriptionCLIAdapter):
 			"json",
 			_FLAG_STRICT_MCP_CONFIG,
 			_FLAG_RESTRICTED,
+			_FLAG_DISABLE_SLASH_COMMANDS,
 			_FLAG_TOOLS,
 			"",
 		]
