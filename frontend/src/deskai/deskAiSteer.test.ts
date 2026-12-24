@@ -2,6 +2,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { methodUrl } from '@/lib/api';
 
 const js = import.meta.glob('../../../huf/public/js/deskai/steer_client.js', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const hooks = readFileSync(resolve(process.cwd(), '../huf/hooks.py'), 'utf8');
@@ -27,7 +28,7 @@ describe('hufDeskaiSteer guidance chips', () => {
     await api().sendGuidance('RUN1', ' use the sales module ');
     expect(api().getChips()).toMatchObject([{ text: 'use the sales module', state: 'queued', runId: 'RUN1' }]);
     const [url, init] = (fetchMock.mock.calls[0] as unknown) as [string, any];
-    expect(url).toBe('/api/method/huf.ai.deskai.steer.send_guidance');
+    expect(url).toBe(methodUrl('huf.ai.deskai.steer.send_guidance'));
     expect(JSON.parse(init.body)).toEqual({ run_id: 'RUN1', text: 'use the sales module' });
     expect(api().handleEvent({ type: 'guidance_applied', agent_run_id: 'RUN1', count: 1 })).toBe(true);
     expect(api().getChips()[0].state).toBe('applied');
@@ -40,7 +41,7 @@ describe('hufDeskaiSteer guidance chips', () => {
     const fetchMock = vi.fn(() => ok({ pending: 1 }));
     vi.stubGlobal('fetch', fetchMock);
     expect(await api().pollApplied('RUN1')).toBe(1);
-    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/method/huf.ai.deskai.steer.guidance_status');
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe(methodUrl('huf.ai.deskai.steer.guidance_status'));
     expect(api().getChips().map((c: any) => c.state)).toEqual(['applied', 'queued']);
   });
 
@@ -88,6 +89,6 @@ describe('hufDeskaiSteer plan state', () => {
     expect(api().getPlan().approved).toBe(false);
     await api().approvePlan('CONV');
     expect(api().getPlan()).toMatchObject({ status: 'approved', approved: true });
-    expect((fetchMock.mock.calls[1] as any)[0]).toBe('/api/method/huf.ai.deskai.modes.plan_gate.approve_plan');
+    expect((fetchMock.mock.calls[1] as any)[0]).toBe(methodUrl('huf.ai.deskai.modes.plan_gate.approve_plan'));
   });
 });
