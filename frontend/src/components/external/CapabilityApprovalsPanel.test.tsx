@@ -31,6 +31,27 @@ describe('CapabilityApprovalsPanel', () => {
     expect(api.decideCapabilityRequest).not.toHaveBeenCalled();
   });
 
+  it('tells a page publish request in words, with every fact and no raw arguments', async () => {
+    const card = {
+      title: 'Publish page: About us', facts: [{ label: 'Address', value: 'about' }, { label: 'Visible to guests', value: 'yes, to anyone on the internet' }],
+      preview_url: '/about?preview=1', shortened: false,
+    };
+    api.listCapabilityRequests.mockResolvedValue({ requests: [req({ capability: '@pages.publish', arguments: { digest: 'abc' }, card })], scope: 'own' });
+    render(<CapabilityApprovalsPanel />);
+    const row = await screen.findByTestId('approval-ATC-1');
+    expect(row).toHaveTextContent('Publish page: About us');
+    expect(row).toHaveTextContent('yes, to anyone on the internet');
+    expect(row).not.toHaveTextContent(/digest|@pages/);
+    expect(screen.getByRole('link', { name: 'Open the preview' })).toHaveAttribute('href', '/about?preview=1');
+  });
+
+  it.each(['https://evil.example/x', '//evil.example', '/\\evil.example', 'javascript:alert(1)'])('does not link a preview outside the site: %s', async (preview_url) => {
+    api.listCapabilityRequests.mockResolvedValue({ requests: [req({ card: { title: 'Publish page: X', facts: [], preview_url, shortened: true } })], scope: 'own' });
+    render(<CapabilityApprovalsPanel />);
+    expect(await screen.findByText('Some details were shortened.')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('approves and denies explicitly', async () => {
     render(<CapabilityApprovalsPanel />);
     await userEvent.click(await screen.findByRole('button', { name: /Approve/ }));

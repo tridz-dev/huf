@@ -20,6 +20,7 @@ import json
 
 import frappe
 from frappe import _
+from frappe.utils import now_datetime
 
 from huf.ai.external.capabilities import feature_enabled
 from huf.ai.external.invoke import APPROVAL_TOOL_PREFIX
@@ -29,7 +30,7 @@ PUBLISHER_ROLE = "System Manager"
 MAX_LIMIT = 200
 _FIELDS = [
 	"name", "tool", "state", "user", "creation", "expires_at", "decision",
-	"decided_by", "decided_at", "error", "redacted_args",
+	"decided_by", "decided_at", "error", "redacted_args", "summary",
 ]
 STATES = frozenset({"pending", "approved", "denied", "expired", "executed", "failed"})
 
@@ -73,6 +74,25 @@ def _arguments(raw: str | None):
 	return bound.get("arguments", {}) if isinstance(bound, dict) else {}
 
 
+def _card(row: dict) -> dict | None:
+	"""The request in words, for Huf's own actions (publishing a page). Their arguments mean nothing to a person."""
+	if not (row.get("tool") or "").startswith(f"{APPROVAL_TOOL_PREFIX}@"):
+		return None
+	try:
+		summary = json.loads(row.get("summary") or "{}")
+	except ValueError:
+		return None
+	if not isinstance(summary, dict) or not summary.get("action"):
+		return None
+	facts = [str(line).partition(": ")[::2] for line in summary.get("arguments") or []]
+	return {
+		"title": summary["action"],
+		"facts": [{"label": label, "value": value} for label, value in facts if label != "Preview"],
+		"preview_url": summary.get("preview_url") or None,
+		"shortened": bool(summary.get("arguments_truncated")),
+	}
+
+
 def _shape(row: dict) -> dict:
 	return {
 		"id": row["name"],
@@ -86,6 +106,7 @@ def _shape(row: dict) -> dict:
 		"decided_at": str(row.get("decided_at") or "") or None,
 		"error": row.get("error") or None,
 		"arguments": _arguments(row.get("redacted_args")),
+		"card": _card(row),
 	}
 
 
@@ -98,6 +119,8 @@ def list_capability_requests(state=None, capability=None, limit=50) -> dict:
 		if state not in STATES:
 			frappe.throw(_("Invalid state"))
 		filters["state"] = state
+		if state == "pending":  # an expired request can no longer be decided, so it is not waiting
+			filters["expires_at"] = (">", now_datetime())
 	if capability:
 		filters["tool"] = f"{APPROVAL_TOOL_PREFIX}{capability}"
 	all_users = _is_publisher(user) and frappe.has_permission(CONFIRMATION_DOCTYPE, "read")

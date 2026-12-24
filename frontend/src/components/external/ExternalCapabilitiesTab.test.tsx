@@ -30,6 +30,12 @@ describe('ExternalCapabilitiesTab', () => {
     expect(screen.queryByTestId('publishing-disabled-banner')).toBeNull();
   });
 
+  it('opens on the approvals when asked to', async () => {
+    api.getPublishingStatus.mockResolvedValue(status());
+    render(<ExternalCapabilitiesTab view="approvals" />);
+    expect(await screen.findByText('No requests waiting')).toBeInTheDocument();
+  });
+
   it('shows an error when the status cannot be loaded', async () => {
     api.getPublishingStatus.mockRejectedValue(new Error('down'));
     render(<ExternalCapabilitiesTab />);

@@ -46,7 +46,7 @@ export default function McpListingPage() {
   if (params.get('tab') === 'published') {
     return (
       <PageFrame title="MCP servers" tabs={<McpTabsBar active="published" />}>
-        <ExternalCapabilitiesTab />
+        <ExternalCapabilitiesTab view={params.get('view') === 'approvals' ? 'approvals' : 'capabilities'} />
       </PageFrame>
     );
   }
