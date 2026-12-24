@@ -63,7 +63,7 @@ def _translate(exc: Exception) -> CapabilityError:
 		return CapabilityError("not_found", exc.message)
 	if isinstance(exc, AuthorizationError | frappe.PermissionError):
 		return CapabilityError("permission_denied", "You do not have permission to do this.")
-	if getattr(exc, "http_status_code", None) == 429:
+	if 429 in (getattr(exc, "status_code", None), getattr(exc, "http_status_code", None)):
 		return CapabilityError("rate_limited", "The site is busy or you sent too many requests. Try later.")
 	frappe.log_error(title="mcp agent tool failed")
 	return CapabilityError("execution_failed", "The request failed. Ask an administrator to check the log.")
