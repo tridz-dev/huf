@@ -20,6 +20,24 @@ export type ApiKeyScope =
   | 'pages:write'
   | 'pages:publish';
 
+/** What each scope allows, in the words the key dialog and the key list use. */
+export const API_KEY_SCOPE_OPTIONS: { value: ApiKeyScope; label: string }[] = [
+  { value: 'agents:read', label: 'Read agents' },
+  { value: 'agents:run', label: 'Run agents' },
+  { value: 'conversations:read', label: 'Read conversations' },
+  { value: 'conversations:write', label: 'Write conversations' },
+  { value: 'files:read', label: 'Read files' },
+  { value: 'files:write', label: 'Write files' },
+  { value: 'voice:use', label: 'Use voice' },
+  { value: 'ocr:use', label: 'Use OCR' },
+  { value: 'mcp:read', label: 'Connect a coding agent' },
+  { value: 'skills:read', label: 'Read shared skills' },
+  { value: 'knowledge:read', label: 'Search knowledge' },
+  { value: 'pages:read', label: 'Read pages' },
+  { value: 'pages:write', label: 'Create and edit page drafts' },
+  { value: 'pages:publish', label: 'Ask to publish pages' },
+];
+
 export type ApiKeyAgentRestrictionMode = 'all' | 'selected';
 
 export type ApiKeyStatus = 'Active' | 'Revoked' | 'Expired' | string;
