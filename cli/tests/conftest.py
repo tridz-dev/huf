@@ -1,0 +1,189 @@
+import json
+import os
+import stat
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from huf_cli.api import API_PREFIX
+
+FAKE_CLAUDE = r'''#!{python}
+"""Stand-in for the claude command: records how it was called and answers in the same JSON shape."""
+import json, os, subprocess, sys, time
+
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("9.9.9 (fake)"); sys.exit(0)
+if args[:2] == ["auth", "status"]:
+    print(os.environ["HOME"] and open(os.path.join(os.environ["HOME"], "auth.json")).read()); sys.exit(0)
+
+prompt = sys.stdin.read()
+value = lambda flag: args[args.index(flag) + 1] if flag in args else None
+system = value("--append-system-prompt-file")
+record = {{
+    "argv": args, "env": dict(os.environ), "cwd": os.getcwd(), "prompt": prompt,
+    "system": open(system).read() if system else None,
+    "system_mode": oct(os.stat(system).st_mode & 0o777) if system else None,
+}}
+with open(os.path.join(os.environ["HOME"], "calls.jsonl"), "a") as f:
+    f.write(json.dumps(record) + "\n")
+session = value("--session-id") or value("--resume")
+seen = os.path.join(os.getcwd(), "session-" + session)
+if "--resume" in args and not os.path.exists(seen):
+    print("No conversation found with session ID: " + session, file=sys.stderr); sys.exit(1)
+open(seen, "w").close()
+if "HANG" in prompt:
+    child = subprocess.Popen(["sleep", "60"])
+    open(os.path.join(os.environ["HOME"], "child.pid"), "w").write(str(child.pid))
+    time.sleep(60)
+print(json.dumps({{"type": "result", "is_error": False, "result": "echo: " + prompt, "session_id": session,
+                  "usage": {{"input_tokens": 3, "output_tokens": 5}}}}))
+'''
+
+SUBSCRIPTION = {"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "team"}
+
+
+class FakeClaude:
+	def __init__(self, home, path):
+		self.home, self.path = home, str(path)
+		self.sign_in(SUBSCRIPTION)
+
+	def sign_in(self, status):
+		(self.home / "auth.json").write_text(json.dumps(status))
+
+	@property
+	def calls(self):
+		log = self.home / "calls.jsonl"
+		return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+	path = tmp_path / "home"
+	path.mkdir()
+	monkeypatch.setenv("HOME", str(path))
+	monkeypatch.delenv("HUF_SITE", raising=False)
+	return path
+
+
+@pytest.fixture
+def fake_claude(home, tmp_path, monkeypatch):
+	folder = tmp_path / "bin"
+	folder.mkdir()
+	script = folder / "claude"
+	script.write_text(FAKE_CLAUDE.format(python=sys.executable))
+	script.chmod(script.stat().st_mode | stat.S_IXUSR)
+	monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+	return FakeClaude(home, script)
+
+
+class StubSite:
+	"""Just enough of the v1 API for the connector and the sign-in."""
+
+	def __init__(self):
+		self.requests, self.results, self.turns = [], [], []
+		self.turn_state = "claimed"
+		self.claim_errors = []
+		self.pending_polls = 1
+		self.disconnected = threading.Event()
+		self.got_result = threading.Event()
+		site = self
+
+		class Handler(BaseHTTPRequestHandler):
+			def log_message(self, *args):
+				pass
+
+			def _serve(self):
+				size = int(self.headers.get("Content-Length") or 0)
+				body = json.loads(self.rfile.read(size)) if size else None
+				path = self.path[len(API_PREFIX) :]
+				site.requests.append((path, body, dict(self.headers)))
+				status, payload, headers = site.answer(path, body)
+				data = json.dumps(payload).encode()
+				self.send_response(status)
+				for name, value in headers.items():
+					self.send_header(name, value)
+				self.send_header("Content-Length", str(len(data)))
+				self.end_headers()
+				self.wfile.write(data)
+
+			do_GET = do_POST = _serve
+
+		self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+		self.url = f"http://127.0.0.1:{self.server.server_port}"
+		threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+	def answer(self, path, body):
+		def ok(data):
+			return (200, {"data": data}, {})
+		def error(status, code, **details):
+			return (
+					status, {"error": {"code": code, "message": code, "details": details}}, {},
+				)  # fmt: skip
+		if path == "/auth/device/code":
+			return ok({"device_code": "dev", "user_code": "AAAA-BBBB", "verification_uri": "u", "interval": 1, "expires_in": 60})
+		if path == "/auth/device/token":
+			if self.pending_polls:
+				self.pending_polls -= 1
+				return error(400, "authorization_pending")
+			return ok({"api_key": "huf_sk_secret", "user": "me@example.com", "scopes": [], "expires_at": "x", "key_id": "k"})
+		if path == "/brains/connect":
+			return ok({"connector_id": "c1", "user": "me@example.com", "max_wait_seconds": 1})
+		if path == "/brains/claim":
+			if self.claim_errors:
+				return error(409, "conflict", reason=self.claim_errors.pop(0))
+			if self.turns:
+				return ok({"turn": self.turns.pop(0)})
+			if self.disconnected.wait(0.1):
+				return error(409, "conflict", reason="disconnected")
+			return ok({"turn": None})
+		if path.endswith("/heartbeat"):
+			return ok({"state": self.turn_state})
+		if path.endswith("/result"):
+			self.results.append(body)
+			self.got_result.set()
+			return ok({"outcome": "accepted"})
+		if path == "/brains/disconnect":
+			return ok({"disconnected": True})
+		if path == "/redirect":
+			return 302, {}, {"Location": self.url + API_PREFIX + "/stolen"}
+		return error(404, "not_found")
+
+	def paths(self):
+		return [path for path, _body, _headers in self.requests]
+
+
+@pytest.fixture
+def site():
+	stub = StubSite()
+	yield stub
+	stub.disconnected.set()
+	stub.server.shutdown()
+	stub.server.server_close()
+
+
+@pytest.fixture
+def turn():
+	return {
+		"turn_id": "t1",
+		"claim": "claim-token-secret",
+		"conversation_id": "CONV-1",
+		"prompt": "secret prompt text",
+		"instructions": "You are HERON, the secret agent.",
+		"knowledge": "The secret fact is 42.",
+		"session_id": "11111111-2222-4333-8444-555555555555",
+		"resume": False,
+		"model": "haiku",
+		"timeout_seconds": 20,
+	}
+
+
+def wait_until(check, seconds=10):
+	deadline = time.monotonic() + seconds
+	while time.monotonic() < deadline:
+		if check():
+			return True
+		time.sleep(0.05)
+	return False

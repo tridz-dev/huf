@@ -403,8 +403,8 @@ _DECISION_ERROR_RESPONSES = {
 }
 
 
-def _ref(name: str) -> dict:
-	return {"$ref": f"#/components/schemas/{name}"}
+def _ref(name: str | dict) -> dict:
+	return name if isinstance(name, dict) else {"$ref": f"#/components/schemas/{name}"}
 
 
 def _response_schema(route: Route) -> dict:

@@ -265,6 +265,11 @@ class SubscriptionPassthroughExecutor(ExecutorParkMixin):
 				"You are not authorized to use this subscription runtime.",
 			)
 
+		if getattr(runtime, "transport_type", None) == "Connector":  # the CLI and its login are on the owner's computer
+			from huf.ai.subscription.brain.executor import execute_brain_turn
+
+			return execute_brain_turn(
+				agent_doc, run_doc, conversation, provider_doc, runtime, prompt, files, model_override)
 		# --- Step 3: auth-state gate BEFORE invoking the CLI at all. ---
 		auth_status = getattr(runtime, "auth_status", None)
 		if auth_status != "ready":

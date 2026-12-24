@@ -32,14 +32,20 @@ export function RuntimeTransportCard({ form, transportType, sshConnections }: { 
                       <SelectItem value="Local">Local</SelectItem>
                       <SelectItem value="Docker">Docker</SelectItem>
                       <SelectItem value="SSH">SSH</SelectItem>
+                      <SelectItem value="Connector">Your computer (connector)</SelectItem>
                     </SelectContent>
                   </Select>
+                  {transportType === 'Connector' && (
+                    <FormDescription>
+                      Each person answers their own runs: run <code>huf connect claude</code> on your computer.
+                    </FormDescription>
+                  )}
                   <FormMessage />
                 </FormItem>
               )}
             />
 
-            {transportType !== 'Local' && (
+            {transportType !== 'Local' && transportType !== 'Connector' && (
               <FormField
                 control={form.control}
                 name="working_directory"

@@ -22,7 +22,7 @@ def _to_public_shape(conv_doc) -> dict:
 		"id": conv_doc.name,
 		"agent_id": conv_doc.agent,
 		"title": conv_doc.title,
-		"created_at": conv_doc.created_at,
+		"created_at": str(conv_doc.created_at) if conv_doc.created_at else None,
 		"status": conv_doc.status,
 	}
 	if getattr(conv_doc, "execution_host", None) == "desktop":
@@ -156,7 +156,7 @@ def handle_list_messages(context: RequestContext, conversation_id: str) -> dict:
 			"id": message.get("conversation_index"),
 			"role": message.get("role"),
 			"content": message.get("content"),
-			"created_at": message.get("creation"),
+			"created_at": str(message["creation"]) if message.get("creation") else None,
 		}
 		for message in messages
 	]

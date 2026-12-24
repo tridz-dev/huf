@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "huf-cli"
+version = "0.1.0"
+description = "Command line client for Huf, and the connector that answers agent turns with your own Claude login."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+huf = "huf_cli.main:main"
+
+[tool.setuptools]
+packages = ["huf_cli"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

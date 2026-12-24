@@ -26,7 +26,7 @@ const subscriptionRuntimeSchema = z.object({
   provider_family: z.enum(['Claude', 'Codex', 'Gemini']),
   cli_type: z.string().optional(),
   cli_path: z.string().optional(),
-  transport_type: z.enum(['Local', 'Docker', 'SSH']),
+  transport_type: z.enum(['Local', 'Docker', 'SSH', 'Connector']),
   working_directory: z.string().optional(),
   ssh_connection: z.string().optional(),
   docker_container: z.string().optional(),
