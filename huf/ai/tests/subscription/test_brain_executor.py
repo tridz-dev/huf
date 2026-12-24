@@ -22,6 +22,7 @@ DONE = {"state": "done", "beat": None, "result": {"status": "success", "text": "
 def _conversation(**changes):
 	values = {
 		"name": "CONV-1",
+		"owner": OWNER,
 		"subscription_provider_session_id": None,
 		"subscription_provider_session_status": None,
 		"subscription_runtime": None,
@@ -114,6 +115,32 @@ class TestBrainTurn(BrainExecutorCase):
 	def test_guest_runs_are_refused(self):
 		self.assertFalse(self.run_turn(run_doc=SimpleNamespace(name="RUN-1", owner="Guest"))["success"])
 		self.broker.enqueue.assert_not_called()
+
+	def test_someone_elses_conversation_is_refused_and_left_alone(self):
+		self.broker.read.return_value = {
+			**DONE,
+			"result": {"status": "error", "error_code": "SUBSCRIPTION_SESSION_NOT_FOUND"},
+		}
+		for owner in ("bob@example.com", None):
+			conversation = _conversation(
+				owner=owner,
+				subscription_provider_session_id="s1",
+				subscription_provider_session_status="Active",
+				subscription_runtime="MAC",
+			)
+			self.assertEqual(self.run_turn(conversation)["response"], executor.NOT_OWNER_MESSAGE)
+		self.broker.enqueue.assert_not_called()
+		self.knowledge.assert_not_called()
+		self.db.set_value.assert_not_called()
+
+	def test_live_events_go_to_the_run_owner_not_the_worker(self):
+		frappe.session.user = "Administrator"
+		self.run_turn()
+		self.broker.is_online.return_value = False
+		self.run_turn()
+		calls = frappe.publish_realtime.call_args_list
+		self.assertGreaterEqual(len(calls), 2)
+		self.assertEqual({call.kwargs["user"] for call in calls}, {OWNER})
 
 	def test_stop_cancels_the_turn(self):
 		self.broker.read.return_value = {"state": "claimed", "beat": time.time(), "result": None}

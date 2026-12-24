@@ -22,6 +22,10 @@ QUEUE_GRACE_SECONDS = 60
 BEAT_TIMEOUT_SECONDS = 30
 WAIT_POLL_SECONDS = 0.25
 
+NOT_OWNER_MESSAGE = (
+	"Only the person who started this conversation can continue it with a connected computer. "
+	"Start a new conversation instead."
+)
 OFFLINE_MESSAGE = (
 	"No Claude connector is online for your account. Run `huf connect claude` on your computer, then try again."
 )
@@ -66,10 +70,18 @@ def execute_brain_turn(
 	return _finish_success(agent_doc, run_doc, conversation, provider_doc, runtime, result, session_id, is_new)
 
 
+def _run_owner(run_doc) -> str:
+	return getattr(run_doc, "owner", None) or frappe.session.user
+
+
 def _run(agent_doc, run_doc, conversation, runtime, prompt, files, model_override):
-	owner = getattr(run_doc, "owner", None) or frappe.session.user
+	owner = _run_owner(run_doc)
 	if owner == "Guest":
 		raise BrainTurnFailed("Guests cannot use a Claude connector.")
+	# The Claude session is on the conversation owner's computer: anyone else's connector would report it
+	# missing, which would end the conversation for its owner.
+	if getattr(conversation, "owner", None) != owner:
+		raise BrainTurnFailed(NOT_OWNER_MESSAGE)
 	if files:
 		raise BrainTurnFailed("Files are not supported by the Claude connector yet.")
 	if not broker.is_online(owner):
@@ -175,10 +187,10 @@ def _usage(raw) -> dict:
 
 
 def _publish(result: SubscriptionTurnResult, run_doc, conversation) -> None:
+	"""Tell the run owner: the worker's own user may be someone else."""
+	owner = _run_owner(run_doc)
 	for event in streaming.map_turn_result_to_realtime_events(result, run_doc.name, conversation.name):
-		frappe.publish_realtime(
-			event=f"conversation:{conversation.name}", message=event, user=frappe.session.user
-		)
+		frappe.publish_realtime(event=f"conversation:{conversation.name}", message=event, user=owner)
 
 
 def _finish_failed(run_doc, conversation, reason: str) -> dict:
