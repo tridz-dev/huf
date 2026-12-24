@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 
-from huf_cli import credentials
-from huf_cli.api import ApiError, Client
+from huf_cli import credentials, retry
+from huf_cli.api import ApiError, Client, NetworkError
 
 SCOPES = [
 	"agents:read",
@@ -22,9 +22,15 @@ class LoginFailed(Exception):
 	pass
 
 
-def device_login(site: str, say=print, sleep=time.sleep) -> dict:
+def device_login(site: str, say=print, sleep=time.sleep, on_retry=None) -> dict:
+	"""Sign in and save the credential. Waits for a site that cannot be reached yet."""
+
+	def tell(error, delay):
+		say(f"{error} Trying again in {delay:.0f} s.")
+
 	client = Client(site)
-	start = client.post("/auth/device/code", {"client_name": "huf-cli", "scopes": SCOPES})
+	request = {"client_name": "huf-cli", "scopes": SCOPES}
+	start = retry.first_connect(lambda: client.post("/auth/device/code", request), on_retry or tell, sleep)
 	say(f"Open {start['verification_uri']} and enter the code {start['user_code']}")
 	interval = max(1, int(start.get("interval") or 5))
 	deadline = time.monotonic() + int(start.get("expires_in") or 600)
@@ -37,9 +43,11 @@ def device_login(site: str, say=print, sleep=time.sleep) -> dict:
 				interval += 5
 			elif exc.code == "rate_limited":
 				sleep(exc.retry_after)
-			elif exc.code != "authorization_pending":
+			elif exc.code != "authorization_pending" and not retry.is_transient(exc):
 				raise LoginFailed(str(exc)) from None
 			continue
+		except NetworkError:
+			continue  # the code stays valid until its deadline
 		credential = {k: token.get(k) for k in ("api_key", "key_id", "user", "scopes", "expires_at")}
 		credentials.save(client.site, credential)
 		say(f"Signed in to {client.site} as {credential['user']}.")

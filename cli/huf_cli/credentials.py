@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from pathlib import Path
+
+from huf_cli.files import write_private_json
 
 
 def config_path() -> Path:
@@ -24,17 +24,7 @@ def load_all() -> dict:
 
 
 def _write(sites: dict) -> None:
-	path = config_path()
-	path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-	path.parent.chmod(0o700)
-	handle, name = tempfile.mkstemp(dir=path.parent, prefix=".credentials-")  # created with mode 0600
-	try:
-		with os.fdopen(handle, "w") as stream:
-			json.dump({"sites": sites}, stream, indent=2)
-		os.replace(name, path)
-	except BaseException:
-		os.unlink(name)
-		raise
+	write_private_json(config_path(), {"sites": sites})
 
 
 def save(site: str, credential: dict) -> None:

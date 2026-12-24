@@ -2822,6 +2822,9 @@
                         "cli_version": {
                           "type": "string"
                         },
+                        "connector_version": {
+                          "type": "string"
+                        },
                         "label": {
                           "type": "string"
                         },
@@ -3037,6 +3040,9 @@
                     "type": "string"
                   },
                   "cli_version": {
+                    "type": "string"
+                  },
+                  "connector_version": {
                     "type": "string"
                   },
                   "label": {

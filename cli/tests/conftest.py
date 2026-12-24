@@ -14,10 +14,16 @@ FAKE_CLAUDE = r'''#!{python}
 import json, os, subprocess, sys, time
 
 args = sys.argv[1:]
+if args == ["--version"] or args[:2] == ["auth", "status"]:
+    with open(os.path.join(os.environ["HOME"], "checks.jsonl"), "a") as f:
+        f.write(json.dumps({{**os.environ, "FAKE_COMMAND": args[0]}}) + "\n")
 if args == ["--version"]:
     print("9.9.9 (fake)"); sys.exit(0)
 if args[:2] == ["auth", "status"]:
-    print(os.environ["HOME"] and open(os.path.join(os.environ["HOME"], "auth.json")).read()); sys.exit(0)
+    status = json.load(open(os.path.join(os.environ["HOME"], "auth.json")))
+    if any(name.upper().startswith("ANTHROPIC_") for name in os.environ):
+        status = {{"loggedIn": True, "authMethod": "api_key", "apiKeySource": "ANTHROPIC_API_KEY"}}
+    print(json.dumps(status)); sys.exit(0)
 
 prompt = sys.stdin.read()
 value = lambda flag: args[args.index(flag) + 1] if flag in args else None
@@ -53,10 +59,18 @@ class FakeClaude:
 	def sign_in(self, status):
 		(self.home / "auth.json").write_text(json.dumps(status))
 
+	def _log(self, name):
+		log = self.home / name
+		return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
 	@property
 	def calls(self):
-		log = self.home / "calls.jsonl"
-		return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+		return self._log("calls.jsonl")
+
+	@property
+	def checks(self):
+		"""The environment of every sign-in and version check."""
+		return self._log("checks.jsonl")
 
 
 @pytest.fixture
@@ -87,6 +101,9 @@ class StubSite:
 		self.turn_state = "claimed"
 		self.claim_errors = []
 		self.pending_polls = 1
+		self.failures = {}
+		self.connects_before_errors = 0
+		self.brain = {"online": False}
 		self.disconnected = threading.Event()
 		self.got_result = threading.Event()
 		site = self
@@ -115,6 +132,10 @@ class StubSite:
 		self.url = f"http://127.0.0.1:{self.server.server_port}"
 		threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+	def fail(self, path, *statuses):
+		"""Answer the next requests to ``path`` with these HTTP statuses."""
+		self.failures.setdefault(path, []).extend(statuses)
+
 	def answer(self, path, body):
 		def ok(data):
 			return (200, {"data": data}, {})
@@ -122,6 +143,12 @@ class StubSite:
 			return (
 					status, {"error": {"code": code, "message": code, "details": details}}, {},
 				)  # fmt: skip
+		if path == "/brains/connect" and self.connects_before_errors:
+			self.connects_before_errors -= 1
+		elif self.failures.get(path):
+			return error(self.failures[path].pop(0), "planned_failure")
+		if path == "/brains":
+			return ok(self.brain)
 		if path == "/auth/device/code":
 			return ok({"device_code": "dev", "user_code": "AAAA-BBBB", "verification_uri": "u", "interval": 1, "expires_in": 60})
 		if path == "/auth/device/token":

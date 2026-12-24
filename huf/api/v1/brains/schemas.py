@@ -3,8 +3,8 @@
 _OBJECT = {"type": "object", "additionalProperties": True}
 
 BRAIN_SCHEMAS: dict[str, dict] = {
-	"BrainConnector": {"type": "object", "properties": {"online": {"type": "boolean"}, "brain": {"type": "string"}, "label": {"type": "string"}, "cli_version": {"type": "string"}}, "additionalProperties": True},
-	"BrainConnectRequest": {"type": "object", "required": ["brain", "auth_method"], "properties": {"brain": {"type": "string"}, "auth_method": {"type": "string"}, "label": {"type": "string"}, "cli_version": {"type": "string"}}, "additionalProperties": True},
+	"BrainConnector": {"type": "object", "properties": {"online": {"type": "boolean"}, "brain": {"type": "string"}, "label": {"type": "string"}, "cli_version": {"type": "string"}, "connector_version": {"type": "string"}}, "additionalProperties": True},
+	"BrainConnectRequest": {"type": "object", "required": ["brain", "auth_method"], "properties": {"brain": {"type": "string"}, "auth_method": {"type": "string"}, "label": {"type": "string"}, "cli_version": {"type": "string"}, "connector_version": {"type": "string"}}, "additionalProperties": True},
 	"BrainConnection": {"type": "object", "properties": {"connector_id": {"type": "string"}, "user": {"type": "string"}, "max_wait_seconds": {"type": "integer"}}, "additionalProperties": True},
 	"BrainClaimRequest": {"type": "object", "required": ["connector_id"], "properties": {"connector_id": {"type": "string"}, "wait": {"type": "number"}}, "additionalProperties": True},
 	"BrainClaim": {"type": "object", "properties": {"turn": {"type": ["object", "null"], "additionalProperties": True}}, "additionalProperties": True},

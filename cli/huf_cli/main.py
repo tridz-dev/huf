@@ -8,13 +8,16 @@ import signal
 import sys
 import time
 
-from huf_cli import __version__, claude, credentials
+from huf_cli import __version__, claude, credentials, local_state
 from huf_cli.api import ApiError, Client, NetworkError, normalize_site, quote
 from huf_cli.connector import Connector, ConnectorStopped
 from huf_cli.login import LoginFailed, device_login
+from huf_cli.retry import is_transient
 
 RUN_POLL_SECONDS = 2
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
+EXIT_ERROR = 1
+EXIT_NEEDS_ATTENTION = 3  # starting the connector again cannot help until the user has done something
 
 
 class UsageError(Exception):
@@ -34,28 +37,65 @@ def _signed_in_client(args) -> Client:
 	site = _pick_site(args)
 	credential = credentials.load_all().get(site)
 	if not credential:
-		raise UsageError(f"Not signed in to {site}. Run `huf connect claude --site {site}` first.")
+		raise UsageError(f"Not signed in to {site}. Run `huf login --site {site}` first.")
 	return Client(site, credential["api_key"])
 
 
+def cmd_login(args) -> int:
+	device_login(_pick_site(args))
+	return 0
+
+
+def _connector_error(exc: Exception, site: str) -> str:
+	"""Say in plain words why the connector ended."""
+	if isinstance(exc, ApiError) and exc.status == 401:
+		return f"{site} no longer accepts this sign-in. Run `huf login --site {site}`, then `huf connect claude`."
+	if isinstance(exc, ApiError) and not is_transient(exc):
+		return f"{site} refused the connector: {exc}"
+	return str(exc)
+
+
 def cmd_connect(args) -> int:
-	executable = claude.find_claude()
-	status = claude.require_subscription(executable)
-	print(f"Claude is signed in with a subscription ({status.get('subscriptionType') or 'Claude account'}).")
 	site = _pick_site(args)
-	credential = credentials.load_all().get(site) or device_login(site)
+	state = local_state.LocalState(site)
+	state.start()
 
 	def interrupt(*_args):
 		raise KeyboardInterrupt
 
 	signal.signal(signal.SIGTERM, interrupt)
 	try:
-		Connector(Client(site, credential["api_key"]), executable, parallel=args.parallel).run()
+		_serve(site, args.parallel, state)
 	except ConnectorStopped as exc:
+		state.stopped(str(exc))
 		print(exc)
 	except KeyboardInterrupt:
+		state.stopped("Stopped on this computer.")
 		print("Connector stopped.")
+	except (ApiError, NetworkError, LoginFailed, claude.ClaudeUnavailable) as exc:
+		message = _connector_error(exc, site)
+		signed_out = isinstance(exc, (LoginFailed, claude.ClaudeSignedOut)) or getattr(exc, "status", 0) == 401
+		state.stopped(message, needs_sign_in=signed_out)
+		print(f"huf: {message}", file=sys.stderr)
+		return EXIT_ERROR if is_transient(exc) or isinstance(exc, LoginFailed) else EXIT_NEEDS_ATTENTION
+	finally:
+		state.close()
 	return 0
+
+
+def _serve(site: str, parallel: int, state: local_state.LocalState) -> None:
+	executable = claude.find_claude()
+	status = claude.require_subscription(executable)
+	print(f"Claude is signed in with a subscription ({status.get('subscriptionType') or 'Claude account'}).")
+	credential = credentials.load_all().get(site)
+	if not credential:
+
+		def on_retry(error, delay):
+			print(f"{str(error).rstrip('.')}. Trying again in {delay:.0f} s.")
+			state.retrying(str(error), delay)
+
+		credential = device_login(site, on_retry=on_retry)
+	Connector(Client(site, credential["api_key"]), executable, parallel=parallel, state=state).run()
 
 
 def _run_turn(client: Client, agent: str, text: str, conversation: str | None, timeout: float) -> int:
@@ -94,25 +134,46 @@ def cmd_message(args) -> int:
 	return _run_turn(client, conversation["agent_id"], args.text, args.conversation, args.timeout)
 
 
-def cmd_status(args) -> int:
+def _claude_line() -> str:
+	"""Claude's sign-in as the connector sees it: without any API key from the shell."""
 	try:
-		status = claude.require_subscription(claude.find_claude())
-		print(f"Claude: signed in with a subscription ({status.get('subscriptionType') or 'Claude account'})")
+		status = claude.auth_status(claude.find_claude())
 	except claude.ClaudeUnavailable as exc:
-		print(f"Claude: {exc}")
-	sites = credentials.load_all()
-	if args.site:
-		site = normalize_site(args.site)
-		sites = {site: sites[site]} if site in sites else {}
+		return str(exc)
+	try:
+		claude.check_subscription(status)
+		text = f"signed in with a subscription ({status.get('subscriptionType') or 'Claude account'})"
+	except claude.ClaudeUnavailable as exc:
+		text = str(exc).rstrip(".")
+	return f"{text}, sign-in method: {status.get('authMethod') or 'none'}"
+
+
+def _site_line(site: str, credential: dict | None) -> str:
+	"""The connector as the site sees it; it may be on another computer."""
+	if not credential:
+		return "not signed in"
+	try:
+		brain = Client(site, credential["api_key"]).get("/brains")
+	except (ApiError, NetworkError) as exc:
+		return str(exc)
+	if not brain["online"]:
+		return "no connector online"
+	version = brain.get("connector_version")
+	return f"connector online on {brain.get('label') or 'a computer'}" + (f", version {version}" if version else "")
+
+
+def cmd_status(args) -> int:
+	print(f"huf {__version__}")
+	print(f"Claude: {_claude_line()}")
+	saved = credentials.load_all()
+	sites = [normalize_site(args.site)] if args.site else sorted({*saved, *local_state.running_sites()})
 	if not sites:
 		print("Huf: not signed in")
-	for site, credential in sites.items():
-		try:
-			brain = Client(site, credential["api_key"]).get("/brains")
-			state = f"connector online on {brain.get('label') or 'a computer'}" if brain["online"] else "no connector online"
-		except (ApiError, NetworkError) as exc:
-			state = str(exc)
-		print(f"{site}: {credential.get('user')}, {state}")
+	for site in sites:
+		credential = saved.get(site)
+		print(site + (f" ({credential.get('user')})" if credential else ""))
+		print(f"  This computer: {local_state.describe(site)}")
+		print(f"  Site: {_site_line(site, credential)}")
 	return 0
 
 
@@ -135,6 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
 	turn = argparse.ArgumentParser(add_help=False)
 	turn.add_argument("--timeout", type=float, default=600, help="seconds to wait for the answer")
 	commands = parser.add_subparsers(dest="command", required=True)
+
+	login = commands.add_parser("login", parents=[common], help="sign in to a Huf site")
+	login.set_defaults(handler=cmd_login)
 
 	connect = commands.add_parser("connect", parents=[common], help="answer your agent turns on this computer")
 	connect.add_argument("brain", choices=["claude"])
@@ -166,6 +230,6 @@ def main(argv: list[str] | None = None) -> int:
 		return args.handler(args)
 	except (UsageError, ValueError, LoginFailed, ApiError, NetworkError, claude.ClaudeUnavailable) as exc:
 		print(f"huf: {exc}", file=sys.stderr)
-		return 1
+		return EXIT_ERROR
 	except KeyboardInterrupt:
 		return 130

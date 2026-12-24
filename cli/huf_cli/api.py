@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -82,7 +83,7 @@ class Client:
 				payload = json.loads(response.read())
 		except urllib.error.HTTPError as exc:
 			raise self._api_error(exc) from None
-		except (OSError, ValueError) as exc:
+		except (OSError, ValueError, http.client.HTTPException) as exc:
 			reason = getattr(exc, "reason", None) or exc
 			raise NetworkError(f"{self.site} did not answer: {reason}") from None
 		if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):

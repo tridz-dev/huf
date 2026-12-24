@@ -10,7 +10,7 @@ from frappe.utils import now_datetime
 
 from huf.ai.subscription import session_binding, streaming, telemetry
 from huf.ai.subscription.brain import broker
-from huf.ai.subscription.brain.context import acting_as, build_instructions, build_knowledge
+from huf.ai.subscription.brain.context import ContextRefused, acting_as, build_instructions, build_knowledge
 from huf.ai.subscription.brain.types import BrainTurnRequest
 from huf.ai.subscription.errors import SubscriptionErrorCode
 from huf.ai.subscription.types import SubscriptionTurnResult
@@ -61,7 +61,7 @@ def execute_brain_turn(
 		)
 	except BrainTurnCancelled:
 		return _finish_failed(run_doc, conversation, CANCELLED_BY_USER)
-	except BrainTurnFailed as exc:
+	except (BrainTurnFailed, ContextRefused) as exc:
 		return _finish_failed(run_doc, conversation, str(exc))
 	return _finish_success(agent_doc, run_doc, conversation, provider_doc, runtime, result, session_id, is_new)
 

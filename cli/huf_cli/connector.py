@@ -7,11 +7,13 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from huf_cli import claude
+from huf_cli import __version__, claude, retry
 from huf_cli.api import ApiError, Client, NetworkError, quote
+from huf_cli.local_state import LocalState
 
 HEARTBEAT_SECONDS = 3
 RESULT_RETRY_SECONDS = 60
+FIRST_BACKOFF_SECONDS = 1
 MAX_BACKOFF_SECONDS = 30
 _STOP_REASONS = {
 	"replaced": "Another connector took over for your account.",
@@ -24,13 +26,16 @@ class ConnectorStopped(Exception):
 
 
 class Connector:
-	def __init__(self, client: Client, executable: str, parallel: int = 2, say=print):
+	def __init__(self, client: Client, executable: str, parallel: int = 2, say=print, state=None):
 		self.client = client
 		self.executable = executable
 		self.parallel = parallel
 		self.say = say
+		self.state = state or LocalState(client.site)
 		self.stop = threading.Event()
 		self.connector_id = ""
+		self.registered = False
+		self.signed_out = threading.Event()  # Claude lost its login while turns were being answered
 		self.max_wait = 20
 
 	def connect(self) -> None:
@@ -41,36 +46,55 @@ class Connector:
 				"brain": "claude",
 				"auth_method": status["authMethod"],
 				"cli_version": claude.version(self.executable),
+				"connector_version": __version__,
 				"label": platform.node()[:100],
 			},
 		)
 		self.connector_id = answer["connector_id"]
 		self.max_wait = answer.get("max_wait_seconds") or self.max_wait
+		self.registered = True
+		self.state.connected()
+
+	def retrying(self, error: Exception, delay: float) -> None:
+		self.say(f"{str(error).rstrip('.')}. Trying again in {delay:.0f} s.")
+		self.state.retrying(str(error), delay)
 
 	def run(self) -> None:
-		"""Serve turns until interrupted, disconnected or replaced."""
-		self.connect()
+		"""Serve turns until interrupted, disconnected or replaced, or until an error that will not pass."""
+		retry.first_connect(self.connect, self.retrying, self.stop.wait)
 		self.say(f"Connected to {self.client.site}. Waiting for turns; press Ctrl-C to stop.")
 		slots = threading.Semaphore(self.parallel)
 		pool = ThreadPoolExecutor(max_workers=self.parallel)
-		backoff = 1
+		backoff, waiting = FIRST_BACKOFF_SECONDS, False
 		try:
-			while not self.stop.is_set():
+			while not self.stop.is_set() and not self.signed_out.is_set():
 				if not slots.acquire(timeout=1):
 					continue
 				turn = None
 				try:
+					if not self.registered:
+						self.connect()
 					turn = self._claim()
-					backoff = 1
-				except NetworkError as exc:
-					self.say(f"{exc}. Trying again in {backoff} s.")
-					self.stop.wait(backoff)
-					backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+					if waiting:
+						self.state.connected()
+					backoff, waiting = FIRST_BACKOFF_SECONDS, False
+				except (ApiError, NetworkError, claude.ClaudeUnavailable) as exc:
+					if not retry.is_transient(exc):
+						raise
+					delay = getattr(exc, "retry_after", 0) or backoff
+					self.retrying(exc, delay)
+					self.stop.wait(delay)
+					backoff, waiting = min(backoff * 2, MAX_BACKOFF_SECONDS), True
 				finally:
 					if turn is None:
 						slots.release()
 				if turn is not None:
 					pool.submit(self._serve, turn).add_done_callback(lambda _done: slots.release())
+			if self.signed_out.is_set():
+				raise claude.ClaudeSignedOut(
+					"Claude is not signed in with a Claude subscription on this computer. "
+					"Run `claude auth login`, then `huf connect claude`."
+				)
 		finally:
 			self.stop.set()
 			pool.shutdown(wait=True)
@@ -86,15 +110,10 @@ class Connector:
 		except ApiError as exc:
 			reason = exc.details.get("reason")
 			if reason == "expired":  # e.g. the computer was asleep
-				self.connect()
+				self.registered = False
 				return None
 			if reason in _STOP_REASONS:
 				raise ConnectorStopped(_STOP_REASONS[reason]) from None
-			if exc.status == 429:
-				self.stop.wait(exc.retry_after or 5)
-				return None
-			if exc.status >= 500:
-				raise NetworkError(str(exc)) from None
 			raise
 
 	def _serve(self, turn: dict) -> None:
@@ -118,6 +137,8 @@ class Connector:
 			outcome = self._post_result(path, {**result, "claim": turn["claim"]})
 		finally:
 			finished.set()
+		if result.get("error_code") == claude.AUTH_REQUIRED:
+			self.signed_out.set()
 		detail = f" ({result['error']})" if result["status"] == "error" else ""
 		self.say(
 			f"{turn['conversation_id']}: {result['status']} in {time.monotonic() - started:.1f} s, {outcome}{detail}"

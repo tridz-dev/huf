@@ -64,6 +64,7 @@ def handle_connect(context: RequestContext) -> dict:
 			"brain": brain,
 			"label": _text_arg("label", required=False, limit=100),
 			"cli_version": _text_arg("cli_version", required=False, limit=50),
+			"connector_version": _text_arg("connector_version", required=False, limit=50),
 			"auth_method": SUBSCRIPTION_AUTH_METHOD,
 		},
 	)
@@ -75,7 +76,8 @@ def handle_status(context: RequestContext) -> dict:
 	record = broker.presence(_connector_user(context))
 	if not record or record.get("state") != broker.ONLINE:
 		return {"online": False}
-	return {"online": True, **{k: record.get(k) for k in ("brain", "label", "cli_version", "auth_method", "connected_at")}}
+	shown = ("brain", "label", "cli_version", "connector_version", "auth_method", "connected_at")
+	return {"online": True, **{k: record.get(k) for k in shown}}
 
 
 def handle_claim(context: RequestContext) -> dict:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -13,6 +12,8 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+
+from huf_cli.files import safe_name
 
 SUBSCRIPTION_AUTH_METHOD = "claude.ai"
 KILL_GRACE_SECONDS = 3
@@ -32,11 +33,18 @@ _ENV_NAMES = {
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
 }  # fmt: skip
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*")
-_SAFE_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
 
 
 class ClaudeUnavailable(Exception):
-	"""Claude is missing or not signed in with a subscription; the message says what to do."""
+	"""Claude cannot be used on this computer; the message says what to do."""
+
+
+class ClaudeSignedOut(ClaudeUnavailable):
+	"""Claude has no subscription login."""
+
+
+class ClaudeNotAnswering(ClaudeUnavailable):
+	"""Claude did not say whether it is signed in, for example right after the computer woke up."""
 
 
 def child_env(environ=None) -> dict:
@@ -65,11 +73,16 @@ def auth_status(executable: str) -> dict:
 
 def require_subscription(executable: str) -> dict:
 	"""Return the sign-in status, or refuse. There is no fallback to an API key."""
-	status = auth_status(executable)
+	return check_subscription(auth_status(executable))
+
+
+def check_subscription(status: dict) -> dict:
+	if not status:
+		raise ClaudeNotAnswering("The `claude` command did not report its sign-in.")
 	if not status.get("loggedIn"):
-		raise ClaudeUnavailable("Claude is not signed in on this computer. Run `claude auth login`, then try again.")
+		raise ClaudeSignedOut("Claude is not signed in on this computer. Run `claude auth login`, then try again.")
 	if status.get("authMethod") != SUBSCRIPTION_AUTH_METHOD or status.get("apiKeySource"):
-		raise ClaudeUnavailable(
+		raise ClaudeSignedOut(
 			"Claude is signed in with an API key, not a Claude subscription. "
 			"Run `claude auth login` and choose your Claude account."
 		)
@@ -87,18 +100,10 @@ def version(executable: str) -> str:
 	return done.stdout.strip()[:50]
 
 
-def _safe_name(value: str) -> str:
-	"""A single path component that is unique to ``value``."""
-	if _SAFE_NAME_RE.fullmatch(value):
-		return value
-	cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", value)[:60]
-	return f"{cleaned}-{hashlib.sha256(value.encode()).hexdigest()[:12]}"
-
-
 def conversation_dir(site: str, conversation_id: str) -> Path:
 	"""Claude looks sessions up by working directory, so every turn of a conversation uses the same one."""
 	root = Path.home() / ".local" / "share" / "huf" / "brains"
-	path = root / _safe_name(site.split("://", 1)[-1]) / _safe_name(conversation_id)
+	path = root / safe_name(site.split("://", 1)[-1]) / safe_name(conversation_id)
 	path.mkdir(parents=True, exist_ok=True, mode=0o700)
 	for part in (path, path.parent, root):
 		part.chmod(0o700)
@@ -155,6 +160,8 @@ def run_turn(executable: str, site: str, turn: dict, should_stop=lambda: False) 
 	"""Run a turn and return the result to post. ``should_stop`` is polled while Claude works."""
 	try:
 		require_subscription(executable)
+	except ClaudeNotAnswering as exc:
+		return _error(PROCESS_FAILED, str(exc))
 	except ClaudeUnavailable as exc:
 		return _error(AUTH_REQUIRED, str(exc))
 
