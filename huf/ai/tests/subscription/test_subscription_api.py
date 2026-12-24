@@ -159,6 +159,54 @@ class TestPermissionGating(_PermissionTestBase):
 		mock_build_adapter.assert_not_called()
 
 
+class TestConnectorRuntime(unittest.TestCase):
+	"""A connector runtime has no CLI and no login on the server."""
+
+	def setUp(self):
+		self.runtime = _fake_runtime(transport_type="Connector")
+		self.db = mock.MagicMock()
+		self.presence = mock.Mock(return_value=None)
+		for p in (
+			mock.patch("huf.permissions.has_capability", return_value=True),
+			mock.patch.object(frappe, "get_roles", return_value=["Agent User"]),
+			mock.patch.object(frappe, "session", types.SimpleNamespace(user="alice@example.com")),
+			mock.patch.object(frappe, "get_doc", return_value=self.runtime),
+			mock.patch.object(frappe, "db", self.db),
+			mock.patch.object(api_probe.broker, "presence", self.presence),
+		):
+			p.start()
+			self.addCleanup(p.stop)
+
+	def _stored(self):
+		values = {}
+		for call in self.db.set_value.call_args_list:
+			values.update(call.args[2])
+		return values
+
+	def test_the_callers_online_connector_passes(self):
+		self.presence.return_value = {"state": "online", "cli_version": "2.0 (Claude)"}
+		result = api_probe.test_subscription_runtime_connection("RUNTIME-1")
+		self.presence.assert_called_once_with("alice@example.com")
+		self.assertEqual((result["success"], result["authenticated"]), (True, True))
+		self.assertEqual(result["version"], "2.0 (Claude)")
+		stored = self._stored()
+		self.assertEqual((stored["last_test_status"], stored["auth_status"]), ("Success", "ready"))
+
+	def test_no_connector_says_what_to_do(self):
+		for record in (None, {"state": "disconnected", "cli_version": "2.0"}):
+			self.presence.return_value = record
+			result = api_probe.test_subscription_runtime_connection("RUNTIME-1")
+			self.assertEqual((result["success"], result["authenticated"]), (False, False))
+			self.assertIn("huf connect claude", result["error"])
+			self.assertEqual(self._stored()["last_test_status"], "Failed")
+
+	def test_sign_in_and_out_are_refused_before_anything_is_stored(self):
+		for call in (subscription_api.reauthenticate_subscription_runtime, subscription_api.logout_subscription_runtime):
+			with self.assertRaises(frappe.ValidationError):
+				call("RUNTIME-1")
+		self.db.set_value.assert_not_called()
+
+
 class TestPollToResumeWiring(unittest.TestCase):
 	"""`poll_subscription_auth`, on a ready-state transition, must call
 	`resume.resume_after_auth_success` -- the T-10-api call site the
