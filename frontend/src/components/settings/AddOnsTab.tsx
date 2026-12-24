@@ -285,15 +285,15 @@ function DeskAiSettingsPanel() {
                     value={mode.value}
                     className="mt-0.5"
                   />
-                  <label
+                  <Label
                     htmlFor={`deskai-mode-${mode.value}`}
-                    className="cursor-pointer"
+                    className="cursor-pointer leading-normal"
                   >
                     <span className="text-sm font-medium">{mode.label}</span>
                     <span className="block text-xs text-steel">
                       {mode.description}
                     </span>
-                  </label>
+                  </Label>
                 </div>
               ))}
             </RadioGroup>

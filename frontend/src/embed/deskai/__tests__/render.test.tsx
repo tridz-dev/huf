@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MERMAID_DARK, MERMAID_LIGHT, isDarkTheme, renderMessage } from '../deskai-render';
 import { closeExpand } from '../expand';
 
@@ -53,12 +53,12 @@ describe('renderMessage', () => {
 
   it('renders code fences and JSON blocks with text intact; short blocks have no Expand', async () => {
     const { el } = await mount('```json\n{"a": 1, "b": [1, 2]}\n```\n\n```python\nprint("hi")\n```');
-    const pres = el.querySelectorAll('pre');
-    expect(pres.length).toBe(2);
+    // Code blocks are a lazy chunk (React.lazy); in the full parallel CI run its import can take seconds, not mount()'s 50 ms.
+    await act(async () => { await vi.waitFor(() => expect(el.querySelectorAll('pre').length).toBe(2), { timeout: 20000, interval: 100 }); });
     expect(el.textContent).toContain('"a": 1');
     expect(el.textContent).toContain('print("hi")');
     expect(el.querySelector('.huf-dsr-expand-btn')).toBeNull();
-  });
+  }, 30000);
 
   it('adds Expand and Copy to large code blocks', async () => {
     const big = Array.from({ length: 30 }, (_, i) => `{"k${i}": ${i}}`).join('\n');

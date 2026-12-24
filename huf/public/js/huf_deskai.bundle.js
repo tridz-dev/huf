@@ -375,14 +375,21 @@
 		const refreshContext = () => { contextText.textContent = contextLabel(currentContext() || bootstrap.context); };
 		window.frappe?.router?.on?.('change', refreshContext);
 		const body = element('div', 'huf-deskai-body');
-		body.append(element('p', 'huf-deskai-intro', 'Your Desk context is ready.'));
-		const status = element('div', 'huf-deskai-status', 'Messaging is not available yet. This assistant will open when its action policy is ready.');
+		// No assistant for this page: no default agent is set and no app resolver claimed the route.
+		// Say so plainly (the panel stays useful for Studio or action cards) and point an
+		// administrator at the setting instead of promising that messaging will open later.
+		const status = element('div', 'huf-deskai-status', 'No assistant is set up for this page.');
 		status.setAttribute('role', 'status');
+		if (window.frappe?.user?.has_role?.('System Manager')) {
+			const setup = element('a', 'huf-deskai-status-link', 'Choose a default assistant');
+			setup.href = '/app/huf-deskai-settings';
+			status.append(' ', setup);
+		}
 		body.append(status);
 		const composer = element('form', 'huf-deskai-composer');
 		const input = element('textarea', '', '');
 		input.setAttribute('aria-label', `Message the ${display.name}`);
-		input.placeholder = 'Messaging is not available yet';
+		input.placeholder = 'No assistant for this page';
 		input.disabled = true;
 		const send = element('button', 'huf-deskai-send', 'Send');
 		send.type = 'button';
