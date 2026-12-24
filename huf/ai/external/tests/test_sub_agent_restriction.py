@@ -34,6 +34,8 @@ def _selected(*agents):
 class TestSubAgentRestriction(AgentToolsCase):
 	def setUp(self):
 		super().setUp()
+		# Starting a run is limited to 20 a minute for each user, and all these tests share that counter.
+		frappe.cache.delete_keys("rl:")
 		self.sub_enqueue = self._start(patch.object(agent_runner, "enqueue"))
 		self.sub_enqueue.return_value = SimpleNamespace(id="job")
 		self.addCleanup(frappe.set_user, "Administrator")
