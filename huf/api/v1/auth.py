@@ -185,6 +185,16 @@ def _bearer_token(request, header: str) -> Optional[str]:
 
 
 def resolve_mcp_principal(request) -> RequestContext:
+	"""The principal for `/huf/api/v1/mcp`, refused when its user's roles do not allow MCP."""
+	from huf.ai.external.access import REFUSED, may_use_mcp
+
+	context = _mcp_principal(request)
+	if not may_use_mcp(context.user):
+		raise AuthorizationError(REFUSED)
+	return context
+
+
+def _mcp_principal(request) -> RequestContext:
 	"""Resolve the principal for `/huf/api/v1/mcp`, the endpoint external MCP clients sign in to.
 
 	Differs from `resolve_principal` for OAuth only:

@@ -8,6 +8,11 @@ import re
 
 
 class AgentRun(Document):
+	def before_insert(self):
+		from huf.ai.agent.key_restriction import stamp
+
+		stamp(self)
+
 	def validate(self):
 		from huf.ai.observability.guard import guard_trace_fields
 

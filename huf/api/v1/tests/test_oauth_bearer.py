@@ -7,6 +7,7 @@ the application binds and destroys `frappe.local`.
 
 import json
 import threading
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -18,17 +19,19 @@ from huf.api.v1.auth import OAUTH_HEADER, _stored_access_token
 
 USER = "huf-mcp-bearer@example.com"
 DISABLED_USER = "huf-mcp-bearer-off@example.com"
+PORTAL_USER = "huf-mcp-bearer-portal@example.com"
 MCP = "/huf/api/v1/mcp"
 PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
 SCOPES = " ".join(API_SCOPES)
 
 
-def _ensure_user(email, enabled):
-	"""Returns the user's name, which is not the email on every Frappe version."""
+def _ensure_user(email, enabled, roles=("Huf User",)):
+	"""Returns the user's name, which is not the email on every Frappe version. MCP needs desk access."""
 	name = frappe.db.get_value("User", {"email": email}, "name")
 	if not name:
 		name = frappe.get_doc(
-			{"doctype": "User", "email": email, "first_name": "MCP", "send_welcome_email": 0}
+			{"doctype": "User", "email": email, "first_name": "MCP", "send_welcome_email": 0,
+			 "roles": [{"role": role} for role in roles]}
 		).insert(ignore_permissions=True).name
 	frappe.db.set_value("User", name, "enabled", enabled)
 	return name
@@ -41,6 +44,7 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		cls.user = _ensure_user(USER, 1)
 		cls.disabled_user = _ensure_user(DISABLED_USER, 0)
+		cls.portal_user = _ensure_user(PORTAL_USER, 1, roles=())
 		cls.oauth_client = frappe.get_doc(
 			{
 				"doctype": "OAuth Client",
@@ -60,7 +64,7 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 		frappe.db.delete("OAuth Bearer Token", {"client": cls.oauth_client})
 		frappe.sessions.clear_sessions(cls.user, force=True)
 		frappe.delete_doc("OAuth Client", cls.oauth_client, force=True, ignore_permissions=True)
-		for user in (cls.user, cls.disabled_user):
+		for user in (cls.user, cls.disabled_user, cls.portal_user):
 			frappe.delete_doc("User", user, force=True, ignore_permissions=True)
 		frappe.db.commit()
 		super().tearDownClass()
@@ -228,3 +232,69 @@ class TestMcpOAuthBearer(IntegrationTestCase):
 		token = self._token("openid config:apply mcp:read agents:run")
 		context = resolve_mcp_principal(SimpleNamespace(headers={OAUTH_HEADER: f"Bearer {token}"}))
 		self.assertEqual(context.credential_scopes, ["agents:run", "mcp:read"])
+
+	# ------------------------------------------------------------ role gate
+	def _api_key(self, user, **fields):
+		from huf.huf.doctype.huf_api_key.huf_api_key import generate_key
+
+		key_id, secret = generate_key()
+		doc = frappe.get_doc(
+			{
+				"doctype": "Huf API Key",
+				"key_id": key_id,
+				"label": "huf-mcp-role-gate-test",
+				"scopes": json.dumps(list(API_SCOPES)),
+				"agent_restriction_mode": "all",
+				"status": "Active",
+				**fields,
+			}
+		)
+		doc._raw_secret = secret
+		doc.insert(ignore_permissions=True)
+		frappe.db.set_value("Huf API Key", doc.name, "owner", user)
+		frappe.db.commit()
+		self.addCleanup(frappe.db.commit)
+		self.addCleanup(frappe.db.delete, "Huf API Key", {"name": doc.name})
+		return secret
+
+	def _assert_role_refused(self, response):
+		status, headers, body = response
+		self.assertEqual(status, 403, body)
+		self.assertIn("Your roles do not allow MCP access", json.dumps(body))
+		self.assertNotIn("result", body)
+
+	def test_api_key_of_a_user_without_desk_access_is_refused(self):
+		refused, allowed = self._api_key(self.portal_user), self._api_key(self.user)
+		for body in (PING, {**PING, "method": "tools/list"}):
+			self._assert_role_refused(self._request(headers={"X-Huf-Api-Key": refused}, body=body))
+		status, _headers, body = self._request(headers={"X-Huf-Api-Key": allowed})
+		self.assertEqual((status, body.get("result")), (200, {}), body)
+
+	def test_oauth_token_of_a_user_without_desk_access_is_refused(self):
+		token = self._token(user=self.portal_user)
+		self._assert_role_refused(self._bearer(token))
+		self._assert_role_refused(self._request(headers={OAUTH_HEADER: f"Bearer {token}"}))
+
+	def test_no_tool_runs_for_a_refused_user(self):
+		call = {**PING, "method": "tools/call", "params": {"name": "huf_guide", "arguments": {}}}
+		flags = patch.dict(frappe.conf, {"huf_mcp_agent_tools": 1})
+		with flags, patch("huf.ai.external.dispatch.handle_mcp_request") as handler:
+			self._assert_role_refused(
+				self._request(headers={"X-Huf-Api-Key": self._api_key(self.portal_user)}, body=call)
+			)
+		handler.assert_not_called()
+
+	def test_a_role_from_the_additional_mcp_roles_is_enough(self):
+		try:
+			from frappe.mcp import access
+		except ImportError:
+			self.skipTest("this Frappe has no MCP server")
+		secret = self._api_key(self.portal_user)
+		with patch.object(access, "additional_roles", return_value={"All"}):
+			status, _headers, body = self._request(headers={"X-Huf-Api-Key": secret})
+		self.assertEqual(status, 200, body)
+
+	def test_the_connection_gateway_has_the_same_gate(self):
+		self._assert_role_refused(self._bearer(self._token(user=self.portal_user), path=RESOURCE_PATH))
+		status, _headers, body = self._bearer(self._token(), path=RESOURCE_PATH)
+		self.assertNotIn("Your roles do not allow MCP access", json.dumps(body), status)

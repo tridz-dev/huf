@@ -150,6 +150,46 @@ def _readable_name(doctype: str, name_or_filters):
     return None
 
 
+def _unreadable_fields(doc, fieldnames) -> list:
+    """The given fields whose permission level the current user may not read."""
+    if frappe.session.user == "Administrator":
+        return []
+    levels = doc.get_permlevel_access("read")
+    fields = [doc.meta.get_field(name) for name in fieldnames]
+    return [df.fieldname for df in fields if df and df.permlevel and df.permlevel not in levels]
+
+
+def _permitted_values(doc, filters, fieldname) -> dict:
+    """The Get Value answer for a user: the document check of ``handle_get_document``, for named fields."""
+    doc.check_permission()
+    values = doc.as_dict()
+    # A filter on a field the user may not read would tell its value by matching or not.
+    if isinstance(filters, dict) and (
+        any(key not in values for key in filters) or _unreadable_fields(doc, filters)
+    ):
+        return _read_denied(doc.doctype)
+
+    names = list(fieldname) if isinstance(fieldname, (list, tuple)) else [fieldname]
+    unknown = [name for name in names if name not in values and not doc.meta.get_field(name)]
+    if unknown:
+        return {"success": False, "error": f"{doc.doctype} has no field(s): {', '.join(map(str, unknown))}"}
+    withheld = _unreadable_fields(doc, names)
+    if len(withheld) == len(names):
+        return {
+            "success": False,
+            "error": f"You do not have permission to read the field(s): {', '.join(withheld)}",
+        }
+
+    doc.apply_fieldlevel_read_permissions()
+    values = doc.as_dict()
+    result = {"success": True, "value": [values.get(name) for name in names]}
+    if not isinstance(fieldname, (list, tuple)):
+        result["value"] = result["value"][0]
+    if withheld:
+        result["withheld_fields"] = withheld
+    return result
+
+
 def _read_denied(doctype: str) -> dict:
     """One answer for a missing record and a forbidden one."""
     return {
@@ -838,6 +878,9 @@ def handle_get_value(doctype: str = None, filters: dict = None, fieldname=None, 
     if _guard_err:
         return json.loads(_guard_err)
 
+    if isinstance(filters, (list, tuple)) and not ignore_permissions:
+        return {"success": False, "error": "filters must be an object of field names and values"}
+
     try:
         if not ignore_permissions and not _type_read_allowed(doctype, _meta):
             return _read_denied(doctype)
@@ -857,14 +900,13 @@ def handle_get_value(doctype: str = None, filters: dict = None, fieldname=None, 
                 "error": f"No {doctype} found matching filters {filters}"
             }
 
-        value = frappe.db.get_value(doctype, doc_name, fieldname)
-        return {
-            "success": True,
-            "doctype": doctype,
-            "filters": filters,
-            "fieldname": fieldname,
-            "value": value,
-        }
+        if ignore_permissions:
+            result = {"success": True, "value": frappe.db.get_value(doctype, doc_name, fieldname)}
+        else:
+            result = _permitted_values(frappe.get_doc(doctype, doc_name), filters, fieldname)
+        if not result["success"]:
+            return result
+        return {"doctype": doctype, "filters": filters, "fieldname": fieldname, **result}
     except Exception as e:
         logger.warning(f"handle_get_value failed: {e!s}\n{frappe.get_traceback()}")
         return {"success": False, "error": str(e)}
