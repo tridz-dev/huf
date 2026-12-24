@@ -11,6 +11,7 @@ from huf.ai.subscription import agent_hooks
 from huf.ai.subscription import executor as passthrough
 from huf.ai.subscription.brain import context as brain_context
 from huf.ai.subscription.brain import executor
+from huf.ai.tests.subscription._tz_isolation import setUpModule, tearDownModule  # noqa: F401
 from huf.api.v1.brains import endpoints
 from huf.api.v1.context import AuthMode, RequestContext
 from huf.api.v1.errors import AuthorizationError, ConflictError, ValidationError
