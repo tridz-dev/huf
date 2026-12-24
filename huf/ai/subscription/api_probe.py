@@ -14,6 +14,7 @@ from frappe.utils import now_datetime
 
 from huf.ai.subscription import api as _api
 from huf.ai.subscription import auth_service
+from huf.ai.subscription.brain import broker
 from huf.ai.subscription.capabilities import RuntimeCapabilities
 from huf.ai.subscription.errors import SubscriptionError
 from huf.ai.subscription.types import AuthStatus
@@ -50,6 +51,31 @@ def _persist_probe_result(runtime, capabilities: RuntimeCapabilities, version: s
 	frappe.db.set_value("Subscription Runtime", runtime.name, values, update_modified=True)
 
 
+# What a turn through a person's own computer supports (see ``brain.executor``).
+_CONNECTOR_CAPABILITIES = RuntimeCapabilities(
+	supports_session_delete=False, supports_json=False, supports_usage=True, supports_model_selection=True
+)
+
+
+def _probe_connector(runtime) -> dict[str, Any]:
+	"""Test a connector runtime: nothing runs on the server, so look for the caller's own connector.
+
+	A connector can only connect while its Claude is signed in with a subscription, so online means signed in.
+	"""
+	from huf.ai.subscription.brain.executor import OFFLINE_MESSAGE
+
+	record = broker.presence(frappe.session.user) or {}
+	online = record.get("state") == broker.ONLINE
+	error = None if online else OFFLINE_MESSAGE
+	version = record.get("cli_version") if online else None
+	_persist_probe_result(runtime, _CONNECTOR_CAPABILITIES, version, error)
+	state = "ready" if online else "unknown"
+	auth_service.mark_runtime_auth_state(runtime, state)
+	status = AuthStatus(state=state, account_hint=None, method=None, message=error, checked_at=now_datetime().isoformat())
+	result = {**_capabilities_to_normalized_result(_CONNECTOR_CAPABILITIES, status, runtime), "version": version}
+	return result if online else {**result, "success": False, "error": error}
+
+
 def _run_probe(runtime) -> dict[str, Any]:
 	"""Run `adapter.probe()` + `adapter.check_auth()` for `runtime` and persist the result.
 
@@ -57,6 +83,8 @@ def _run_probe(runtime) -> dict[str, Any]:
 	`{"success": False, ...}`. Only permission/lookup errors (already checked
 	by the caller before this is invoked) can raise.
 	"""
+	if runtime.transport_type == "Connector":
+		return _probe_connector(runtime)
 	adapter = _api._build_adapter(runtime)
 
 	try:

@@ -6,6 +6,7 @@
  *   allow_all_users ........... "Who can use it" ToggleRow ("everyone signed in"; applies only when users+roles empty)
  *   allowed_users, allowed_roles .. "Who can use it" chip pickers (MultiSelectCombobox; options via props / useAccessPrincipals)
  *   allow_guest ............... Public access ToggleReveal
+ *   allow_connected_computers . Connected computers ToggleReveal
  *   conversation_data_api_permission .. FormSection, shown only when enable_conversation_data (set in Advanced)
  *   allow_code_execution ...... Code execution ToggleReveal -> execution_profile, execution_shared_dir_limit_mb
  *   allow_ssh ................. SSH ToggleReveal -> ssh_connections
@@ -180,6 +181,10 @@ export function AccessTab({
           </Field>
           <p className="text-micro text-steel">Uses the selected execution profile for approval and network policy when set; otherwise strict timeouts and Ask Every Time.</p>
         </ToggleReveal>
+
+        <ToggleReveal label="Allow on connected computers" checked={Boolean(get('allow_connected_computers'))} disabled={locked}
+          onCheckedChange={(v) => set('allow_connected_computers', v)}
+          description="Runs may be answered on the computer of the person who started them. This agent's instructions, skills and knowledge are then sent to that computer. Off: such runs are refused." />
 
         <div data-testid="desktop-access-card">
           <ToggleReveal label="Use Huf Desktop" checked={desktopOn} disabled={desktopDisabled}

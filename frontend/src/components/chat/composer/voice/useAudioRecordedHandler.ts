@@ -2,6 +2,7 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import { toast } from 'sonner';
 import { transcribeAudio, type TranscribeAudioResponse } from '@/services/chatApi';
 import { cacheAgentNameForChat } from '../../useChatAgentIdentity';
+import { linkPlaceholderToRun } from '../../message/runStatusSocketUpsert';
 import { releaseCreatingConversation } from '../guards/sendGuard';
 import type { LoadingType } from '../../ChatInput';
 import type { MessageType } from '../../types';
@@ -163,13 +164,7 @@ export function useAudioRecordedHandler({
             );
             if (queued && agentRunId) {
                 linkUserMessageToRun(userMessageKey, agentRunId);
-                setMessages((prev) =>
-                    prev.map((msg) =>
-                        msg.key === assistantMessageId
-                            ? { ...msg, key: agentRunId, runStatus: 'Queued' as const, versions: [{ id: agentRunId, content: '' }] }
-                            : msg
-                    )
-                );
+                setMessages((prev) => linkPlaceholderToRun(prev, assistantMessageId, agentRunId));
             }
             if (agentMessageId && !queued) {
                 syncAssistantMessageId(currentAssistantKey, agentMessageId);

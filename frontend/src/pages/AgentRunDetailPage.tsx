@@ -34,6 +34,7 @@ interface AgentRunDetail extends AgentRunDoc, SubscriptionRunFields {
   flow_id?: string | null;
   prompt?: string;
   response?: string;
+  error_message?: string | null;
   provider?: string;
   model?: string;
   input_tokens?: number | null;
@@ -469,7 +470,7 @@ function AgentRunDetailPage() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <CopyableTextPanel title="Prompt" content={humanizeToolPrompt(run.prompt)} emptyText="No prompt recorded." />
-          <CopyableTextPanel title="Response" content={run.response} emptyText="No response recorded." />
+          <CopyableTextPanel title="Response" content={run.response} emptyText={run.error_message || 'No response recorded.'} />
         </div>
 
         {runId && <RunTraceSection runName={runId} runDoctype="Agent Run" />}

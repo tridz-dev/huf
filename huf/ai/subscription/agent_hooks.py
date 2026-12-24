@@ -11,6 +11,7 @@ import asyncio
 import json
 
 import frappe
+from frappe.utils import now_datetime
 
 
 # Canonical lifecycle status values. These must match the Agent Run doctype
@@ -282,7 +283,10 @@ def run_passthrough_if_subscription(
     frappe.flags.huf_current_agent_run_id = run_doc.name
     # Set at the start, so that a refused, failed or cancelled run is not counted as an API run.
     frappe.db.set_value(
-        "Agent Run", run_doc.name, {"status": "Started", "billing_mode": "subscription"}, update_modified=True
+        "Agent Run",
+        run_doc.name,
+        {"status": "Started", "start_time": now_datetime(), "billing_mode": "subscription"},
+        update_modified=True,
     )
     ai._emit_run_lifecycle_event(run_doc, conversation, "started")
     ai.safe_commit()

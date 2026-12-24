@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { mapAgentDocToFormValues } from './agentFormModel';
+import { SECTION_FIELDS, formValuesToDoc, mapAgentDocToFormValues } from './agentFormModel';
 import { agentFormSchema } from '../types';
 
 describe('agentFormSchema limits and plan rows', () => {
@@ -36,5 +36,16 @@ describe('mapAgentDocToFormValues template normalisation', () => {
     const v = mapAgentDocToFormValues({ prompt_mode: 'Template', agent_prompt: 'P', template_version_at_attach: 3, summary_prompt_mode: 'Template', summary_prompt_template: 'S', summary_template_version_at_attach: 0 } as Partial<AgentDoc>);
     expect(v.template_version_at_attach).toBe(3);
     expect(v.summary_template_version_at_attach).toBeUndefined();
+  });
+});
+
+describe('allow_connected_computers', () => {
+  it.each([0, 1] as const)('keeps %s from the document through the form', (value) => {
+    const values = mapAgentDocToFormValues({ allow_connected_computers: value } as Partial<AgentDoc>);
+    expect(values.allow_connected_computers).toBe(value === 1);
+    expect(formValuesToDoc({ ...values, agent_name: 'a' } as Parameters<typeof formValuesToDoc>[0])).toMatchObject({ allow_connected_computers: value });
+  });
+  it('is saved with the permissions section', () => {
+    expect(SECTION_FIELDS.permissions).toContain('allow_connected_computers');
   });
 });

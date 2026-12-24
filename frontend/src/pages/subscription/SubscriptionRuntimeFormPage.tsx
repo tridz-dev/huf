@@ -315,14 +315,19 @@ export function SubscriptionRuntimeFormPage() {
                 {testing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2 text-steel" />}
                 Test runtime
               </Button>
-              <Button variant="outline" size="sm" onClick={handleReauthenticate} disabled={reauthenticating} className="border-line hover:border-ink hover:bg-paper-deep">
-                {reauthenticating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2 text-steel" />}
-                Re-authenticate
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut} className="border-line hover:border-ink hover:bg-paper-deep">
-                {loggingOut ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <LogOut className="h-4 w-4 mr-2 text-steel" />}
-                Logout
-              </Button>
+              {/* Through a connector, Claude is signed in on each person's computer: nothing to sign in to or out of here. */}
+              {runtimeDoc?.transport_type !== 'Connector' && (
+                <>
+                  <Button variant="outline" size="sm" onClick={handleReauthenticate} disabled={reauthenticating} className="border-line hover:border-ink hover:bg-paper-deep">
+                    {reauthenticating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2 text-steel" />}
+                    Re-authenticate
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={handleLogout} disabled={loggingOut} className="border-line hover:border-ink hover:bg-paper-deep">
+                    {loggingOut ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <LogOut className="h-4 w-4 mr-2 text-steel" />}
+                    Logout
+                  </Button>
+                </>
+              )}
               <Button variant="outline" size="sm" onClick={handleDelete} disabled={deleting || saving} className="border-line hover:border-ink hover:bg-paper-deep">
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4 text-destructive" />}
               </Button>
