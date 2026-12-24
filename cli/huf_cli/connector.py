@@ -15,6 +15,8 @@ HEARTBEAT_SECONDS = 3
 RESULT_RETRY_SECONDS = 60
 FIRST_BACKOFF_SECONDS = 1
 MAX_BACKOFF_SECONDS = 30
+EARLY_ANSWER_SECONDS = 1
+EARLY_ANSWER_PAUSE_SECONDS = 2
 _STOP_REASONS = {
 	"replaced": "Another connector took over for your account.",
 	"disconnected": "The connector was disconnected.",
@@ -70,7 +72,7 @@ class Connector:
 			while not self.stop.is_set() and not self.signed_out.is_set():
 				if not slots.acquire(timeout=1):
 					continue
-				turn = None
+				turn, asked = None, time.monotonic()
 				try:
 					if not self.registered:
 						self.connect()
@@ -78,6 +80,8 @@ class Connector:
 					if waiting:
 						self.state.connected()
 					backoff, waiting = FIRST_BACKOFF_SECONDS, False
+					if turn is None and self.registered and time.monotonic() - asked < EARLY_ANSWER_SECONDS:
+						self.stop.wait(EARLY_ANSWER_PAUSE_SECONDS)  # a busy site answers at once instead of waiting
 				except (ApiError, NetworkError, claude.ClaudeUnavailable) as exc:
 					if not retry.is_transient(exc):
 						raise

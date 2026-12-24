@@ -15,6 +15,7 @@ import uuid
 
 import frappe
 import redis
+from frappe.utils import cint
 
 from huf.ai.subscription.brain.types import BrainTurnRequest
 
@@ -22,6 +23,10 @@ PRESENCE_TTL_SECONDS = 45
 TOMBSTONE_TTL_SECONDS = 120
 CLAIM_POLL_SECONDS = 0.3
 MAX_CLAIM_WAIT_SECONDS = 20
+# Each waiting claim holds a web worker. Sites with many workers can raise this in the site config.
+MAX_WAITING_CLAIMS = 4
+MAX_WAITING_CLAIMS_CONF = "huf_brain_max_waiting_claims"
+WAITING_GRACE_SECONDS = 10  # a slot whose worker died is free again this long after its wait
 RETAIN_SECONDS = 300
 
 ONLINE = "online"
@@ -41,6 +46,20 @@ while true do
     redis.call('HDEL', key, 'request')
     return {id, request, redis.call('HGET', key, 'deadline')}
   end
+end
+"""
+
+# One sorted set for the site, scored by expiry. The user is the member, so each user waits at most once.
+_START_WAITING = """
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+if redis.call('ZSCORE', KEYS[1], ARGV[2]) or redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 0 end
+redis.call('ZADD', KEYS[1], ARGV[3], ARGV[2])
+return 1
+"""
+
+_STOP_WAITING = """
+if tonumber(redis.call('ZSCORE', KEYS[1], ARGV[1]) or 0) == tonumber(ARGV[2]) then
+  redis.call('ZREM', KEYS[1], ARGV[1])
 end
 """
 
@@ -158,21 +177,42 @@ def enqueue(user: str, request: BrainTurnRequest, deadline: float) -> str:
 	return turn_id
 
 
+def _claim_now(r, user: str, connector_id: str) -> dict | None:
+	token, now = secrets.token_urlsafe(24), time.time()
+	found = r.eval(_CLAIM, 1, _key("queue", user), _key("turn", ""), connector_id, token, now)
+	if not found:
+		return None
+	turn = json.loads(found[1])
+	remaining = max(1, int(float(found[2]) - now))
+	turn["timeout_seconds"] = min(turn["timeout_seconds"], remaining)
+	return {**turn, "turn_id": _text(found[0]), "claim": token}
+
+
 def claim(user: str, connector_id: str, wait: float = 0) -> dict | None:
-	"""Take the user's oldest live turn, waiting up to ``wait`` seconds for one."""
+	"""Take the user's oldest live turn, waiting up to ``wait`` seconds for one.
+
+	Does not wait when the user already has a waiting claim or the site has too many of them.
+	"""
 	r = _client()
-	stop_at = time.monotonic() + max(0, min(wait, MAX_CLAIM_WAIT_SECONDS))
-	while True:
-		token, now = secrets.token_urlsafe(24), time.time()
-		found = r.eval(_CLAIM, 1, _key("queue", user), _key("turn", ""), connector_id, token, now)
-		if found:
-			turn = json.loads(found[1])
-			remaining = max(1, int(float(found[2]) - now))
-			turn["timeout_seconds"] = min(turn["timeout_seconds"], remaining)
-			return {**turn, "turn_id": _text(found[0]), "claim": token}
-		if time.monotonic() >= stop_at or touch(user, connector_id) != ONLINE:
-			return None
-		time.sleep(CLAIM_POLL_SECONDS)
+	turn = _claim_now(r, user, connector_id)
+	wait = max(0, min(wait, MAX_CLAIM_WAIT_SECONDS))
+	if turn or not wait:
+		return turn
+	now, stop_at = time.time(), time.monotonic() + wait
+	expires = now + wait + WAITING_GRACE_SECONDS
+	configured = frappe.conf.get(MAX_WAITING_CLAIMS_CONF)
+	limit = MAX_WAITING_CLAIMS if configured is None else cint(configured)
+	if not r.eval(_START_WAITING, 1, _key("waiting"), now, user, expires, limit):
+		return None
+	try:
+		while time.monotonic() < stop_at and touch(user, connector_id) == ONLINE:
+			time.sleep(CLAIM_POLL_SECONDS)
+			turn = _claim_now(r, user, connector_id)
+			if turn:
+				return turn
+		return None
+	finally:
+		r.eval(_STOP_WAITING, 1, _key("waiting"), user, expires)
 
 
 def beat(user: str, turn_id: str, claim_token: str) -> str | None:

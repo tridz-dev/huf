@@ -5,6 +5,7 @@ import threading
 import time
 import unittest
 import uuid
+from unittest import mock
 
 from huf.ai.subscription.brain import broker
 from huf.ai.subscription.brain.types import BrainTurnRequest
@@ -167,6 +168,44 @@ class TestBroker(unittest.TestCase):
 		found = broker.claim(self.user, self.connector, wait=5)
 		thread.join()
 		self.assertEqual(found["turn_id"], "late1")
+
+	def _wait_in_other_slots(self, *users, expires_in=30):
+		"""Use a waiting list of our own, so that connectors on the same bench do not matter."""
+		client, real_key, name = broker._client(), broker._key, uuid.uuid4().hex
+		patcher = mock.patch.object(broker, "_key", lambda *p: real_key("waiting", name) if p == ("waiting",) else real_key(*p))
+		patcher.start()
+		self.addCleanup(patcher.stop)
+		waiting = broker._key("waiting")
+		self.addCleanup(client.delete, waiting)
+		for user in users:
+			client.zadd(waiting, {user: time.time() + expires_in})
+		return waiting
+
+	def _seconds(self, wait):
+		started = time.monotonic()
+		self.assertIsNone(broker.claim(self.user, self.connector, wait=wait))
+		return time.monotonic() - started
+
+	def test_a_user_has_one_waiting_claim(self):
+		waiting = self._wait_in_other_slots(self.user)
+		self.assertLess(self._seconds(5), 1)
+		self.assertIsNotNone(broker._client().zscore(waiting, self.user))  # still held by the first claim
+
+	def test_waiting_claims_are_limited_for_the_whole_site(self):
+		self._wait_in_other_slots(*(f"u{n}" for n in range(broker.MAX_WAITING_CLAIMS)))
+		self.assertLess(self._seconds(5), 1)
+		with mock.patch.dict(broker.frappe.conf, {broker.MAX_WAITING_CLAIMS_CONF: broker.MAX_WAITING_CLAIMS + 1}):
+			self.assertGreaterEqual(self._seconds(1), 1)
+
+	def test_a_turn_is_handed_out_even_when_no_claim_may_wait(self):
+		self._wait_in_other_slots(self.user)
+		turn_id = self._enqueue()
+		self.assertEqual(broker.claim(self.user, self.connector, wait=5)["turn_id"], turn_id)
+
+	def test_a_waiting_slot_is_given_back(self):
+		waiting = self._wait_in_other_slots(self.user, expires_in=-1)  # left behind by a killed worker
+		self.assertGreaterEqual(self._seconds(1), 1)
+		self.assertEqual(broker._client().zcard(waiting), 0)
 
 	def test_presence(self):
 		self.assertTrue(broker.is_online(self.user))
