@@ -102,6 +102,11 @@ def world(monkeypatch):
 			"huf.ai.deskai.modes.plan_gate.require_permission",
 			lambda ok, message: None if ok else (_ for _ in ()).throw(PermissionDenied(message)),
 		)
+		monkeypatch.setattr(
+			steer,
+			"require_permission",
+			lambda ok, message="Not permitted": None if (ok() if callable(ok) else ok) else (_ for _ in ()).throw(PermissionDenied(message)),
+		)
 		return fake, cache
 
 	return build
