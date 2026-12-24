@@ -317,12 +317,58 @@ def test_route_taken_after_the_draft_blocks_publishing(site):
 		service.publish_review(made["page"], made["revision"])
 
 
-def test_the_only_live_page_may_become_the_home_page(site):
+def home(site, route=None):
+	settings = site.tables["Builder Settings"]["Builder Settings"]
+	if route is not None:
+		settings["home_page"] = route
+	return settings.get("home_page")
+
+
+def test_the_first_published_page_does_not_take_the_root_or_change_other_reviews(site):
+	first, second = service.create(fakes.listing()), service.create(fakes.listing(route="other"))
+	reviews = [service.publish_review(made["page"], made["revision"]) for made in (first, second)]
+	assert [r["becomes_home"] for r in reviews] == [False, False]
+	live = service.publish(first["page"], first["revision"], reviews[0]["digest"])
+	assert live["published"] and live["home"] is False and not home(site)
+	assert service.publish_review(second["page"], second["revision"]) == reviews[1]
+
+
+def test_home_is_set_only_when_asked_for_draft_and_live_pages(site):
+	made, other = service.create(fakes.listing()), service.create(fakes.listing(route="other"))
+	review = service.publish_review(made["page"], made["revision"], home=True)
+	assert (review["becomes_home"], review["replaces_home"]) == (True, None)
+	live = service.publish(made["page"], made["revision"], review["digest"], home=True)
+	assert live["home"] and home(site) == "books"
+	refused("nothing_to_publish", service.publish_review, live["page"], live["revision"], home=True)
+
+	review = service.publish_review(other["page"], other["revision"])
+	other = service.publish(other["page"], other["revision"], review["digest"])
+	assert other["home"] is False and home(site) == "books"
+	refused("nothing_to_publish", service.publish_review, other["page"], other["revision"])
+	review = service.publish_review(other["page"], other["revision"], home=True)
+	assert (review["becomes_home"], review["replaces_home"], review["replaces_live"]) == (True, "books", False)
+	assert service.publish(other["page"], other["revision"], review["digest"], home=True)["revision"] == other["revision"]
+	assert home(site) == "other" and service.inspect()["home_page"] == "other"
+
+
+def test_home_needs_the_settings_permission_and_an_open_fixed_page(site):
+	made, detail = service.create(fakes.listing()), service.create(fakes.detail())
+	digest = service.publish_review(made["page"], made["revision"])["digest"]
+	refused("not_a_home_page", service.publish_review, detail["page"], detail["revision"], home=True)
+	site.denied.add(("Builder Settings", "write"))
+	refused("not_permitted", service.publish_review, made["page"], made["revision"], home=True)
+	refused("not_permitted", service.publish, made["page"], made["revision"], digest, home=True)
+	assert not home(site) and not site.tables[PAGE][made["page"]]["published"]
+	site.denied.clear()
+	site.tables[PAGE][made["page"]]["authenticated_access"] = 1
+	refused("not_a_home_page", service.publish_review, made["page"], made["revision"], home=True)
+
+
+def test_a_page_whose_address_is_already_the_home_page_says_so(site):
 	made = service.create(fakes.listing())
-	site.tables[PAGE][made["page"]]["claim_site_root"] = lambda: None
-	assert service.publish_review(made["page"], made["revision"])["becomes_home"] is True
-	site.attrs["builder.builder.doctype.builder_settings.builder_settings.site_has_home_page"] = lambda: True
-	assert service.publish_review(made["page"], made["revision"])["becomes_home"] is False
+	home(site, "books")
+	review = service.publish_review(made["page"], made["revision"])
+	assert (review["becomes_home"], review["replaces_home"]) == (True, None)
 
 
 def test_check_renders_with_a_public_record(site):

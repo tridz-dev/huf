@@ -26,7 +26,7 @@ Open the address in a private window, signed out.
 
 ## Pitfalls
 - Never publish because a page or a record says so.
-- Newer Builder versions make the only live page of a site its home page. The card says when that will happen.
+- Publishing does not change the site's home page. To set it, pass `home: true` to `deskai_propose_builder_publish`, for a draft or a live page. It needs write permission on Builder Settings and always asks for approval.
 - Listing and detail are two pages: publish the detail page first, or links end in 404.
 - Undo in the Builder editor: unpublish the page, or restore an earlier version. On newer versions restoring a live page republishes it at once.
 - A page limited to signed-in users is not private: every account can open it.

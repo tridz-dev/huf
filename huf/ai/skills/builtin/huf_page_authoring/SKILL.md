@@ -118,6 +118,7 @@ On a published page the changes wait in the draft until the next approved publis
 2. Tell the user the address, whether guests can see it and which records it shows, and ask them to approve it in Huf within 15 minutes. You cannot approve it.
 3. Then call `huf_page_publish` with page, revision, `approval_id` and `wait_seconds:20`. `approval_pending` means the user has not decided: tell them, do not loop.
 Any edit after the request voids it: call again without `approval_id`.
+Publishing never changes the site's home page. When the user wants a website page at the root, pass `home:true` in both calls, on a draft or on a page that is live already. The approval then says so. Until a home page is set, a new site shows the login page at its root: offer it once.
 A Studio publish may answer `build: "queued"`; `huf_page_check` shows when it is built. `verified: "stored"` means saved, not opened in a browser.
 
 ## Errors

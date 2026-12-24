@@ -86,6 +86,7 @@ def inspect(query: str | None = None, doctypes: list[str] | None = None) -> dict
 		{"page": row["name"], "title": row["page_title"], "route": row["route"], "published": bool(row["published"])}
 		for row in rows
 	]
+	out["home_page"] = publishing.home_route() or None
 	out["design"] = provenance.site_design()
 	return out
 
@@ -310,14 +311,14 @@ def _render(doc: Any, tree: list[dict]) -> dict[str, Any]:
 	return {"ok": sections >= always and "<body" in text, "h1": h1, "sections": sections, "bytes": len(text.encode())}
 
 
-def publish_review(page: str, revision: str) -> dict[str, Any]:
+def publish_review(page: str, revision: str, home: bool = False) -> dict[str, Any]:
 	"""What the approval must show. Nothing is written."""
-	return publishing.review(page, revision)
+	return publishing.review(page, revision, home)
 
 
-def publish(page: str, revision: str, digest: str) -> dict[str, Any]:
-	"""Publish the reviewed content. The caller must already hold a person's approval of this digest."""
-	return publishing.publish(page, revision, digest)
+def publish(page: str, revision: str, digest: str, home: bool = False) -> dict[str, Any]:
+	"""Publish the reviewed content. The caller must already hold a person's approval of this digest and of ``home``."""
+	return publishing.publish(page, revision, digest, home)
 
 
 __all__ = [

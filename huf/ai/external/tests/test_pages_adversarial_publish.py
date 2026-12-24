@@ -274,3 +274,41 @@ def test_approval_of_a_capability_named_like_the_page_tool_is_not_accepted(mcp):
 	mcp.tables[CONFIRMATION][approval]["tool"] = "mcp_capability:pages.publish"
 	publish(client, made, approval)
 	assert not is_live(mcp, made)
+
+
+def home_page(site):
+	return site.tables["Builder Settings"]["Builder Settings"].get("home_page")
+
+
+def test_publishing_one_page_keeps_the_approvals_of_the_others(mcp):  # noqa: F811
+	client = Client(mcp)
+	made = [client.create(key=f"k{n}", route=f"page-{n}") for n in range(3)]
+	approvals = [client.park(one) for one in made]
+	for approval in approvals:
+		approve(mcp, approval)
+	for one, approval in zip(made, approvals, strict=True):
+		assert publish(client, one, approval)["code"] == "published"
+	assert all(is_live(mcp, one) for one in made) and not home_page(mcp)
+
+
+def test_the_home_page_needs_its_own_approval(mcp):  # noqa: F811
+	client = Client(mcp)
+	made = client.create()
+	plain = client.park(made)
+	approve(mcp, plain)
+	assert publish(client, made, plain, home=True)["code"] == "approval_args_mismatch" and not home_page(mcp)
+	live = publish(client, made, plain)
+	assert live["home"] is False
+	call = {"surface": "builder", "page": made["page"], "revision": live["revision"], "home": True}
+	asked = client.ok("huf_page_publish", **call)
+	assert asked["status"] == "approval_required" and asked["becomes_home"] and not home_page(mcp)
+	summary = json.loads(mcp.tables[CONFIRMATION][asked["approval_id"]]["summary"])
+	assert "Becomes the home page: yes" in summary["sample"]
+	approve(mcp, asked["approval_id"])
+	done = client.ok("huf_page_publish", approval_id=asked["approval_id"], **call)
+	assert done["home"] and home_page(mcp) == made["route"]
+
+
+def test_home_is_refused_for_studio(mcp):  # noqa: F811
+	reply = Client(mcp).raw("huf_page_publish", surface="studio", page="p", revision="r", home=True)
+	assert Client.data(reply)["error"]["code"] == "unsupported"

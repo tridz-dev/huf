@@ -64,6 +64,7 @@ class Site:
 		for i, (title, pub) in enumerate([("Alpha", 1), ("Beta", 1), ("UNPUBLISHED-SECRET", 0)], 1):
 			self.put("Book", f"BK-{i}", title=title, author="A. Writer", published=pub, cost_price=9999,
 				summary="<p>ok</p>", blurb="plain", image="/files/a.png", route=f"b-{i}", price=5)  # fmt: skip
+		self.put("Builder Settings", "Builder Settings")
 		self.put("Hidden Ledger", "HL-1", title="hidden", published=1)
 		self.put("Web Form", "contact-us", title="Contact", route="contact-us", published=1)
 		self.put("Web Form", "draft-form", title="Draft", route="draft-form", published=0)
@@ -191,7 +192,21 @@ class Doc(D):
 			self["blocks"], self["draft_blocks"] = self["draft_blocks"], None
 		self["published"] = 1
 		self.save()
+		self.claim_site_root()
 		return self.get("route")
+
+	def claim_site_root(self):
+		"""As Builder does it: the only live page of a site without a home page becomes the home page."""
+		live = [p for p in self.site.tables["Builder Page"].values() if p.get("published") and p["name"] != self["name"]]
+		settings = self.site.tables["Builder Settings"]["Builder Settings"]
+		if not live and not settings.get("home_page"):
+			settings["home_page"] = self["route"]
+
+	def __setattr__(self, key, value):
+		if key == "claim_site_root":
+			object.__setattr__(self, key, value)
+		else:
+			super().__setattr__(key, value)
 
 
 class Callbacks(list):

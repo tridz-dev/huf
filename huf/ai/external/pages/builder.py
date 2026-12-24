@@ -84,9 +84,9 @@ def check(page: str) -> dict[str, Any]:
 	return _service().check(page)
 
 
-def publish_review(page: str, revision: str) -> dict[str, Any]:
-	return _service().publish_review(page, revision)
+def publish_review(page: str, revision: str, **options: Any) -> dict[str, Any]:
+	return _service().publish_review(page, revision, **options)
 
 
-def publish(page: str, revision: str, digest: str) -> dict[str, Any]:
-	return _service().publish(page, revision, digest)
+def publish(page: str, revision: str, digest: str, **options: Any) -> dict[str, Any]:
+	return _service().publish(page, revision, digest, **options)

@@ -154,9 +154,11 @@ def deskai_propose_builder_patch(context, conversation_id, ops=None, page=None, 
 	)
 
 
-@_tool(("page",))
-def deskai_propose_builder_publish(context, conversation_id, page=None):
-	"""Propose making one page draft live. Never publishes."""
+@_tool(("page", "home"))
+def deskai_propose_builder_publish(context, conversation_id, page=None, home=False):
+	"""Propose making one page draft live, and with ``home`` the site's home page. Never publishes."""
+	if home not in (None, True, False):
+		raise ToolError("home must be true or false")
 	_service()
 	from huf.ai.deskai.builder_authoring import publish_api as api
 
@@ -168,7 +170,7 @@ def deskai_propose_builder_publish(context, conversation_id, page=None):
 		context=context,
 		conversation_id=conversation_id,
 		target=(PAGE_DOCTYPE, name, _revision(name)),
-		args={},
+		args={"home": True} if home else {},
 		artifact_kind="record",
 		artifact_fields=lambda r: {
 			"doctype": PAGE_DOCTYPE,

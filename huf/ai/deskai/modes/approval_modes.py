@@ -63,6 +63,8 @@ def classify(kind: str, review: Mapping[str, Any] | None = None, args: Mapping[s
 	review, args = review or {}, args or {}
 	if kind == "web_page_create" and review.get("published", args.get("published")) is False:
 		return "reversible"  # an unpublished page is invisible to the public
+	if kind == "builder_publish_page" and review.get("becomes_home"):
+		return "destructive"  # changes a site-wide setting, so it always shows its card
 	if kind == "studio_app_draft_create":
 		return "risky" if review.get("mode") == "add_pages" else "reversible"
 	return risk
