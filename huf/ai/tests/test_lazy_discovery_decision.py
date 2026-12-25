@@ -210,9 +210,6 @@ class TestToolSelectionDecision(unittest.TestCase):
         ), mock.patch(
             "huf.ai.tools.lazy_discovery.PermissionAwareToolRegistry.get_allowed_tools",
             return_value=self._mock_allowed_tools(),
-        ), mock.patch(
-            "huf.ai.capability_discovery.actions.search_app_actions",
-            return_value=[{"title": "create_invoice", "description": "Create an invoice"}],
         ):
             result = handle_search_tools(
                 query="invoice",
@@ -249,17 +246,11 @@ class TestToolSelectionDecision(unittest.TestCase):
             "huf.ai.tools.lazy_discovery.PermissionAwareToolRegistry.get_allowed_tools",
             return_value=self._mock_allowed_tools(),
         ), mock.patch(
-            "huf.ai.capability_discovery.actions.search_app_actions",
-            return_value=[
-                {"title": "create_invoice", "description": "Create an invoice"},
-                {"title": "lookup_customer", "description": "Look up customer"},
-            ],
-        ), mock.patch(
             "huf.ai.decision.agent_surfaces.service.run_policy",
             return_value=ServiceResult(status=DecisionStatus.SUCCESS, response=response),
         ):
             result = handle_search_tools(
-                query="customer",
+                query="customer invoice",
                 agent_name=self.agent_name,
                 agent_run_id="ar-123",
                 conversation_id="conv-123",
@@ -298,17 +289,11 @@ class TestToolSelectionDecision(unittest.TestCase):
             "huf.ai.tools.lazy_discovery.PermissionAwareToolRegistry.get_allowed_tools",
             return_value=self._mock_allowed_tools(),
         ), mock.patch(
-            "huf.ai.capability_discovery.actions.search_app_actions",
-            return_value=[
-                {"title": "create_invoice", "description": "Create an invoice"},
-                {"title": "lookup_customer", "description": "Look up customer"},
-            ],
-        ), mock.patch(
             "huf.ai.decision.agent_surfaces.service.run_policy",
             return_value=ServiceResult(status=DecisionStatus.SUCCESS, response=response),
         ):
             result = handle_search_tools(
-                query="customer",
+                query="customer invoice",
                 agent_name=self.agent_name,
                 agent_run_id="ar-123",
                 conversation_id="conv-123",
@@ -397,9 +382,6 @@ class TestToolSelectionDecision(unittest.TestCase):
         ), mock.patch(
             "huf.ai.tools.lazy_discovery.PermissionAwareToolRegistry.get_allowed_tools",
             return_value=self._mock_allowed_tools(),
-        ), mock.patch(
-            "huf.ai.capability_discovery.actions.search_app_actions",
-            return_value=[{"title": "create_invoice", "description": "Create an invoice"}],
         ), mock.patch(
             "huf.ai.decision.agent_surfaces.service.run_policy",
             side_effect=_capture_run_policy,

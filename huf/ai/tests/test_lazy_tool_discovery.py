@@ -11,7 +11,6 @@ Run with:
 
 import json
 import unittest
-from unittest import mock
 
 import frappe
 
@@ -282,24 +281,15 @@ class TestLazyToolDiscovery(unittest.TestCase):
 		self.assertEqual(crm_tools, [])
 
 	def test_search_tools_only_covers_allowed_tools(self):
-		"""search_app_actions inspects real installed-app action metadata, which
-		this test cannot fabricate, so the underlying search is mocked; what is
-		under test here is the permission filter applied to its results."""
 		email_tool = self._make_tool(
 			service="gmail", provider_app="gmail", description="Send an email to a recipient."
 		)
 		agent = self._make_agent([email_tool], enable_lazy_tools=1)
 		other_agent = self._make_agent([], enable_lazy_tools=1)
 
-		fake_descriptors = [
-			{"title": email_tool.tool_name, "description": "Send an email to a recipient."},
-			{"title": "not_a_permitted_tool", "description": "Some other app action."},
-		]
-		with mock.patch(
-			"huf.ai.capability_discovery.api.search_app_actions", return_value=fake_descriptors
-		):
-			results = json.loads(handle_search_tools(query="email", agent_name=agent.name))
-			other_results = json.loads(handle_search_tools(query="email", agent_name=other_agent.name))
+		self._make_tool(service="gmail", description="Delete an email.")  # exists, not attached to the agent
+		results = json.loads(handle_search_tools(query="email", agent_name=agent.name))
+		other_results = json.loads(handle_search_tools(query="email", agent_name=other_agent.name))
 
 		self.assertEqual([r["tool_name"] for r in results], [email_tool.tool_name])
 		self.assertEqual(other_results, [])

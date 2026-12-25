@@ -16,6 +16,9 @@ from huf.ai.graph.procedure_binding import (
     _tool_name_for as _procedure_tool_name,
 )
 from huf.ai.decision.agent_surfaces.tool_selection import _apply_tool_search_decision, _apply_tool_selection_decision
+from huf.ai.tools.lazy.mcp import agent_mcp_tools
+from huf.ai.tools.lazy.search import rank_tools
+from huf.ai.tools.lazy.state import DISCOVERY_TOOL_NAMES, run_allowlist
 
 logger = frappe.logger("huf")
 
@@ -25,6 +28,8 @@ logger = frappe.logger("huf")
 PROCEDURE_GROUP_NAME = "Procedures"
 # Flows bound as tools (T05-PR6) get their own group for the same reason.
 FLOW_GROUP_NAME = "Flows"
+# One group per MCP server, prefixed so it never merges with a native service of the same name.
+MCP_GROUP_PREFIX = "MCP: "
 
 
 def _resolve_agent_doc(kwargs):
@@ -87,25 +92,73 @@ def _procedure_description(bound) -> str:
     )
 
 
-def _procedure_group_entry(agent):
-    bound_procedures = _bound_procedures(agent)
-    if not bound_procedures:
-        return None
+def _mcp_tools(agent):
+    try:
+        return agent_mcp_tools(agent)
+    except Exception as e:  # noqa: BLE001 - an unavailable MCP setup never breaks tool discovery
+        logger.warning(f"lazy discovery: MCP tools unavailable: {e!s}")
+        return []
 
-    summary = ""
-    for bound in bound_procedures:
-        summary = _procedure_description(bound)
-        break
 
-    return {
-        "service": PROCEDURE_GROUP_NAME,
-        "tool_count": len(bound_procedures),
-        "summary": summary,
-    }
+def _native_parameters(tool_doc) -> dict:
+    try:
+        return json.loads(tool_doc.params) if tool_doc.params else {}
+    except (json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _catalog(agent) -> list[dict]:
+    """Every tool this agent may discover right now, in display order.
+
+    Built fresh on each call from the same permission-filtered sources a run uses (attached tools,
+    MCP servers, bound procedures and flows), so discovery can never show or unlock a tool the
+    agent may not use. ``group_summary`` is the one-line text for the tool's group, and
+    ``parameters`` is a callable because only ``load_tools`` needs the schema.
+    """
+    entries = {}
+
+    def add(tool_name, service, description, group_summary, parameters):
+        entries[tool_name] = {
+            "tool_name": tool_name,
+            "service": service,
+            "description": description,
+            "group_summary": group_summary,
+            "parameters": parameters,
+        }
+
+    for tool_doc in PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user):
+        description = tool_doc.description or ""
+        add(tool_doc.tool_name, _tool_group(tool_doc), description, _summarize(description),
+            lambda doc=tool_doc: _native_parameters(doc))
+
+    for tool in _mcp_tools(agent):
+        if tool.name in DISCOVERY_TOOL_NAMES:
+            continue
+        server = getattr(tool, "huf_mcp_server", None)
+        summary = getattr(server, "description", None) or tool.description or ""
+        entries.pop(tool.name, None)  # same precedence as a run: the MCP tool wins its name
+        add(tool.name, f"{MCP_GROUP_PREFIX}{getattr(server, 'server_name', None) or 'Other'}",
+            tool.description or "", _summarize(summary), lambda t=tool: t.params_json_schema)
+
+    for bound in _bound_procedures(agent):
+        description = _procedure_description(bound)
+        add(_procedure_tool_name(bound), PROCEDURE_GROUP_NAME, description, description,
+            lambda b=bound: b.input_schema)
+
+    for bound in _bound_flows(agent):
+        description = _flow_description(bound)
+        add(bound.tool_name, FLOW_GROUP_NAME, description, description, lambda b=bound: b.input_schema)
+
+    allowed = run_allowlist()
+    return [entry for name, entry in entries.items() if allowed is None or name in allowed]
+
+
+def _public(entry: dict, *fields) -> dict:
+    return {field: entry[field] for field in fields}
 
 
 def handle_list_tool_groups(**kwargs):
-    """Group the calling agent's allowed tools by service (or provider_app/"General").
+    """Group the calling agent's allowed tools by service (or provider_app/"General") or MCP server.
 
     Bound Agent Procedures (T-34) are advertised as one extra group,
     ``PROCEDURE_GROUP_NAME`` -- only the group name/summary/count, never the individual
@@ -120,42 +173,14 @@ def handle_list_tool_groups(**kwargs):
     if not agent:
         return json.dumps([])
 
-    allowed_tools = PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user)
-
     groups = {}
-    order = []
-    for tool_doc in allowed_tools:
-        group = _tool_group(tool_doc)
-        if group not in groups:
-            groups[group] = []
-            order.append(group)
-        groups[group].append(tool_doc)
-
-    result = []
-    for group in order:
-        tool_docs = groups[group]
-        summary = ""
-        for tool_doc in tool_docs:
-            summary = _summarize(tool_doc.description)
-            if summary:
-                break
-        result.append({
-            "service": group,
-            "tool_count": len(tool_docs),
-            "summary": summary,
-        })
-
-    procedure_entry = _procedure_group_entry(agent)
-    if procedure_entry:
-        result.append(procedure_entry)
-
-    bound_flows = _bound_flows(agent)
-    if bound_flows:
-        result.append({
-            "service": FLOW_GROUP_NAME,
-            "tool_count": len(bound_flows),
-            "summary": _flow_description(bound_flows[0]),
-        })
+    for entry in _catalog(agent):
+        group = groups.setdefault(
+            entry["service"], {"service": entry["service"], "tool_count": 0, "summary": ""}
+        )
+        group["tool_count"] += 1
+        group["summary"] = group["summary"] or entry["group_summary"]
+    result = list(groups.values())
 
     # Tool Selection decision binding (T4.02, PLAN.md §3.6)
     decision = _apply_tool_selection_decision(agent, result, kwargs)
@@ -166,7 +191,7 @@ def handle_list_tool_groups(**kwargs):
 
 
 def handle_search_tools(query, limit=10, **kwargs):
-    """Search discoverable tools, filtered to what the calling agent is permitted to use.
+    """Ranked keyword search over the tools the calling agent is permitted to use, MCP included.
 
     Tool Selection decision (T4.02): after permission filtering and search, consults any
     Tool Selection binding on the Agent in Shadow/Advise/Enforce mode. Enforce reranks/narrows
@@ -178,74 +203,10 @@ def handle_search_tools(query, limit=10, **kwargs):
 
     limit = int(limit) if limit else 10
 
-    allowed_tools = PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user)
-    allowed_by_name = {tool_doc.tool_name: tool_doc for tool_doc in allowed_tools}
-
-    # Call the underlying implementation directly, not the api.py wrapper —
-    # that wrapper admin-gates capability discovery (it exposes raw app
-    # manifests/function paths), but here results are already filtered down
-    # to the calling agent's own allowed tools before anything is returned,
-    # so the admin gate would just make this always return nothing for
-    # ordinary agents.
-    from huf.ai.capability_discovery.actions import search_app_actions
-
-    seen_apps = set()
-    matches = []
-    for tool_doc in allowed_tools:
-        app_name = tool_doc.provider_app
-        if not app_name or app_name in seen_apps:
-            continue
-        seen_apps.add(app_name)
-
-        try:
-            descriptors = search_app_actions(app_name, query, limit)
-        except (frappe.PermissionError, frappe.ValidationError, ValueError) as e:
-            # search_app_actions is admin-gated; a non-admin caller simply gets no
-            # results for that app rather than the whole discovery call failing.
-            logger.debug(f"handle_search_tools: skipping app {app_name}: {e!s}")
-            continue
-
-        for descriptor in descriptors:
-            tool_name = descriptor.get("title")
-            allowed_tool_doc = allowed_by_name.get(tool_name)
-            if not allowed_tool_doc:
-                continue
-            matches.append({
-                "tool_name": tool_name,
-                "service": _tool_group(allowed_tool_doc),
-                "description": descriptor.get("description") or "",
-            })
-            if len(matches) >= limit:
-                break
-
-    if len(matches) < limit:
-        query_lower = (query or "").lower()
-        for bound in _bound_procedures(agent):
-            if len(matches) >= limit:
-                break
-            haystack = f"{bound.procedure_name} {bound.procedure_id}".lower()
-            if query_lower and query_lower not in haystack:
-                continue
-            matches.append({
-                "tool_name": _procedure_tool_name(bound),
-                "service": PROCEDURE_GROUP_NAME,
-                "description": _procedure_description(bound),
-            })
-
-    if len(matches) < limit:
-        query_lower = (query or "").lower()
-        for bound in _bound_flows(agent):
-            if len(matches) >= limit:
-                break
-            if query_lower and query_lower not in f"{bound.tool_name} {bound.flow} {bound.description}".lower():
-                continue
-            matches.append({
-                "tool_name": bound.tool_name,
-                "service": FLOW_GROUP_NAME,
-                "description": _flow_description(bound),
-            })
-
-    matches = matches[:limit]
+    matches = [
+        _public(entry, "tool_name", "service", "description")
+        for entry in rank_tools(_catalog(agent), query, limit)
+    ]
 
     # Tool Selection decision binding (T4.02, PLAN.md §3.6)
     decision = _apply_tool_search_decision(agent, matches, kwargs)
@@ -256,7 +217,7 @@ def handle_search_tools(query, limit=10, **kwargs):
 
 
 def handle_describe_tool_group(service, **kwargs):
-    """List every allowed tool whose service (or provider_app/"General" fallback) matches.
+    """List every allowed tool in one group, as named by ``list_tool_groups``.
 
     ``service == PROCEDURE_GROUP_NAME`` is where a bound procedure's full
     ``input_schema`` first becomes visible to the caller (via a subsequent
@@ -267,27 +228,11 @@ def handle_describe_tool_group(service, **kwargs):
     if not agent:
         return json.dumps([])
 
-    if service == PROCEDURE_GROUP_NAME:
-        return json.dumps([
-            {"tool_name": _procedure_tool_name(bound), "description": _procedure_description(bound)}
-            for bound in _bound_procedures(agent)
-        ])
-
-    if service == FLOW_GROUP_NAME:
-        return json.dumps([
-            {"tool_name": bound.tool_name, "description": _flow_description(bound)}
-            for bound in _bound_flows(agent)
-        ])
-
-    allowed_tools = PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user)
-
-    result = [
-        {"tool_name": tool_doc.tool_name, "description": tool_doc.description or ""}
-        for tool_doc in allowed_tools
-        if _tool_group(tool_doc) == service
-    ]
-
-    return json.dumps(result)
+    return json.dumps([
+        _public(entry, "tool_name", "description")
+        for entry in _catalog(agent)
+        if entry["service"] == service
+    ])
 
 
 def _get_conversation_data(conversation_id):
@@ -310,7 +255,7 @@ def _get_lazy_tools_item(state):
     conversation_data stores values as {"items": [{"name", "value", ...}]}
     (see handle_get_conversation_data / handle_set_conversation_data) rather
     than as top-level keys, so this must update an items-list entry to stay
-    visible to that same reader (huf.ai.sdk_tools._get_lazy_discovered_tool_names).
+    visible to that same reader (huf.ai.tools.lazy.state.discovered_tool_names).
     """
     for item in state["items"]:
         if item.get("name") == "_lazy_tools":
@@ -326,7 +271,8 @@ def handle_load_tools(tool_names, **kwargs):
 
     Re-validates permissions here (rather than trusting the model's request)
     because this is the actual permission boundary: it is what decides which
-    tools create_agent_tools() will build for later turns of this conversation.
+    tools the current run (huf.ai.tools.lazy.activation) and later turns of this
+    conversation will build.
     """
     agent = _resolve_agent_doc(kwargs)
     if not agent:
@@ -340,23 +286,12 @@ def handle_load_tools(tool_names, **kwargs):
     if not isinstance(tool_names, list):
         tool_names = []
 
-    allowed_tools = PermissionAwareToolRegistry.get_allowed_tools(agent, frappe.session.user)
-    allowed_by_name = {tool_doc.tool_name: tool_doc for tool_doc in allowed_tools}
-    # Re-resolved here too (I1) -- a procedure name the model asks to load is only ever
-    # accepted if it is still a currently-bound, still-read-only procedure for this
-    # agent, not because it appeared in some earlier discovery response.
-    procedure_by_name = {_procedure_tool_name(bound): bound for bound in _bound_procedures(agent)}
-
-    flow_by_name = {bound.tool_name: bound for bound in _bound_flows(agent)}
-
-    accepted_names = []
-    rejected_names = []
-    for name in tool_names:
-        is_known = name in allowed_by_name or name in procedure_by_name or name in flow_by_name
-        if is_known and name not in accepted_names:
-            accepted_names.append(name)
-        elif not is_known:
-            rejected_names.append(name)
+    # Re-resolved here (I1): a name is accepted only if the agent may use that tool right now, not
+    # because it appeared in some earlier discovery response.
+    catalog = {entry["tool_name"]: entry for entry in _catalog(agent)}
+    requested = list(dict.fromkeys(name for name in tool_names if isinstance(name, str)))
+    accepted_names = [name for name in requested if name in catalog]
+    rejected_names = [name for name in requested if name not in catalog]
 
     conversation_id = kwargs.get("conversation_id")
     if conversation_id and accepted_names:
@@ -368,32 +303,8 @@ def handle_load_tools(tool_names, **kwargs):
                 discovered.append(name)
         _set_conversation_data(conversation_id, state)
 
-    accepted = []
-    for name in accepted_names:
-        if name in allowed_by_name:
-            tool_doc = allowed_by_name[name]
-            try:
-                parameters = json.loads(tool_doc.params) if tool_doc.params else {}
-            except (json.JSONDecodeError, TypeError):
-                parameters = {}
-            accepted.append({
-                "tool_name": name,
-                "description": tool_doc.description or "",
-                "parameters": parameters,
-            })
-        elif name in procedure_by_name:
-            bound = procedure_by_name[name]
-            accepted.append({
-                "tool_name": name,
-                "description": _procedure_description(bound),
-                "parameters": bound.input_schema,
-            })
-        else:
-            bound = flow_by_name[name]
-            accepted.append({
-                "tool_name": name,
-                "description": _flow_description(bound),
-                "parameters": bound.input_schema,
-            })
-
+    accepted = [
+        {**_public(catalog[name], "tool_name", "description"), "parameters": catalog[name]["parameters"]()}
+        for name in accepted_names
+    ]
     return json.dumps({"accepted": accepted, "rejected": rejected_names})

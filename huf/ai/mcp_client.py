@@ -367,7 +367,7 @@ def _create_mcp_function_tool(mcp_server, tool_def: dict, seen_names=None, force
             on_invoke_tool=on_invoke_tool,
             strict_json_schema=False
         )
-        
+        tool.huf_mcp_server = mcp_server  # lets lazy discovery group tools by server
         return tool
         
     except Exception as e:

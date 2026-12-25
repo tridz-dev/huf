@@ -45,6 +45,7 @@ from huf.ai.run_budget import MAX_ROUNDS_MESSAGE, MAX_TURNS_ERROR, RunBudgetExce
 from huf.huf.doctype.ai_model.ai_model import reject_decision_only_model
 from huf.ai.providers.round_span import record_round_span as _record_round_span
 from huf.ai.providers.tool_context_cap import cap_for_tool
+from huf.ai.tools.lazy.activation import activate_loaded_tools
 from huf.ai.tools.serializer import serialize_tools
 from huf.ai.transaction import transaction_checkpoint
 from huf.ai.usage_extraction import extract_round_usage, normalise_usage_payload
@@ -2231,6 +2232,7 @@ async def run(agent, enhanced_prompt, provider, model, context=None):
                         "content": _truncate_tool_result_for_context(result_content, cap_for_tool(agent_doc, tool_name, max_context_chars)),
                     }
                 )
+                tools = activate_loaded_tools(agent, tool_name, result_content, tools)
 
             messages.extend(tool_results)
             # Accumulate just this round's growth (the assistant tool-call
@@ -3166,6 +3168,10 @@ async def run_stream(agent, enhanced_prompt, provider, model, context=None):
                                         "content": _truncate_tool_result_for_context(result_content, cap_for_tool(agent_doc, tool_name, max_context_chars)),
                                     }
                                 )
+                                if completion_kwargs.get("tools"):
+                                    completion_kwargs["tools"] = activate_loaded_tools(
+                                        agent, tool_name, result_content, completion_kwargs["tools"]
+                                    )
 
                             # Add tool results to messages and continue
                             assistant_msg = {

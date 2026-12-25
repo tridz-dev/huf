@@ -2743,7 +2743,7 @@ LAZY_DISCOVERY_TOOLS = [
 	{
 		"tool_name": "list_tool_groups",
 		"description": (
-			"List the groups your available tools are organized into (by service), with a tool "
+			"List the groups your available tools are organized into (by service or MCP server), with a tool "
 			"count and a one-line summary for each group. Use this first when you have many tools "
 			"and are not sure which ones are relevant yet - then call describe_tool_group on a "
 			"promising group to see its individual tools, and load_tools to actually make the ones "
@@ -2789,7 +2789,7 @@ LAZY_DISCOVERY_TOOLS = [
 			"Make the named tools callable for the rest of this conversation. Call this after "
 			"list_tool_groups + describe_tool_group, or after search_tools, once you know exactly "
 			"which tool(s) you need. Returns each accepted tool's description and parameters so you "
-			"can call it immediately, plus any requested names you're not permitted to use."
+			"can call it right away in your next step, plus any names you're not permitted to use."
 		),
 		"function_path": "huf.ai.tools.lazy_discovery.handle_load_tools",
 		"category": "Tool Discovery",

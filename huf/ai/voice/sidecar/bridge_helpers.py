@@ -82,7 +82,7 @@ def load_agent_realtime_config(agent_name: str | None) -> dict:
 	try:
 		from huf.ai.sdk_tools import create_agent_tools
 
-		for tool in create_agent_tools(agent):
+		for tool in create_agent_tools(agent, load_all_tools=True):
 			if getattr(tool, "name", None) and getattr(tool, "on_invoke_tool", None):
 				if frappe.db.get_value("Agent Tool Function", {"tool_name": tool.name}, "types") == "Client Side Tool":
 					continue
