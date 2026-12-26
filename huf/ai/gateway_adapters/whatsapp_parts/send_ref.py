@@ -1,0 +1,49 @@
+# Copyright (c) 2026, Huf and contributors
+# For license information, please see license.txt
+
+"""Which flow step sent a message: ``biz_opaque_callback_data`` on every Graph send made inside a step.
+
+Graph hands ``biz_opaque_callback_data`` back on the message's status webhooks. A flow's ``tool.call`` step runs its tool
+inside :func:`step_ref`, and every send payload built for the Graph API (bridge or direct) picks the reference up through
+:func:`apply`, unless the payload already carries one (broadcasts set their own).
+"""
+
+from __future__ import annotations
+
+import contextvars
+from contextlib import contextmanager
+from typing import Any
+
+MAX_REF_CHARS = 256  # Meta's limit on biz_opaque_callback_data
+
+_step_ref: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_step_ref", default="")
+
+
+@contextmanager
+def step_ref(ref: Any):
+	"""Stamp the sends made inside the block with ``ref`` (a flow node id)."""
+	token = _step_ref.set(str(ref or "").strip()[:MAX_REF_CHARS])
+	try:
+		yield
+	finally:
+		_step_ref.reset(token)
+
+
+def current() -> str:
+	return _step_ref.get()
+
+
+def apply(payload: dict[str, Any]) -> dict[str, Any]:
+	"""Add the current step reference to a ``/messages`` payload that has none; returns the payload."""
+	ref = _step_ref.get()
+	if ref and isinstance(payload, dict) and not payload.get("biz_opaque_callback_data"):
+		payload["biz_opaque_callback_data"] = ref
+	return payload
+
+
+def flow_step() -> str:
+	"""The id of the flow step that is calling a tool right now, or '' (an agent, or no flow)."""
+	from huf.ai.flow.tool_executor import _ambient_run_context
+
+	ctx = _ambient_run_context.get()
+	return str((getattr(ctx, "extra", None) or {}).get("flow_node_id") or "")

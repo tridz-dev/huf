@@ -39,6 +39,7 @@ from .whatsapp_parts.whatsapp_bridge_links import _link_mime_ok
 from .whatsapp_parts.whatsapp_bridge_template_rows import SYNC_FIELDS, _local_header_type, _local_template, _parse_meta_components, _refresh_local_components, _write_buttons
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as wt_carousel, limited_offer as wt_lto, send_params as wt_send_params
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
+from huf.ai.gateway_adapters.whatsapp_parts import send_ref
 from huf.ai.gateway_adapters.whatsapp_parts.sandbox_graph import is_sandbox_graph_url, sandbox_graph_hosts
 
 GRAPH_HOST = "https://graph.facebook.com"
@@ -794,6 +795,7 @@ def _graph_post(
 	if (refusal := _ae.send_refusal(acct.get("phone_id"))):
 		raise BridgeError(refusal)
 	http_post = http_post or _default_post
+	data = send_ref.apply(data)
 	url = f"{acct['url']}/{acct['version']}/{acct['phone_id']}/{'marketing_messages' if marketing_api else 'messages'}"
 	try:
 		resp = http_post(
@@ -1373,6 +1375,7 @@ def _post_typed_message(acct: dict[str, Any], data: dict[str, Any], http_post: C
 	if (refusal := _ae.send_refusal(acct.get("phone_id"))):
 		raise BridgeError(refusal)
 	http_post = http_post or _default_post
+	data = send_ref.apply(data)
 	url = f"{acct['url']}/{acct['version']}/{acct['phone_id']}/messages"
 	try:
 		resp = http_post(

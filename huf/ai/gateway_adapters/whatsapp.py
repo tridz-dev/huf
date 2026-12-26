@@ -70,6 +70,7 @@ def _log_info(line: str) -> None:
 		pass
 
 
+from huf.ai.gateway_adapters.whatsapp_parts import send_ref
 from huf.ai.gateway_adapters.whatsapp_parts.send_errors import (  # noqa: F401
 	WhatsAppFallbackUnavailable,
 	WhatsAppPartsError,
@@ -807,6 +808,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			"Authorization": f"Bearer {self._access_token}",
 			"Content-Type": "application/json",
 		}
+		data = send_ref.apply(data)
 		try:
 			response = self._http_post(url, json=data, headers=headers, timeout=15)
 		except Exception as exc:
