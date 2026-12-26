@@ -136,6 +136,30 @@ spec:
 - **Prune.** A Solution is deleted with its entry points. `RoutingRules` clears the gateway's rules and keeps the gateway.
 - **Permission.** `system.integrations.manage` or an admin role, as for the Solutions screens.
 
+### `WhatsAppTemplate`
+
+An external kind: a template reviewed by Meta (`huf/ai/whatsapp/setup/template_kinds.py`).
+
+```yaml
+apiVersion: huf.dev/v1
+kind: WhatsAppTemplate
+metadata: {name: pickup_reminder}        # the template name at Meta
+spec:
+  gateway: biz-123                       # the number whose business account owns it
+  category: UTILITY
+  language: en                           # one language per template name
+  body: "Hi {{1}}, your pickup is booked for {{2}}."
+  sample_values: "Ann,Friday 10 AM"
+  footer: Thanks for choosing us
+  solutions: [pickup]                    # declares Template Usage
+```
+
+- **Plan is the validator.** Meta's published limits (`validate_template_spec`) run at plan time and come back as `issues` with a pointer (`/spec/body`, code `template.body_starts_with_variable`). A plan makes no Graph call.
+- **Apply is external.** It runs after every local write: one Graph POST creates a missing template, one edits a changed one (Meta's edit rules apply and a refusal is reported as is). The item is `submitted` with an `operation_id`; Meta's review result completes it as an `operation.completed` or `operation.failed` event (see `events.md`).
+- **One language per name.** frappe_whatsapp keeps `WhatsApp Templates.template_name` unique, so a second language under one name cannot be mirrored locally. Name a template per language.
+- **Prune** unlinks the template (it stays at Meta); `prune_external` deletes it.
+- **Permission.** `whatsapp.templates.manage` (create, edit) or the DocType permission; deleting needs `system.integrations.manage`. The template needs the `frappe_whatsapp` bridge and a gateway with a WhatsApp Account; direct-mode template creation is not part of this kind yet.
+
 ## Secret references
 
 A manifest never carries a credential. Where a kind takes a `secretRef` (`McpServer`: `spec.auth.secretRef`; `WhatsAppGateway`: `spec.credentials.secretRef`, a stash with several values and no `#field`), it is one of:
