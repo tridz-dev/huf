@@ -7,9 +7,10 @@ areas this project cares most about (authorization and tenant isolation, secrets
 logging). Machine-readable copy: [`owasp-asvs.csv`](owasp-asvs.csv). The architecture reference is
 [`docs/architecture/security.md`](../architecture/security.md); this file does not repeat it.
 
-**How to read this.** Requirement text is paraphrased. Requirement IDs follow the ASVS 5.0.0 chapter
-layout (V1 Encoding … V17 WebRTC); before quoting an ID externally, check it against the official
-ASVS 5.0.0 CSV, because renumbering between drafts is common. "Owner" separates what Huf implements
+**How to read this.** Requirement text is paraphrased. Requirement IDs and levels were checked against the official
+[ASVS 5.0.0 CSV](https://github.com/OWASP/ASVS/releases/tag/v5.0.0_release) on 2026-12-26. Rows
+whose level is above the stated scope stay in as extra coverage. `HUF-1` is a Huf-specific control
+(API key hashing at rest) with no direct ASVS 5.0.0 equivalent. "Owner" separates what Huf implements
 from what it inherits from Frappe and what the operator must configure.
 
 Status scale: **Pass** (control present with evidence), **Partial** (present but incomplete or
@@ -64,10 +65,10 @@ client-side storage review, and dependency vulnerability scanning in CI.
 | V6.3.1 | 1 | Credential stuffing controls | Frappe | Partial | Frappe rate limit | inherited | — |
 | V6.4.1 | 1 | Initial/reset secrets random and expiring | Frappe | Pass | Frappe reset links | inherited | — |
 | V6.3.3 | 2 | MFA available | Frappe | Partial | Frappe 2FA (System Settings) | inherited | Off by default; production-hardening.md |
-| V6.8.1 | 2 | Machine/API credentials hashed at rest | Huf | Pass | Huf API Key stores SHA-256 only: huf/huf/doctype/huf_api_key/huf_api_key.py:52 | huf/api/v1 tests | Unsalted SHA-256 is fine for high-entropy keys only |
+| HUF-1 | 2 | Machine/API credentials hashed at rest | Huf | Pass | Huf API Key stores SHA-256 only: huf/huf/doctype/huf_api_key/huf_api_key.py:52 | huf/api/v1 tests | Unsalted SHA-256 is fine for high-entropy keys only |
 | V7.2.1 | 1 | Session tokens verified server-side | Frappe | Pass | Frappe sessions | inherited | — |
 | V7.2.2 | 1 | Dynamic, random session tokens | Frappe | Pass | Frappe | inherited | — |
-| V7.3.1 | 1 | Inactivity timeout | Frappe | Partial | Frappe session_expiry | inherited | Default is long; operator sets |
+| V7.3.1 | 2 | Inactivity timeout | Frappe | Partial | Frappe session_expiry | inherited | Default is long; operator sets |
 | V7.4.1 | 1 | Logout invalidates session | Frappe | Pass | Frappe | inherited | — |
 | V8.1.1 | 1 | Authorization rules documented | Huf | Partial | Capability model huf/permissions.py:353; docs/architecture/security.md | review | No single authz matrix doc |
 | V8.2.1 | 1 | Function-level access restricted to authorised users | Huf+Frappe | Partial | 867 @frappe.whitelist methods; capability checks e.g. huf/ai/http_handler.py:76 | huf/ai/tests/test_huf_admin_permission_matrix.py, huf/ai/tests/test_permissions_api.py | No automated gate that every whitelisted method checks permission |
@@ -81,26 +82,26 @@ client-side storage review, and dependency vulnerability scanning in CI.
 | V11.3.1 | 1 | No insecure block modes / weak algorithms | Frappe | Pass | Frappe Fernet for Password fields | inherited | — |
 | V11.4.1 | 1 | Approved hash functions | Huf | Pass | SHA-256/HMAC-SHA256 throughout (e.g. huf/ai/gateways/slack_events.py:232) | webhook tests | — |
 | V11.5.1 | 2 | CSPRNG for secrets | Huf | Pass | secrets module for tokens (flow park tokens, API keys) | review | — |
-| V11.7.1 | 2 | Constant-time comparison of secrets | Huf | Pass | hmac.compare_digest in 25+ modules e.g. huf/ai/automation/webhook.py:292, huf/ai/gateway_adapters/telegram.py:135, huf/api/v1/router.py:103 | huf/ai/automation/tests/test_webhook_nonascii_auth.py | — |
+| V11.2.4 | 3 | Constant-time comparison of secrets | Huf | Pass | hmac.compare_digest in 25+ modules e.g. huf/ai/automation/webhook.py:292, huf/ai/gateway_adapters/telegram.py:135, huf/api/v1/router.py:103 | huf/ai/automation/tests/test_webhook_nonascii_auth.py | — |
 | V12.1.1 | 1 | TLS for all client connections | Operator | Gap | Huf does not terminate TLS | production-hardening.md | Operator |
 | V12.3.1 | 2 | TLS verification for outbound | Huf | Pass | Pinned adapter preserves hostname for TLS verification: huf/ai/outbound/ssrf.py:140; pinned_httpx.py | huf/ai/tests/regression/mcp_auth/test_ssrf_https.py | Proxy path loses pinning (docs/architecture/security.md) |
-| V13.2.1 | 1 | Backend credentials not hard-coded | Huf | Pass | Password fields; docs/architecture/security.md | huf/ai/tests/isolation/test_credential_isolation.py | — |
+| V13.2.1 | 2 | Backend credentials not hard-coded | Huf | Pass | Password fields; docs/architecture/security.md | huf/ai/tests/isolation/test_credential_isolation.py | — |
 | V13.2.4 | 2 | Outbound allowlist / SSRF protection | Huf | Partial | resolve_public_ips huf/ai/outbound/ssrf.py:140; redirect re-validation huf/ai/http_handler.py:190-215 | huf/ai/tests/test_ssrf_remote_hosts.py, huf/ai/tests/regression/mcp_auth/test_ssrf_https.py | Knowledge URL ingestion not pinned; guest relay (F-1) |
 | V13.3.1 | 2 | Secrets in secret store, not config | Huf+Frappe | Pass | Frappe encrypted Password fields + site encryption_key | inherited | Encryption key lives in site_config.json |
 | V13.4.1 | 1 | No debug/dev endpoints in production | Huf | Pass | get_context_for_dev gated on developer_mode huf/www/huf.py:242-245 | review | Operator must keep developer_mode off |
-| V13.4.2 | 1 | No server version disclosure | Operator | Partial | Proxy | production-hardening.md | — |
+| V13.4.6 | 3 | No server version disclosure | Operator | Partial | Proxy | production-hardening.md | — |
 | V14.2.1 | 1 | Sensitive data not in URL | Huf | Pass | Flow webhook secret header-only huf/ai/flow/api.py:933-935 | huf/ai/flow/tests/test_flow_ux1_security.py | — |
-| V14.2.4 | 2 | Sensitive data redacted in logs/telemetry | Huf | Pass | huf/ai/secrets/__init__.py:134 redact; huf/ai/observability/redact.py:46 | huf/ai/observability/tests/test_redact.py, huf/ai/flow/tests/test_flow_ux25_redact.py | Prompts/outputs stored in DB by design |
+| V16.2.5 | 2 | Sensitive data redacted in logs/telemetry | Huf | Pass | huf/ai/secrets/__init__.py:134 redact; huf/ai/observability/redact.py:46 | huf/ai/observability/tests/test_redact.py, huf/ai/flow/tests/test_flow_ux25_redact.py | Prompts/outputs stored in DB by design |
 | V14.3.1 | 1 | Client storage holds no sensitive data | Huf | Gap | No evidence yet; frontend localStorage use not reviewed | — | — |
 | V15.1.1 | 1 | Components with known vulns remediated | Huf+Frappe | Gap | Dependabot alerts at repo level only; no audit step in .github/workflows | — | Add pip-audit / npm audit (production-hardening.md) |
 | V15.2.1 | 1 | Dependencies from trusted sources | Huf | Partial | pyproject.toml, yarn.lock | review | No SBOM |
-| V15.3.1 | 1 | Mass-assignment protection | Huf+Frappe | Partial | Frappe set_only_once/read_only; explicit field allowlist e.g. huf/ai/agent/config_api.py:135 | review | — |
+| V15.3.3 | 2 | Mass-assignment protection | Huf+Frappe | Partial | Frappe set_only_once/read_only; explicit field allowlist e.g. huf/ai/agent/config_api.py:135 | review | — |
 | V16.2.1 | 2 | Security events logged with who/what/when | Huf+Frappe | Partial | Agent Run / Agent Tool Call records; huf/ai/external/audit.py; MCP Server track_changes (mcp_server.json:453) | review | No track_changes on AI Provider, Agent, Agent Tool Function (F-4) |
 | V16.3.1 | 2 | Auth events logged | Frappe | Pass | Frappe Activity Log | inherited | — |
 | V16.3.2 | 2 | Failed authz logged | Huf+Frappe | Partial | Frappe Error Log for PermissionError | inherited | Webhook auth failures return 403 without consolidated log |
 | V16.4.1 | 2 | Logs protected from injection/tamper | Frappe | Partial | DB-backed logs, admin-deletable | inherited | No append-only store |
-| V16.5.1 | 1 | Generic error to users, no stack traces | Huf+Frappe | Pass | Identical refusal for unknown/forbidden: huf/ai/agent/integration.py (agent not found or access denied); huf/ai/flow/runs/resume_api.py:29 | huf/ai/tests/test_guest_run.py | developer_mode shows tracebacks |
-| V17.1.1 | 1 | TURN/WebRTC hardening | Operator | N/A | Voice uses provider-hosted sessions (huf/ai/voice/api.py) | — | — |
+| V16.5.1 | 2 | Generic error to users, no stack traces | Huf+Frappe | Pass | Identical refusal for unknown/forbidden: huf/ai/agent/integration.py (agent not found or access denied); huf/ai/flow/runs/resume_api.py:29 | huf/ai/tests/test_guest_run.py | developer_mode shows tracebacks |
+| V17.1.1 | 2 | TURN/WebRTC hardening | Operator | N/A | Voice uses provider-hosted sessions (huf/ai/voice/api.py) | — | — |
 
 ## Findings referenced above
 
