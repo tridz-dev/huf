@@ -160,6 +160,28 @@ spec:
 - **Prune** unlinks the template (it stays at Meta); `prune_external` deletes it.
 - **Permission.** `whatsapp.templates.manage` (create, edit) or the DocType permission; deleting needs `system.integrations.manage`. The template needs the `frappe_whatsapp` bridge and a gateway with a WhatsApp Account; direct-mode template creation is not part of this kind yet.
 
+### `DataTable`
+
+A custom record type: a `Huf Data Table` and its generated `HF <name>` DocType (`huf/ai/data_tables/config_kind.py`).
+
+```yaml
+apiVersion: huf.dev/v1
+kind: DataTable
+metadata: {name: Bookings}               # the table name
+spec:
+  description: Pickup bookings
+  fields:                                # the complete field list, as create_data_table takes it
+    - {fieldname: customer_phone, label: Customer Phone, fieldtype: Data, reqd: 1}
+    - {fieldname: status, label: Status, fieldtype: Select, options: "Booked\nDone"}
+  allow_destructive: false
+```
+
+- **Add or change a field** is an `update` (`changes[].added` / `changed` list the field names); re-applying is a no-op. Only the properties the manifest sets are compared.
+- **Destructive changes are plan-only.** Removing a field or changing its type can lose data, so plan reports `data_table.destructive` at `/spec/fields/<name>` as an error and an apply refuses it, unless `allow_destructive: true` (the plan then shows a warning and the record count).
+- **Fixed at creation.** `autoname_method` and `title_field` cannot change on an existing table (`data_table.immutable`).
+- **Prune** deletes a table only while it is empty (`data_table_not_empty` otherwise).
+- **Permission.** The `data.tables.manage` capability. `huf_data_table.api` now writes the generated DocType after that gate with `ignore_permissions`, so the Channel Builder Service role can create and change tables without System Manager.
+
 ## Secret references
 
 A manifest never carries a credential. Where a kind takes a `secretRef` (`McpServer`: `spec.auth.secretRef`; `WhatsAppGateway`: `spec.credentials.secretRef`, a stash with several values and no `#field`), it is one of:
