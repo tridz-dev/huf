@@ -112,9 +112,8 @@ class TestKindSchemas:
 		assert agent["agent_modality"]["enum"] == ["Text", "Voice", "Both"]
 		assert agent["skills"]["items"]["required"] == ["skill"] and agent["skills"]["x-references"] == "Skill"
 		mcp = kind_schemas.kind_schema("McpServer")["properties"]["spec"]["properties"]
-		assert mcp["auth"]["properties"]["secretRef"] == {
-			"type": "string", "description": "A site-config key starting with huf_."
-		}
+		assert mcp["auth"]["properties"]["secretRef"]["type"] == "string"
+		assert "stash://" in mcp["auth"]["properties"]["secretRef"]["description"]
 		assert kind_schemas.kind_schema("Nope") is None
 
 

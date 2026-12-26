@@ -1,6 +1,6 @@
 """Errors raised by the config engine's saved plans and bundle revisions."""
 
-from huf.api.v1.errors import ConflictError, NotFoundError
+from huf.api.v1.errors import ConflictError, NotFoundError, ValidationError
 
 
 class PlanStaleError(ConflictError):
@@ -21,3 +21,11 @@ class RevisionConflictError(ConflictError):
 class BundleBusyError(ConflictError):
 	code = "bundle_busy"
 	default_message = "Another apply is running on this bundle. Retry shortly."
+
+
+class SecretRefError(ValidationError):
+	"""A `secretRef` cannot be resolved (unknown, expired, already used, someone else's). `code` says which."""
+
+	def __init__(self, message: str | None = None, code: str = "secret_ref_invalid", details: dict | None = None):
+		self.code = code
+		super().__init__(message, details)

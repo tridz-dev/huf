@@ -53,6 +53,8 @@ def _error(exc: Exception) -> dict:
 		return {"code": "authorization_failed", "message": "Not permitted."}
 	if isinstance(exc, frappe.DuplicateEntryError):
 		return {"code": "conflict", "message": "A record with this name already exists."}
+	if isinstance(exc, ValidationError) and exc.code != ValidationError.code:
+		return {"code": exc.code, "message": str(exc)}  # a coded refusal such as secret_ref_expired
 	if isinstance(exc, (frappe.ValidationError, ValidationError)):
 		text = frappe.utils.strip_html(str(exc)).strip() or "The request was invalid."
 		return {"code": "validation_error", "message": text}
@@ -210,7 +212,7 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 		outcome = applier.create(m)
 	else:
 		outcome = applier.update(frappe.get_doc(applier.doctype, m.name), m)
-	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle)
+	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle, applier.secret_fingerprint(m))
 	if isinstance(outcome, dict) and outcome.get("operation_id"):
 		item["status"] = "submitted"
 		item["operation_id"] = outcome["operation_id"]
