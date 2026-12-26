@@ -1,5 +1,7 @@
 # HUF
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](./LICENSE) [![REUSE status](https://github.com/tridz-dev/huf/actions/workflows/reuse.yml/badge.svg)](https://github.com/tridz-dev/huf/actions/workflows/reuse.yml)
+
 **Open-source AI infrastructure for any app. Build multi-agent solutions, automate AI-driven deterministic workflows, and keep your data under your control.**
 
 HUF is a complete, self-hosted AI layer built on open standards. It gives teams everything needed to create intelligent multi-agent solutions, ground them in real data, execute secure code sandboxes, manage multi-channel communication gateways, and orchestrate complex workflows — without sending data to third-party platforms or rebuilding infrastructure from scratch.
@@ -425,7 +427,9 @@ Upstream incident thread: https://github.com/BerriAI/litellm/issues/24518
 
 ## License
 
-MIT License — see [LICENSE](./LICENSE) for details.
+Huf is licensed under the [GNU Affero General Public License v3.0 only](./LICENSE) (SPDX: `AGPL-3.0-only`). Licensing metadata for every file is recorded in [REUSE.toml](./REUSE.toml), and the license texts live in [LICENSES/](./LICENSES/).
+
+The citation paper listed above is a separate work licensed under CC-BY-4.0.
 
 ---
 

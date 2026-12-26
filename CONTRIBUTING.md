@@ -2,6 +2,15 @@
 
 This page covers how to run tests, where new files belong, and how commits are written. Every command below is taken from a CI workflow, a package script, the verify script, or the pre-commit config. The source for each is listed at the end.
 
+
+## Project policies
+
+- [Code of Conduct](./CODE_OF_CONDUCT.md): expected behavior in all project spaces.
+- [Security policy](./SECURITY.md): report vulnerabilities privately, never in public issues.
+- [Governance](./GOVERNANCE.md) and [Maintainers](./MAINTAINERS.md): roles, decisions and how to become a maintainer.
+- [Support](./SUPPORT.md): where to ask questions.
+- License: contributions are accepted under [AGPL-3.0-only](./LICENSE). Licensing metadata is tracked with [REUSE](https://reuse.software/) in [REUSE.toml](./REUSE.toml); `reuse lint` must pass (CI runs it).
+
 ## 1. Running tests
 
 ### Backend (Frappe bench)

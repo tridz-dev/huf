@@ -1,0 +1,12 @@
+version = 1
+SPDX-PackageName = "huf"
+SPDX-PackageSupplier = "Tridz Technologies Pvt Ltd <info@tridz.com>"
+SPDX-PackageDownloadLocation = "https://github.com/tridz-dev/huf"
+
+# Default for the whole tree. "aggregate" keeps any per-file copyright
+# headers (for example "Huf and contributors") alongside this notice.
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Tridz Technologies Pvt Ltd and Huf contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"

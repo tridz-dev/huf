@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/tridz-dev/huf/security/advisories/new
+    about: Please report security problems privately. See SECURITY.md; do not open a public issue.
+  - name: Security policy
+    url: https://github.com/tridz-dev/huf/blob/develop/SECURITY.md
+    about: Supported versions, response targets and disclosure process.
+  - name: Getting support
+    url: https://github.com/tridz-dev/huf/blob/develop/SUPPORT.md
+    about: Where to ask questions and find documentation.
