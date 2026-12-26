@@ -43,6 +43,12 @@ class Applier:
 			return bool(frappe.has_permission(self.doctype, "create"))
 		return bool(frappe.has_permission(self.doctype, action, doc=doc))
 
+	# --- secrets ------------------------------------------------------------
+
+	def secret_fingerprint(self, manifest: Manifest) -> str | None:
+		"""Identity of the secret reference this manifest delivers, kept in the ledger (never a secret)."""
+		return None
+
 	# --- schema -------------------------------------------------------------
 
 	def extra_schema_properties(self) -> dict:

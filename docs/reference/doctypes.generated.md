@@ -2115,6 +2115,7 @@
 | `doctype_name` | Data |  | DocType |
 | `docname` | Data |  | Document |
 | `content_hash` | Data |  | Content Hash |
+| `secret_hash` | Data |  | Fingerprint of the secret reference last delivered to the resource. Never the secret. |
 | `applied_by` | Link -> User |  | Applied By |
 | `applied_at` | Datetime |  | Applied At |
 

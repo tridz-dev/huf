@@ -45,6 +45,19 @@ Writes run in this order: local kinds in dependency order, then external kinds, 
 
 A kind is an `Applier` subclass (`appliers/`). To add one, register it in `appliers/__init__.py`. Its `check_permission(action, manifest, doc)` decides whether the caller may `create`, `read`, `write` or `delete`; the default is the DocType's Frappe permission. A kind that writes through a service layer with its own gate overrides it, and the engine still never uses `ignore_permissions` on the resource. The ledger and revision rows are the engine's own bookkeeping and are written after that check has passed.
 
+## Secret references
+
+A manifest never carries a credential. Where a kind takes a `secretRef` (today `McpServer`, `spec.auth.secretRef`), it is one of:
+
+- `huf_<name>`: a key in the site config, set once by the operator and reusable.
+- `stash://<credentials_ref>`: a one-use stash made by the same user with `huf.ai.secrets.stash_secret` (30 minutes). A stash with several values needs `stash://<credentials_ref>#<field>`. This is how a CI job or a CLI hands over a credential without a site-config edit.
+
+Plan only checks the reference and shows `<from stash>`; it never consumes it and the value is never in any response, ledger row or revision. Apply consumes the stash inside the apply's savepoint, so a failed `atomic` apply gives it back. Refusals carry a code: `secret_ref_unknown`, `secret_ref_forbidden` (someone else's stash), `secret_ref_consumed`, `secret_ref_expired`, `secret_ref_field_required`, `secret_ref_field_missing`.
+
+After a stash has been delivered, applying the same manifests is `noop`, and changing another field updates the resource without asking for the secret again. Leaving `auth` out also keeps the stored secret. Send a new stash reference to rotate it. The ledger keeps a fingerprint of the delivered reference (`secret_hash`), not the reference or the value.
+
+Stashing is limited to 20 per user per hour. An operator can raise it in site config: `huf_secret_stash_rate_limit_per_hour` for everyone, or `huf_secret_stash_user_rate_limits` (`{"user@example.com": 500}`) for one user, such as an integration user that stashes one credential per managed channel.
+
 ## Retries
 
 `apply` honours `Idempotency-Key` (see `api-idempotency.md`).

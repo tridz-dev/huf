@@ -20,7 +20,12 @@ def stored_hash(kind: str, name: str) -> str | None:
 	return frappe.db.get_value(LEDGER, record_name(kind, name), "content_hash")
 
 
-def upsert(manifest, doctype: str, new_hash: str, bundle: str | None) -> None:
+def stored_secret(kind: str, name: str) -> str | None:
+	"""Fingerprint of the secret reference last delivered to this resource (never a secret itself)."""
+	return frappe.db.get_value(LEDGER, record_name(kind, name), "secret_hash")
+
+
+def upsert(manifest, doctype: str, new_hash: str, bundle: str | None, secret_hash: str | None = None) -> None:
 	name = record_name(manifest.kind, manifest.name)
 	values = {
 		"content_hash": new_hash,
@@ -30,6 +35,8 @@ def upsert(manifest, doctype: str, new_hash: str, bundle: str | None) -> None:
 		"applied_by": frappe.session.user,
 		"applied_at": frappe.utils.now_datetime(),
 	}
+	if secret_hash:  # a manifest that no longer names a reference keeps the delivered secret and its fingerprint
+		values["secret_hash"] = secret_hash
 	if frappe.db.exists(LEDGER, name):
 		doc = frappe.get_doc(LEDGER, name)
 		doc.update(values)
