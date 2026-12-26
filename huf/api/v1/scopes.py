@@ -51,6 +51,7 @@ ALLOWED_SCOPES = frozenset(
 		"config:apply",
 		"mcp:read",
 		"gateways:read",
+		"gateways:sandbox",
 		"events:read",
 		"decisions:read",
 		"decisions:run",

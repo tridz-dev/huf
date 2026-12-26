@@ -48,6 +48,7 @@ LEGACY_ALLOWED_SCOPES = {
 
 NEW_SCOPES = {
 	"channels:reset",
+	"gateways:sandbox",
 	"events:read",
 	"evals:run",
 	"runs:read",
