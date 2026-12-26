@@ -1,4 +1,5 @@
 [
+  { "id": "huf-inference", "label": "HUF Inference" },
   { "id": "openai", "label": "OpenAI" },
   { "id": "anthropic", "label": "Anthropic" },
   { "id": "google", "label": "Google" },

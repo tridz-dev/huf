@@ -54,6 +54,7 @@ const NetworkAccessPolicyFormPage = lazy(() => import('./pages/NetworkAccessPoli
 const FlowListPage = lazy(() => import('./pages/FlowListPage'));
 const FlowCanvasPageWrapper = lazy(() => import('./pages/FlowCanvasPageWrapper'));
 const DataPage = lazy(() => import('./pages/DataPage'));
+const AiWalletPageWrapper = lazy(() => import('./pages/AiWalletPage'));
 const AiProvidersPageWrapper = lazy(() => import('./pages/AiProvidersPageWrapper'));
 const ChatPage = lazy(() => import('./pages/ChatPageV2'));
 const ChatOnlyPage = lazy(() => import('./pages/ChatOnlyPage'));
@@ -69,6 +70,7 @@ const ChatScheduledPage = lazy(() =>
 );
 const ChatTrashRoute = lazy(() => import('./pages/chat/ChatTrashRoute'));
 const Executions = lazy(() => import('./pages/Executions'));
+const HufInferenceUsagePage = lazy(() => import('./pages/HufInferenceUsagePage'));
 const AnalyticsEntityDetailPage = lazy(() => import('./pages/AnalyticsEntityDetailPage'));
 const AgentRunDetailPageWrapper = lazy(() => import('./pages/AgentRunDetailPageWrapper'));
 const AgentContextArtifactsPage = lazy(() => import('./pages/AgentContextArtifactsPage'));
@@ -424,6 +426,16 @@ function AppShell() {
             }
           />
           <Route
+            path="/ai"
+            element={
+              <ProtectedRoute>
+                <Suspense fallback={<PageLoader />}>
+                  <AiWalletPageWrapper />
+                </Suspense>
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/providers"
             element={
               <ProtectedRoute>
@@ -567,6 +579,7 @@ function AppShell() {
           <Route path="/executions" element={<GuardedPage requiredCapability={PAGE_ACCESS.executions} pageName="Executions"><Executions /></GuardedPage>} />
           <Route path="/evaluations" element={<GuardedPage><EvalDashboardPage /></GuardedPage>} />
           <Route path="/analytics" element={<Navigate to="/executions?tab=analytics" replace />} />
+          <Route path="/huf-inference/usage" element={<GuardedPage><HufInferenceUsagePage /></GuardedPage>} />
           <Route path="/analytics/:dimension/:entity" element={<GuardedPage><AnalyticsEntityDetailPage /></GuardedPage>} />
           <Route
             path="/executions/:runId"

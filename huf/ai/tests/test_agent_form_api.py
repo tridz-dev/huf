@@ -85,8 +85,31 @@ class WorkspaceDefaultModel(unittest.TestCase):
     def test_falls_back_to_first_chat_model(self):
         f = _fake_frappe()
         f.db.get_single_value.return_value = None
+        f.db.exists.return_value = False
         f.get_all.return_value = [
             {"name": "text-embedding-3", "model_name": "text-embedding-3", "provider": "OpenAI", "modalities": "Embeddings"},
+            {"name": "gpt-chat", "model_name": "gpt-chat", "provider": "OpenAI", "modalities": "Text"},
+        ]
+        self.assertEqual(_load(f).get_workspace_default_model(), {"provider": "OpenAI", "model": "gpt-chat"})
+
+    def test_prefers_connected_huf_inference_when_no_saved_default(self):
+        f = _fake_frappe()
+        f.db.get_single_value.return_value = None
+        f.get_doc.return_value.get_password.return_value = "key"
+        f.get_all.return_value = [
+            {"name": "anthropic/claude-haiku-4-5", "model_name": "anthropic/claude-haiku-4-5", "provider": "HUF Inference", "modalities": "Text"},
+        ]
+        self.assertEqual(
+            _load(f).get_workspace_default_model(),
+            {"provider": "HUF Inference", "model": "anthropic/claude-haiku-4-5"},
+        )
+        self.assertEqual(f.get_all.call_args.kwargs["filters"], {"provider": "HUF Inference", "disabled": 0})
+
+    def test_disconnected_huf_inference_is_not_preferred(self):
+        f = _fake_frappe()
+        f.db.get_single_value.return_value = None
+        f.get_doc.return_value.get_password.side_effect = _ValErr("Password not found")
+        f.get_all.return_value = [
             {"name": "gpt-chat", "model_name": "gpt-chat", "provider": "OpenAI", "modalities": "Text"},
         ]
         self.assertEqual(_load(f).get_workspace_default_model(), {"provider": "OpenAI", "model": "gpt-chat"})
@@ -94,6 +117,7 @@ class WorkspaceDefaultModel(unittest.TestCase):
     def test_none_safe_when_no_models(self):
         f = _fake_frappe()
         f.db.get_single_value.return_value = None
+        f.db.exists.return_value = False
         self.assertEqual(_load(f).get_workspace_default_model(), {"provider": None, "model": None})
 
     def test_guest_denied(self):

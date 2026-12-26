@@ -33,7 +33,9 @@ def _sanitize_provider_error_message(raw_message: str, normalized_model: str | N
     """Return a user-safe provider error message with no LiteLLM/provider internals."""
     text = (raw_message or "").lower()
 
-    from huf.ai.providers.errors import classify_status, specific_message
+    from huf.ai.providers.errors import classify_status, gateway_message, specific_message
+    if "insufficient balance. recharge" in text or (provider == "HUF Inference" and str(status_code) == "402"):
+        return gateway_message("insufficient_balance")
     specific = specific_message(classify_status(status_code, raw_message or ""), provider, normalized_model)
     if specific:
         return specific

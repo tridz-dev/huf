@@ -5,6 +5,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { TryPanel, TemplateChips, type InspectorItem, type TryMessage } from '@/components/builder';
 import { Button } from '@/components/ui/button';
+import { RechargeButton } from '@/components/hufInference/RechargeButton';
+import { isEmptyWalletError } from '@/components/chat/ChatErrorCard';
 import { isEndpointUnavailable, runAgentDraftTest, type DraftApprovedCall, type DraftOverrides, type DraftToolCall } from '@/services/agentForm/agentFormApi';
 
 export interface AgentTryPanelProps {
@@ -155,7 +157,9 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
       ];
       setRunId(r.agent_run_id);
       setLast({ toolNames: (r.tool_calls ?? []).map((c) => c.tool), response: r.response, errored: !r.success });
-      const failure = isMissingKeyError(r)
+      const failure = r.error_code === 'huf_inference_disconnected'
+        ? <span>HUF Wallet is disconnected. Reconnect it in <a className="underline" href="/huf/providers">Providers</a> to continue.</span>
+        : isMissingKeyError(r)
         ? <span>{MISSING_KEY_TEXT.replace(' Add a key in Providers.', '')} Add a key in <a className="underline" href="/huf/providers">Providers</a>.</span>
         : (r.error || 'That run did not finish. Check the details.');
       const awaiting = (r.tool_calls ?? []).some(toolCallPending);
@@ -164,6 +168,11 @@ export function AgentTryPanel({ agentName, chatEnabled = true, getDraftOverrides
       const cards = parked.map((c, i) => (
         <DraftApprovalCard key={`${id}-${i}`} call={c} onApprove={(g) => void send(prompt, [...grants, g])} />
       ));
+      const walletText = [r.error, r.response].find((t) => !!t && isEmptyWalletError(t));
+      if (walletText) {
+        settle({ content: <div><span>{walletText}</span><RechargeButton className="mt-2" onComplete={() => void send(prompt, grants)} /></div>, inspector });
+        return;
+      }
       settle({ content: r.success ? <>{`${r.response ?? ''}${note}`}{cards}</> : failure, inspector });
     } catch (e) {
       settle({

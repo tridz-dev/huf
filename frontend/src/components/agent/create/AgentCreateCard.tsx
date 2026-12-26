@@ -5,12 +5,19 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { OneCardCreate, ErrorSummary, focusFirstError, TemplateChips, TemplateGallery, type FormError } from '@/components/builder';
-import { AttentionBanner } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Combobox } from '@/components/ui/combobox';
+import { Badge } from '@/components/ui/badge';
+import { Check } from 'lucide-react';
+import type { AIModel } from '@/types/agent.types';
+import { ProviderLogo, brandForModel } from '@/components/hufInference/ProviderLogos';
+import { HUF_INFERENCE, useConfiguredProviders, useModelSource } from '@/components/hufInference/modelSource';
+import { useHufWallet } from '@/components/hufInference/walletStore';
+import { WALLET_COPY, bareModelId } from '@/components/hufInference/walletCopy';
+import { WalletPromoCard } from '@/components/hufInference/WalletPromoCard';
 import { ProviderModelDialogs } from '@/components/agent/form/ProviderModelDialogs';
 import { AGENT_EXAMPLES, type AgentExample } from './agentExamples';
 import { getWorkspaceDefaultModel } from '@/services/agentForm/agentFormApi';
@@ -26,13 +33,6 @@ export interface AgentCreateValues {
 /** Featured examples shown as chips; the full set lives in the gallery. */
 export const AGENT_TEMPLATES = AGENT_EXAMPLES.filter((e) => e.featured);
 const toChip = (e: AgentExample) => ({ id: e.id, label: e.label, description: e.description, meta: e.sets, category: e.category });
-
-const NON_CHAT = /embed|whisper|tts|speech|moderation|image|dall|rerank|transcri/i;
-const isChat = (m: { name: string; model_name?: string; modalities?: string }) => {
-  if (NON_CHAT.test(m.model_name || m.name)) return false;
-  const mods = (m.modalities || '').toLowerCase();
-  return !mods || /text|chat/.test(mods);
-};
 
 interface Props {
   onCreate: (values: AgentCreateValues) => void | Promise<void>;
@@ -53,8 +53,10 @@ export function AgentCreateCard({ onCreate, busy, onCancel, error }: Props) {
   const [gallery, setGallery] = useState(false);
   const [changing, setChanging] = useState(false);
   const [providers, setProviders] = useState<{ name: string; provider_name: string }[]>([]);
+  const [allModels, setAllModels] = useState<AIModel[]>([]);
+  const configured = useConfiguredProviders();
+  const wallet = useHufWallet();
   const [dialog, setDialog] = useState<'provider' | 'model' | null>(null);
-  const [models, setModels] = useState<{ name: string; model_name: string }[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -64,22 +66,31 @@ export function AgentCreateCard({ onCreate, busy, onCancel, error }: Props) {
     return () => { live = false; };
   }, []);
 
+  const refreshDefaultModel = async () => {
+    try {
+      const d = await getWorkspaceDefaultModel();
+      setModel(d);
+      setModelState(d.model ? 'ready' : 'none');
+    } catch { setModelState('unavailable'); }
+  };
+
   const startChange = async () => {
     setChanging(true);
     try {
-      const ps = (await getProviders()) as { name: string; provider_name: string }[];
-      setProviders(ps);
-      if (model.provider) setModels(((await getModels(model.provider)) as never[]).filter(isChat));
+      setProviders((await getProviders()) as { name: string; provider_name: string }[]);
+      const all = (await getModels()) as unknown as AIModel[];
+      setAllModels(Array.isArray(all) ? all : []);
     } catch { /* selects stay empty */ }
-  };
-  const pickProvider = async (p: string) => {
-    setModel({ provider: p, model: null });
-    setModels([]);
-    try { setModels(((await getModels(p)) as never[]).filter(isChat)); } catch { /* ignore */ }
   };
 
   const reloadProviders = async () => { try { setProviders((await getProviders()) as never[]); } catch { /* ignore */ } };
-  const loadModels = async (p: string) => { try { setModels(((await getModels(p)) as never[]).filter(isChat)); } catch { /* ignore */ } };
+  const loadModels = async () => { try { setAllModels((await getModels()) as unknown as AIModel[]); } catch { /* ignore */ } };
+  const { sourceOptions, sourceValue, resolveSource, modelOptions } = useModelSource({
+    providers, models: allModels, configured, provider: model.provider ?? '', model: model.model ?? '',
+    balanceUsd: wallet.status === 'connected' ? wallet.balanceUsd : null,
+    onAddModel: model.provider ? () => setDialog('model') : undefined,
+  });
+  const modelBrand = model.model ? brandForModel(model.model) : undefined;
 
   const pick = (id: string) => {
     const t = AGENT_EXAMPLES.find((x) => x.id === id);
@@ -111,7 +122,7 @@ export function AgentCreateCard({ onCreate, busy, onCancel, error }: Props) {
   return (
     <div ref={ref}>
       <OneCardCreate title="New agent" description="Describe what it should do. You can change everything later."
-        submitLabel="Create and try it" onSubmit={submit} busy={busy}
+        submitLabel="Create and try it" onSubmit={submit} busy={busy} disabled={(modelState === 'none' || modelState === 'ready') && !model.model}
         secondary={onCancel && <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>}>
         <ErrorSummary errors={errs} />
         {error && !dupName && <p role="alert" className="text-micro text-destructive">{error}</p>}
@@ -128,38 +139,50 @@ export function AgentCreateCard({ onCreate, busy, onCancel, error }: Props) {
         <TemplateGallery open={gallery} onOpenChange={setGallery} items={AGENT_EXAMPLES.map(toChip)} onPick={pick}
           activeId={template} title="Example agents" description="Each one fills in a name and instructions. Edit them, then connect knowledge, tables and channels after you create it." />
         {modelState === 'none' && (
-          <AttentionBanner message="No chat model is set up yet. Add a provider before you try this agent." />
+          <WalletPromoCard variant="inline" onComplete={() => void refreshDefaultModel()} />
         )}
-        {modelState !== 'none' && (
-          <div data-testid="model-line" className="flex flex-wrap items-center gap-2 text-ui-text text-steel">
-            <span>
-              Model:{' '}
-              <span className="text-ink">
-                {modelState === 'loading' ? 'Checking…' : model.model ?? 'Workspace default'}
-              </span>
-              {modelState === 'ready' && ' (recommended)'}
-            </span>
-            {!changing && <Button type="button" variant="link" size="sm" onClick={() => void startChange()}>Change</Button>}
+        {modelState !== 'none' && !changing && (
+          <div className="space-y-1.5">
+            <p className="text-ui-text font-medium text-ink">Model <span aria-hidden className="text-destructive">*</span></p>
+            <div data-testid="model-line" className="flex min-w-0 items-center gap-3 rounded-md border border-signal/60 bg-panel px-3 py-2">
+              {modelBrand ? <ProviderLogo brand={modelBrand} size={20} decorative className="shrink-0 text-ink" /> : null}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-ui-text font-semibold text-ink">
+                  {modelState === 'loading' ? 'Checking…' : model.model ? bareModelId(model.model) : 'Workspace default'}
+                </p>
+                {modelState === 'ready' && (
+                  <p className="truncate text-micro text-steel">
+                    {model.provider === HUF_INFERENCE ? WALLET_COPY.via_wallet : `via ${model.provider} · default`}
+                  </p>
+                )}
+              </div>
+              {modelState === 'ready' && <Badge variant="pill-success" className="shrink-0 gap-1"><Check className="h-3 w-3" aria-hidden />{WALLET_COPY.model_ready}</Badge>}
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => void startChange()}>{WALLET_COPY.change_model}</Button>
+            </div>
           </div>
         )}
+        {modelState === 'none' && <p className="text-micro text-steel">{WALLET_COPY.choose_model_hint}</p>}
         {changing && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Provider" id="agent-provider">
-              <Combobox id="agent-provider" value={model.provider ?? ''} placeholder="Choose a provider" searchPlaceholder="Search providers..."
-                options={[...providers.map((p) => ({ value: p.name, label: p.provider_name })), { value: '__add_provider', label: '+ Add provider', action: () => setDialog('provider') }]}
-                onValueChange={(v) => { if (v) void pickProvider(v); }} />
+            <Field label={WALLET_COPY.model_source} id="agent-provider">
+              <Combobox id="agent-provider" options={sourceOptions} value={sourceValue}
+                placeholder="Choose a model source" searchPlaceholder={WALLET_COPY.picker_search_models}
+                onValueChange={(v) => { const r = resolveSource(v); if (r) setModel(r.model ? r : { provider: r.provider, model: null }); }}
+                footer={<div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">{WALLET_COPY.picker_add_key_prompt}</span><Button type="button" variant="link" size="sm" onClick={() => setDialog('provider')}>{WALLET_COPY.picker_add_key}</Button></div>} />
             </Field>
-            <Field label="Model" id="agent-model">
+            <Field label={WALLET_COPY.model} id="agent-model">
               <Combobox id="agent-model" value={model.model ?? ''} placeholder="Choose a model" searchPlaceholder="Search models..."
-                options={[...models.map((m) => ({ value: m.name, label: m.model_name })), ...(model.provider ? [{ value: '__add_model', label: '+ Add model', action: () => setDialog('model') }] : [])]}
+                options={modelOptions}
                 onValueChange={(v) => { if (v) setModel((m) => ({ ...m, model: v })); }} />
             </Field>
           </div>
         )}
       </OneCardCreate>
       <ProviderModelDialogs mode={dialog} onClose={() => setDialog(null)} provider={model.provider ?? ''}
-        onProviderCreated={async (n) => { await reloadProviders(); await pickProvider(n); }}
-        onModelCreated={async (n) => { await loadModels(model.provider ?? ''); setModel((m) => ({ ...m, model: n })); }} />
+        onProviderCreated={async (n) => { await reloadProviders(); setModel({ provider: n, model: null }); await loadModels(); }}
+        onModelCreated={async (n) => { await loadModels(); setModel((m) => ({ ...m, model: n })); }} />
     </div>
   );
 }

@@ -10,7 +10,7 @@ export function DialogScrollContent({
   return (
     <DialogContent
       className={cn(
-        'flex max-h-[min(85vh,100dvh)] flex-col overflow-hidden p-0 sm:max-h-[min(85vh,100dvh)]',
+        'flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden rounded-none p-0 sm:h-auto sm:max-h-[min(85vh,100dvh)] sm:rounded-[16px]',
         className,
       )}
       {...props}

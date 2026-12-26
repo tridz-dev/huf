@@ -1,5 +1,5 @@
 import { useResourceAccess } from '@/hooks/permissions/useResourceAccess';
-import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Cloud, ExternalLink, KeyRound, Loader2, Settings, Sparkles, Trash2, Wallet, XCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
@@ -12,8 +12,9 @@ import { FilterBar, GridView, ItemCard, LoadMoreButton, EmptyState } from '../co
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { createModel, getModels, getProvider, getProviders, updateProvider, createProvider, deleteProvider, testProviderConnection } from '../services/providerApi';
 import type { ProviderConnectionTestResult } from '../services/providerApi';
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { getProviderStatus } from '../services/hubApi';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AIProvider, AIModel, ProviderPriceSource } from '../types/agent.types';
 import { getFrappeErrorMessage } from '@/lib/frappe-error';
@@ -26,6 +27,10 @@ import { useSaveShortcut } from '@/hooks/useSaveShortcut';
 import { AiProvidersHeaderActions } from '@/components/AiProvidersHeaderActions';
 import { ProviderBillingPanel } from '@/components/billing/ProviderBillingPanel';
 import { ProviderPriceSourceCard } from '@/components/settings/ProviderPriceSourceCard';
+import { WalletSetupDialog } from '@/components/hufInference/WalletSetupDialog';
+import { WALLET_COPY } from '@/components/hufInference/walletCopy';
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
+import { getConnectionStatus } from '@/services/hufInferenceApi';
 
 interface AiProvidersPageProps {
   addProviderKey?: number;
@@ -68,6 +73,9 @@ const STARTER_PATHS: Record<StarterPath, {
   },
 };
 
+const isHufInferenceProvider = (p: AIProvider) =>
+  p.provider_brand === 'huf-inference' || p.provider_name === 'HUF Inference';
+
 export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const navigate = useNavigate();
   const access = useResourceAccess('provider');
@@ -78,6 +86,11 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [loadingProvider, setLoadingProvider] = useState(false);
+  const [hufConnected, setHufConnected] = useState<boolean | null>(null);
+  const [walletDialogOpen, setWalletDialogOpen] = useState(false);
+  useEffect(() => {
+    getConnectionStatus().then((status) => setHufConnected(status.connected));
+  }, []);
   const [saving, setSaving] = useState(false);
   const [starterPath, setStarterPath] = useState<StarterPath | null>(null);
   const [completedStarter, setCompletedStarter] = useState<StarterPath | null>(null);
@@ -97,6 +110,15 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
   const [connectionTest, setConnectionTest] = useState<ProviderConnectionTestResult | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AIProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Which providers actually hold a key (the list endpoint never returns it), so the card label is truthful.
+  const [configuredByName, setConfiguredByName] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getProviderStatus()
+      .then((rows) => { if (!cancelled && Array.isArray(rows)) setConfiguredByName(Object.fromEntries(rows.map((r) => [r.name, r.configured]))); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
 
   const {
@@ -115,12 +137,20 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     AIProvider
   >({
     fetchFn: async (params) => {
-      const response = await getProviders({
-        page: params.page,
-        limit: params.limit,
-        start: params.start,
-        search: params.search,
+      // Never leave the skeletons up forever: a hung call settles into the error state.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Loading providers timed out. Please refresh.')), 15000);
       });
+      const response = await Promise.race([
+        getProviders({
+          page: params.page,
+          limit: params.limit,
+          start: params.start,
+          search: params.search,
+        }),
+        timeout,
+      ]).finally(() => clearTimeout(timer));
 
       // Handle both old (array) and new (paginated) response formats
       if (Array.isArray(response)) {
@@ -143,6 +173,12 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
     debounceMs: 300,
     autoLoad: true,
   });
+
+  // The HUF Wallet lives on /ai; once connected it is hidden from the own-keys list.
+  const visibleProviders = useMemo(
+    () => providers.filter((p) => !(p.provider_name || p.name).startsWith('_') && !(hufConnected && isHufInferenceProvider(p))),
+    [providers, hufConnected],
+  );
 
   // Show error toast when there's an error
   useEffect(() => {
@@ -431,7 +467,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
 
   return (
     <PageFrame
-      title="AI providers"
+      title={WALLET_COPY.own_keys_title}
       actions={<AiProvidersHeaderActions />}
       filters={
         <FilterBar
@@ -441,42 +477,77 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         />
       }
     >
+      <Breadcrumb className="mb-3">
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild><Link to="/ai">AI</Link></BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>Own API keys</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-semibold text-ink">{WALLET_COPY.own_keys_heading}</h2>
+          <p className="font-body text-[13px] text-steel">{WALLET_COPY.own_keys_sub}</p>
+        </div>
+        {hufConnected === false && (
+          <div className="flex items-start gap-3 rounded-xl border border-signal/30 bg-signal/5 p-4 lg:max-w-sm">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-signal/10 text-signal">
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="space-y-2">
+              <p className="font-body text-[13px] text-ink">{WALLET_COPY.own_keys_callout}</p>
+              <Button size="sm" onClick={() => setWalletDialogOpen(true)}>{WALLET_COPY.own_keys_try}</Button>
+            </div>
+          </div>
+        )}
+      </div>
+      {hufConnected && (
+        <p className="mb-4 font-body text-[13px] text-steel">
+          HUF Wallet is connected. <Link to="/ai" className="text-signal hover:underline">Manage it in AI.</Link>
+        </p>
+      )}
       <ProviderModelTabs />
-      <div className="bg-[color-mix(in_srgb,var(--signal)_6%,white)] rounded-xl p-4 space-y-3">
-        <div className="flex items-start gap-3">
-          <Sparkles className="h-4 w-4 mt-0.5 text-signal shrink-0" />
-          <div>
-            <h3 className="text-[14px] font-semibold text-ink">Get started with AI</h3>
-            <p className="font-body text-[13px] text-steel mt-0.5">
-              Pick a free-friendly starter path, add its key, and Huf will prepare a model for your first agent.
-            </p>
+      {hufConnected === false && (<div className="mt-4">
+        <div className="bg-[color-mix(in_srgb,var(--signal)_6%,white)] rounded-xl p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <Sparkles className="h-4 w-4 mt-0.5 text-signal shrink-0" />
+            <div>
+              <h3 className="text-[14px] font-semibold text-ink">Get started with AI</h3>
+              <p className="font-body text-[13px] text-steel mt-0.5">
+                Pick a free-friendly starter path, add its key, and Huf will prepare a model for your first agent.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            {completedStarter ? (
+              <div className="flex w-full flex-col gap-3 border border-line bg-paper p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-good" />
+                  <div>
+                    <p className="font-body text-[13px] font-medium text-ink">Your {STARTER_PATHS[completedStarter].providerName} starter is ready</p>
+                    <p className="font-body text-xs text-steel">Next, create an agent and choose {STARTER_PATHS[completedStarter].modelName}.</p>
+                  </div>
+                </div>
+                <Button className="shrink-0" onClick={() => navigate('/agents/new')}>
+                  Create your first agent<ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+              </div>
+            ) : (Object.entries(STARTER_PATHS) as [StarterPath, typeof STARTER_PATHS[StarterPath]][]).map(([path, starter]) => (
+              <Button key={path} variant="ghost" className="h-auto flex-1 justify-between whitespace-normal text-left rounded-md bg-panel hover:bg-panel hover:shadow-md" onClick={() => setStarterPath(path)}>
+                <span>
+                  <span className="block font-body font-medium text-[13px] text-ink">{starter.title}</span>
+                  <span className="mt-1 block font-mono text-[11px] text-steel-soft">{starter.modelName}</span>
+                </span>
+                <ArrowRight className="ml-3 h-4 w-4 shrink-0 text-steel" />
+              </Button>
+            ))}
           </div>
         </div>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          {completedStarter ? (
-            <div className="flex w-full flex-col gap-3 border border-line bg-paper p-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-good" />
-                <div>
-                  <p className="font-body text-[13px] font-medium text-ink">Your {STARTER_PATHS[completedStarter].providerName} starter is ready</p>
-                  <p className="font-body text-xs text-steel">Next, create an agent and choose {STARTER_PATHS[completedStarter].modelName}.</p>
-                </div>
-              </div>
-              <Button className="shrink-0" onClick={() => navigate('/agents/new')}>
-                Create your first agent<ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            </div>
-          ) : (Object.entries(STARTER_PATHS) as [StarterPath, typeof STARTER_PATHS[StarterPath]][]).map(([path, starter]) => (
-            <Button key={path} variant="ghost" className="h-auto flex-1 justify-between whitespace-normal text-left rounded-md bg-panel hover:bg-panel hover:shadow-md" onClick={() => setStarterPath(path)}>
-              <span>
-                <span className="block font-body font-medium text-[13px] text-ink">{starter.title}</span>
-                <span className="mt-1 block font-mono text-[11px] text-steel-soft">{starter.modelName}</span>
-              </span>
-              <ArrowRight className="ml-3 h-4 w-4 shrink-0 text-steel" />
-            </Button>
-          ))}
-        </div>
-      </div>
+      </div>)}
       {error && !initialLoading && (
         <div className="text-center py-12">
           <p className="text-destructive mb-4">Failed to load providers</p>
@@ -484,7 +555,7 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
         </div>
       )}
       <GridView
-        items={providers}
+        items={visibleProviders}
         columns={{ sm: 1, md: 2, lg: 3 }}
         loading={initialLoading}
         emptyState={
@@ -521,7 +592,13 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   showFallback
                 />
               )}
-              status={{ label: provider.is_local_llm ? 'Local' : 'Configured', variant: 'success' }}
+              status={
+                provider.is_local_llm
+                  ? { label: 'Local', variant: 'success' }
+                  : configuredByName && configuredByName[provider.name] === false
+                  ? { label: 'Needs API key', variant: 'secondary' }
+                  : { label: 'Configured', variant: 'success' }
+              }
               metadata={[
                 { label: 'Models', value: `${modelCount}`, icon: undefined },
                 { label: 'Brand', value: resolveProviderBrand(provider.provider_brand, provider.provider_name) || 'other', icon: undefined },
@@ -543,14 +620,16 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
                   variant: 'ghost',
                 },
               ]}
-              menuActions={access.canDelete ? [
-                {
-                  icon: Trash2,
-                  label: 'Delete',
-                  onClick: () => setDeleteTarget(provider),
-                  variant: 'destructive',
-                },
-              ] : []}
+              menuActions={[
+                ...(access.canDelete
+                  ? [{
+                      icon: Trash2,
+                      label: 'Delete',
+                      onClick: () => setDeleteTarget(provider),
+                      variant: 'destructive' as const,
+                    }]
+                  : []),
+              ]}
               onClick={() => handleConfigure(provider)}
             />
           );
@@ -570,6 +649,12 @@ export function AiProvidersPage({ addProviderKey }: AiProvidersPageProps) {
       )}
 
       {/* Configure Provider Modal */}
+      <WalletSetupDialog
+        open={walletDialogOpen}
+        onOpenChange={setWalletDialogOpen}
+        mode="setup"
+        onComplete={() => setHufConnected(true)}
+      />
       <Dialog open={configureModalOpen} onOpenChange={setConfigureModalOpen}>
         <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto min-h-[500px]">
           <DialogHeader>

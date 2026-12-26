@@ -172,7 +172,9 @@ def _provider_has_key(provider_name) -> bool:
 
 
 def _find_keyed_provider():
-    """First AI Provider (by creation) that has an api_key set, else None."""
+    """HUF Inference when connected, else first AI Provider (by creation) with an api_key, else None."""
+    if _provider_has_key("HUF Inference"):
+        return "HUF Inference"
     for name in frappe.get_all("AI Provider", pluck="name", order_by="creation asc"):
         if _provider_has_key(name):
             return name

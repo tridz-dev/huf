@@ -102,6 +102,9 @@ def _is_chat_model(row) -> bool:
     return bool(modalities & _CHAT_MODALITIES) or modalities == {""}
 
 
+WALLET_DEFAULT_MODEL = "claude-sonnet-5-5"
+
+
 @frappe.whitelist()
 def get_workspace_default_model() -> dict:
     """Return ``{provider, model}``: the saved default, else the first chat-capable model."""
@@ -121,6 +124,10 @@ def get_workspace_default_model() -> dict:
         if model_provider:
             return {"provider": model_provider, "model": model}
 
+    huf_default = _connected_huf_inference_default()
+    if huf_default:
+        return huf_default
+
     rows = frappe.get_all(
         "AI Model",
         fields=["name", "model_name", "provider", "modalities"],
@@ -128,9 +135,46 @@ def get_workspace_default_model() -> dict:
         limit=200,
     )
     for row in rows or []:
-        if row.get("provider") and _is_chat_model(row):
+        if row.get("provider") and _is_chat_model(row) and _provider_is_configured(row["provider"]):
             return {"provider": row["provider"], "model": row["name"]}
     return {"provider": None, "model": None}
+
+
+def _provider_is_configured(provider: str) -> bool:
+    """True when the provider has a stored key or is a local endpoint (so a model on it can actually run)."""
+    if frappe.db.get_value("AI Provider", provider, "is_local_llm"):
+        return True
+    try:
+        return bool(frappe.get_doc("AI Provider", provider).get_password("api_key", raise_exception=False))
+    except Exception:
+        return False  # "Password not found": a key was never stored
+
+
+def _connected_huf_inference_default() -> dict | None:
+    """First enabled chat model of HUF Inference when it is connected (key stored), else None."""
+    if not frappe.db.exists("AI Provider", "HUF Inference"):
+        return None
+    try:
+        connected = bool(frappe.get_doc("AI Provider", "HUF Inference").get_password("api_key"))
+    except frappe.ValidationError:
+        connected = False  # "Password not found": never connected
+    if not connected:
+        return None
+    rows = frappe.get_all(
+        "AI Model",
+        filters={"provider": "HUF Inference", "disabled": 0},
+        fields=["name", "model_name", "provider", "modalities"],
+        order_by="creation asc",
+        limit=200,
+    )
+    chat_rows = [row for row in rows or [] if _is_chat_model(row)]
+    # Prefer the wallet default; catalogue ids carry a vendor prefix ("anthropic/claude-sonnet-5-5").
+    for row in chat_rows:
+        if row["name"].rsplit("/", 1)[-1] == WALLET_DEFAULT_MODEL:
+            return {"provider": row["provider"], "model": row["name"]}
+    if chat_rows:
+        return {"provider": chat_rows[0]["provider"], "model": chat_rows[0]["name"]}
+    return None
 
 
 @frappe.whitelist(methods=["POST"])
@@ -250,6 +294,7 @@ def _log_discard_failure(run_name, conversation_name):
 
 
 MISSING_KEY_MESSAGE = "This agent's model has no API key. Add a key in Providers."
+HUF_INFERENCE_DISCONNECTED_MESSAGE = "HUF Inference is disconnected. Reconnect it in Providers to continue."
 _MISSING_KEY_MARKERS = (
     "password not found",
     "api key",
@@ -268,6 +313,8 @@ def friendly_run_error(error):
         return error, None
     low = str(error).lower()
     if any(m in low for m in _MISSING_KEY_MARKERS):
+        if "huf inference" in low:
+            return HUF_INFERENCE_DISCONNECTED_MESSAGE, "huf_inference_disconnected"
         return MISSING_KEY_MESSAGE, "missing_api_key"
     return error, None
 

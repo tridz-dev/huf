@@ -37,7 +37,7 @@ function Harness({ title = 'Fallback title', children }: { title?: string; child
 describe('pageTitle', () => {
 	it.each([
 		['/', 'Dashboard'], ['/agents/x', 'Agent'], ['/flows', 'Flows'], ['/procedures/1', 'Procedures'], ['/data', 'Data'],
-		['/providers', 'AI providers & models'], ['/integration-services', 'Integration catalog'], ['/integrations', 'Integrations'],
+		['/ai', 'AI'], ['/providers', 'Own API keys'], ['/integration-services', 'Integration catalog'], ['/integrations', 'Integrations'],
 		['/gateways', 'Gateways'], ['/telegram', 'Telegram'], ['/settings', 'Settings'], ['/playground', 'Playground'], ['/console', 'Playground'],
 		['/help', 'Help'], ['/chat/1', 'Chat'], ['/executions', 'Executions'], ['/knowledge/x', 'Knowledge'], ['/mcp', 'MCP servers'],
 		['/prompts', 'Prompts'], ['/summary-prompts', 'Prompts'], ['/members', 'Members'], ['/users', 'Users'], ['/roles', 'Roles'],

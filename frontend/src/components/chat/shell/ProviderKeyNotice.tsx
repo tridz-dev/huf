@@ -10,6 +10,7 @@ interface Props {
 }
 
 export const PROVIDER_SETTINGS_ROUTE = '/providers';
+export const HUF_INFERENCE_PROVIDER = 'HUF Inference';
 
 /**
  * Actionable "add a provider key" state. Admins get a link to AI Provider
@@ -18,6 +19,27 @@ export const PROVIDER_SETTINGS_ROUTE = '/providers';
 export function ProviderKeyNotice({ provider, className }: Props) {
   const { hasCapability } = usePermissions();
   const canManage = hasCapability('system.providers.manage');
+  if (provider === HUF_INFERENCE_PROVIDER) {
+    return (
+      <div
+        role="alert"
+        data-testid="provider-key-notice"
+        className={cn('flex items-start gap-3 rounded-chat-row border border-line bg-paper-deep px-3 py-2.5 text-left', className)}
+      >
+        <KeyRound className="mt-0.5 size-4 flex-none text-steel" aria-hidden="true" />
+        <p className="min-w-0 flex-1 text-chat-ui text-ink">
+          HUF Wallet is disconnected.{' '}
+          {canManage ? (
+            <>
+              Reconnect it in <Link className="underline" to={PROVIDER_SETTINGS_ROUTE}>Providers</Link>.
+            </>
+          ) : (
+            'Ask your admin to reconnect it.'
+          )}
+        </p>
+      </div>
+    );
+  }
   const name = provider ? `The AI provider ${provider}` : 'The AI provider';
   return (
     <div
