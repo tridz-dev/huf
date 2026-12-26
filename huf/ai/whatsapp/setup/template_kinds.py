@@ -187,7 +187,6 @@ class WhatsAppTemplateApplier(Applier):
 			raise RefusedError(f"{manifest.label}: {detail}", code=f"template_{result.get('error') or 'refused'}")
 
 	def _sync(self, manifest):
-		from huf.ai.events import producers as events
 		from huf.ai.solutions import template_usage
 
 		bridge = _bridge()
@@ -197,11 +196,9 @@ class WhatsAppTemplateApplier(Applier):
 		op, docname, payload = self._operation_id(manifest), self._docname(manifest), self._payload(manifest)
 		if not frappe.db.exists(DOCTYPE, docname):
 			self._fail(manifest, bridge.create_template(account, payload))
-			events.operation_submitted(self.kind, docname, op)
 		elif self._changed_fields(self._live_spec(docname), self._want_spec(manifest)):
 			edit = {k: v for k, v in payload.items() if k not in ("template_name", "language_code")}
 			self._fail(manifest, bridge.edit_template(docname, edit))
-			events.operation_submitted(self.kind, docname, op)
 		for solution in manifest.spec.get("solutions", []):
 			sol = ledger.docname_of("Solution", solution)
 			if not sol:

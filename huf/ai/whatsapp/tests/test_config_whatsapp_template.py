@@ -84,7 +84,7 @@ class TestWhatsAppTemplateKind(FakeGraphCase):
 		self.assertEqual(bad_name["action"], "error")
 
 	def test_apply_submits_one_post_last_and_reapply_is_a_noop(self):
-		res = self._apply(_manifest(self.gw), _manifest(self.gw, name=NAME + "_ar", language="ar", body=BODY_AR, sample_values="Ann,Friday"))
+		res = self._apply(_manifest(self.gw), _manifest(self.gw, name=NAME + "_ar", language="ar", body=BODY_AR, sample_values="Ann,Friday"), bundle="cfgtpl/ev")
 		self.assertTrue(res["applied"], res)
 		first, second = res["items"]
 		self.assertEqual((first["status"], first["external"]), ("submitted", True))
@@ -92,8 +92,9 @@ class TestWhatsAppTemplateKind(FakeGraphCase):
 		self.assertEqual(self._posts(), 2)
 		self.assertEqual({k for k in self.server.templates}, {(NAME, "en"), (NAME + "_ar", "ar")})
 		self.assertEqual(frappe.db.get_value("WhatsApp Templates", f"{NAME}-en", "status"), "PENDING")
-		events = frappe.get_all("Huf Event", filters={"event_type": "operation.submitted"}, fields=["subject_name", "operation_id"], order_by="name asc")
-		self.assertEqual([(e.subject_name, e.operation_id) for e in events], [(f"{NAME}-en", first["operation_id"]), (f"{NAME}_ar-ar", second["operation_id"])])
+		events = frappe.get_all("Huf Event", filters={"event_type": "operation.submitted"}, fields=["subject_name", "operation_id", "bundle"], order_by="name asc")
+		self.assertEqual([(e.subject_name, e.operation_id, e.bundle) for e in events],
+			[(f"{NAME}-en", first["operation_id"], "cfgtpl/ev"), (f"{NAME}_ar-ar", second["operation_id"], "cfgtpl/ev")])  # one event each, with the bundle
 		again = self._plan(_manifest(self.gw))
 		self.assertEqual(again["summary"]["noop"], 1, again)
 		self.assertTrue(self._apply(_manifest(self.gw))["applied"])
