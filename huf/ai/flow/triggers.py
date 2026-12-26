@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import frappe
 
+from huf.ai.flow.catalog.data_tables import is_data_table_doctype
 from huf.ai.flow.catalog.links import LINK_KEY, linked_values
 from huf.ai.flow.support.pii import log_flow_error
 from huf.ai.flow.catalog.trigger_cron import cron_is_due, latest_due_minute  # noqa: F401
@@ -145,7 +146,7 @@ def build_doc_event_index(rows) -> dict:
 
 
 def is_recursion_skipped(doctype: str, module: str | None = None) -> bool:
-	return doctype in RECURSION_SKIP_DOCTYPES or module == HUF_MODULE
+	return doctype in RECURSION_SKIP_DOCTYPES or (module == HUF_MODULE and not is_data_table_doctype(doctype))
 
 
 # ---------------------------------------------------------------------------

@@ -275,19 +275,22 @@ def get_trigger_doctypes() -> list[dict]:
 
 	from frappe.permissions import get_doctypes_with_read
 
+	from huf.ai.flow.catalog.data_tables import trigger_doctype_rows
 	from huf.ai.flow.support.doctype_catalog import build_catalog
 	from huf.ai.flow.triggers import HUF_MODULE, RECURSION_SKIP_DOCTYPES
 
 	readable = [d for d in get_doctypes_with_read() if d not in RECURSION_SKIP_DOCTYPES]
 	if not readable:
 		return []
+	filters = {"istable": 0, "issingle": 0}
 	rows = frappe.get_all(
 		"DocType",
-		filters={"name": ("in", readable), "istable": 0, "issingle": 0, "module": ("!=", HUF_MODULE)},
+		filters={"name": ("in", readable), **filters, "module": ("!=", HUF_MODULE)},
 		fields=["name", "module", "custom"],
 		limit_page_length=0,
 		ignore_permissions=True,
 	)
+	rows += trigger_doctype_rows(readable, filters)  # Data Tables: Huf-module DocTypes that hold user records
 	return build_catalog(rows)
 
 
