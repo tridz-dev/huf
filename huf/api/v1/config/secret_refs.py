@@ -85,8 +85,15 @@ def _stash_state(label: str, ref: SecretRef) -> list[str]:
 	return info["fields"]
 
 
-def check_available(label: str, ref: SecretRef) -> None:
-	"""Plan time: raise a coded error unless the reference can be resolved now. Consumes nothing."""
+def stash_fields(label: str, ref: SecretRef) -> list[str]:
+	"""Plan time: the value names a stash holds (raises the coded error for a stash that cannot be used). Consumes nothing."""
+	return _stash_state(label, ref)
+
+
+def check_available(label: str, ref: SecretRef, multi: bool = False) -> None:
+	"""Plan time: raise a coded error unless the reference can be resolved now. Consumes nothing.
+
+	``multi`` is for a kind that takes every value of a stash (a credential set), so no ``#field`` is needed."""
 	if not ref.is_stash:
 		value = frappe.conf.get(ref.ident)
 		if not value or not isinstance(value, str):
@@ -98,19 +105,21 @@ def check_available(label: str, ref: SecretRef) -> None:
 			f"{label}: secretRef '{ref.raw}' names a field the stash does not hold. It holds: {', '.join(fields) or 'nothing'}.",
 			code="secret_ref_field_missing",
 		)
-	if not ref.field and len(fields) > 1:
+	if not ref.field and len(fields) > 1 and not multi:
 		raise SecretRefError(
 			f"{label}: secretRef '{ref.raw}' holds several fields ({', '.join(fields)}); name one with #<field>.",
 			code="secret_ref_field_required",
 		)
 
 
-def resolve_values(label: str, ref: SecretRef) -> dict[str, str]:
-	"""Apply time: every value the reference stands for. A stash is consumed here, exactly once."""
+def resolve_values(label: str, ref: SecretRef, multi: bool = False) -> dict[str, str]:
+	"""Apply time: every value the reference stands for. A stash is consumed here, exactly once.
+
+	``multi`` takes the whole stash without a ``#field`` (a credential set), as in :func:`check_available`."""
 	if not ref.is_stash:
 		check_available(label, ref)
 		return {ref.ident: frappe.conf.get(ref.ident)}
-	check_available(label, ref)
+	check_available(label, ref, multi)
 	from huf.ai.secrets import resolve_and_consume
 
 	return resolve_and_consume(ref.ident)

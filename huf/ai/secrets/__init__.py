@@ -97,7 +97,7 @@ def stash_secret(values, purpose: str, gateway: str | None = None) -> dict[str, 
 			"secret_fields": [{"field_id": str(k), "value": str(v)} for k, v in values.items()],
 		}
 	)
-	doc.insert()
+	doc.insert(ignore_permissions=True)  # the capability check above is the gate: a service role has no DocType permission
 	return {"credentials_ref": doc.name, "fields": [str(k) for k in values]}
 
 

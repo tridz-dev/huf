@@ -29,3 +29,10 @@ class SecretRefError(ValidationError):
 	def __init__(self, message: str | None = None, code: str = "secret_ref_invalid", details: dict | None = None):
 		self.code = code
 		super().__init__(message, details)
+
+
+class GraphHostError(ValidationError):
+	"""A WhatsApp Graph API address that the site does not allow (sandbox hosts are an operator allowlist)."""
+
+	code = "sandbox_host_not_allowed"
+	default_message = "This Graph API address is not on the site's sandbox allowlist."
