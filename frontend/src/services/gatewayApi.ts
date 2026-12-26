@@ -56,6 +56,7 @@ export interface GatewayDoc {
   whatsapp_account?: string;
   whatsapp_business_account_id?: string;
   inbound_sender_limit?: number;
+  open_direct_ack?: 0 | 1;
   inbound_detail_retention_days?: number;
   unsupported_reply_flow?: string;
   unsupported_reply_flow_cta?: string;
@@ -89,7 +90,7 @@ export interface GatewayDoc {
 
 /** Every editable WhatsApp-only Gateway field, saved together from the Channel tab. */
 export const WHATSAPP_GATEWAY_FIELDS = [
-  'inbound_sender_limit', 'inbound_detail_retention_days', 'unsupported_reply_flow', 'unsupported_reply_flow_cta', 'opt_out_keywords', 'opt_in_keywords', 'opt_out_reply_text',
+  'inbound_sender_limit', 'open_direct_ack', 'inbound_detail_retention_days', 'unsupported_reply_flow', 'unsupported_reply_flow_cta', 'opt_out_keywords', 'opt_in_keywords', 'opt_out_reply_text',
   'fallback_template', 'fallback_template_language', 'fallback_template_params',
   'preview_url', 'voice_reply_mode', 'typing_indicator', 'error_reply_text', 'suppress_error_reply', 'retry_max_attempts',
   'agent_allow_proactive', 'agent_allow_template_management', 'agent_auto_submit_templates',

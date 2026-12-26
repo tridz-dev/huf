@@ -1783,6 +1783,7 @@
 | `call_closing_audio` | Attach |  | Closing audio (optional) |
 | `call_max_seconds` | Int |  | Maximum call length (seconds) |
 | `direct_policy` | Select -> Disabled, Pairing, Allow list, Open |  | Direct messages are denied unless an approved Gateway Access Entry matches. Pairing creates a pending request but never executes the triggering message. |
+| `open_direct_ack` | Check |  | Required to open a WhatsApp number to the public. Anyone who messages the number starts a conversation and its replies cost you. Keep the per-sender limit on; people can still opt out with STOP. |
 | `room_policy` | Select -> Disabled, Allow list, Open |  | Rooms/channels are denied unless an approved room access entry matches. |
 | `room_sender_policy` | Select -> Allow list, Open |  | Applies after room admission. Direct-message pairing never grants room access. |
 | `mention_required` | Check |  | Require mention in rooms |

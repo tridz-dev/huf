@@ -307,6 +307,7 @@ _GATEWAY_FIELDS = [
 	"fallback_template",
 	"fallback_template_language",
 	"direct_policy",
+	"open_direct_ack",
 	"room_policy",
 	"room_sender_policy",
 	"mention_required",

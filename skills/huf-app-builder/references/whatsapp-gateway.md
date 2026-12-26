@@ -58,7 +58,7 @@ Source: docs/gateways/whatsapp-runbook.md, huf/ai/whatsapp_management.py
 |---|---|
 | `Allow list` (default) | Only senders with an **Approved** Gateway Access Entry are admitted |
 | `Pairing` | Unknown sender gets a pairing code; the triggering message is not run until approved |
-| `Open` | Everyone admitted |
+| `Open` | Everyone admitted. Needs `open_direct_ack` = 1 and `inbound_sender_limit` > 0, or the save is refused; STOP is still honoured |
 | `Disabled` | Nobody |
 
 Rooms use `room_policy`, `room_sender_policy`, `mention_required`. Pairing knobs: `pairing_ttl_minutes`, `pairing_reply_enabled`, `pairing_pending_limit`, `pairing_reply_daily_limit`; `inbound_sender_limit` rate-limits senders.
