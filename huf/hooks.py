@@ -380,6 +380,7 @@ scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_lo
 scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
 scheduler_events["all"].append("huf.ai.deskai.action_claims.expire_pending")  # Pending approvals past expiry -> Expired
 scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
+scheduler_events["daily"].append("huf.ai.agent.chat_guards.lifecycle.auto_archive_inactive_conversations")  # Agent.auto_archive_after_days
 
 # Testing
 # -------

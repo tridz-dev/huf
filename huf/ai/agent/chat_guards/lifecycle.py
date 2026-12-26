@@ -80,3 +80,52 @@ def purge_conversation(conversation: str):
     frappe.db.commit()
 
     return {"status": "ok", "deleted": conversation}
+
+
+AUTO_ARCHIVE_BATCH_SIZE = 500
+
+
+def auto_archive_inactive_conversations(batch_size: int = AUTO_ARCHIVE_BATCH_SIZE):
+    """Scheduler entry point: archive Active conversations idle longer than the agent's ``auto_archive_after_days``.
+
+    Only agents with ``auto_archive_after_days > 0`` whose retention policy permits archiving are
+    touched. Works in batches and commits after each one; nothing is deleted.
+    """
+    agents = frappe.get_all(
+        "Agent",
+        filters={"auto_archive_after_days": [">", 0]},
+        fields=["name", "auto_archive_after_days", "conversation_retention_policy"],
+    )
+    archived = 0
+    for agent in agents:
+        if not _policy_permits(_effective_policy(agent.conversation_retention_policy), "allow_archive"):
+            continue
+        try:
+            now = frappe.utils.now_datetime()
+            cutoff = frappe.utils.add_days(now, -int(agent.auto_archive_after_days))
+            while True:
+                names = frappe.get_all(
+                    "Agent Conversation",
+                    filters={"agent": agent.name, "status": "Active", "last_activity": ["<", cutoff]},
+                    pluck="name",
+                    limit_page_length=batch_size,
+                )
+                if not names:
+                    break
+                frappe.db.set_value(
+                    "Agent Conversation",
+                    {"name": ["in", names]},
+                    {"status": "Archived", "archived_at": now},
+                    update_modified=False,
+                )
+                frappe.db.commit()
+                archived += len(names)
+                if len(names) < batch_size:
+                    break
+        except Exception:  # boundary exception handler: scheduler job
+            frappe.db.rollback()
+            frappe.log_error(
+                message=f"auto_archive_inactive_conversations error for {agent.name}: {frappe.get_traceback()}",
+                title="Huf Scheduler",
+            )
+    return archived
