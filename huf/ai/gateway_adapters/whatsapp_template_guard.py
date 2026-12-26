@@ -48,6 +48,16 @@ def huf_template_write():
 		setattr(frappe.flags, WRITE_FLAG, prev)
 
 
+def manages_integrations() -> bool:
+	"""The session user holds ``system.integrations.manage`` (template sync is an integrations action, not a DocType write)."""
+	try:
+		from huf.permissions import has_capability
+
+		return bool(has_capability(frappe.session.user, "system.integrations.manage"))
+	except Exception:
+		return False
+
+
 def _extra_available():
 	try:
 		return bool(frappe.db.table_exists(EXTRA_DOCTYPE))

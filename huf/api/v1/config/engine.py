@@ -205,6 +205,17 @@ def _bundle_lock(bundle: str | None):
 			pass  # expired or already released
 
 
+def _rollback_to(savepoint: str) -> bool:
+	"""Roll back to `savepoint`; False when it no longer exists (a DDL statement committed the transaction)."""
+	try:
+		frappe.db.rollback(save_point=savepoint)
+		return True
+	except Exception as exc:
+		if "SAVEPOINT" in str(exc).upper():
+			return False
+		raise
+
+
 def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	"""Write one planned item. Raises on failure; the caller rolls back to its savepoint."""
 	applier = get_applier(item["kind"])
@@ -265,7 +276,7 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 
 	if atomic:
 		frappe.db.savepoint("huf_cfg_all")
-	failed = False
+	failed, floor = False, 0  # `floor`: the first item an atomic rollback can still undo (after the last committing kind)
 	for i, item in enumerate(items):
 		if item["action"] not in WRITE_ACTIONS:
 			item["status"] = "failed" if item["action"] == "error" else "unchanged"
@@ -281,15 +292,27 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 		try:
 			_run_item(item, by_key, opts)
 			item.setdefault("status", "applied")
+			if get_applier(item["kind"]).commits and item["action"] in ("create", "update", "delete"):
+				floor = i + 1  # the commit made everything so far permanent and dropped the savepoints
+				if atomic:
+					frappe.db.savepoint("huf_cfg_all")
 		except Exception as exc:
-			frappe.db.rollback(save_point=sp)
+			if get_applier(item["kind"]).commits:
+				floor = i + 1  # a failed DDL item may already have committed what came before it
+			_rollback_to(sp)
 			item.update(status="failed", error=_error(exc))
 			failed = True
 	if atomic and failed:
-		frappe.db.rollback(save_point="huf_cfg_all")
-		for item in items:
-			if item.get("status") in ("applied", "submitted"):
+		if not _rollback_to("huf_cfg_all"):
+			floor = len(items)  # nothing left to undo
+		for i, item in enumerate(items):
+			if item.get("status") in ("applied", "submitted") and i >= floor:
 				item["status"] = "rolled_back"
+		if floor:
+			result["atomic_partial"] = (
+				"A DataTable change commits the transaction, so items applied before it were kept. "
+				"Items after it were rolled back."
+			)
 	applied = not failed and result["summary"]["error"] == 0
 	result["ok"] = applied
 	result["revision_created"] = False

@@ -2220,7 +2220,7 @@ def sync_templates(account_name: str, http_get: Callable[..., Any] | None = None
 	"""
 	if not is_available():
 		return _err("bridge_unavailable")
-	if not frappe.has_permission("WhatsApp Templates", "write"):
+	if not (frappe.has_permission("WhatsApp Templates", "write") or _guard().manages_integrations()):
 		raise frappe.PermissionError("Not permitted to sync WhatsApp Templates")
 	acct = resolve_account(account_name)
 	if not acct or acct.get("error"):
