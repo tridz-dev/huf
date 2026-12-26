@@ -202,7 +202,7 @@ def check_rollback_capabilities(graph: dict, user: str | None = None) -> None:
 	"""A snapshot with a code step needs ``flows.execute_code``; one with a document / web / chat step needs
 	``flows.publish_sensitive``. Unlike a plain publish, "unchanged from the live version" is no excuse."""
 	from huf.ai.flow.code_node import EXECUTE_CAPABILITY, code_nodes
-	from huf.ai.flow.publish_guard import can_publish_sensitive, publish_denied_message, sensitive_labels
+	from huf.ai.flow.publish_guard import publish_denied_message, sensitive_nodes, unheld_labels
 	from huf.permissions import has_capability
 
 	user = user or frappe.session.user
@@ -211,8 +211,8 @@ def check_rollback_capabilities(graph: dict, user: str | None = None) -> None:
 			_("This version has a step that runs code. You need the {0} capability to roll back to it.").format(EXECUTE_CAPABILITY),
 			frappe.PermissionError,
 		)
-	labels = sensitive_labels(graph)
-	if labels and not can_publish_sensitive(user):
+	labels = unheld_labels(sensitive_nodes(graph), user)
+	if labels:
 		frappe.throw(publish_denied_message(labels), frappe.PermissionError)
 
 

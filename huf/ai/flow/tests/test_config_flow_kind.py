@@ -197,6 +197,12 @@ class TestFlowKind(IntegrationTestCase):
 		from huf.ai.flow.gateways import dispatch
 
 		self.assertIsNone(dispatch.owner_problem(out["user"], gateway.name))  # and a customer's message may still start it as that owner
+		# the preset holds the narrow chat capability only: a document trigger or a web request is still refused
+		frappe.set_user(out["user"])
+		doc_event = _valid_definition("cfgflow-doc-event")
+		doc_event["nodes"][0] = {"id": "start", "type": "trigger.doc-event", "config": {"doctype": "ToDo", "event": "after_insert"}, "next": "finish"}
+		refused = self._apply(_manifest(name="cfgflow-doc-event", definition=doc_event, publish=True))
+		self.assertFalse(refused["applied"], refused)
 
 	def test_a_user_without_the_capability_is_refused(self):
 		email = "cfgflow-nobody@example.com"
