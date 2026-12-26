@@ -235,6 +235,25 @@ def get_huf_roles() -> list[dict]:
 	return roles
 
 
+@frappe.whitelist(methods=["POST"])
+def create_service_user(name: str, huf_role: str, scopes: list | str | None = None) -> dict:
+	"""
+	Create a service user with a Huf Role and one API key, in one call.
+
+	``scopes`` limits what the key may do (default: the channel builder set). The key
+	is returned once and cannot be read again. The caller must hold every capability of
+	the role being assigned.
+
+	Returns {user, huf_role, api_key_id, api_key, scopes}.
+	Requires: users.manage
+	"""
+	require_capability("users.manage")
+
+	from huf.ai.service_access.service_users import create_service_user as _create
+
+	return _create(name, huf_role, scopes)
+
+
 @frappe.whitelist()
 def get_capabilities_catalogue() -> dict:
 	"""
