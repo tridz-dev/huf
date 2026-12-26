@@ -4,7 +4,6 @@ import socket  # noqa: F401  (tests patch http_handler.socket.getaddrinfo)
 import frappe
 import requests
 from requests.exceptions import RequestException
-from frappe.rate_limiter import rate_limit
 
 from frappe import _
 from huf.ai.outbound.ssrf import (  # noqa: F401
@@ -19,6 +18,7 @@ from huf.ai.outbound.ssrf import (  # noqa: F401
 )
 from huf.huf.doctype.http_auth_profile.auth_resolver import redact, resolve_profile_auth
 from huf.permissions import has_capability
+from huf.rate_limit_compat import compat_rate_limit
 
 ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
 MAX_RESPONSE_SIZE = 10 * 1024 * 1024  # 10MB
@@ -59,7 +59,14 @@ def _clamp_timeout(value):
 	return min(max(seconds, 1), MAX_TIMEOUT)
 
 
-@rate_limit(key="tool_name", limit=100, seconds=60)
+def _guest_origin_allowed(base_url, url):
+	"""A Guest call may only reach the tool's configured base URL origin."""
+	return bool(base_url) and extract_origin(url) == extract_origin(base_url)
+
+
+# Counted per caller and tool: the session user, or the request IP for Guest (user keying needs
+# Frappe v16; on v15 the counter falls back to IP plus tool name).
+@compat_rate_limit(key="tool_name", limit=100, seconds=60, ip_based=True, user_based=True)
 @frappe.whitelist(allow_guest=True)
 def handle_http_request(method, url, headers=None, params=None, data=None, json_data=None, tool_name=None):
 	"""
@@ -124,6 +131,17 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 				"status_code": 403,
 			}
 
+		is_guest = frappe.session.user == "Guest"
+		guest_base_url = (tool_info.get("base_url") or "").strip()
+		# A guest-allowed tool must be pinned to a configured base URL; without one a guest could
+		# make the server fetch any public URL.
+		if is_guest and not guest_base_url:
+			return {
+				"success": False,
+				"error": "This tool has no base URL configured, so guest access is not available.",
+				"status_code": 403,
+			}
+
 		# Optional reusable credential. Applied per hop only where the hop's origin matches the profile.
 		if isinstance(auth_profile_name, str) and auth_profile_name:
 			try:
@@ -141,6 +159,13 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 			# If the provided URL is relative, combine with base URL
 			if not url.startswith(("http://", "https://")):
 				final_url = tool_info["base_url"].rstrip("/") + "/" + url.lstrip("/")
+
+		if is_guest and not _guest_origin_allowed(guest_base_url, final_url):
+			return {
+				"success": False,
+				"error": "Guest requests are limited to this tool's base URL.",
+				"status_code": 403,
+			}
 
 		# Validate URL to prevent SSRF. The host is resolved once here; the request connects to these addresses.
 		pinned_ips, error_msg = resolve_public_ips(final_url)
@@ -222,6 +247,12 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 					"success": False,
 					"error": f"Redirect blocked: {error_msg}",
 					"suggestion": "The server attempted to redirect to a private/internal address.",
+				}
+			if is_guest and not _guest_origin_allowed(guest_base_url, next_url):
+				return {
+					"success": False,
+					"error": "Redirect blocked: guest requests are limited to this tool's base URL.",
+					"status_code": 403,
 				}
 			if hop_validator and (denial := hop_validator(next_url)):
 				return {"success": False, "error": f"Redirect blocked: {denial}"}
@@ -318,7 +349,7 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 			_close_response(_response)
 
 
-@rate_limit(key="tool_name", limit=100, seconds=60)
+@compat_rate_limit(key="tool_name", limit=100, seconds=60, ip_based=True, user_based=True)
 @frappe.whitelist(allow_guest=True)
 def handle_get_request(url, headers=None, params=None, tool_name=None):
 	"""
@@ -334,7 +365,7 @@ def handle_get_request(url, headers=None, params=None, tool_name=None):
 	return handle_http_request("GET", url, headers=headers, params=params, tool_name=tool_name)
 
 
-@rate_limit(key="tool_name", limit=100, seconds=60)
+@compat_rate_limit(key="tool_name", limit=100, seconds=60, ip_based=True, user_based=True)
 @frappe.whitelist(allow_guest=True)
 def handle_post_request(url, headers=None, data=None, json_data=None, tool_name=None):
 	"""
