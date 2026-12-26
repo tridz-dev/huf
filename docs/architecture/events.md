@@ -15,7 +15,7 @@ was kept. A `transition_key` makes an event once per transition: a provider that
 
 | Type | Emitted when | Producer |
 |---|---|---|
-| `message.status_changed` | a sent message is sent, delivered, read or failed (once per status) | the `huf_gateway_delivery_status` hook |
+| `message.status_changed` | a sent message is sent, delivered, read or failed (once per status); for a message sent by a flow step the event also carries `flow`, `correlation.run_id` and `data.node_id` (remembered for 14 days in the cache, `events/send_trace.py`) | the `huf_gateway_delivery_status` hook |
 | `whatsapp_template.status_changed` | Meta reviews a template, or its quality or category changes | the `huf_template_status_changed` hook |
 | `flow_run.step_entered`, `.waiting`, `.completed`, `.failed` | a flow run reaches a step, pauses, finishes or fails | the flow engine's realtime publisher |
 | `conversation.handoff_started`, `.handoff_returned` | a conversation goes to a person, or back to the AI | `handoff_conversation`, `return_to_ai` |

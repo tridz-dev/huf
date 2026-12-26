@@ -47,3 +47,20 @@ def flow_step() -> str:
 
 	ctx = _ambient_run_context.get()
 	return str((getattr(ctx, "extra", None) or {}).get("flow_node_id") or "")
+
+
+def run_in_step(fn, gateway: str, *args):
+	"""Call ``fn(*args)`` (a tool action returning JSON text) stamped with the calling flow step, and remember the
+	message id it sent so the delivery statuses can name the run (``huf.ai.events.send_trace``)."""
+	step = flow_step()
+	with step_ref(step):
+		raw = fn(*args)
+	if step:
+		from huf.ai.events import send_trace
+		from huf.ai.flow.tool_executor import _ambient_run_context
+
+		wamid = send_trace.wamid_of(raw)
+		ctx = _ambient_run_context.get()
+		if wamid:
+			send_trace.remember(gateway, wamid, str((getattr(ctx, "extra", None) or {}).get("flow_run") or ""), step)
+	return raw
