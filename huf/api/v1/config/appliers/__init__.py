@@ -1,4 +1,10 @@
-"""Applier registry. Add a kind by registering an `Applier` subclass here."""
+"""Applier registry. Add a kind by registering an `Applier` subclass here.
+
+A kind owned by a feature package (WhatsApp, ...) is registered by that package: it lists its appliers in
+`APPLIERS` in the module named in `FEATURE_KIND_MODULES`, so core never imports the feature by name.
+"""
+
+import importlib
 
 from huf.api.v1.config.appliers.agent import AgentApplier
 from huf.api.v1.config.appliers.base import Applier
@@ -27,3 +33,11 @@ def supported_kinds() -> list[str]:
 
 for _cls in (SkillApplier, McpServerApplier, KnowledgeSourceApplier, AgentApplier):
 	register(_cls())
+
+
+# (feature package under huf.ai, module path inside it). Applied after the core kinds so they may reference them.
+FEATURE_KIND_MODULES = (("whatsapp", "setup.config_kinds"),)
+
+for _feature, _module in FEATURE_KIND_MODULES:
+	for _cls in importlib.import_module(f"huf.ai.{_feature}.{_module}").APPLIERS:
+		register(_cls())

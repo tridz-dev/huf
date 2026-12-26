@@ -45,9 +45,44 @@ Writes run in this order: local kinds in dependency order, then external kinds, 
 
 A kind is an `Applier` subclass (`appliers/`). To add one, register it in `appliers/__init__.py`. Its `check_permission(action, manifest, doc)` decides whether the caller may `create`, `read`, `write` or `delete`; the default is the DocType's Frappe permission. A kind that writes through a service layer with its own gate overrides it, and the engine still never uses `ignore_permissions` on the resource. The ledger and revision rows are the engine's own bookkeeping and are written after that check has passed.
 
+## Kinds owned by a feature
+
+A feature package registers its own kinds so core never imports it: it lists them in `APPLIERS` in the module named in `FEATURE_KIND_MODULES` (`appliers/__init__.py`). They are applied after the core kinds.
+
+### `WhatsAppGateway`
+
+One manifest sets up a WhatsApp number: the Integration Settings credential and the Gateway, with business hours, holidays and consent settings, through one service call (`huf/ai/whatsapp/setup/upsert.py`, kind in `setup/config_kinds.py`).
+
+```yaml
+apiVersion: huf.dev/v1
+kind: WhatsAppGateway
+metadata: {name: biz-123}
+spec:
+  mode: sandbox                     # live (default) or sandbox
+  graph_api_url: http://emulator.internal:8615   # sandbox only; host must be on the site allowlist
+  phone_number_id: "100000000001"
+  business_account_id: "200000000001"
+  app_id: "300000000001"
+  credentials: {secretRef: "stash://SS-0042"}    # holds access_token, app_secret, webhook_verify_token
+  execution_user: wf-service@example.com
+  is_enabled: true
+  direct_policy: Allow list
+  business_hours_enabled: true
+  business_hours: [{weekday: Monday, start_time: "09:00", end_time: "17:30"}]
+  holidays: [{holiday_date: "2026-12-25", description: Christmas}]
+  opt_out_keywords: "stop, unsubscribe"
+```
+
+- **Credentials.** `spec.credentials.secretRef` is a `stash://` reference only (no site-config key, no inline value). The stash must hold `access_token`, `app_secret` and `webhook_verify_token` and needs no `#field`. A new number needs it; a later apply without it keeps the stored secrets, and a new reference rotates them. The non-secret connection details are plain keys and are diffed like any field.
+- **Sandbox host.** `mode: sandbox` is refused (`sandbox_host_not_allowed`) unless `graph_api_url` is on the site's `whatsapp_sandbox_graph_hosts` list, which the operator sets once per site. `mode: live` refuses a `graph_api_url`. With `frappe_whatsapp` installed, the linked WhatsApp Account gets the same allowed host instead of `graph.facebook.com`.
+- **Permission.** The caller needs an admin role or the `system.integrations.manage` capability (the Channel Builder Service preset has it). DocType permissions are not enough, because the write also covers the credential. The service then writes with `ignore_permissions` after that gate. `stash_secret` follows the same rule.
+- **Hours.** `business_hours` takes one window per weekday (times are `HH:MM`), `holidays` one row per date. Rows not listed in the manifest are replaced when the key is present and left alone when it is absent.
+- **Prune.** Deleting the manifest from a bundle with `prune` deletes the Gateway and its credential (if no other Gateway uses it).
+- **Not here.** Templates, forms and routing are other kinds. `default_agent` may name an Agent in the same request.
+
 ## Secret references
 
-A manifest never carries a credential. Where a kind takes a `secretRef` (today `McpServer`, `spec.auth.secretRef`), it is one of:
+A manifest never carries a credential. Where a kind takes a `secretRef` (`McpServer`: `spec.auth.secretRef`; `WhatsAppGateway`: `spec.credentials.secretRef`, a stash with several values and no `#field`), it is one of:
 
 - `huf_<name>`: a key in the site config, set once by the operator and reusable.
 - `stash://<credentials_ref>`: a one-use stash made by the same user with `huf.ai.secrets.stash_secret` (30 minutes). A stash with several values needs `stash://<credentials_ref>#<field>`. This is how a CI job or a CLI hands over a credential without a site-config edit.
