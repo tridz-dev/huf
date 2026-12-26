@@ -14,3 +14,7 @@ What it clears, for the flows that answer on the gateway (a chat trigger naming 
 A phone number may be written with `+`, spaces or dashes. The answer lists what was removed.
 
 A sandbox gateway (its Graph API is on the site's `whatsapp_sandbox_graph_hosts` allowlist, asked of the adapter through `is_sandbox()`) resets freely. A live gateway needs `"allow_live": true` in the body because the customer is real.
+
+## Fast-forward a sandbox clock
+
+`POST /huf/api/v1/gateways/{gateway}/clock/advance` with `{"seconds": N, "wake": true}` (scope `gateways:sandbox`) moves what depends on "now" for one gateway forward by N seconds (at most 90 days): flow runs of its customers that wait on a timer become due earlier (the due ones are woken at once unless `wake` is false), the 24h window of its conversations, and the expiry of saved flow data of its flows. The site clock, other gateways and live gateways are untouched, and only a sandbox gateway can be advanced (a live number answers 403). A three day wait is tested with `seconds: 259200`.

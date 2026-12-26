@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import frappe
 
-from huf.ai.channels.reset import session as session_reset
+from huf.ai.channels.reset import clock, session as session_reset
 from huf.api.v1.context import RequestContext
 from huf.api.v1.errors import AuthorizationError, NotFoundError, ValidationError
 from huf.api.v1.scopes import require_scope
@@ -44,6 +44,20 @@ def handle_reset_contact(context: RequestContext, gateway: str, contact: str) ->
 			tables=_list(form.get("tables"), "tables"),
 			allow_live=form.get("allow_live"),
 		)
+	except frappe.DoesNotExistError as exc:
+		raise NotFoundError(str(exc)) from exc
+	except frappe.PermissionError as exc:
+		raise AuthorizationError(str(exc)) from exc
+	except frappe.ValidationError as exc:
+		raise ValidationError(str(exc)) from exc
+
+
+def handle_advance_clock(context: RequestContext, gateway: str) -> dict:
+	"""POST /gateways/{gateway}/clock/advance - move a sandbox gateway's waits, 24h window and saved-data expiry forward."""
+	require_scope(context, "gateways:sandbox")
+	form = frappe.local.form_dict
+	try:
+		return clock.advance(gateway, form.get("seconds"), wake=form.get("wake") not in (False, 0, "0", "false"))
 	except frappe.DoesNotExistError as exc:
 		raise NotFoundError(str(exc)) from exc
 	except frappe.PermissionError as exc:

@@ -2262,6 +2262,7 @@
       "flows:read",
       "flows:run",
       "gateways:read",
+      "gateways:sandbox",
       "knowledge:read",
       "knowledge:write",
       "mcp:read",
@@ -7043,6 +7044,121 @@
           "catalogue"
         ],
         "x-huf-scope": "gateways:read"
+      }
+    },
+    "/huf/api/v1/gateways/{gateway}/clock/advance": {
+      "post": {
+        "operationId": "advanceGatewayClock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/{'type': 'object', 'required': ['seconds'], 'properties': {'seconds': {'type': 'integer', 'minimum': 1, 'description': \"How far to move the gateway's clock forward (at most 90 days).\"}, 'wake': {'type': 'boolean', 'description': 'Wake the waits that are now due at once (default true) instead of at the next scheduler tick.'}}}"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'gateway': {'type': 'string'}, 'advanced_seconds': {'type': 'integer'}, 'waiting_runs': {'type': 'integer'}, 'conversations': {'type': 'integer'}, 'saved_data_rows': {'type': 'integer'}, 'woken': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Flow runs woken by this call.'}}}"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Sandbox gateways only: fast-forward waits, the 24h window and saved-data expiry by N seconds",
+        "tags": [
+          "gateways"
+        ],
+        "x-huf-scope": "gateways:sandbox"
       }
     },
     "/huf/api/v1/gateways/{gateway}/contacts/{contact}/reset": {
