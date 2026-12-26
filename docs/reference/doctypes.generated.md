@@ -3258,6 +3258,7 @@
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
 | `conversation` | Link -> Channel Conversation |  | Conversation |
+| `gateway_event` | Data |  | Gateway Event |
 | `flow` | Link -> WhatsApp Flow Cache |  | Flow |
 | `flow_token` | Data |  | Flow token |
 | `received_at` | Datetime |  | Received at |

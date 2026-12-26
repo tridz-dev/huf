@@ -29,6 +29,8 @@ def fields() -> list[dict]:
 		field("button_title", "Button chosen", "text", ""),
 		field("button_payload", "Button value", "text", "", advanced=True),
 		field("interactive_reply", "Button or list choice", "record", None, advanced=True),
+		field("form", "Form answers", "record", None, sensitive=True, customer_provided=True),
+		field("form_name", "Form name", "text", ""),
 		field("referral", "Ad details", "record", None),
 		field("referral_tag", "Ad or link tag", "text", ""),
 		field("forwarded", "Forwarded message", "yes_no", False),

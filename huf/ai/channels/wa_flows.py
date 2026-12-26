@@ -390,7 +390,8 @@ def flow_response_hook(context: dict) -> Decision | None:
 	if interactive.get("type") == "nfm_reply" or nfm:
 		if nfm and _is_scrubbed(nfm):
 			return None  # redelivered hook run: already recorded and scrubbed
-		record_response(context["gateway"], nfm or {}, row.channel_conversation)  # full response, before the scrub
+		name = record_response(context["gateway"], nfm or {}, row.channel_conversation)  # full response, before the scrub
+		frappe.db.set_value("WhatsApp Flow Response", name, "gateway_event", event, update_modified=False)  # flow triggers read it back
 		if nfm:
 			raw["message"]["interactive"]["nfm_reply"] = scrub_nfm_reply(nfm)
 			frappe.db.set_value("Gateway Event", event, "raw_payload", json.dumps(raw, ensure_ascii=False), update_modified=False)
