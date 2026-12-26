@@ -88,6 +88,12 @@ Several gateway and WhatsApp endpoints were limited to the System Manager or Huf
 
 `whatsapp.flows.manage` and `whatsapp.commerce.manage` can also be granted to an app's own role through the `huf_role_capabilities` hook (`APP_GRANTABLE_CAPABILITIES`). Publishing a WhatsApp Flow is permanent at Meta, so grant `whatsapp.flows.manage` only to roles that should be able to do that.
 
+### Service users and the Channel Builder Service role
+
+An integration, such as a channel builder, should not run as a System Manager. `Channel Builder Service` is a seeded Huf Role (`huf/ai/service_access/service_users.py`, created idempotently by `create_huf_roles()`) that holds only what such a service needs: `system.integrations.manage`, the WhatsApp template, Flow and broadcast capabilities, `channels.reply`, flow, agent and data-table authoring. It has no user, role or developer-key management and no code or SSH execution.
+
+`huf.ai.permissions_api.create_service_user(name, huf_role, scopes)` creates the user, assigns the Huf Role and issues one API key in a single call. It needs `users.manage`, and the caller must hold every capability of the role it assigns. The key is returned once as `api_key` and only its hash is stored. `scopes` default to `config:apply`, `gateways:read`, `flows:read`, `runs:read`, `events:read` and `channels:reply`; a key can only narrow what the role allows. `events:read` is reserved for the upcoming events endpoint.
+
 ## 2. Execution Profiles (tool sandbox policy — not RBAC)
 
 Execution Profile is a **different subsystem** from the RBAC layer above: it doesn't gate dashboard/API access by user, it gates what a sandboxed **tool call** (the Code Execution tool, the SSH Execution tool) is allowed to do at runtime, and whether that specific call needs a human approval step before it runs. The old AGENTS.md conflated this with RBAC in places; treat them as separate.

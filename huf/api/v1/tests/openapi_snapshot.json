@@ -2047,6 +2047,7 @@
       "decisions:read",
       "decisions:run",
       "evals:run",
+      "events:read",
       "files:read",
       "files:write",
       "flows:read",
