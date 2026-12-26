@@ -164,6 +164,7 @@ class TestFlowKind(IntegrationTestCase):
 		self.assertNotIn("System Manager", frappe.get_roles())
 		res = self._apply(_manifest(publish=True))
 		self.assertTrue(res["applied"], res)
+		self.assertEqual(self._plan(_manifest(publish=True))["summary"]["noop"], 1)  # the same user reads it back: plan is a no-op
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Flow Definition", NAME, "status"), "Active")
 
@@ -171,13 +172,16 @@ class TestFlowKind(IntegrationTestCase):
 		"""A chat trigger needs write authority on its gateway and flows.publish_sensitive; the preset holds both as capabilities."""
 		from huf.ai.permissions_api import create_service_user
 
+		for old in frappe.get_all("Gateway", filters={"gateway_name": "cfgflow-chat-gw"}, fields=["name", "integration_settings"]):  # a run that was cut short
+			frappe.delete_doc("Gateway", old.name, force=True, ignore_permissions=True)
+			frappe.delete_doc("Integration Settings", old.integration_settings, force=True, ignore_permissions=True)
 		settings = frappe.get_doc({"doctype": "Integration Settings", "service": "whatsapp", "credentials": [
 			{"key": "phone_number_id", "value": "555" + str(int(frappe.generate_hash(length=7), 16) % 10**8).zfill(8)},
 			{"key": "access_token", "value": "tok"}, {"key": "webhook_verify_token", "value": "verify"}, {"key": "app_secret", "value": "sec"}]}).insert(ignore_permissions=True)
 		gateway = frappe.get_doc({"doctype": "Gateway", "gateway_name": "cfgflow-chat-gw", "provider": "WhatsApp", "is_enabled": 1,
 			"integration_settings": settings.name, "execution_user": "Administrator", "direct_policy": "Allow list"}).insert(ignore_permissions=True)
 		self.addCleanup(lambda: (frappe.set_user("Administrator"), frappe.delete_doc("Gateway", gateway.name, force=True, ignore_permissions=True),
-			frappe.delete_doc("Integration Settings", settings.name, force=True, ignore_permissions=True)))
+			frappe.delete_doc("Integration Settings", settings.name, force=True, ignore_permissions=True), frappe.db.commit()))
 		definition = _valid_definition(NAME)
 		definition["nodes"][0] = {"id": "start", "type": "trigger.whatsapp", "config": {"gateway": gateway.name}, "next": "finish"}
 		service_users.ensure_service_role()
