@@ -3155,7 +3155,18 @@
                 }
               }
             },
-            "description": "Success."
+            "description": "Success.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` when the response replays an earlier request with the same Idempotency-Key.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -3186,6 +3197,16 @@
               }
             },
             "description": "The credential lacks the required scope or agent access."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
           },
           "429": {
             "content": {
@@ -8404,7 +8425,18 @@
                 }
               }
             },
-            "description": "Success."
+            "description": "Success.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` when the response replays an earlier request with the same Idempotency-Key.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -8445,6 +8477,16 @@
               }
             },
             "description": "The resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "idempotency_conflict: the Idempotency-Key was used with a different request."
           },
           "429": {
             "content": {

@@ -3281,6 +3281,7 @@
 | `expires_at` | Datetime |  | Expires at |
 | `result` | Long Text |  | Original tool result |
 | `solution` | Link -> Solution |  | Solution |
+| `request_hash` | Data |  | sha256 of the request body of a REST send; the same key with a different body is refused. |
 
 ## WhatsApp Status Pending
 

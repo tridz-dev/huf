@@ -35,6 +35,7 @@ from huf.ai.whatsapp.broadcast.api import (
 )
 from huf.ai.whatsapp.broadcast.checks import start_gate
 from huf.ai.whatsapp.management import _error
+from huf.api.idempotency import idempotent
 
 BROADCAST = runner.BROADCAST
 RECIPIENT = runner.RECIPIENT
@@ -182,6 +183,7 @@ def retry_failed(broadcast: str) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=policy.rate("rate_start_broadcast"), seconds=60)
+@idempotent()
 @_bridge_guard
 def schedule_broadcast(
 	broadcast: str | None = None, scheduled_at: Any = None, confirm_count: Any = None, override_warnings: Any = None

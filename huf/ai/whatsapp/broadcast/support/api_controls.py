@@ -16,6 +16,7 @@ from frappe.rate_limiter import rate_limit
 from huf.ai.whatsapp.broadcast import api as _api, policy
 from huf.ai.whatsapp.broadcast.checks import start_gate
 from huf.ai.whatsapp.broadcast.support.api_helpers import _BROADCAST, _BROADCAST_LOG
+from huf.api.idempotency import idempotent
 
 def _is_api_key_caller() -> bool:
 	"""True when the request is authenticated with an API key/secret (``Authorization: token key:secret``)."""
@@ -27,6 +28,7 @@ def _is_api_key_caller() -> bool:
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=policy.rate("rate_start_broadcast"), seconds=60)
+@idempotent()
 @_api._bridge_guard
 def start_broadcast(
 	broadcast: str | None = None, confirm_count: Any = None, override_warnings: Any = None
