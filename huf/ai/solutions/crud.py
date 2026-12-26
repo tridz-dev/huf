@@ -258,6 +258,11 @@ def create_solution(payload):
 	return _summary_for(sol.name)
 
 
+create_solution_unkeyed = create_solution.__wrapped__
+"""``create_solution`` without the ``Idempotency-Key`` layer, for callers that already run under their own key
+(the config engine applies many solutions under one request key)."""
+
+
 @frappe.whitelist(methods=["POST"])
 @_api
 def update_solution(name, fields):

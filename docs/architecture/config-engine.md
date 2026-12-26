@@ -106,6 +106,36 @@ spec:
 - **Secrets.** A webhook secret is never part of a manifest; an update keeps the one the live flow holds.
 - **Permission.** The DocType permission, or the `flows.create` (create) and `flows.manage` (write, delete) capabilities, so the Channel Builder Service preset can apply flows without DocType permissions. App-owned flows stay refused for anyone but privileged users.
 
+### `Solution` and `RoutingRules`
+
+```yaml
+apiVersion: huf.dev/v1
+kind: Solution
+metadata: {name: pickup}                 # natural key; the document name is generated
+spec:
+  title: Pickup booking                  # defaults to the name
+  purpose: bookings
+  gateway: biz-123                       # a WhatsAppGateway
+  target: {type: Flow, name: ff_pickup_booking}
+  entry_points:                          # the complete set; identity = match_type + sorted match_values
+    - {match_type: Keyword, match_values: [book, pickup], cap_per_day: 200}
+  status: Live                           # Live or Paused; test_mode cannot be Live
+---
+apiVersion: huf.dev/v1
+kind: RoutingRules
+metadata: {name: biz-123}                # the gateway
+spec:
+  rules:                                 # replaces the whole rule table
+    - {rule_type: keyword, match_value: invoice, target_type: solution, target: pickup, priority: 1}
+    - {rule_type: fallback, target_type: human}
+```
+
+- **Natural key.** A Solution's document name is generated, so the engine finds it through the ledger (`Applier.locate`, `ledger.docname_of`). Re-applying, or retrying after a lost response, updates the same solution and never adds a second. A rule targets a solution by its manifest name; the applier writes the document name.
+- **Writes** go through `solutions.crud` (`create_solution_unkeyed`, `update_solution`, `save_entry_point`, `delete_entry_point`, `go_live`, `pause_solution`) and `rules_api.save_rules`, so their checks run unchanged. `create_solution_unkeyed` is `create_solution` without its `Idempotency-Key` layer, because one apply creates many solutions under one request key.
+- **Go-live preconditions** (an answering target, and an enabled entry point unless the purpose needs none) are plan `issues`, so an apply never fails halfway. A routing rule is checked like `save_rules` checks it; a rule to a solution created in the same request is checked at apply.
+- **Prune.** A Solution is deleted with its entry points. `RoutingRules` clears the gateway's rules and keeps the gateway.
+- **Permission.** `system.integrations.manage` or an admin role, as for the Solutions screens.
+
 ## Secret references
 
 A manifest never carries a credential. Where a kind takes a `secretRef` (`McpServer`: `spec.auth.secretRef`; `WhatsAppGateway`: `spec.credentials.secretRef`, a stash with several values and no `#field`), it is one of:

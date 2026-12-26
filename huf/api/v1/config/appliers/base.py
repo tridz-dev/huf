@@ -43,6 +43,20 @@ class Applier:
 			return bool(frappe.has_permission(self.doctype, "create"))
 		return bool(frappe.has_permission(self.doctype, action, doc=doc))
 
+	# --- identity -----------------------------------------------------------
+
+	def locate(self, name: str) -> str | None:
+		"""The live document name for a manifest name, or None when it does not exist yet.
+
+		The default is that they are the same. A kind whose DocType has a generated name (a Solution) finds its
+		document through the ledger instead, so the manifest name stays the natural key.
+		"""
+		return name if frappe.db.exists(self.doctype, name) else None
+
+	def docname_of(self, outcome, manifest: Manifest) -> str:
+		"""The name of the document `create` / `update` produced (for the ledger)."""
+		return getattr(outcome, "name", None) or manifest.name
+
 	# --- secrets ------------------------------------------------------------
 
 	def secret_fingerprint(self, manifest: Manifest) -> str | None:
@@ -77,12 +91,13 @@ class Applier:
 					refs.append((table.ref_kind, REF_DOCTYPES[table.ref_kind], row[table.key]))
 		return refs
 
-	def issues(self, manifest: Manifest) -> list[dict]:
+	def issues(self, manifest: Manifest, siblings=frozenset()) -> list[dict]:
 		"""Findings about the manifest that plan reports without writing: `{path, code, message, severity}`.
 
 		`path` is a JSON pointer into the manifest's `spec`. Any `error` makes the item an error (so an atomic apply
 		does not start); `warning` is shown only. The default is none; kinds with a validator in the service layer
-		(flows, templates) return its findings here, so plan is the validator.
+		(flows, templates) return its findings here, so plan is the validator. `siblings` is the set of
+		`(kind, name)` keys in the same request, for checks that depend on a resource being created alongside.
 		"""
 		return []
 

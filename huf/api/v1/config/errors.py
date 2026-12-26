@@ -36,3 +36,11 @@ class GraphHostError(ValidationError):
 
 	code = "sandbox_host_not_allowed"
 	default_message = "This Graph API address is not on the site's sandbox allowlist."
+
+
+class RefusedError(ValidationError):
+	"""A service-layer refusal passed through with its own code (for example `no_target` from the solutions API)."""
+
+	def __init__(self, message: str | None = None, code: str = "validation_error", details: dict | None = None):
+		self.code = code
+		super().__init__(message, details)

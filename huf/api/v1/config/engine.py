@@ -83,7 +83,7 @@ def _plan_item(m, manifest_keys: set) -> dict:
 			if (ref_kind, ref_name) not in manifest_keys and not frappe.db.exists(ref_doctype, ref_name):
 				raise ValidationError(f"Referenced {ref_doctype} '{ref_name}' does not exist.")
 		applier.prepare(m)
-		found = applier.issues(m)
+		found = applier.issues(m, manifest_keys)
 		if found:
 			item["issues"] = found
 			problems = [i for i in found if i.get("severity") == "error"]
@@ -91,8 +91,10 @@ def _plan_item(m, manifest_keys: set) -> dict:
 				raise ValidationError(
 					"; ".join(i["message"] for i in problems[:3]) + (f" (and {len(problems) - 3} more)" if len(problems) > 3 else "")
 				)
-		if frappe.db.exists(applier.doctype, m.name):
-			live = frappe.get_doc(applier.doctype, m.name)
+		docname = applier.locate(m.name)
+		if docname:
+			item["docname"] = docname
+			live = frappe.get_doc(applier.doctype, docname)
 			if not applier.check_permission("read", m, live):
 				raise frappe.PermissionError
 			item["live_modified"] = str(live.get("modified") or "")
@@ -219,8 +221,9 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	if action == "create":
 		outcome = applier.create(m)
 	else:
-		outcome = applier.update(frappe.get_doc(applier.doctype, m.name), m)
-	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle, applier.secret_fingerprint(m))
+		outcome = applier.update(frappe.get_doc(applier.doctype, item["docname"]), m)
+	item["docname"] = applier.docname_of(outcome, m)
+	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle, applier.secret_fingerprint(m), item["docname"])
 	if isinstance(outcome, dict) and outcome.get("operation_id"):
 		item["status"] = "submitted"
 		item["operation_id"] = outcome["operation_id"]
@@ -266,7 +269,7 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 			item["status"] = "failed" if item["action"] == "error" else "unchanged"
 			if item["action"] == "noop" and opts.bundle and not failed:
 				m = by_key[(item["kind"], item["name"])]
-				ledger.adopt(m, item["doctype"], item["hash"], opts.bundle)
+				ledger.adopt(m, item["doctype"], item["hash"], opts.bundle, item["docname"])
 			continue
 		if failed and (atomic or item.get("external") or item["action"] in ("delete", "unlink")):
 			item["status"] = "skipped"
