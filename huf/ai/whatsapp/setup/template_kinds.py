@@ -22,7 +22,6 @@ capability (create and edit) or the DocType permission; deleting needs ``system.
 
 from __future__ import annotations
 
-import hashlib
 import json
 
 import frappe
@@ -175,8 +174,8 @@ class WhatsAppTemplateApplier(Applier):
 	# --- apply: the external step ---------------------------------------------------
 
 	def _operation_id(self, manifest) -> str:
-		digest = hashlib.sha256(json.dumps([manifest.kind, manifest.name, manifest.spec], sort_keys=True, default=str).encode()).hexdigest()
-		return f"op_{digest[:16]}"
+		"""One id per submission: a template submitted again after it was deleted is a new operation, not a repeat."""
+		return f"op_{frappe.generate_hash(length=16)}"
 
 	def _fail(self, manifest, result) -> None:
 		if isinstance(result, dict) and result.get("success") and result.get("mirrored") is False:

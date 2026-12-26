@@ -30,7 +30,7 @@ from huf.api.v1.errors import ValidationError
 
 STR, BOOL = FieldSpec("str"), FieldSpec("bool")
 DOCTYPE = "Flow Definition"
-CAPABILITIES = {"create": "flows.create", "write": "flows.manage", "delete": "flows.manage"}
+CAPABILITIES = {"read": ("flows.use", "flows.manage"), "create": "flows.create", "write": "flows.manage", "delete": "flows.manage"}
 
 
 def canonical(graph) -> str:
