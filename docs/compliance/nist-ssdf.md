@@ -20,7 +20,7 @@ Label: NIST SSDF v1.1 alignment, self-assessed. Status: **Implemented**, **Parti
 |---|---|---|---|
 | PS.1 Protect code from unauthorized change | GitHub PR workflow; .github/pull_request_template.md | Partial | Branch protection not documented in repo |
 | PS.2 Release integrity verification | docs/releases/ notes; tagged versions | Gap | No signed tags, checksums or provenance attestation |
-| PS.3 Archive and protect releases | GitHub releases; container publish (.github/workflows/fasterdocker-publish.yml) | Partial | No SBOM per release |
+| PS.3 Archive and protect releases | GitHub releases; container publish (.github/workflows/fasterdocker-publish.yml) | Met (with #1282) | CycloneDX/SPDX SBOMs and build provenance attestations per release |
 
 ## PW: Produce well-secured software
 
@@ -39,6 +39,6 @@ Label: NIST SSDF v1.1 alignment, self-assessed. Status: **Implemented**, **Parti
 
 | Practice | Huf evidence | Status | Gap |
 |---|---|---|---|
-| RV.1 Identify vulnerabilities | — | Gap | Add SECURITY.md, GitHub private vulnerability reporting, Dependabot/OSV |
+| RV.1 Identify vulnerabilities | SECURITY.md; .github/dependabot.yml; osv-scanner.yml | Met (with #1282, #1283) | Private reporting, Dependabot, OSV-Scanner |
 | RV.2 Assess and remediate | docs/KNOWN_TEST_FAILURES.md (test triage only) | Gap | Advisory and CVE process |
 | RV.3 Root-cause analysis | docs/audit/agent-runtime-audit-2026-08.md | Partial | |

@@ -34,7 +34,7 @@ Columns: control, title, owner (Operator / Project / Both), evidence, status, ga
 | 5.18 | Access rights | Operator | Quarterly access review (see soc2-readiness.md) | Operator |  |
 | 5.19 | Information security in supplier relationships | Operator | docs/privacy/external-providers.md | Operator |  |
 | 5.20 | Addressing security within supplier agreements | Operator | — | Operator |  |
-| 5.21 | Managing security in the ICT supply chain | Both | pyproject.toml; yarn.lock | Gap | No SBOM or dependency scanning |
+| 5.21 | Managing security in the ICT supply chain | Both | pyproject.toml; release-sbom.yml; osv-scanner.yml | Partial | Release SBOM and dependency scanning added (#1282); no container image scan yet |
 | 5.22 | Monitoring and review of supplier services | Operator | — | Operator |  |
 | 5.23 | Information security for use of cloud services | Operator | — | Operator |  |
 | 5.24 | Incident management planning and preparation | Operator | — | Operator | No written incident plan |
@@ -63,7 +63,7 @@ Columns: control, title, owner (Operator / Project / Both), evidence, status, ga
 | 6.5 | Responsibilities after termination or change of employment | Operator | — | Operator |  |
 | 6.6 | Confidentiality or non-disclosure agreements | Operator | — | Operator |  |
 | 6.7 | Remote working | Operator | — | Operator |  |
-| 6.8 | Information security event reporting | Both | — | Gap | No SECURITY.md reporting route for the project |
+| 6.8 | Information security event reporting | Both | SECURITY.md | Met (with #1283) | Private vulnerability reporting route |
 
 ## Physical controls (7.1–7.14)
 

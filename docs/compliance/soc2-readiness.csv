@@ -7,7 +7,7 @@ CC1.4 Competence,operator,"Hiring, training and security awareness",Operator HR,
 CC1.5 Accountability,operator,Performance and accountability for control owners,Operator management,None in repo,Operator,
 CC2.1 Quality information,project,Architecture and security documentation kept with code,Maintainers,docs/architecture/security.md; docs/architecture/; docs/adr/,Implemented,
 CC2.2 Internal communication,operator,Security policy and responsibilities communicated to staff,Operator security lead,None in repo,Operator,
-CC2.3 External communication,project; hosted,Vulnerability reporting channel and release notes,Maintainers,docs/releases/,Gap,No SECURITY.md with a private reporting route; no published advisories process
+CC2.3 External communication,project; hosted,Vulnerability reporting channel and release notes,Maintainers,SECURITY.md,Met (with #1283),SECURITY.md and GitHub private vulnerability reporting (enabled); advisories via GitHub Security Advisories
 CC3.1 Objectives,operator,Security and availability objectives for the service,Operator management,None in repo,Operator,
 CC3.2 Risk identification,project; operator,"Risk register covering security, privacy and AI risks",Maintainers; operator,docs/compliance/risk-register.md,Partial,Project-level register only; operator must assess its environment
 CC3.3 Fraud risk,operator,"Fraud and misuse considered in risk assessment (e.g. billing, prompt-driven actions)",Operator,docs/compliance/risk-register.md; huf/ai/billing/,Partial,
@@ -15,7 +15,7 @@ CC3.4 Change impact on risk,project; operator,"Significant changes reviewed for 
 CC4.1 Ongoing evaluation,project; operator,Automated CI on every PR and nightly suites,Maintainers,.github/workflows/server-tests.yml; frontend-tests.yml; nightly-e2e.yml; standards.yml,Implemented,Operator still needs periodic control reviews
 CC4.2 Deficiency communication,project,Failure triage workflow and known-failure tracking,Maintainers,.github/workflows/failure-analysis.yml; docs/KNOWN_TEST_FAILURES.md,Implemented,
 CC5.1 Control activities selected,project,Standards guards enforced in CI,Maintainers,scripts/run_standards.py; .github/workflows/standards.yml,Implemented,
-CC5.2 Technology general controls,project; operator,Least-privilege CI tokens (permissions: contents: read),Maintainers,.github/workflows/standards.yml,Partial,"No dependency or secret scanning workflow (no Dependabot, CodeQL, gitleaks)"
+CC5.2 Technology general controls,project; operator,Least-privilege CI tokens (permissions: contents: read),Maintainers,.github/workflows/standards.yml,Met (with #1282),"CodeQL default setup, Dependabot, OSV-Scanner, dependency review, secret scanning with push protection; read-only default token"
 CC5.3 Policies and procedures,operator,Written information security policies,Operator,None in repo,Operator,Policy set must be written and approved by the operator
 CC6.1 Logical access controls,project,Frappe role/DocType permissions plus Huf roles and record-level access,Maintainers,huf/huf/doctype/huf_role/; huf_role_permission/; huf_user_role/; huf/ai/record_access.py; docs/developer/auth-matrix.md,Implemented,
 CC6.1 Secret protection,project,Provider keys and tokens stored in encrypted Password fields; read server-side only,Maintainers,docs/architecture/security.md; huf/huf/doctype/ai_provider/ai_provider.json; huf/huf/doctype/mcp_server/mcp_server.json; huf/huf/doctype/huf_secret_stash/,Implemented,Encryption key lives in site_config.json; operator must protect it
