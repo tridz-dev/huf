@@ -106,6 +106,7 @@ Registered as tool `whatsapp` (function `huf.ai.tools.whatsapp.handle_action`, o
 | `send_buttons` | `body`, `buttons` `[{id,title}]` up to 3, optional `header`, `footer` |
 | `send_list` | `body`, `button_text`, `sections` `[{title, rows:[{id,title,description}]}]`, optional `header`, `footer` |
 | `send_cta_url` | `body`, `display_text`, `url`, optional `header`, `footer` |
+| `send_flow` | `flow_name` (a published WhatsApp Flow form of this gateway), `cta` (button label), optional `body`, `screen`, `flow_data`. The token is signed with the run's event, so the answers return as a form submission (`input.form` in a flow trigger) |
 | `send_template` | `template_name`, `language_code` (default `en`), `parameters`, `header_params`, `button_params` (see whatsapp-templates.md) |
 | `list_messages` | `to` (required), `limit` 1-50, `cursor` |
 | `get_account_info` | none |

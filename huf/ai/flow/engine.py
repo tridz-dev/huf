@@ -1629,6 +1629,7 @@ def _bound_gateway(flow_run, run_id: str = ""):
 
 	gateway = ""
 	contact = ""
+	bound_event = ""
 	try:
 		payload = flow_run.get("trigger_payload")
 		payload = json.loads(payload) if isinstance(payload, str) else (payload or {})
@@ -1639,9 +1640,10 @@ def _bound_gateway(flow_run, run_id: str = ""):
 				row = {}
 			gateway = row.get("gateway") or ""
 			contact = row.get("sender_id") or ""
+			bound_event = event if row else ""
 	except Exception:
-		gateway, contact = "", ""
-	return trusted_gateway(gateway, run_id=run_id, contact=contact)
+		gateway, contact, bound_event = "", "", ""
+	return trusted_gateway(gateway, run_id=run_id, contact=contact, event=bound_event)
 
 
 def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
