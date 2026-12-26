@@ -120,7 +120,11 @@ class TestApi(unittest.TestCase):
 		def perm(doctype, ptype=None, doc=None, **kw):
 			return not (doctype == "Gateway" and ptype == "write")  # read alone is not enough
 
-		with mock.patch.object(samples_api.frappe, "has_permission", side_effect=perm), self.assertRaises(_Throw):
+		with (
+			mock.patch.object(samples_api.frappe, "has_permission", side_effect=perm),
+			mock.patch("huf.permissions.has_capability", return_value=False),  # nor is a capability other than system.integrations.manage
+			self.assertRaises(_Throw),
+		):
 			samples_api.get_last_gateway_message("f1", "t1")
 
 	def test_sample_is_registry_example_and_masked(self):

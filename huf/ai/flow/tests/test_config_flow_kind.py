@@ -194,6 +194,9 @@ class TestFlowKind(IntegrationTestCase):
 		self.assertTrue(res["applied"], res)
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Flow Definition", NAME, "status"), "Active")
+		from huf.ai.flow.gateways import dispatch
+
+		self.assertIsNone(dispatch.owner_problem(out["user"], gateway.name))  # and a customer's message may still start it as that owner
 
 	def test_a_user_without_the_capability_is_refused(self):
 		email = "cfgflow-nobody@example.com"

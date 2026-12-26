@@ -196,11 +196,11 @@ class TestOwnerProblem(unittest.TestCase):
 		with patch("frappe.db.get_value", return_value=1), patch("huf.permissions.has_capability", return_value=False):
 			self.assertEqual(dispatch.owner_problem("o@x.com", "Support"), "owner lost the publish capability")
 		with patch("frappe.db.get_value", return_value=1), patch("huf.permissions.has_capability", return_value=True), patch(
-			"frappe.has_permission", return_value=False
+			"huf.ai.flow.gateways.authority.may_write_gateway", return_value=False
 		):
 			self.assertEqual(dispatch.owner_problem("o@x.com", "Support"), "owner cannot write to the gateway")
 		with patch("frappe.db.get_value", return_value=1), patch("huf.permissions.has_capability", return_value=True), patch(
-			"frappe.has_permission", return_value=True
+			"huf.ai.flow.gateways.authority.may_write_gateway", return_value=True
 		):
 			self.assertIsNone(dispatch.owner_problem("o@x.com", "Support"))
 

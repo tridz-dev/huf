@@ -79,7 +79,9 @@ def owner_problem(owner: str, gateway_name: str) -> str | None:
 		return "owner is disabled"
 	if not has_capability(owner, SENSITIVE_CAPABILITY):
 		return "owner lost the publish capability"
-	if not frappe.has_permission("Gateway", "write", doc=gateway_name, user=owner):
+	from huf.ai.flow.gateways.authority import may_write_gateway
+
+	if not may_write_gateway(gateway_name, owner):
 		return "owner cannot write to the gateway"
 	return None
 
