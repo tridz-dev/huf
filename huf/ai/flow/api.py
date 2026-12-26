@@ -281,13 +281,25 @@ def get_trigger_doctypes() -> list[dict]:
 	readable = [d for d in get_doctypes_with_read() if d not in RECURSION_SKIP_DOCTYPES]
 	if not readable:
 		return []
+	base = {"istable": 0, "issingle": 0}
 	rows = frappe.get_all(
 		"DocType",
-		filters={"name": ("in", readable), "istable": 0, "issingle": 0, "module": ("!=", HUF_MODULE)},
+		filters={"name": ("in", readable), **base, "module": ("!=", HUF_MODULE)},
 		fields=["name", "module", "custom"],
 		limit_page_length=0,
 		ignore_permissions=True,
 	)
+	# a Data Table is a Huf-module DocType, but its records can start flows like any document
+	tables = frappe.get_all("Huf Data Table", pluck="doctype_name", limit_page_length=0, ignore_permissions=True)
+	tables = [t for t in tables if t in readable]
+	if tables:
+		rows += frappe.get_all(
+			"DocType",
+			filters={"name": ("in", tables), **base},
+			fields=["name", "module", "custom"],
+			limit_page_length=0,
+			ignore_permissions=True,
+		)
 	return build_catalog(rows)
 
 

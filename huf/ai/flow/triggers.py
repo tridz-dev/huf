@@ -144,8 +144,19 @@ def build_doc_event_index(rows) -> dict:
 	return index
 
 
+def is_data_table_doctype(doctype: str) -> bool:
+	"""True for the DocType behind a user-made Data Table (registered in ``Huf Data Table``).
+
+	Data Tables are DocTypes in the ``Huf`` module, but they hold the user's own records, not Huf's
+	bookkeeping: a record rule or a relative schedule on them must fire like on any other document.
+	"""
+	return bool(doctype) and bool(frappe.db.exists("Huf Data Table", {"doctype_name": doctype}))
+
+
 def is_recursion_skipped(doctype: str, module: str | None = None) -> bool:
-	return doctype in RECURSION_SKIP_DOCTYPES or module == HUF_MODULE
+	if doctype in RECURSION_SKIP_DOCTYPES:
+		return True
+	return module == HUF_MODULE and not is_data_table_doctype(doctype)
 
 
 # ---------------------------------------------------------------------------
