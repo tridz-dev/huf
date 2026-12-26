@@ -49,6 +49,40 @@ AUTH_ERROR_MESSAGE = (
 )
 
 
+MAX_REDIRECTS = 5
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+
+
+def fetch_pinned(url: str, headers=None, timeout=30, max_redirects=MAX_REDIRECTS):
+	"""GET ``url`` with every hop resolved once, checked, and connected to the checked addresses.
+
+	Redirects are followed manually; each ``Location`` is resolved and checked the same way before it is
+	requested. Returns ``(response, final_url)`` with the body already read and the connection closed.
+	"""
+	from huf.ai import http_handler  # late lookup: tests patch resolve_public_ips/_send there
+
+	current_url = url
+	for _hop in range(max_redirects + 1):
+		ips, error_msg = http_handler.resolve_public_ips(current_url)
+		if error_msg:
+			prefix = "URL blocked" if current_url == url else "Redirect blocked"
+			raise ValueError(f"{prefix}: {error_msg}")
+		response = http_handler._send(
+			"GET", current_url, ips, headers=headers, timeout=timeout, allow_redirects=False
+		)
+		try:
+			_ = response.content  # read the body before the pinned session is closed
+		finally:
+			http_handler._close_response(response)
+		if response.status_code not in REDIRECT_STATUSES:
+			return response, current_url
+		location = response.headers.get("Location")
+		if not location:
+			return response, current_url
+		current_url = requests.compat.urljoin(current_url, location)
+	raise ValueError("Too many redirects")
+
+
 class URLExtractor(TextExtractor):
 	"""Extractor for URL content."""
 
@@ -59,31 +93,8 @@ class URLExtractor(TextExtractor):
 			headers = {
 				"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 			}
-			from huf.ai.http_handler import validate_url
-
 			fetch_url = normalize_google_sheets_url(url)
-			is_valid, error_msg = validate_url(fetch_url)
-			if not is_valid:
-				raise ValueError(f"URL blocked: {error_msg}")
-
-			current_url = fetch_url
-			response = None
-			for _hop in range(6):  # initial + up to 5 redirects
-				response = requests.get(
-					current_url, headers=headers, timeout=30, allow_redirects=False
-				)
-				if response.status_code not in (301, 302, 303, 307, 308):
-					break
-				location = response.headers.get("Location")
-				if not location:
-					break
-				next_url = requests.compat.urljoin(current_url, location)
-				is_valid, error_msg = validate_url(next_url)
-				if not is_valid:
-					raise ValueError(f"Redirect blocked: {error_msg}")
-				current_url = next_url
-			else:
-				raise ValueError("Too many redirects")
+			response, current_url = fetch_pinned(fetch_url, headers=headers)
 			if response.status_code in (401, 403):
 				raise ValueError(AUTH_ERROR_MESSAGE)  # noqa: TRY301
 			response.raise_for_status()

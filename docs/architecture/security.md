@@ -35,7 +35,7 @@ path does not have the old raw `requests.request` bypass described in the earlie
 | Agent HTTP tools and Flow `tool.call` with `http_request` | Use the HTTP handler's resolved-address connection and guarded redirects. |
 | Sandboxed `http.request` (`huf/ai/tools/execution/broker.py`) | Applies the Execution Profile network policy, then delegates to the HTTP handler. |
 | Media image fetch (`huf/ai/handlers/media.py`) | Uses `_http_request`, which resolves and connects to the validated addresses. |
-| Knowledge URL ingestion (`huf/ai/knowledge/extractors/url.py`) | Calls `validate_url` for the initial URL and redirects, then uses `requests.get`; the request does not use the validated address pins, so a DNS change between check and connect remains a gap. |
+| Knowledge URL ingestion (`huf/ai/knowledge/extractors/url.py`) | `fetch_pinned` resolves and checks each hop with `resolve_public_ips`, connects through `_send` to those addresses, and follows redirects manually (max 5), checking every `Location` the same way. The preview endpoint's `validate_url` call is an early check; the fetch itself goes through the extractor. |
 | MCP connection setup (`huf/ai/mcp_connection_resolver.py`) | Calls `validate_url` when checking server/resource URLs. Review the actual MCP transport separately before assuming connection pinning or redirect behavior. |
 
 Do not treat `validate_url()` alone as a guarantee that the later connection goes to the checked
