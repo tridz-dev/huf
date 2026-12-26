@@ -20,7 +20,10 @@ ALLOWED_TOP_LEVEL = {
     ".dockerignore", ".editorconfig", ".env.example", ".eslintrc", ".github", ".gitignore",
     ".pre-commit-config.yaml", ".semgrep.yml", "AGENTS.md", "CITATION.cff",
     "CLAUDE.md", "DESIGN.md", "LICENSE", "README.md", "api-docs", "docker", "docs", "frontend",
-    "CONTRIBUTING.md", "huf", "package.json", "pyproject.toml", "scripts", "skills", "yarn.lock",
+    "CONTRIBUTING.md", "huf",
+    # Community-health and licensing files GitHub, REUSE and OpenSSF expect at the root.
+    "CODE_OF_CONDUCT.md", "GOVERNANCE.md", "LICENSES", "MAINTAINERS.md", "REUSE.toml",
+    "SECURITY.md", "SUPPORT.md", "package.json", "pyproject.toml", "scripts", "skills", "yarn.lock",
 }
 
 FORBIDDEN = [
