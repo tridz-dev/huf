@@ -17,6 +17,7 @@ from huf.ai.outbound.ssrf import (  # noqa: F401
 	validate_url,
 )
 from huf.huf.doctype.http_auth_profile.auth_resolver import redact, resolve_profile_auth
+from huf.ai.outbound.guest_scope import guest_denial
 from huf.permissions import has_capability
 from huf.rate_limit_compat import compat_rate_limit
 
@@ -59,13 +60,6 @@ def _clamp_timeout(value):
 	return min(max(seconds, 1), MAX_TIMEOUT)
 
 
-def _guest_origin_allowed(base_url, url):
-	"""A Guest call may only reach the tool's configured base URL origin."""
-	return bool(base_url) and extract_origin(url) == extract_origin(base_url)
-
-
-# Counted per caller and tool: the session user, or the request IP for Guest (user keying needs
-# Frappe v16; on v15 the counter falls back to IP plus tool name).
 @compat_rate_limit(key="tool_name", limit=100, seconds=60, ip_based=True, user_based=True)
 @frappe.whitelist(allow_guest=True)
 def handle_http_request(method, url, headers=None, params=None, data=None, json_data=None, tool_name=None):
@@ -131,16 +125,6 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 				"status_code": 403,
 			}
 
-		is_guest = frappe.session.user == "Guest"
-		guest_base_url = (tool_info.get("base_url") or "").strip()
-		# A guest-allowed tool must be pinned to a configured base URL; without one a guest could
-		# make the server fetch any public URL.
-		if is_guest and not guest_base_url:
-			return {
-				"success": False,
-				"error": "This tool has no base URL configured, so guest access is not available.",
-				"status_code": 403,
-			}
 
 		# Optional reusable credential. Applied per hop only where the hop's origin matches the profile.
 		if isinstance(auth_profile_name, str) and auth_profile_name:
@@ -160,12 +144,8 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 			if not url.startswith(("http://", "https://")):
 				final_url = tool_info["base_url"].rstrip("/") + "/" + url.lstrip("/")
 
-		if is_guest and not _guest_origin_allowed(guest_base_url, final_url):
-			return {
-				"success": False,
-				"error": "Guest requests are limited to this tool's base URL.",
-				"status_code": 403,
-			}
+		if denial := guest_denial(tool_info, final_url):
+			return denial
 
 		# Validate URL to prevent SSRF. The host is resolved once here; the request connects to these addresses.
 		pinned_ips, error_msg = resolve_public_ips(final_url)
@@ -248,12 +228,8 @@ def _run_http_request(method, url, headers=None, params=None, data=None, json_da
 					"error": f"Redirect blocked: {error_msg}",
 					"suggestion": "The server attempted to redirect to a private/internal address.",
 				}
-			if is_guest and not _guest_origin_allowed(guest_base_url, next_url):
-				return {
-					"success": False,
-					"error": "Redirect blocked: guest requests are limited to this tool's base URL.",
-					"status_code": 403,
-				}
+			if denial := guest_denial(tool_info, next_url, redirect=True):
+				return denial
 			if hop_validator and (denial := hop_validator(next_url)):
 				return {"success": False, "error": f"Redirect blocked: {denial}"}
 			# Restricted trust boundary (T08-PR11): a redirect must not leave the approved origins.
