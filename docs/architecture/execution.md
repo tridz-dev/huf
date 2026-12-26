@@ -76,6 +76,18 @@ So Frappe's own DocType-level read/write matrix stays consistent with the Huf ro
 - **`check_app_permission()`** (`huf/permissions.py:262-279`): the Frappe `add_to_apps_screen` hook controlling whether the Huf tile even appears on the Frappe Apps page — true for Administrator, System Manager, or anyone with an active `Huf User Role`.
 - **`get_me()`** (`huf/permissions.py:287-312`): whitelisted `GET /api/method/huf.permissions.get_me`, called once by the React app on load. Returns `{user, full_name, huf_role, capabilities}`; the frontend's `getMe()` wrapper is `frontend/src/services/permissionsApi.ts:37-46` and drives module visibility, falling back to an all-empty response on error so the UI doesn't crash. `AgentExecutionApproval.has_permission()` (`huf/huf/doctype/agent_execution_approval/agent_execution_approval.py:8-30`) is a good example of a DocType-level permission hook built directly on `has_capability` rather than static role permissions: System Manager always passes, and create/write/delete require `execution.approve` or `ssh.approve` depending on `execution_kind`.
 
+### Gateway, WhatsApp Flow and commerce gates
+
+Several gateway and WhatsApp endpoints were limited to the System Manager or Huf Admin role, which forced integration users to be System Managers. They now accept a capability instead, through `require_gateway_admin_or` (`huf/ai/api_support.py`) and `is_gateway_admin` (`huf/permissions.py`). An admin always passes; otherwise the caller needs one of:
+
+| Endpoints | Capability |
+|---|---|
+| WhatsApp Flows: `list_wa_flows`, `create_wa_flow`, `publish_wa_flow`, `upload_wa_flow_json`, `get_wa_flow_validation` | `system.integrations.manage` or `whatsapp.flows.manage` |
+| Commerce: `create_order_payment_link`, `submit_templates_pack` | `system.integrations.manage` or `whatsapp.commerce.manage` |
+| `get_setup_status`, `check_token`, `sync_templates`, `delete_template`, gateway bindings, `release_conversation` | `system.integrations.manage` |
+
+`whatsapp.flows.manage` and `whatsapp.commerce.manage` can also be granted to an app's own role through the `huf_role_capabilities` hook (`APP_GRANTABLE_CAPABILITIES`). Publishing a WhatsApp Flow is permanent at Meta, so grant `whatsapp.flows.manage` only to roles that should be able to do that.
+
 ## 2. Execution Profiles (tool sandbox policy — not RBAC)
 
 Execution Profile is a **different subsystem** from the RBAC layer above: it doesn't gate dashboard/API access by user, it gates what a sandboxed **tool call** (the Code Execution tool, the SSH Execution tool) is allowed to do at runtime, and whether that specific call needs a human approval step before it runs. The old AGENTS.md conflated this with RBAC in places; treat them as separate.

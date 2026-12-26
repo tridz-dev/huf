@@ -6,6 +6,8 @@ from typing import Any
 
 import frappe
 
+from huf.ai.api_support import require_gateway_admin_or
+
 TEMPLATES_PACK: list[dict[str, Any]] = [
 	{"name": "order_confirmed", "body": "Hi, your order {{1}} for {{2}} is confirmed. Thank you for shopping with us!", "samples": ["ORD-0001", "INR 999"]},
 	{"name": "order_shipped", "body": "Good news! Your order {{1}} has shipped. Tracking: {{2}}.", "samples": ["ORD-0001", "TRK123456"]},
@@ -27,10 +29,10 @@ def template_payload(spec: dict[str, Any]) -> dict[str, Any]:
 
 @frappe.whitelist(methods=["POST"])
 def submit_templates_pack(gateway: str) -> dict[str, Any]:
-	"""Admin: create the commerce utility templates on the gateway's WhatsApp account via the existing create path."""
+	"""Commerce managers: create the commerce utility templates on the gateway's WhatsApp account via the existing create path."""
 	from huf.ai.whatsapp import management
 
-	management._require_admin()
+	require_gateway_admin_or("whatsapp.commerce.manage")
 	if not gateway or not frappe.db.exists("Gateway", gateway):
 		return {"success": False, "error": "not_found"}
 	account = frappe.db.get_value("Gateway", gateway, "whatsapp_account")

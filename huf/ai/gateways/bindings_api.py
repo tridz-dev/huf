@@ -14,6 +14,7 @@ from frappe import _
 
 from huf.ai.api_support import require_permission
 from huf.ai.gateways.slack.api import SlackApiError
+from huf.permissions import is_gateway_admin
 
 BINDING_DOCTYPE = "Gateway Binding"
 MATCH_TYPES = ("Any conversation", "Direct message", "Room or channel", "Thread", "Sender")
@@ -34,15 +35,16 @@ _SCOPE_HINTS = {
 
 
 # ---- permission / loading helpers ------------------------------------------
-def _is_system_manager() -> bool:
-	return "System Manager" in (frappe.get_roles() or [])
+def _is_gateway_admin() -> bool:
+	"""System Manager, Huf Admin, or the ``system.integrations.manage`` capability."""
+	return "System Manager" in (frappe.get_roles() or []) or is_gateway_admin()
 
 
 def _require_gateway_access(gateway: str, ptype: str) -> None:
-	"""Raise PermissionError unless the caller is a System Manager or has `ptype` on the Gateway."""
+	"""Raise PermissionError unless the caller manages integrations or has `ptype` on the Gateway."""
 	require_permission(
 		lambda: bool(gateway) and isinstance(gateway, str)
-		and (_is_system_manager() or frappe.has_permission("Gateway", ptype, doc=gateway)),
+		and (_is_gateway_admin() or frappe.has_permission("Gateway", ptype, doc=gateway)),
 		"Not permitted",
 	)
 
@@ -53,7 +55,7 @@ def _load_gateway(gateway: str, ptype: str):
 		frappe.throw(_("Choose a gateway."), frappe.ValidationError)
 	if not frappe.db.exists("Gateway", gateway):
 		frappe.throw(_("Gateway not found."), frappe.DoesNotExistError)
-	allowed = _is_system_manager() or frappe.has_permission("Gateway", ptype, doc=gateway)
+	allowed = _is_gateway_admin() or frappe.has_permission("Gateway", ptype, doc=gateway)
 	if not allowed:
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	return frappe.get_doc("Gateway", gateway)

@@ -151,10 +151,10 @@ def create_payment_link(order: str, gateway: str | None = None) -> dict[str, str
 
 @frappe.whitelist(methods=["POST"])
 def create_order_payment_link(order: str) -> dict[str, Any]:
-	"""Admin action: create (and store) a payment link for a WhatsApp Order."""
-	from huf.ai.whatsapp import management as mgmt
+	"""Commerce managers: create (and store) a payment link for a WhatsApp Order."""
+	from huf.ai.api_support import require_gateway_admin_or
 
-	mgmt._require_admin()
+	require_gateway_admin_or("whatsapp.commerce.manage")
 	try:
 		return {"success": True, **create_payment_link(order)}
 	except PaymentError as e:

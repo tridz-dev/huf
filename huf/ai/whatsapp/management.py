@@ -76,6 +76,12 @@ def _require_admin() -> None:
 		raise frappe.PermissionError(_("System Manager or Huf Admin role required"))
 
 
+def _require_integrations_manage() -> None:
+	"""An admin role or the ``system.integrations.manage`` capability (a service user needs no System Manager role)."""
+	if not _can_manage_integrations():
+		raise frappe.PermissionError(_("Not permitted to manage integrations"))
+
+
 def _is_admin() -> bool:
 	return bool(set(frappe.get_roles() or []).intersection(ADMIN_ROLES))
 
@@ -344,7 +350,7 @@ def get_setup_status(gateway_name: str | None = None) -> dict[str, Any]:
 	holds only that gateway's own linked account. Without: ``{success, connector_available,
 	gateways: [{name, health, enabled, setup_stage}]}`` and nothing else.
 	"""
-	_require_admin()
+	_require_integrations_manage()
 	available = bridge.is_available()
 
 	if not gateway_name:
@@ -620,8 +626,8 @@ def declare_template_usage(
 @frappe.whitelist(methods=["POST"])
 @_bridge_guard
 def delete_template(name: str | None = None, acknowledge_shared: Any = 0) -> dict[str, Any]:
-	"""Admin: delete a WhatsApp Template by document name (refused with ``shared_template`` when shared, unless acknowledged)."""
-	_require_admin()
+	"""Integrations managers: delete a WhatsApp Template by document name (refused with ``shared_template`` when shared, unless acknowledged)."""
+	_require_integrations_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	if not name or not str(name).strip():
@@ -671,8 +677,8 @@ def get_template_analytics(gateway_name: str | None = None, account: str | None 
 @frappe.whitelist(methods=["POST"])
 @_bridge_guard
 def sync_templates(account: str | None = None, gateway_name: str | None = None) -> dict[str, Any]:
-	"""Admin: sync templates for one WhatsApp Account from Meta: import ones missing in Huf, refresh status/category of existing."""
-	_require_admin()
+	"""Integrations managers: sync templates for one WhatsApp Account from Meta: import ones missing in Huf, refresh status/category of existing."""
+	_require_integrations_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	derived = _account_from(gateway_name, account)
@@ -1703,8 +1709,8 @@ def can_launch_whatsapp_app(user: str | None = None, app: dict | None = None, **
 
 @frappe.whitelist(methods=["POST"])
 def check_token(gateway_name: str | None = None, force: Any = None) -> dict[str, Any]:
-	"""Is this gateway's Meta access token still good? Admin only; 1 call/10 s per gateway, cached 10 min."""
-	_require_admin()
+	"""Is this gateway's Meta access token still good? Integrations managers only; 1 call/10 s per gateway, cached 10 min."""
+	_require_integrations_manage()
 	from huf.ai.whatsapp.setup import token_check
 
 	return token_check.check_token_for_gateway(
