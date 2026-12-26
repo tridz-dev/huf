@@ -22,6 +22,7 @@ CONTRACT = (
 	"flows.use",
 	"flows.create",
 	"flows.manage",
+	"flows.publish_sensitive",
 	"agent.use",
 	"agent.create",
 	"agent.edit",

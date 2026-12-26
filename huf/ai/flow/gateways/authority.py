@@ -27,6 +27,15 @@ def gateway_nodes(defn) -> list[tuple[dict, str]]:
 	return found
 
 
+def may_write_gateway(name: str, user: str | None = None) -> bool:
+	"""Write authority on a Gateway: the DocType permission, or ``system.integrations.manage`` (the gate of every other
+	gateway write, so a service role limited to capabilities may bind a gateway to a flow)."""
+	from huf.permissions import has_capability
+
+	user = user or frappe.session.user
+	return bool(frappe.has_permission("Gateway", "write", doc=name, user=user) or has_capability(user, "system.integrations.manage"))
+
+
 def provider_lookup(name):
 	return frappe.db.get_value("Gateway", name, "provider") if name else None
 
@@ -41,12 +50,12 @@ def check_gateway_authority(defn, user: str | None = None, owner: str | None = N
 	for node, gateway in gateway_nodes(defn):
 		if not gateway:
 			continue
-		if not frappe.db.exists("Gateway", gateway) or not frappe.has_permission("Gateway", "write", doc=gateway, user=user):
+		if not frappe.db.exists("Gateway", gateway) or not may_write_gateway(gateway, user):
 			frappe.throw(_("Node {0}: you need write access to Gateway {1} to use it as a trigger.").format(node.get("id"), gateway), frappe.PermissionError)
 		wanted = provider_for_node_type(node.get("type"))
 		if wanted and provider_lookup(gateway) != wanted:
 			frappe.throw(_("Node {0}: {1} is not a {2} channel.").format(node.get("id"), gateway, wanted), frappe.ValidationError)
-		if owner and owner != user and not frappe.has_permission("Gateway", "write", doc=gateway, user=owner):
+		if owner and owner != user and not may_write_gateway(gateway, owner):
 			frappe.throw(
 				_("The owner of this flow cannot use {0}, so it would never start. Ask {1} to publish it, or make yourself its owner.").format(gateway, owner),
 				frappe.PermissionError,

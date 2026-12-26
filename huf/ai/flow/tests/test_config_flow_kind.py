@@ -167,6 +167,30 @@ class TestFlowKind(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Flow Definition", NAME, "status"), "Active")
 
+	def test_a_service_user_may_publish_a_flow_started_by_a_chat_message(self):
+		"""A chat trigger needs write authority on its gateway and flows.publish_sensitive; the preset holds both as capabilities."""
+		from huf.ai.permissions_api import create_service_user
+
+		settings = frappe.get_doc({"doctype": "Integration Settings", "service": "whatsapp", "credentials": [
+			{"key": "phone_number_id", "value": "555" + str(int(frappe.generate_hash(length=7), 16) % 10**8).zfill(8)},
+			{"key": "access_token", "value": "tok"}, {"key": "webhook_verify_token", "value": "verify"}, {"key": "app_secret", "value": "sec"}]}).insert(ignore_permissions=True)
+		gateway = frappe.get_doc({"doctype": "Gateway", "gateway_name": "cfgflow-chat-gw", "provider": "WhatsApp", "is_enabled": 1,
+			"integration_settings": settings.name, "execution_user": "Administrator", "direct_policy": "Allow list"}).insert(ignore_permissions=True)
+		self.addCleanup(lambda: (frappe.set_user("Administrator"), frappe.delete_doc("Gateway", gateway.name, force=True, ignore_permissions=True),
+			frappe.delete_doc("Integration Settings", settings.name, force=True, ignore_permissions=True)))
+		definition = _valid_definition(NAME)
+		definition["nodes"][0] = {"id": "start", "type": "trigger.whatsapp", "config": {"gateway": gateway.name}, "next": "finish"}
+		service_users.ensure_service_role()
+		out = create_service_user(f"cfgflow-chat-{frappe.generate_hash(length=5)}", service_users.SERVICE_ROLE)
+		self.addCleanup(lambda: (frappe.set_user("Administrator"), frappe.db.delete("Huf API Key", {"owner": out["user"]}),
+			frappe.db.delete("Huf User Role", {"user": out["user"]}), frappe.delete_doc("User", out["user"], force=True, ignore_permissions=True)))
+		frappe.db.commit()
+		frappe.set_user(out["user"])
+		res = self._apply(_manifest(definition=definition, publish=True))
+		self.assertTrue(res["applied"], res)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Flow Definition", NAME, "status"), "Active")
+
 	def test_a_user_without_the_capability_is_refused(self):
 		email = "cfgflow-nobody@example.com"
 		if not frappe.db.exists("User", email):

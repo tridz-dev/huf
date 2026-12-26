@@ -35,6 +35,7 @@ class _Base(unittest.TestCase):
 			mock.patch.object(authority.frappe.db, "exists", side_effect=lambda dt, name: name in self.providers),
 			mock.patch.object(authority.frappe.db, "get_value", side_effect=lambda dt, name, field=None: self.providers.get(name)),
 			mock.patch.object(authority.frappe, "has_permission", side_effect=perm),
+			mock.patch("huf.permissions.has_capability", return_value=False),  # the capability route is tested with the config kind
 			mock.patch.object(authority.frappe, "session", mock.Mock(user="alice")),
 		):
 			p.start()
