@@ -100,6 +100,35 @@ def message_extras(raw: dict, sender: str) -> dict[str, Any]:
 	return {k: v for k, v in values.items() if v not in ("", None, [])}
 
 
+def form_extras(event_name: str | None) -> dict[str, Any]:
+	"""``form`` (the answers of a WhatsApp Flow form the person just submitted, without the flow token) and
+	``form_name`` for this inbound event; ``{}`` for any other message.
+
+	The answers are scrubbed from the Gateway Event on arrival (``wa_flows.flow_response_hook``) and kept on the
+	``WhatsApp Flow Response`` record, which carries the event name. Read here so a flow node gets them as data
+	(``input.form.<question>``) instead of parsing ``input.text``."""
+	if not event_name:
+		return {}
+	import frappe
+
+	row = frappe.db.get_value(
+		"WhatsApp Flow Response", {"gateway_event": event_name}, ["response", "flow"], as_dict=True, order_by="creation desc"
+	)
+	if not row:
+		return {}
+	data = row.response
+	if isinstance(data, str):
+		try:
+			data = json.loads(data)
+		except ValueError:
+			data = {}
+	form = {k: v for k, v in _dict(data).items() if k != "flow_token"}
+	out: dict[str, Any] = {"form": form} if form else {}
+	if row.flow:
+		out["form_name"] = frappe.db.get_value("WhatsApp Flow Cache", row.flow, "flow_name") or ""
+	return {k: v for k, v in out.items() if v not in ("", None)}
+
+
 def hours_since_previous(gateway_name: str, sender: str, received_at, db_get_all=None) -> float | None:
 	"""Hours between this message and the same person's previous one on this channel (None for a first message)."""
 	if not sender or not received_at:

@@ -185,6 +185,28 @@ class TestWaFlows(IntegrationTestCase):
 		resp = frappe.get_all("WhatsApp Flow Response", {"gateway": self.gw.name}, ["response"])
 		self.assertEqual(json.loads(resp[0].response)["full_name"], "Asha Rao")
 
+	def test_form_answers_reach_a_flow_trigger_as_data(self):
+		from huf.ai.gateway_adapters import whatsapp_hooks
+		from huf.ai.flow.gateways import gateway_payload
+
+		self._flow(name="Pickup address")
+		answers = {"flow_token": "huf:F1:abc", "building": "Tower 2", "street": "Marina Walk, Dubai", "notes": "a=b, c=d"}
+		event = self._nfm_event({"name": "flow", "response_json": json.dumps(answers)})
+		wa_flows.flow_response_hook({"gateway": self.gw.name, "event": event.name})
+		event.reload()
+		gateway = frappe.get_doc("Gateway", self.gw.name)
+		payload = gateway_payload.build_payload(event, gateway, [], whatsapp_hooks.extra_event_fields)
+		self.assertEqual(payload["form"], {"building": "Tower 2", "street": "Marina Walk, Dubai", "notes": "a=b, c=d"})
+		self.assertEqual(payload["form_name"], "Pickup address")
+		self.assertNotIn("flow_token", payload["form"])
+		self.assertNotIn("Marina", frappe.db.get_value("Gateway Event", event.name, "raw_payload"))  # still scrubbed on the event
+
+	def test_other_messages_have_no_form(self):
+		from huf.ai.gateway_adapters.trigger_extras import whatsapp_fields as wf
+
+		self.assertEqual(wf.form_extras("GWE-NONE"), {})
+		self.assertEqual(wf.form_extras(None), {})
+
 	def test_hook_is_idempotent_after_scrub(self):
 		self._flow()
 		event = self._nfm_event({"response_json": json.dumps({"flow_token": "huf:F1:abc", "city": "Pune"})})
