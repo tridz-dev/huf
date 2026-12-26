@@ -171,6 +171,26 @@ class TestCommercePayments(IntegrationTestCase):
 		row = frappe.db.get_value(ORDER, o.name, ["status", "payment_status"], as_dict=True)
 		self.assertEqual((row.status, row.payment_status), ("Paid", "Paid"))
 
+	def test_json_webhook_finds_gateway_in_query_string(self):
+		"""Provider deliveries are application/json, so Frappe builds form_dict from the body and drops `?gateway=`."""
+		from werkzeug.test import EnvironBuilder
+		from werkzeug.wrappers import Request
+
+		o = self._order()
+		body = json.dumps({"event": "payment_link.paid", "payload": {"payment_link": {"entity": {"reference_id": o.name, "amount": 10000, "currency": "INR"}}}}).encode()
+		sig = hmac.new(RZP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+		builder = EnvironBuilder(method="POST", path="/api/method/x", query_string={"gateway": self.gw.name}, data=body,
+			content_type="application/json", headers={"X-Razorpay-Signature": sig})
+		saved = getattr(frappe.local, "request", None)
+		frappe.local.request = Request(builder.get_environ())
+		frappe.local.form_dict = frappe._dict(json.loads(body))  # what Frappe does for a JSON request
+		try:
+			with patch.object(reply_api, "deliver_reply", return_value={"status": "sent"}):
+				res = payments.razorpay_webhook(gateway=frappe.local.form_dict.get("gateway"))
+		finally:
+			frappe.local.request = saved
+		self.assertEqual(res.get("status"), "paid")
+
 	def test_bad_signature_does_not_mark(self):
 		o = self._order()
 		body = json.dumps({"event": "payment_link.paid", "payload": {"payment_link": {"entity": {"reference_id": o.name}}}}).encode()
