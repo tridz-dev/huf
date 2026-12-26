@@ -36,7 +36,7 @@ for _cls in (SkillApplier, McpServerApplier, KnowledgeSourceApplier, AgentApplie
 
 
 # (feature package under huf.ai, module path inside it). Applied after the core kinds so they may reference them.
-FEATURE_KIND_MODULES = (("whatsapp", "setup.config_kinds"),)
+FEATURE_KIND_MODULES = (("whatsapp", "setup.config_kinds"), ("flow", "config.kind"))
 
 for _feature, _module in FEATURE_KIND_MODULES:
 	for _cls in importlib.import_module(f"huf.ai.{_feature}.{_module}").APPLIERS:
