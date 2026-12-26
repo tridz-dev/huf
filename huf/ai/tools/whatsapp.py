@@ -117,13 +117,14 @@ _GATEWAY_FLAG_FIELDS = {
 _BOUND_KWARGS = ("gateway_name", "whatsapp_account")
 _SEND_ACTIONS = {
 	"send_message", "send_media", "send_voice_note", "send_location", "send_contact", "send_reaction",
-	"send_template", "create_template", *_MEDIA_ACTIONS, *_INTERACTIVE_ACTIONS, "send_products",
+	"send_template", "create_template", *_MEDIA_ACTIONS, *_INTERACTIVE_ACTIONS, "send_products", "send_flow",
 }
 
 
 _trusted_gateway: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_gateway", default="")
 _trusted_contact: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_contact", default="")
 _trusted_run: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_run", default="")
+_trusted_event: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_event", default="")
 
 
 def _effective_run_id() -> Optional[str]:
@@ -132,19 +133,22 @@ def _effective_run_id() -> Optional[str]:
 
 
 @contextmanager
-def trusted_gateway(gateway_name: str, run_id: str = "", contact: str = ""):
+def trusted_gateway(gateway_name: str, run_id: str = "", contact: str = "", event: str = ""):
 	"""Bind the gateway for a TRUSTED, deterministic caller (the Flow engine's tool.call node).
 
 	Only server code can enter this block; tool arguments never can. The gateway comes from the flow
 	run's own gateway event, or from an admin-configured node field, never from the model. The caller
-	still gets recipient scope and send caps, keyed to ``run_id`` (the flow's tool-node run).
+	still gets recipient scope and send caps, keyed to ``run_id`` (the flow's tool-node run). ``event`` is the run's own
+	Gateway Event; ``send_flow`` signs the form's token with it.
 	"""
 	token = _trusted_gateway.set(str(gateway_name or "").strip())
 	run_token = _trusted_run.set(str(run_id or "").strip())
 	contact_token = _trusted_contact.set(str(contact or "").strip())
+	event_token = _trusted_event.set(str(event or "").strip())
 	try:
 		yield
 	finally:
+		_trusted_event.reset(event_token)
 		_trusted_contact.reset(contact_token)
 		_trusted_run.reset(run_token)
 		_trusted_gateway.reset(token)
@@ -420,6 +424,10 @@ def _dispatch(action: str, kwargs: dict) -> str:
 		return commerce_messages.deliver(kwargs, _deliver_typed)
 	elif action == "send_template":
 		return _send_template(kwargs)
+	elif action == "send_flow":
+		from huf.ai.whatsapp.parts import flow_send
+
+		return flow_send.deliver(kwargs, _recipient(kwargs), _trusted_event.get(), _deliver_typed)
 	elif action == "list_messages":
 		return _list_messages(kwargs)
 	elif action == "get_account_info":
@@ -434,7 +442,7 @@ def _dispatch(action: str, kwargs: dict) -> str:
 		return _error(
 			f"Unknown action '{action}'. Supported actions: send_message, send_media, send_image, send_video, "
 			"send_audio, send_voice_note, send_document, send_sticker, send_location, send_contact, send_reaction, send_buttons, "
-			"send_list, send_cta_url, send_template, list_messages, get_account_info, list_templates, "
+			"send_list, send_cta_url, send_flow, send_template, list_messages, get_account_info, list_templates, "
 			"create_template, get_template_status"
 		)
 

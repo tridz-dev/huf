@@ -54,11 +54,12 @@ Huf never imports `frappe_whatsapp` at module load. The bridge checks for the Do
 | Template list, create, delete and status sync | No (`bridge_unavailable`) | Yes |
 | Message and conversation listing in the management API | No (`bridge_unavailable`) | Yes |
 | Outbound media (image, document, audio, video) inside the 24h window | Yes, by link or Meta media id | Yes, by link only |
+| Send a WhatsApp Flow form with the `whatsapp` tool's `send_flow` action (flow node or agent) | Yes, via Graph API | Yes |
 | Rich templates: header, footer, buttons | No (`bridge_unavailable`) | Yes (see section 4.4) |
 | Template send with header and button parameters | Yes, via Graph API | Yes (see section 4.4) |
 | Inbound media download | Yes, best-effort in the background job (see section 7) | Yes, best-effort in the background job (see section 7) |
 
-Note: the management API and the agent tool's `list_templates` and `create_template` actions need `frappe_whatsapp`. The agent tool's `send_message`, `send_media` and `send_template` do not. Without `frappe_whatsapp`, they call the Graph API directly.
+Note: the management API and the agent tool's `list_templates` and `create_template` actions need `frappe_whatsapp`. The agent tool's `send_message`, `send_media`, `send_template` and `send_flow` do not. The management REST sends (`send_template_message`, `send_interactive_message`) and the `send_wa_flow` agent tool still need the bridge; from a flow, use the `whatsapp` tool, which works in both modes. Without `frappe_whatsapp`, they call the Graph API directly.
 
 ---
 

@@ -247,7 +247,8 @@ WHATSAPP_TOOLS = [
 			"send_reaction (to, message_id of the customer's message, emoji; remove=true removes the reaction), "
 			"send_buttons (to, body, buttons [{id, title}] up to 3, optional header and footer), "
 			"send_list (to, body, button_text, sections [{title, rows: [{id, title, description}]}] up to 10 rows, optional header and footer), "
-			"send_cta_url (to, body, display_text, url, optional header and footer). "
+			"send_cta_url (to, body, display_text, url, optional header and footer), "
+			"send_flow (to, flow_name of a published WhatsApp Flow form of this gateway, cta = the button label, optional body, screen, flow_data; the person's answers come back as a form submission), "
 			"All send_* media, location, contact, reaction and interactive actions are free-form: they need an open 24h window (or the gateway's proactive-send setting), are refused for contacts who opted out, and are validated against Meta's limits before sending; "
 			"send_template (to/recipient, template_name, language_code, parameters, header_params, button_params, carousel_params for carousel templates, limited_time_offer for limited-time-offer templates), "
 			"list_messages (to: the contact, limit, cursor; newest first, each item has the wamid in message_id), get_account_info, "
@@ -263,7 +264,7 @@ WHATSAPP_TOOLS = [
 		"parameters": [
 			_action(
 				"send_message|send_media|send_image|send_video|send_audio|send_document|send_sticker|send_location|send_contact|"
-				"send_reaction|send_buttons|send_list|send_cta_url|send_template|list_messages|get_account_info|list_templates|"
+				"send_reaction|send_buttons|send_list|send_cta_url|send_flow|send_template|list_messages|get_account_info|list_templates|"
 				"create_template|get_template_status"
 			),
 			_p("to", description="Optional recipient phone number (E.164). Omit it to send to the person in this conversation. Alias: recipient, phone_number."),
@@ -313,6 +314,10 @@ WHATSAPP_TOOLS = [
 			_p("sections", type="array", description="send_list: [{title (max 24), rows: [{id (max 200), title (max 24), description (max 72)}]}]. At most 10 rows in total; title required when there are several sections."),
 			_p("display_text", description="send_cta_url: button label (max 20 characters)."),
 			_p("url", description="send_cta_url: the https:// address the button opens. Alias of link for media actions."),
+			_p("flow_name", description="send_flow: name of a published WhatsApp Flow (form) of this gateway."),
+			_p("cta", description="send_flow: label of the button that opens the form (max 30 characters)."),
+			_p("screen", description="send_flow: optional screen id to open the form on."),
+			_p("flow_data", type="object", description="send_flow: optional data passed to the form's first screen (JSON object)."),
 			_p("reply_to", description="Optional wamid of a message to quote in the reply (not for reactions)."),
 			_p("idempotency_key", description="Optional, any send action: the same key sends once (for 24h) and a repeat returns the original result with deduplicated=true. Without it, a retry of the same tool call is deduplicated automatically."),
 			_p("limit", type="integer", description="Max messages to return for list_messages (default 20, at most 50)."),
