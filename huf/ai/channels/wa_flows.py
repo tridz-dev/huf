@@ -17,14 +17,15 @@ from huf.ai.channels.pipeline import Decision
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 from huf.ai.gateway_adapters import whatsapp_inbound as inbound
 from huf.ai.whatsapp.setup import token_check
+from huf.ai.api_support import require_gateway_admin_or
 
 ADMIN_ROLES = ("System Manager", "Huf Admin")
 TOKEN_PREFIX = "huf:"
 
 
-def _require_admin() -> None:
-	if not set(frappe.get_roles() or []).intersection(ADMIN_ROLES):
-		raise frappe.PermissionError(_("System Manager or Huf Admin role required"))
+def _require_flows_manage() -> None:
+	"""An admin, ``system.integrations.manage`` or the ``whatsapp.flows.manage`` capability."""
+	require_gateway_admin_or("whatsapp.flows.manage", "Not permitted to manage WhatsApp Flows")
 
 
 def _graph_get(url: str, params=None, headers=None):
@@ -61,12 +62,12 @@ def fetch_flows(gateway: str, http_get: Callable[..., Any] | None = None) -> lis
 
 @frappe.whitelist(methods=["POST"])
 def list_wa_flows(gateway: str, refresh: int | str = 1) -> list[dict]:
-	"""Admin: sync the WABA's Flows into the ``WhatsApp Flow Cache`` doctype and return them (``refresh=0`` = cache only)."""
+	"""Flows managers: sync the WABA's Flows into the ``WhatsApp Flow Cache`` doctype and return them (``refresh=0`` = cache only)."""
 	return sync_flows(gateway, refresh)
 
 
 def sync_flows(gateway: str, refresh: int | str = 1, http_get: Callable[..., Any] | None = None) -> list[dict]:
-	_require_admin()
+	_require_flows_manage()
 	if not gateway or not frappe.db.exists("Gateway", gateway):
 		frappe.throw(_("Gateway not found."))
 	if str(refresh) not in ("0", "false", "False"):
@@ -108,7 +109,7 @@ def _graph_post(url: str, data=None, files=None, headers=None):
 
 def _post(gateway: str, path: str, data=None, files=None, http_post=None) -> dict:
 	"""POST to Graph under the WABA/flow id; error text never carries the token. Returns the JSON body."""
-	_require_admin()
+	_require_flows_manage()
 	creds = token_check.resolve_credentials(gateway)
 	url = f"{creds['base']}/{path.format(waba=creds.get('waba_id'))}"
 	try:
@@ -148,7 +149,7 @@ def upload_flow_json_api(gateway: str, flow_id: str, flow_json: dict | str, http
 
 def fetch_flow_validation(gateway: str, flow_id: str, http_get: Callable[..., Any] | None = None) -> list[dict]:
 	"""Validation errors of the flow's current JSON (``GET /{flow}?fields=validation_errors``)."""
-	_require_admin()
+	_require_flows_manage()
 	creds = token_check.resolve_credentials(gateway)
 	status, body = token_check._call(
 		http_get or _graph_get, f"{creds['base']}/{flow_id}", params={"fields": "validation_errors,status"},
@@ -162,7 +163,7 @@ def fetch_flow_validation(gateway: str, flow_id: str, http_get: Callable[..., An
 
 def publish_flow_api(gateway: str, flow_id: str, http_post=None) -> dict:
 	"""Publish a flow. Permanent: the JSON is immutable afterwards. Refused while validation errors exist."""
-	_require_admin()
+	_require_flows_manage()
 	if fetch_flow_validation(gateway, flow_id):
 		frappe.throw(_("Flow has validation errors; fix them before publishing."))
 	return {"success": bool(_post(gateway, f"{flow_id}/publish", http_post=http_post).get("success"))}
@@ -170,7 +171,7 @@ def publish_flow_api(gateway: str, flow_id: str, http_post=None) -> dict:
 
 @frappe.whitelist(methods=["POST"])
 def create_wa_flow(gateway: str, name: str, categories: str, flow_json: str | None = None) -> dict:
-	_require_admin()
+	_require_flows_manage()
 	cats = json.loads(categories) if isinstance(categories, str) else categories
 	out = create_flow_api(gateway, name, cats)
 	if flow_json and out["id"]:
@@ -181,6 +182,20 @@ def create_wa_flow(gateway: str, name: str, categories: str, flow_json: str | No
 @frappe.whitelist(methods=["POST"])
 def publish_wa_flow(gateway: str, flow_id: str) -> dict:
 	return publish_flow_api(gateway, flow_id)
+
+
+@frappe.whitelist(methods=["POST"])
+def upload_wa_flow_json(gateway: str, flow_id: str, flow_json: str) -> dict:
+	"""Replace the JSON of a draft Flow on the gateway's WABA. Returns ``{success, validation_errors}``."""
+	_require_flows_manage()
+	return upload_flow_json_api(gateway, flow_id, flow_json)
+
+
+@frappe.whitelist()
+def get_wa_flow_validation(gateway: str, flow_id: str) -> list[dict]:
+	"""Validation errors of a Flow's current JSON, as reported by Meta."""
+	_require_flows_manage()
+	return fetch_flow_validation(gateway, flow_id)
 
 
 SIGNED_TOKEN_TTL_HOURS = 24

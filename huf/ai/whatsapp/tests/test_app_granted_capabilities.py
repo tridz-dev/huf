@@ -33,7 +33,10 @@ class TestAppGrantedCapabilities(unittest.TestCase):
 
 	def test_grantable_set_is_declared(self):
 		self.assertTrue(APP_GRANTABLE_CAPABILITIES <= set(CAPABILITIES))
-		self.assertEqual(APP_GRANTABLE_CAPABILITIES, {"whatsapp.templates.manage", "whatsapp.broadcasts.manage"})
+		self.assertEqual(
+			APP_GRANTABLE_CAPABILITIES,
+			{"whatsapp.templates.manage", "whatsapp.broadcasts.manage", "whatsapp.flows.manage", "whatsapp.commerce.manage"},
+		)
 
 
 if __name__ == "__main__":
