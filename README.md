@@ -4,7 +4,9 @@
 
 HUF is a complete, self-hosted AI layer built on open standards. It gives teams everything needed to create intelligent multi-agent solutions, ground them in real data, execute secure code sandboxes, manage multi-channel communication gateways, and orchestrate complex workflows — without sending data to third-party platforms or rebuilding infrastructure from scratch.
 
-[**Documentation**](https://docs.huf.ai/) | [**Report Issue**](https://github.com/tridz-dev/huf/issues) | [**Discussions**](https://github.com/tridz-dev/huf/discussions)
+[**Documentation**](https://docs.huf.ai/) | [**Report Issue**](https://github.com/tridz-dev/huf/issues) | [**Discussions**](https://github.com/tridz-dev/huf/discussions) | [**Trust Center**](./docs/trust/README.md)
+
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tridz-dev/huf/badge)](https://scorecard.dev/viewer/?uri=github.com/tridz-dev/huf)
 
 <br/>
 
@@ -382,6 +384,10 @@ bench restart
 | **Database** | MariaDB |
 
 ---
+
+## Security and Trust
+
+The [Huf Trust Center](./docs/trust/README.md) collects our security evidence: OpenSSF Scorecard, release SBOMs with verifiable build provenance, OWASP ASVS, LLM and Agentic Top 10 self-assessments, a threat model, and SOC 2 and ISO 27001 *readiness* mappings. Huf is self-hosted open-source software, so it is not itself SOC 2 or ISO certified. Report vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
 
 ## Security Notice
 
