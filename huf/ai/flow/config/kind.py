@@ -97,7 +97,7 @@ class FlowApplier(Applier):
 		if spec.get("live_send") and spec.get("publish") is False:
 			raise ValidationError(f"{label}: spec.live_send needs the flow to be published.")
 
-	def issues(self, manifest):
+	def issues(self, manifest, siblings=frozenset()):
 		"""The flow validator, as plan findings. Publishing needs a finished flow; a draft only a sound one."""
 		from huf.ai.graph.error_copy import describe_error
 		from huf.ai.graph.validation.flow_validation import AppValidationError, validate_flow

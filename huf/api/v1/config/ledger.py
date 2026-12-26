@@ -25,12 +25,19 @@ def stored_secret(kind: str, name: str) -> str | None:
 	return frappe.db.get_value(LEDGER, record_name(kind, name), "secret_hash")
 
 
-def upsert(manifest, doctype: str, new_hash: str, bundle: str | None, secret_hash: str | None = None) -> None:
+def docname_of(kind: str, name: str) -> str | None:
+	"""The document name recorded for a manifest (differs from the manifest name for generated names)."""
+	return frappe.db.get_value(LEDGER, record_name(kind, name), "docname")
+
+
+def upsert(
+	manifest, doctype: str, new_hash: str, bundle: str | None, secret_hash: str | None = None, docname: str | None = None
+) -> None:
 	name = record_name(manifest.kind, manifest.name)
 	values = {
 		"content_hash": new_hash,
 		"doctype_name": doctype,
-		"docname": manifest.name,
+		"docname": docname or manifest.name,
 		"bundle": bundle or "",
 		"applied_by": frappe.session.user,
 		"applied_at": frappe.utils.now_datetime(),
@@ -47,10 +54,10 @@ def upsert(manifest, doctype: str, new_hash: str, bundle: str | None, secret_has
 		).insert(ignore_permissions=True)
 
 
-def adopt(manifest, doctype: str, new_hash: str, bundle: str) -> None:
+def adopt(manifest, doctype: str, new_hash: str, bundle: str, docname: str | None = None) -> None:
 	"""Record an unchanged resource under the bundle, so a later prune knows it belongs there."""
 	if frappe.db.get_value(LEDGER, record_name(manifest.kind, manifest.name), "bundle") != bundle:
-		upsert(manifest, doctype, new_hash, bundle)
+		upsert(manifest, doctype, new_hash, bundle, docname=docname)
 
 
 def remove(kind: str, name: str) -> None:
