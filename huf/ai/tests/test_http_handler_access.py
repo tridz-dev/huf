@@ -511,7 +511,7 @@ class TestGuestTimeoutClamp(unittest.TestCase):
 			patch("huf.ai.http_handler._send") as send:
 			session.user = "Guest"
 			doc = Mock()
-			doc.base_url = ""
+			doc.base_url = "https://api.example.com/"
 			doc.http_headers = []
 			doc.allowed_for_guest = True
 			get_doc.return_value = doc
@@ -548,7 +548,7 @@ class TestGuestTimeoutClamp(unittest.TestCase):
 				patch("huf.ai.http_handler._send") as send:
 				session.user = "Guest"
 				doc = Mock()
-				doc.base_url = ""
+				doc.base_url = "https://api.example.com/"
 				doc.http_headers = []
 				doc.allowed_for_guest = True
 				get_doc.return_value = doc

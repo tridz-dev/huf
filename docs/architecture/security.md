@@ -28,6 +28,13 @@ The built-in `http_request` tool delegates to this path; its Guest handling is a
 `huf/ai/flow/tool_executor.py` and the shared tool invocation path, so the current Flow `tool.call`
 path does not have the old raw `requests.request` bypass described in the earlier draft.
 
+Guest calls are limited further: a tool marked `allowed_for_guest` must have a `base_url`, and a
+Guest request (including every redirect hop) must stay on that URL's origin; otherwise it is refused
+with status 403. Every URL still goes through `resolve_public_ips`. The whitelisted endpoints are
+rate limited per caller and tool (the session user, or the request IP for Guest) through
+`huf.rate_limit_compat.compat_rate_limit`; on Frappe v15, which lacks user keying, the counter
+falls back to IP plus tool name. Logged-in users with `agent.use` are not affected by the Guest rules.
+
 ### Call sites and limits
 
 | Call site | Current behavior |
@@ -68,7 +75,10 @@ This means: **for the providers in the env-var map, the API key is written into 
 
 - Each `AI Provider` record's key is independent — there's no shared secret store, so compromising one provider record doesn't expose others.
 - Reading a provider's key requires Frappe-level read permission on the `AI Provider` doctype plus calling `.get_password()`, which itself is gated by Frappe core (raises `frappe.PermissionError` for users without the right to view the encrypted value). HUF does not add extra access-control logic on top of this — it relies entirely on standard Frappe DocType permissions.
-- There is no key rotation, expiry, or audit-logging mechanism specific to `AI Provider` in this codebase as of this writing.
+- There is no key rotation or expiry mechanism specific to `AI Provider`. `AI Provider`, `Agent` and
+  `Agent Tool Function` have `track_changes` enabled, so edits are recorded as Version documents.
+  Secret fields (`AI Provider.api_key`, `Agent Tool HTTP Header.value`) are `Password` fields, whose
+  document value is a mask, so Version diffs do not contain the secret.
 
 ## See also
 
