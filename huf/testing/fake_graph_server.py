@@ -38,6 +38,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from huf.testing.graph_fakes import flows as fake_graph_flows
+
 TOKEN = "fake-graph-access-token"
 APP_SECRET = "fake-graph-app-secret"
 GRAPH_VERSION = "v21.0"
@@ -143,6 +145,7 @@ class FakeGraphServer:
 		self.violations: list[str] = []
 		self.sent: list[dict] = []  # accepted /messages bodies, in order
 		self.templates: dict[tuple[str, str], dict] = {}
+		self.flows: dict[str, dict] = {}  # WhatsApp Flows (forms), see fake_graph_flows
 		self.media: dict[str, dict] = {}
 		self.files: dict[str, tuple[str, bytes]] = {}
 		self._uploads: dict[str, dict] = {}
@@ -360,6 +363,8 @@ class FakeGraphServer:
 			return self._post_message(rec)
 		if node == self.phone_id and rest == ["media"] and method == "POST":
 			return self._post_media(rec)
+		if (flow_reply := fake_graph_flows.route(self, rec, node, rest, method)) is not None:  # WhatsApp Flows (forms)
+			return flow_reply
 		if node == self.waba_id and rest == ["message_templates"]:
 			if method == "POST":
 				return self._post_template(rec)

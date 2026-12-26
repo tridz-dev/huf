@@ -84,11 +84,11 @@ def sync_flows(gateway: str, refresh: int | str = 1, http_get: Callable[..., Any
 			name = frappe.db.get_value("WhatsApp Flow Cache", {"gateway": gateway, "flow_id": str(row["id"])})
 			if name:
 				frappe.db.set_value("WhatsApp Flow Cache", name, values)
-			else:
-				frappe.get_doc({"doctype": "WhatsApp Flow Cache", "gateway": gateway, "flow_id": str(row["id"]), **values}).insert()
+			else:  # the cache is Huf's own bookkeeping: whoever passed _require_flows_manage may refresh it
+				frappe.get_doc({"doctype": "WhatsApp Flow Cache", "gateway": gateway, "flow_id": str(row["id"]), **values}).insert(ignore_permissions=True)
 		for name, fid in frappe.get_all("WhatsApp Flow Cache", {"gateway": gateway}, ["name", "flow_id"], as_list=True):
 			if fid not in seen:
-				frappe.delete_doc("WhatsApp Flow Cache", name)
+				frappe.delete_doc("WhatsApp Flow Cache", name, ignore_permissions=True)
 	return frappe.get_all(
 		"WhatsApp Flow Cache", {"gateway": gateway}, ["name", "flow_id", "flow_name", "status", "categories", "last_synced"],
 		order_by="flow_name asc",
