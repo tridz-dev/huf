@@ -14,6 +14,7 @@ import json
 import frappe
 from frappe import _
 
+from huf.ai.flow.gateways.authority import may_write_gateway
 from huf.ai.flow.gateways.registry import GATEWAY_NODE_TYPES, get_gateway_trigger_spec
 from huf.ai.flow.gateways.phone_mask import mask_sample
 from huf.ai.flow.support.trigger_sample import redact_sample
@@ -94,7 +95,7 @@ def get_last_gateway_message(flow_id: str, node_id: str) -> dict:
 	if not gateway:
 		return {"found": False, "sample": None, "received_at": None, "real": True}
 	# Same bar as binding a flow to the channel: customer text is shown only to editors who may write the Gateway.
-	if not frappe.has_permission("Gateway", "write", doc=gateway):
+	if not may_write_gateway(gateway):
 		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	rows = frappe.get_all(
 		"Agent Flow Run",

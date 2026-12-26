@@ -6,6 +6,7 @@
 import frappe
 
 from huf.ai.api_support import require_permission
+from huf.ai.flow.gateways import authority
 from huf.ai.flow.gateways.registry import get_registry
 
 
@@ -32,7 +33,7 @@ def get_gateway_trigger_registry() -> dict:
 	require_permission(frappe.has_permission("Flow Definition", "write"), "Not permitted")
 	registry = get_registry()
 	rows = frappe.get_all("Gateway", fields=["name", "gateway_name", "provider", "is_enabled", "connection_state"], order_by="gateway_name asc")
-	registry["gateways"] = [_choice(row) for row in rows if frappe.has_permission("Gateway", "write", doc=row.name)]
+	registry["gateways"] = [_choice(row) for row in rows if authority.may_write_gateway(row.name)]
 	return registry
 
 
