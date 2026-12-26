@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 
 from huf.ai.channels import conversation as conv
+from huf.ai.events import producers as events
 from huf.ai.whatsapp.management import idempotent_send
 
 REPLY_CAPABILITY = "channels.reply"
@@ -156,6 +157,7 @@ def return_to_ai(conversation: str) -> dict[str, Any]:
 	if doc.status != "handed_off":
 		return _result("error", error="not_handed_off")
 	doc.db_set("status", "ai")
+	events.handoff_returned(doc)
 	return _result("ok", conversation_status="ai")
 
 

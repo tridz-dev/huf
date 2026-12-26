@@ -8,6 +8,7 @@ from typing import Any
 import frappe
 
 from huf.ai.channels import adapters
+from huf.ai.events import producers as events
 from huf.ai.channels.reply_api import send_free_text
 
 TARGETS = ("none", "helpdesk", "crm", "erpnext")
@@ -42,6 +43,7 @@ def handoff_conversation(
 		frappe.log_error(title=f"Channel handoff adapter failed: {target}")
 		doctype, name = None, None
 	doc.db_set({"status": "handed_off", "handoff_doctype": doctype or None, "handoff_name": name or None})
+	events.handoff_started(doc, target)
 	text = (message if message is not None else gateway.get("handoff_message")) or ""
 	if text.strip() and (may_send is None or may_send()):
 		try:

@@ -2191,6 +2191,27 @@
 | `resolved_by` | Link -> User |  | Resolved By |
 | `resolved_on` | Datetime |  | Resolved On |
 
+## Huf Event
+
+- **Module**: Huf
+- **Schema**: `huf/huf/doctype/huf_event/huf_event.json`
+- **Naming**: autoincrement
+
+| Fieldname | Type | Required | Description |
+|---|---|---|---|
+| `event_type` | Data | required | Event Type |
+| `occurred_at` | Datetime | required | Occurred At |
+| `subject_kind` | Data |  | Subject Kind |
+| `subject_name` | Data |  | Subject |
+| `gateway` | Data |  | Gateway the event belongs to, when it has one. Not a link, so deleting a gateway never waits on its events. |
+| `flow` | Data |  | Flow |
+| `bundle` | Data |  | Bundle |
+| `actor` | Data |  | Actor |
+| `run_id` | Data |  | Run |
+| `operation_id` | Data |  | Operation |
+| `dedupe_key` | Data |  | Hash of type, subject and transition. One event per transition: a repeat is dropped. |
+| `data` | Code |  | Thin and redacted: ids and states, never message bodies. |
+
 ## HUF Project
 
 - **Module**: Huf

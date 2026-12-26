@@ -429,10 +429,13 @@ ROUTES = ROUTES + (
 
 from huf.api.v1.registry_config import build_config_routes  # noqa: E402
 from huf.api.v1.registry_decisions import build_decision_routes  # noqa: E402
+from huf.api.v1.events.routes import build_event_routes  # noqa: E402
 
 ROUTES = ROUTES + build_config_routes(Route, _ep, _ep_no_params)
 
 ROUTES = ROUTES + build_decision_routes(Route, _ep, _ep_no_params)
+
+ROUTES = ROUTES + build_event_routes(Route, _ep, _ep_no_params)
 
 # --- MCP: discover and invoke published capabilities (T07-PR11) ---------------------
 

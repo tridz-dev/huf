@@ -17,6 +17,7 @@ from contextlib import contextmanager
 
 import frappe
 
+from huf.ai.events import producers as events
 from huf.api.v1.config import differ, ledger, revisions, saved_plans
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
@@ -227,6 +228,7 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	if isinstance(outcome, dict) and outcome.get("operation_id"):
 		item["status"] = "submitted"
 		item["operation_id"] = outcome["operation_id"]
+		events.operation_submitted(item["kind"], item["docname"], outcome["operation_id"], opts.bundle)
 
 
 def apply(
@@ -296,6 +298,7 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 		if revisions.should_write(opts.bundle, changed, opts.source_ref):
 			written = revisions.write(opts.bundle, manifests, result["summary"], opts.source_ref, result["plan_id"])
 			result.update(revision=written["revision"], revision_created=True)
+			events.config_applied(opts.bundle, written["revision"], result["summary"], opts.source_ref, result["plan_id"])
 	return {**result, "applied": applied, "atomic": atomic}
 
 

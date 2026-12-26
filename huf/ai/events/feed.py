@@ -1,0 +1,107 @@
+# Copyright (c) 2026, Huf and contributors
+# For license information, please see license.txt
+
+"""Read the outbox: a cursor-paged list and a tail for the stream.
+
+The cursor is the event id. Ids are assigned at insert and increase; a transaction that commits late can appear after a
+higher id, so the feed guarantees order of ids, not gapless delivery (``huf_events_settle_seconds`` hides the newest rows for
+that long when a consumer needs to be safe against it). Events the viewer may not see are skipped, and the cursor moves
+past them.
+"""
+
+from __future__ import annotations
+
+import json
+
+import frappe
+
+from huf.ai.events.access import Viewer
+from huf.ai.events.emit import DOCTYPE
+from huf.ai.events.types import EVENT_TYPES
+
+MAX_LIMIT = 200
+_SCAN_PAGES = 5
+_FIELDS = [
+	"name", "event_type", "occurred_at", "subject_kind", "subject_name", "gateway", "flow", "bundle", "actor",
+	"run_id", "operation_id", "data",
+]
+
+
+def shape(row) -> dict:
+	data = row.get("data")
+	try:
+		data = json.loads(data) if isinstance(data, str) and data else (data or {})
+	except ValueError:
+		data = {}
+	return {
+		"id": str(row["name"]),
+		"type": row["event_type"],
+		"occurred_at": str(row["occurred_at"]) if row.get("occurred_at") else None,
+		"subject": {"kind": row.get("subject_kind"), "name": row.get("subject_name")},
+		"bundle": row.get("bundle"),
+		"gateway": row.get("gateway"),
+		"flow": row.get("flow"),
+		"correlation": {"run_id": row.get("run_id"), "operation_id": row.get("operation_id")},
+		"data": data,
+	}
+
+
+def parse_types(raw) -> list[str] | None:
+	if not raw:
+		return None
+	names = [t.strip() for t in (raw if isinstance(raw, list) else str(raw).split(",")) if t and t.strip()]
+	unknown = [t for t in names if t not in EVENT_TYPES and not t.endswith(".*")]
+	if unknown:
+		from huf.api.v1.errors import ValidationError
+
+		raise ValidationError(f"Unknown event type: {', '.join(unknown)}. See GET /events/types for the catalogue.")
+	return names or None
+
+
+def _filters(after: int, types, bundle, gateway) -> list:
+	filters: list = [["name", ">", after]]
+	if types and not any(t.endswith(".*") for t in types):
+		filters.append(["event_type", "in", types])  # a wildcard is matched in Python, after the read
+	if bundle:
+		filters.append(["bundle", "=", bundle])
+	if gateway:
+		filters.append(["gateway", "=", gateway])
+	return filters
+
+
+def _matches_types(row, types) -> bool:
+	if not types:
+		return True
+	return any(row["event_type"] == t or (t.endswith(".*") and row["event_type"].startswith(t[:-1])) for t in types)
+
+
+def _settle_filter(filters: list) -> list:
+	seconds = int(frappe.conf.get("huf_events_settle_seconds") or 0)
+	if seconds > 0:
+		filters.append(["creation", "<=", frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-seconds)])
+	return filters
+
+
+def fetch(viewer: Viewer, after: int = 0, types=None, bundle=None, gateway=None, limit: int = 100) -> tuple[list[dict], int, bool]:
+	"""`(events the viewer may see, highest id scanned, more_available)` for ids above `after`."""
+	limit = max(1, min(int(limit), MAX_LIMIT))
+	items: list[dict] = []
+	cursor = after
+	for _ in range(_SCAN_PAGES):
+		rows = frappe.get_all(
+			DOCTYPE, filters=_settle_filter(_filters(cursor, types, bundle, gateway)), fields=_FIELDS, order_by="name asc", limit=limit
+		)
+		for row in rows:
+			cursor = int(row["name"])
+			if _matches_types(row, types) and viewer.can_see(row):
+				items.append(shape(row))
+				if len(items) >= limit:
+					return items, cursor, True
+		if len(rows) < limit:
+			return items, cursor, False
+	return items, cursor, True
+
+
+def get_one(viewer: Viewer, event_id: int) -> dict | None:
+	row = frappe.db.get_value(DOCTYPE, event_id, _FIELDS, as_dict=True) if frappe.db.exists(DOCTYPE, event_id) else None
+	return shape(row) if row and viewer.can_see(row) else None
