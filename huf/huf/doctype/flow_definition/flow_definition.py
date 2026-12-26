@@ -214,7 +214,7 @@ class FlowDefinition(Document):
 			gateway = str((config or {}).get("gateway") or "").strip() if isinstance(config, dict) else ""
 			if not gateway or str(node.get("type")) != "tool.call":
 				continue
-			if not frappe.db.exists("Gateway", gateway) or not frappe.has_permission("Gateway", "write", doc=gateway):
+			if not frappe.db.exists("Gateway", gateway) or not authority.may_write_gateway(gateway):
 				frappe.throw(
 					_("Node {0}: you need write access to Gateway {1} to bind it.").format(node.get("id"), gateway),
 					frappe.PermissionError,
