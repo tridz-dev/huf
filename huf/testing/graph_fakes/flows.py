@@ -3,6 +3,7 @@
 
 """WhatsApp Flows (forms) endpoints of the fake Graph API, kept out of ``fake_graph_server`` so that file stays small.
 
+* ``GET /{ver}/{waba}/phone_numbers``      ``{data: [{id}]}``: what credential verification reads to see that a number belongs to the account
 * ``POST /{ver}/{waba}/flows``             name + categories (form data) -> ``{id}``; a DRAFT flow
 * ``GET /{ver}/{waba}/flows``              ``{data: [{id, name, status, categories}], paging}``
 * ``POST /{ver}/{flow}/assets``            multipart Flow JSON of a DRAFT flow -> ``{success, validation_errors}``
@@ -72,6 +73,8 @@ def _multipart_file(rec: dict) -> str:
 
 def route(server, rec: dict, node: str, rest: list, method: str):
 	"""``(status, payload, content_type)`` for a Flows request, or None when the request is not one."""
+	if node == server.waba_id and rest == ["phone_numbers"] and method == "GET":
+		return 200, {"data": [{"id": server.phone_id}], "paging": {}}, "application/json"
 	if node == server.waba_id and rest == ["flows"]:
 		if method == "POST":
 			form = _form(rec)
