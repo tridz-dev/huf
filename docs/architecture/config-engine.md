@@ -182,6 +182,29 @@ spec:
 - **Prune** deletes a table only while it is empty (`data_table_not_empty` otherwise).
 - **Permission.** The `data.tables.manage` capability. `huf_data_table.api` now writes the generated DocType after that gate with `ignore_permissions`, so the Channel Builder Service role can create and change tables without System Manager.
 
+### `WhatsAppForm`
+
+An external kind: a WhatsApp Flow (a form) on the gateway's business account (`huf/ai/whatsapp/setup/form_kinds.py`). It works in direct mode, with no `frappe_whatsapp` bridge.
+
+```yaml
+apiVersion: huf.dev/v1
+kind: WhatsAppForm
+metadata: {name: pickup_address}         # the flow name at Meta
+spec:
+  gateway: biz-123
+  categories: [APPOINTMENT_BOOKING]
+  definition: {version: "7.0", screens: [...]}   # the Flow JSON
+  publish: true
+  version: 1                             # raise it to replace a published form: a new flow pickup_address_v2
+```
+
+- **Plan** makes no Graph call. It checks the name, the categories and the shape of the JSON (a version, screens with unique ids and layouts, routing targets that exist) and reports `issues` with pointers (`/spec/definition/screens/0/id`).
+- **Apply** creates a draft (a draft left by an earlier refused apply is adopted, not duplicated), uploads the JSON, reads Meta's validation errors and publishes only when there are none. A form with validation errors stays a draft and the item fails with `form_validation_failed` and the errors.
+- **Published forms are immutable at Meta.** Changing the definition of a published form is the plan error `form.published_immutable`; with `version` raised the plan shows `replace` and the apply creates `<name>_v<version>`. The old flow stays published.
+- **Prune** unlinks the form; `prune_external` deprecates a published form and deletes a draft. A published flow whose link was dropped is not re-adopted (`form_name_taken`): raise `version`.
+- **Permission.** `whatsapp.flows.manage` or `system.integrations.manage`. `sync_flows` now writes its cache after that gate with `ignore_permissions`, so the Channel Builder Service role can list and refresh flows.
+- The fake Graph API gained the Flows endpoints (`huf/testing/graph_fakes/flows.py`).
+
 ## Secret references
 
 A manifest never carries a credential. Where a kind takes a `secretRef` (`McpServer`: `spec.auth.secretRef`; `WhatsAppGateway`: `spec.credentials.secretRef`, a stash with several values and no `#field`), it is one of:
