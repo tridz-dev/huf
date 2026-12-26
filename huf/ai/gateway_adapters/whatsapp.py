@@ -160,7 +160,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		self._access_token = str(credentials["access_token"]).strip()
 		self._verify_token = str(credentials["webhook_verify_token"]).strip()
 		self._app_secret = str(credentials.get("app_secret") or "").strip()
-		# graph_api_url is honoured only under frappe.flags.in_test (see bridge.graph_base_url);
+		# graph_api_url is honoured only under frappe.flags.in_test or for a site-config sandbox host (see bridge.graph_base_url);
 		# graph_api_version (e.g. "v25.0") optionally pins a Graph version for this gateway.
 		version = str(credentials.get("graph_api_version") or "").strip() or bridge.GRAPH_DEFAULT_VERSION
 		self._graph_url = f"{bridge.graph_base_url(str(credentials.get('graph_api_url') or ''))}/{version}"
