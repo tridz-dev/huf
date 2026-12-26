@@ -6,7 +6,7 @@ needs a bench site (real Agent Run / Conversation / Tool Confirmation rows).
 
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -397,21 +397,39 @@ class TestRunLifecycleLive(IntegrationTestCase):
 		self.assertEqual(list(runs_events._sse_stream(run, 99)), [])
 
 
+class _ResumeCache:
+	"""In-memory ``frappe.cache`` with the lock the shared idempotency module takes."""
+
+	def __init__(self):
+		self.store = {}
+
+	def lock(self, name, timeout=None, blocking_timeout=None):
+		return MagicMock(**{"acquire.return_value": True})
+
+	def get_value(self, key):
+		return self.store.get(key)
+
+	def set_value(self, key, value, expires_in_sec=None):
+		self.store[key] = value
+
+
 class TestResumeIdempotencyUnit(unittest.TestCase):
-	def _ctx(self):
-		return frappe._dict(user="u@example.com")
+	def _ctx(self, credential_id=None):
+		return frappe._dict(user="u@example.com", credential_id=credential_id)
+
+	def _key(self, value):
+		return patch("huf.api.idempotency.read_key", return_value=value)
 
 	def test_no_header_calls_through_every_time(self):
 		calls = []
-		with patch.object(runs, "_idempotency_header", return_value=None):
+		with self._key(None):
 			for _ in range(2):
 				runs._with_idempotency(self._ctx(), "R", {}, lambda: calls.append(1) or {"ok": 1})
 		self.assertEqual(len(calls), 2)
 
 	def test_same_key_replays_stored_result(self):
-		store, calls = {}, []
-		cache = frappe._dict(get_value=lambda k: store.get(k), set_value=lambda k, v, expires_in_sec=None: store.__setitem__(k, v))
-		with patch.object(runs, "_idempotency_header", return_value="k1"), patch.object(frappe, "cache", cache, create=True):
+		calls = []
+		with self._key("k1"), patch.object(frappe, "cache", _ResumeCache(), create=True):
 			a = runs._with_idempotency(self._ctx(), "R", {}, lambda: calls.append(1) or {"resumed": True})
 			b = runs._with_idempotency(self._ctx(), "R", {}, lambda: calls.append(1) or {"resumed": True})
 			c = runs._with_idempotency(self._ctx(), "R2", {}, lambda: calls.append(1) or {"resumed": True})
@@ -419,3 +437,18 @@ class TestResumeIdempotencyUnit(unittest.TestCase):
 		self.assertTrue(b["idempotent_replay"])
 		self.assertNotIn("idempotent_replay", a)
 		self.assertNotIn("idempotent_replay", c)
+
+	def test_same_key_with_another_payload_conflicts(self):
+		from huf.api.idempotency import IdempotencyConflictError
+
+		with self._key("k1"), patch.object(frappe, "cache", _ResumeCache(), create=True):
+			runs._with_idempotency(self._ctx(), "R", {"decision": "approve"}, lambda: {"resumed": True})
+			with self.assertRaises(IdempotencyConflictError):
+				runs._with_idempotency(self._ctx(), "R", {"decision": "deny"}, lambda: {"resumed": True})
+
+	def test_other_credential_of_the_same_user_is_independent(self):
+		calls = []
+		with self._key("k1"), patch.object(frappe, "cache", _ResumeCache(), create=True):
+			runs._with_idempotency(self._ctx("KEY-1"), "R", {}, lambda: calls.append(1) or {"resumed": True})
+			runs._with_idempotency(self._ctx("KEY-2"), "R", {}, lambda: calls.append(1) or {"resumed": True})
+		self.assertEqual(len(calls), 2)

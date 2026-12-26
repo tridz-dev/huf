@@ -36,6 +36,8 @@ from huf.ai.gateway_adapters import whatsapp_templates as wt
 from huf.ai.gateway_adapters.whatsapp_bridge import BridgeError
 from huf.ai.whatsapp import pre_send
 from huf.ai.whatsapp.setup import setup_stage
+from huf.ai.whatsapp.send_keys import idempotent_send
+from huf.api.idempotency import idempotent
 
 ADMIN_ROLES = ("System Manager", "Huf Admin")
 WHATSAPP_PROVIDER = "WhatsApp"
@@ -471,6 +473,7 @@ def list_templates(
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent()
 @_bridge_guard
 def create_template(
 	account: str | None = None, payload: Any = None, gateway_name: str | None = None
@@ -692,6 +695,7 @@ def sync_templates(account: str | None = None, gateway_name: str | None = None) 
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_template_message(
 	to: str | None = None,
@@ -753,6 +757,7 @@ def send_template_message(
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_text_message(gateway_name: str | None = None, to: str | None = None, text: str | None = None) -> dict[str, Any]:
 	"""Send a free-form text, only while the 24h customer-service window is open."""
@@ -876,6 +881,7 @@ def _read_uploaded_file(file_url: str) -> tuple[bytes, str, str] | dict[str, Any
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_media_message(
 	gateway_name: str | None = None,
@@ -1061,6 +1067,7 @@ def send_reaction_message(
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_interactive_message(
 	gateway_name: str | None = None,

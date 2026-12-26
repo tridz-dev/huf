@@ -393,6 +393,7 @@ _ERROR_RESPONSES = {
 }
 
 
+_IDEMPOTENT_PATHS = ("/decisions/run", "/config/apply", "/runs/{run_id}/resume")
 _DECISION_ERROR_RESPONSES = {
 	"409": "idempotency_conflict: the Idempotency-Key was used with a different request.",
 	"413": "payload_too_large: the body is over 1 MiB.",
@@ -430,7 +431,7 @@ def _operation(route: Route) -> dict:
 	if route.streaming_variant:
 		ok_content["text/event-stream"] = {"schema": {"type": "string"}}
 	responses = {"200": {"description": "Success.", "content": ok_content}}
-	if route.path == "/decisions/run":
+	if route.path in _IDEMPOTENT_PATHS:  # routes that honour Idempotency-Key (huf.api.idempotency)
 		responses["200"]["headers"] = {
 			"Idempotent-Replayed": {
 				"description": "`true` when the response replays an earlier request with the same Idempotency-Key.",
@@ -447,12 +448,11 @@ def _operation(route: Route) -> dict:
 			"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
 		}
 
-	if "decisions" in route.tags:
-		for status, description in _DECISION_ERROR_RESPONSES.items():
-			responses[status] = {
-				"description": description,
-				"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
-			}
+	extra = dict(_DECISION_ERROR_RESPONSES) if "decisions" in route.tags else {}
+	if route.path in _IDEMPOTENT_PATHS:
+		extra["409"] = _DECISION_ERROR_RESPONSES["409"]
+	for status, description in extra.items():
+		responses[status] = {"description": description, "content": {"application/json": {"schema": _ref("ErrorEnvelope")}}}
 
 	op = {
 		"operationId": route.operation_id,

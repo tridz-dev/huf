@@ -28,6 +28,8 @@ from typing import Any, Callable
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
+from huf.api import idempotency
+
 DOCTYPE = "WhatsApp Send Key"
 TTL_HOURS = 24
 PENDING_TTL_MINUTES = 15
@@ -72,7 +74,7 @@ def derive_key(gateway: str, run_id: str | None, call_id: str | None, action: st
 	return hashlib.sha256(blob.encode()).hexdigest()
 
 
-def _claim(gateway: str, key: str, action: str = "", run: str = "", recipient: str = "") -> bool:
+def _claim(gateway: str, key: str, action: str = "", run: str = "", recipient: str = "", request_hash: str = "") -> bool:
 	"""Insert the Pending claim and commit it. False when a live claim already exists."""
 	_drop_if_expired(key)
 	values = {
@@ -80,6 +82,8 @@ def _claim(gateway: str, key: str, action: str = "", run: str = "", recipient: s
 		"agent_run": run or "", "recipient": recipient or "",
 		"claimed_at": now_datetime(), "expires_at": add_to_date(now_datetime(), minutes=PENDING_TTL_MINUTES),
 	}
+	if request_hash:
+		values["request_hash"] = request_hash
 	solution = _run_solution(run)
 	if solution:
 		values["solution"] = solution
@@ -188,6 +192,62 @@ def run_once(
 	elif is_definite_failure(result):
 		_release(key)
 	return raw
+
+
+# Result statuses of the channel reply API that mean nothing was sent.
+_NOT_SENT_STATUSES = {"refused", "error", "needs_template"}
+
+
+def run_once_rest(
+	gateway: str, key: str, action: str, send: Callable[[], dict], request_hash: str, recipient: str = ""
+) -> dict:
+	"""Run a REST send (``send`` returns the method's result dict) at most once per ``key``.
+
+	The same durable claim as :func:`run_once`, so a REST send and an agent-tool send share one table. A repeat
+	with the same ``request_hash`` returns the original result with ``idempotent_replay: true`` and sends
+	nothing; a repeat with a different body raises ``IdempotencyConflictError``. A claim still pending means the
+	outcome is unknown, so the repeat is refused rather than risk a second message.
+	"""
+	try:
+		claimed = _claim(gateway, key, action, "", recipient, request_hash)
+	except Exception:
+		try:
+			frappe.log_error(title="WhatsApp send key claim failed")
+		except Exception:
+			pass
+		return {  # fail closed: an unrecorded send could not be deduplicated
+			"success": False, "error": "send_unavailable", "definite": True,
+			"message": "The send could not be recorded, so it was not sent.",
+		}
+	if not claimed:
+		row = frappe.db.get_value(DOCTYPE, key, ["status", "result", "request_hash"], as_dict=True)
+		if row and row.request_hash and row.request_hash != request_hash:
+			raise idempotency.IdempotencyConflictError()
+		if row and row.status == "Sent" and row.result:
+			return {**json.loads(row.result), "idempotent_replay": True, "deduplicated": True}
+		return {
+			"success": False, "error": "send_in_progress",
+			"message": "An identical send is already in progress or its outcome is unknown; it was not sent again.",
+		}
+	try:
+		result = send()
+	except (frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError):
+		_release(key)  # refused before anything reached Meta
+		raise
+	if isinstance(result, dict) and (result.get("success") or result.get("status") == "sent"):
+		_finish(key, json.dumps(result, default=str), result)
+	elif isinstance(result, dict) and (result.get("status") in _NOT_SENT_STATUSES or is_definite_failure(result)):
+		_release(key)
+	return result
+
+
+def _rest_store(claim: str, route: str, kwargs: dict, request_hash: str, send: Callable[[], dict]) -> dict:
+	gateway = str(kwargs.get("gateway_name") or kwargs.get("gateway") or "")
+	return run_once_rest(gateway, claim, route.rsplit(".", 1)[-1], send, request_hash, str(kwargs.get("to") or ""))
+
+
+# Decorator for a REST send: honours Idempotency-Key with a durable claim (see huf.api.idempotency).
+idempotent_send = idempotency.idempotent(store=_rest_store)
 
 
 def purge_expired() -> None:

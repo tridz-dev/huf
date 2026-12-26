@@ -40,10 +40,8 @@ class ScopeMissingError(ApiError):
 	default_message = "This API key does not have the required scope."
 
 
-class IdempotencyConflictError(ApiError):
-	status_code = 409
-	code = "idempotency_conflict"
-	default_message = "This Idempotency-Key was already used with a different request."
+# One conflict error for every Idempotency-Key check; kept importable from here for the decisions endpoints.
+from huf.api.idempotency import IdempotencyConflictError  # noqa: E402,F401
 
 
 class DeploymentUnavailableError(ApiError):
