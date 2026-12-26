@@ -444,6 +444,16 @@ When the background job processes an event with an image, document, audio, video
 
 ### Fake Graph API
 
-`huf/testing/fake_graph_server.py` is a real local HTTP server that implements the Graph endpoints Huf and `frappe_whatsapp` call (messages, message_templates, resumable sample upload, media lookup and download) and strictly validates request bodies against Meta's documented schema, including template review state and parameter counts. `test_whatsapp_fake_graph.py` points the WhatsApp Account `url` and an Integration Settings `graph_api_url` credential at it, so real `requests` calls are made. The `graph_api_url` credential and the `frappe.flags.whatsapp_test_media_hosts` media-host allowance are only honoured while `frappe.flags.in_test` is set; production always uses `graph.facebook.com` and the fixed media host allowlist. A schema violation recorded by the fake fails the test.
+`huf/testing/fake_graph_server.py` is a real local HTTP server that implements the Graph endpoints Huf and `frappe_whatsapp` call (messages, message_templates, resumable sample upload, media lookup and download) and strictly validates request bodies against Meta's documented schema, including template review state and parameter counts. `test_whatsapp_fake_graph.py` points the WhatsApp Account `url` and an Integration Settings `graph_api_url` credential at it, so real `requests` calls are made. The `graph_api_url` credential and the `frappe.flags.whatsapp_test_media_hosts` media-host allowance are only honoured while `frappe.flags.in_test` is set, with one explicit exception: a sandbox emulator host listed in the site-config key `whatsapp_sandbox_graph_hosts` (see below). Otherwise production always uses `graph.facebook.com` and the fixed media host allowlist. A schema violation recorded by the fake fails the test.
+
+#### Sandbox Graph host (site config)
+
+To point a sandbox gateway at a Graph emulator outside tests, an operator lists the emulator's `host` or `host:port` in `site_config.json`:
+
+```json
+{"whatsapp_sandbox_graph_hosts": ["emulator.internal:8080"]}
+```
+
+A string with comma-separated entries also works. The Integration Settings `graph_api_url` credential is then honoured for sends, media, token check, credential sync and catalog calls only when it is an `http(s)` URL without embedded credentials whose host (and port) is on that list; media downloads from a listed host pass the media-host check. Any other value is ignored and `graph.facebook.com` is used, so an access token is never sent to an unlisted host. The key is empty by default and can only be set by whoever edits site config, not by a gateway admin. Use a sandbox token on such gateways; never reuse a live access token.
 
 Remaining limits of the fake and of the feature: live Meta has not been exercised; the fake does not model Meta's own review decisions, rate limits or the 24h window; template edits after creation, `VIDEO` headers and non-text inbound opening the window are not supported.

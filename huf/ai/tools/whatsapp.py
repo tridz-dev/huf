@@ -203,7 +203,7 @@ def _gateway_integration_values(gateway_name: str) -> dict[str, str]:
 
 
 def _graph_root(gateway_name: str = "") -> str:
-	"""Versioned Graph root; the optional ``graph_api_url`` credential of the gateway only counts under tests."""
+	"""Versioned Graph root; the optional ``graph_api_url`` credential only counts under tests or for a sandbox host."""
 	override = _gateway_integration_values(gateway_name).get("graph_api_url", "") if gateway_name else ""
 	return f"{bridge.graph_base_url(override)}/{bridge.GRAPH_DEFAULT_VERSION}"
 

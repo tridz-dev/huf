@@ -39,6 +39,7 @@ from .whatsapp_parts.whatsapp_bridge_links import _link_mime_ok
 from .whatsapp_parts.whatsapp_bridge_template_rows import SYNC_FIELDS, _local_header_type, _local_template, _parse_meta_components, _refresh_local_components, _write_buttons
 from huf.ai.gateway_adapters.whatsapp_template_parts import carousel as wt_carousel, limited_offer as wt_lto, send_params as wt_send_params
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
+from huf.ai.gateway_adapters.whatsapp_parts.sandbox_graph import is_sandbox_graph_url, sandbox_graph_hosts
 
 GRAPH_HOST = "https://graph.facebook.com"
 # Newest Graph version that is >= ~3 months old (v25.0 released 2026-02-18; v26.0 is too new).
@@ -101,16 +102,17 @@ def _test_hosts() -> set[str]:
 
 
 def graph_base_url(override: str | None = None) -> str:
-	"""Graph API host; ``override`` (a credential) is honoured only while running tests."""
-	if override and getattr(frappe.flags, "in_test", False):
-		return str(override).strip().rstrip("/")
+	"""Graph API host; ``override`` (a credential) is honoured only in tests or for a ``whatsapp_sandbox_graph_hosts`` host."""
+	value = str(override or "").strip().rstrip("/")
+	if value and (getattr(frappe.flags, "in_test", False) or is_sandbox_graph_url(value)):
+		return value
 	return GRAPH_HOST
 
 
 def _is_media_host(url: str) -> bool:
 	parsed = urlparse(url)
 	host = (parsed.hostname or "").lower()
-	if host and parsed.netloc.lower() in _test_hosts():
+	if host and (parsed.netloc.lower() in _test_hosts() or parsed.netloc.lower() in sandbox_graph_hosts()):
 		return parsed.scheme in ("http", "https")
 	if parsed.scheme != "https" or not host:
 		return False
@@ -1774,7 +1776,7 @@ def _check_hop(url: str, fail: Callable[[str, str], Any], label: str) -> None:
 	"""SSRF guard for ONE hop of a fetch: https only, no private/loopback/link-local host. ``fail(code, msg)`` raises."""
 	parsed = urlparse(url)
 	host = parsed.hostname or ""
-	if host and parsed.netloc.lower() in _test_hosts():  # tests only (see _test_hosts)
+	if host and (parsed.netloc.lower() in _test_hosts() or parsed.netloc.lower() in sandbox_graph_hosts()):  # tests only (see _test_hosts)
 		return
 	if parsed.scheme != "https":
 		fail(f"{label}_not_https", f"The {label} URL must be https (a redirect to a non-https URL was refused).")
