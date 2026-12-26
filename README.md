@@ -17,15 +17,14 @@ HUF is a complete, self-hosted AI layer built on open standards. It gives teams 
 
 > **Note:** HUF is under active development.
 
-## What's new in beta.12
+## What's new in beta.13
 
-- **LLM cost you can trust:** per-run cost with a visible source and breakdown, price sources (genai-prices, models.dev, LiteLLM, custom), global, provider and model overrides, negotiated discounts, daily price checks and unpriced runs.
-- **Knowledge and RAG:** redesigned knowledge library and test page, citations, metadata filters, reranking, and Couchbase and other external vector backends.
-- **Decision Runtime, DeskAI and apps:** policies and evaluation, DeskAI merged into Huf, app builder, and Skills over MCP.
-- **Playground, evaluations and flows:** evaluation datasets and gates, parallel flow execution with a debugger, and flow building from Hub chat.
-- **Runtime and MCP:** distributed runtime foundation, trace spans and OTLP export, public API v1, and a capability gateway for MCP.
+- **DeskAI:** chat history and New chat, live build status with guidance while it works, plan-first approval, richer answers and result cards, floating, docked and full screen layouts with an element picker.
+- **DeskAI authoring:** Studio page authoring, approval modes (Ask every time, Auto-apply drafts, Auto-apply drafts and publishing) with Undo, and an ERPNext setup playbook.
+- **Apps and WhatsApp:** apps can choose the assistant, approve actions and grant template and broadcast authoring; WhatsApp broadcast and failover guards, FLOW buttons and template performance.
+- **Embed and MCP:** the flow builder embed works behind a TLS proxy, and MCP gets optional OAuth passwords and a per-server SSE event limit.
 
-Upgrade with `bench migrate`. Full notes: [v1.0.0-beta.12](./docs/releases/v1.0.0-beta.12.md).
+Upgrade with `bench migrate` and `bench build --app huf`. Full notes: [v1.0.0-beta.13](./docs/releases/v1.0.0-beta.13.md).
 
 ---
 
@@ -402,7 +401,8 @@ Upstream incident thread: https://github.com/BerriAI/litellm/issues/24518
 
 - [**Full Documentation**](https://docs.huf.ai/) — Guides, tutorials, and API reference
 - [**Feature guides**](./docs/features/README.md) — Knowledge, Agents, Tables, Flows, WhatsApp, with screenshots
-- [**Release notes: v1.0.0-beta.12**](./docs/releases/v1.0.0-beta.12.md)
+- [**Release notes: v1.0.0-beta.13**](./docs/releases/v1.0.0-beta.13.md)
+- [Release notes: v1.0.0-beta.12](./docs/releases/v1.0.0-beta.12.md)
 - [Release notes: v1.0.0-beta.11](./docs/releases/v1.0.0-beta.11.md)
 - [Release notes: v1.0.0-beta.10](./docs/releases/v1.0.0-beta.10.md)
 - [Release notes: v1.0.0-beta.9](./docs/releases/v1.0.0-beta.9.md)
