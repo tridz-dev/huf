@@ -3,7 +3,7 @@ message: "If you use this work, please cite the paper below."
 type: software
 title: "HUF"
 url: "https://github.com/tridz-dev/huf"
-license: MIT
+license: AGPL-3.0-only
 preferred-citation:
   type: article
   title: "Don't Retry Blind: Recovering from Partial Side Effects in Agent Procedures"
