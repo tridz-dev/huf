@@ -184,6 +184,11 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		self._solution = str(ctx.get("solution") or "").strip()
 		self._preview_url = str(ctx.get("preview_url") or "").strip().lower() == "on"
 
+	def is_sandbox(self) -> bool:
+		from huf.ai.gateway_adapters.whatsapp_parts.sandbox_graph import is_sandbox_graph_url
+
+		return is_sandbox_graph_url(self._graph_url)
+
 	# ------------------------------------------------------------------ ingress
 	def verify_url(self, request: GatewayInboundRequest) -> str:
 		"""Return Meta hub.challenge if the verify token matches the GET request."""
