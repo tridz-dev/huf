@@ -68,6 +68,9 @@ NEW_SCOPES = {
 	"decisions:run",
 	"decisions:evaluate",
 	"decisions:admin",
+	"pages:read",
+	"pages:write",
+	"pages:publish",
 }
 
 

@@ -10,7 +10,9 @@ client is always a credential, which is also what the capability client list mat
 
 Methods: ``initialize``, ``ping``, ``tools/list``, ``tools/call`` and notifications (no reply), plus the
 SEP-2640 skills methods in ``skill_methods`` when ``huf_mcp_publish_skills`` is on.
-The tool registry is ``TOOLS`` below. It deliberately has no tool that decides an approval.
+Two groups of tools, each behind its own site flag: ``TOOLS`` below (published capabilities,
+``huf_mcp_published_capabilities``) and ``pages.tools.TOOLS`` (page authoring, ``huf_mcp_page_authoring``).
+A tool whose group is off is not listed and answers as unknown. No tool of either group decides an approval.
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ from huf.ai.external import audit, skill_methods
 from huf.ai.external.capabilities import CapabilityError, discover
 from huf.ai.external.invoke import invoke
 from huf.ai.external.limits import count_call
+from huf.ai.external.pages import gate as page_gate
+from huf.ai.external.pages import tools as page_tools
 from huf.ai.skills.publishing.catalog import skills_enabled
 
 PROTOCOL_VERSION = skill_methods.DEFAULT_VERSION
@@ -82,10 +86,21 @@ TOOLS = {
 }
 
 
+def capabilities_on() -> bool:
+	return bool(frappe.conf.get("huf_mcp_published_capabilities"))
+
+
+def _capability_tools() -> dict:
+	# The transport refuses tools/* when both groups are off, so only the page group can switch this one off.
+	return TOOLS if capabilities_on() or not page_gate.enabled() else {}
+
+
 def list_tools() -> list[dict]:
-	return [
+	"""The tools of every group that is on. The page guide comes first: clients read the list in order."""
+	listed = page_tools.list_tools() if page_gate.enabled() else []
+	return listed + [
 		{"name": n, "description": t["description"], "inputSchema": t["inputSchema"]}
-		for n, t in TOOLS.items()
+		for n, t in _capability_tools().items()
 	]
 
 
@@ -118,8 +133,10 @@ def _check_tool_arguments(tool: dict, arguments: dict) -> str | None:
 
 def call_tool(context, params: dict) -> dict:
 	name = params.get("name")
-	tool = TOOLS.get(name) if isinstance(name, str) else None  # a list or dict name is unhashable
-	if tool is None:
+	known = isinstance(name, str)  # a list or dict name is unhashable
+	is_page_tool = known and name in page_tools.TOOLS and page_gate.enabled()
+	tool = _capability_tools().get(name) if known else None
+	if tool is None and not is_page_tool:
 		raise LookupError(str(name)[:64])
 	arguments = params.get("arguments") or {}
 	try:
@@ -129,6 +146,8 @@ def call_tool(context, params: dict) -> dict:
 		capability = arguments.get("capability") if isinstance(arguments, dict) else None
 		audit.emit("deny", context, capability=str(capability or "")[:140] or None, code=err.code)
 		return _tool_result({"error": {"code": err.code, "message": err.message}}, True)
+	if is_page_tool:
+		return page_tools.call(context, name, arguments)
 	if not isinstance(arguments, dict):
 		return _tool_result(
 			{"error": {"code": "invalid_arguments", "message": "arguments must be an object"}}, True
@@ -157,13 +176,14 @@ def handle_message(context, message) -> dict | None:
 	if not isinstance(params, dict):
 		return _error(rpc_id, INVALID_PARAMS, "params must be an object.")
 	if method == "initialize":
-		tools_on = bool(frappe.conf.get("huf_mcp_published_capabilities"))
+		tools_on = capabilities_on() or page_gate.enabled()
 		return _result(
 			rpc_id,
 			{
 				"protocolVersion": skill_methods.negotiate_version(params.get("protocolVersion")),
 				"capabilities": skill_methods.capabilities(tools_on or not skills_enabled()),
 				"serverInfo": SERVER_INFO,
+				**({"instructions": page_tools.INSTRUCTIONS} if page_gate.enabled() else {}),
 			},
 		)
 	if method in skill_methods.METHODS:
@@ -206,6 +226,11 @@ def handle_mcp_request(context) -> dict:
 	"""v1 route handler for ``POST /mcp`` (raw JSON-RPC response, no v1 envelope)."""
 	from werkzeug.wrappers import Response
 
+	request = getattr(frappe, "request", None)
+	http_method = getattr(request, "method", None) if request else None  # an unbound request proxy is falsy
+	if isinstance(http_method, str) and http_method.upper() != "POST":
+		# Streamable HTTP: a client may probe with GET for an event stream, and 405 tells it there is none.
+		return Response(status=405, headers={"Allow": "POST"})
 	mode = getattr(context.auth_mode, "value", context.auth_mode)
 	message, error = _read_body()
 	method = message.get("method") if isinstance(message, dict) else None
@@ -220,7 +245,7 @@ def handle_mcp_request(context) -> dict:
 	if error is None and scopes is not None and "mcp:read" not in scopes:
 		error = _error(None, UNAUTHORIZED, "This credential lacks the 'mcp:read' scope.")
 		_audit_skill_refusal(context, method, "scope_missing")
-	tools_on = frappe.conf.get("huf_mcp_published_capabilities")
+	tools_on = capabilities_on() or page_gate.enabled()
 	if error is None and not (tools_on or skills_enabled()):
 		error = _error(None, METHOD_NOT_FOUND, "Published capabilities are not enabled on this site.")
 	if error is None and not tools_on and method in ("tools/list", "tools/call"):

@@ -8,14 +8,14 @@ import { CapabilityApprovalsPanel } from './CapabilityApprovalsPanel';
 import { CapabilityAuditPanel } from './CapabilityAuditPanel';
 
 /** Publishing, client authorization, approvals and recent requests for capabilities exposed over MCP. */
-export function ExternalCapabilitiesTab() {
+export function ExternalCapabilitiesTab({ view = 'capabilities' }: { view?: 'capabilities' | 'approvals' }) {
   const status = useResource(['mcp-capabilities', 'status'], getPublishingStatus, { staleWhileRevalidate: false });
   return (
     <ResourceBoundary resource={status} errorTitle="Could not load publishing status" empty={false}>
       {(s) => (
         <div className="space-y-4">
           {!s.enabled && <PublishingDisabledBanner />}
-          <Tabs defaultValue="capabilities">
+          <Tabs key={view} defaultValue={view}>
             <TabsList>
               <TabsTrigger value="capabilities">Capabilities</TabsTrigger>
               <TabsTrigger value="approvals">Approvals</TabsTrigger>

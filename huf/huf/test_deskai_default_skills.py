@@ -41,9 +41,9 @@ def _fake_frappe(agent="Desk", attached=(), offered=(), installed=("huf_studio",
 
 class TestPendingSkills(unittest.TestCase):
 	def test_skips_attached_and_offered(self):
-		self.assertEqual(mod.pending_skills(set(), set()), ["huf_studio", "erpnext_setup_playbook"])
-		self.assertEqual(mod.pending_skills({"huf_studio"}, set()), ["erpnext_setup_playbook"])
-		self.assertEqual(mod.pending_skills(set(), {"huf_studio", "erpnext_setup_playbook"}), [])
+		self.assertEqual(mod.pending_skills(set(), set()), list(mod.DEFAULT_DESKAI_SKILLS))
+		self.assertEqual(mod.pending_skills({"huf_studio"}, set()), ["erpnext_setup_playbook", "huf_builder"])
+		self.assertEqual(mod.pending_skills(set(), set(mod.DEFAULT_DESKAI_SKILLS)), [])
 
 
 class TestAttach(unittest.TestCase):
@@ -67,6 +67,15 @@ class TestAttach(unittest.TestCase):
 		with mock.patch.object(mod, "frappe", fr):
 			self.assertEqual(mod.attach_default_deskai_skills(), ["erpnext_setup_playbook"])
 		fr.db.set_default.assert_called_once()
+
+	def test_builder_skill_waits_for_builder(self):
+		skills = mod.DEFAULT_DESKAI_SKILLS
+		fr, _ = _fake_frappe(installed=skills)
+		with mock.patch.object(mod, "frappe", fr):
+			self.assertNotIn("huf_builder", mod.attach_default_deskai_skills())
+		fr, _ = _fake_frappe(installed=(*skills, "Builder Page"))
+		with mock.patch.object(mod, "frappe", fr):
+			self.assertEqual(mod.attach_default_deskai_skills(), list(skills))
 
 	def test_no_default_agent(self):
 		fr, agent = _fake_frappe(agent=None)

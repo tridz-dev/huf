@@ -108,6 +108,36 @@ class TestCapabilityUiApi(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			self._as(USER_A, ui_api.list_capability_requests, state="bogus")
 
+	def test_expired_requests_are_not_waiting(self):
+		doc = _row(USER_A, "one")
+		past = frappe.utils.add_to_date(frappe.utils.now_datetime(), minutes=-1)
+		frappe.db.set_value(tc.DOCTYPE, doc.name, "expires_at", past)
+		self.assertEqual(self._as(USER_A, ui_api.list_capability_requests, state="pending")["requests"], [])
+		self.assertEqual(len(self._as(USER_A, ui_api.list_capability_requests)["requests"]), 1)
+
+	def test_publishing_a_page_is_told_in_words(self):
+		summary = {
+			"action": "Publish page: About us", "preview_url": "/about?preview=1", "arguments_truncated": False,
+			"arguments": ["Page: About us", "Data shown, records: where status = Open: now", "Preview: /about?preview=1"],
+		}
+		doc = _row(USER_A, "page")
+		tool = f"{APPROVAL_TOOL_PREFIX}@pages.publish"
+		frappe.db.set_value(tc.DOCTYPE, doc.name, {"tool": tool, "summary": json.dumps(summary)})
+		self.addCleanup(frappe.db.delete, tc.DOCTYPE, {"name": doc.name})
+		_row(USER_A, "one")
+		out = self._as(USER_A, ui_api.list_capability_requests, state="pending")["requests"]
+		cards = {r["capability"]: r["card"] for r in out}
+		self.assertIsNone(cards[PREFIX + "one"])
+		card = cards["@pages.publish"]
+		self.assertEqual((card["title"], card["preview_url"]), (summary["action"], summary["preview_url"]))
+		self.assertEqual(
+			card["facts"],
+			[
+				{"label": "Page", "value": "About us"},
+				{"label": "Data shown, records", "value": "where status = Open: now"},
+			],
+		)
+
 	def test_other_tools_are_not_listed(self):
 		doc = _row(USER_A, "one")
 		frappe.db.set_value(tc.DOCTYPE, doc.name, "tool", "send_whatsapp")

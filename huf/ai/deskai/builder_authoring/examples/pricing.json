@@ -1,0 +1,93 @@
+{
+	"when": "Service rates rather than software plans: ruled price list and answers in the open. Use pricing variant columns for 2-4 plans to compare.",
+	"spec": {
+		"route": "window-rates",
+		"title": "Window cleaning rates",
+		"archetype": "pricing",
+		"meta": {
+			"description": "Fixed prices for homes and shop fronts in Ghent. No call-out fee."
+		},
+		"brief": {
+			"for": "Home owners and shops in Ghent who want clean windows",
+			"do": {
+				"label": "Ask for a date",
+				"href": "/contact-us"
+			},
+			"know": [
+				{
+					"say": "The price is fixed",
+					"in": "pricing"
+				},
+				{
+					"say": "It is no trouble",
+					"in": "faq"
+				}
+			],
+			"proof": [],
+			"tone": "direct",
+			"style": "industrial"
+		},
+		"content": {
+			"brand": "Klaar Glass",
+			"links": [
+				{
+					"label": "Rates",
+					"href": "/window-rates"
+				},
+				{
+					"label": "Find us",
+					"href": "/find-us"
+				}
+			],
+			"page_header": {
+				"heading": "Know the price before we lift a ladder",
+				"lead": "Rates are fixed. We come by bike, so there is no call-out fee."
+			},
+			"pricing": {
+				"heading": "Rates",
+				"tiers": [
+					{
+						"name": "Home, outside",
+						"price": "€25",
+						"period": "per visit",
+						"summary": "Up to twelve windows, frames wiped."
+					},
+					{
+						"name": "Home, both sides",
+						"price": "€45",
+						"period": "per visit",
+						"summary": "Up to twelve windows, sills included."
+					},
+					{
+						"name": "Shop front",
+						"price": "€18",
+						"period": "per week",
+						"summary": "Before you open.",
+						"includes": [
+							"Door glass",
+							"Sign",
+							"Awning edge"
+						]
+					}
+				],
+				"note": "Prices include VAT."
+			},
+			"faq": {
+				"heading": "Before we come",
+				"items": [
+					{
+						"question": "Do I need to be home?",
+						"answer": "Not for the outside. We send a photo when it is done."
+					},
+					{
+						"question": "What if it rains?",
+						"answer": "We come the next dry day and tell you by eight."
+					}
+				]
+			},
+			"cta": {
+				"heading": "Clean glass this week"
+			}
+		}
+	}
+}

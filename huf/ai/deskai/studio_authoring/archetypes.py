@@ -12,6 +12,7 @@ resolved (case, punctuation and near-miss spelling) against ``fields_of``; an un
 names the valid fields.
 
 A new app gets its page at "/" (a plan needs a home page); ``route`` is used when adding to an existing app.
+A ``record`` page has a route with one parameter ("/customers/:customer") and is opened from a list by ``opens``.
 """
 
 # ruff: noqa: TRY003
@@ -24,9 +25,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from huf.ai.deskai.contracts import ContractError, SchemaError
+from huf.ai.deskai.studio_authoring.blocks._routes import STATIC_ROUTE, is_record_route
 from huf.ai.deskai.studio_authoring.blocks._util import sentence_case
+from huf.ai.deskai.studio_authoring.params import record as _record_params
 
-# Friendly names accepted for the six layout patterns (the code constant the plan describes).
+# Friendly names accepted for the layout patterns (the code constant the plan describes).
 ALIASES = {
 	"list": "work_queue",
 	"form": "entry",
@@ -34,11 +37,14 @@ ALIASES = {
 	"kanban": "board",
 	"calendar": "schedule",
 	"master-detail": "browse_detail",
+	"detail": "record",
 }
-ARCHETYPES = ("work_queue", "browse_detail", "overview", "board", "schedule", "entry")
+ARCHETYPES = ("work_queue", "browse_detail", "overview", "board", "schedule", "entry", "record")
 
 REQUIRED = {"app", "archetype", "title", "doctype", "fields"}
-OPTIONAL = {"route", "filters", "group_by", "primary_action", "date_field", "title_field", "search_field", "app_title", "sort", "limit"}
+OPTIONAL = {"route", "filters", "group_by", "primary_action", "date_field", "title_field", "search_field", "app_title", "sort", "limit", "opens", "load_more", "filter_field", "back", "related"}
+LIST_PAGES = ("work_queue", "browse_detail", "entry")  # pages whose main content is one table
+MAX_LIMIT = 100
 ACTION_KINDS = ("create_doc", "set_field", "transition")
 OPERATORS = ("=", "!=", "in", "not in", ">", ">=", "<", "<=", "like")
 STANDARD = {"name": ("ID", "Data"), "creation": ("Created", "Datetime"), "modified": ("Modified", "Datetime")}
@@ -138,21 +144,30 @@ def build_plan(params: Any, fields_of: FieldsOf, *, app_title: str | None = None
 	doctype = p["doctype"].strip()
 	meta = Fields(doctype, fields_of(doctype))
 	fields = _fields(p["fields"], meta, "fields", errors)
-	one = {key: _one(p[key], meta, key, errors) for key in ("group_by", "date_field", "title_field", "search_field") if key in p}
+	one = {key: _one(p[key], meta, key, errors) for key in ("group_by", "date_field", "title_field", "search_field", "filter_field") if key in p}
 	filters = _filters(p.get("filters", []), meta, errors)
 	if errors:
 		raise SchemaError(errors)
 	title = sentence_case(p["title"].strip())[:80]
-	page_route = "/" if app["new"] else _route(p.get("route"), title, errors)
+	if archetype == "record":
+		page_route = _record_params.record_route(p.get("route"), errors)
+		if app["new"]:
+			errors.append("a new app needs its list page first; send {app, pages: [list page, record page]} and give the list page opens")
+	else:
+		page_route = "/" if app["new"] else _route(p.get("route"), title, errors)
+		_list_options(p, archetype, one, meta, errors)
 	build = _BUILDERS[archetype]
 	ctx = _Build(meta, fields, filters, one, p, title, errors)
+	ctx.fields_of = fields_of
 	slots, extra_bindings, actions = build(ctx)
-	items = ctx.binding("items", fields, filters, ctx.sort(archetype)) if not errors else None
+	# Fields the page needs but does not list as columns still have to be loaded.
+	extra = [f for f in (one.get("filter_field"), one.get("title_field") if archetype == "record" else None) if f and f not in fields]
+	items = ctx.binding("items", [*fields, *extra], filters, ctx.sort(archetype)) if not errors else None
 	if errors:
 		raise SchemaError(errors)
 	bindings = [items, *extra_bindings]
 	page = {"id": "home" if page_route == "/" else slugify(page_route[1:], "_"), "title": title, "route": page_route, "guest_access": False, "pattern": {"name": archetype, "slots": slots}}
-	plan_app = {"title": app["title"], "slug": app["slug"], "show_on_desktop": False, "navigation": "sidebar"}
+	plan_app = {"title": app["title"], "slug": app["slug"], "navigation": "sidebar"}
 	return {"version": 2, "app": plan_app, "pages": [page], "bindings": bindings, "actions": actions}
 
 
@@ -171,9 +186,28 @@ def _app(value: str, title: str | None, errors: list[str]) -> dict[str, Any]:
 
 def _route(value: Any, title: str, errors: list[str]) -> str:
 	route = value if isinstance(value, str) and value else "/" + slugify(title)
-	if route != "/" and not re.fullmatch(r"/[a-z0-9]+(?:-[a-z0-9]+)*", route):
+	if is_record_route(route):
+		errors.append(f"route {route!r} has a parameter; use archetype record for the page of one record")
+	elif not re.fullmatch(STATIC_ROUTE, route):
 		errors.append(f"route {route!r} must be a slash followed by lowercase words joined by hyphens, e.g. /open-loans")
 	return route
+
+
+def _list_options(p: dict, archetype: str, one: dict, meta: Fields, errors: list[str]) -> None:
+	"""opens, load_more and filter_field, checked where the page has a table that can use them."""
+	for key in ("back", "related"):
+		if key in p:
+			errors.append(f"{key} is only for archetype record")
+	unused = [key for key in ("opens", "load_more") if key in p] if archetype not in LIST_PAGES else []
+	if "filter_field" in p and archetype not in ("work_queue", "browse_detail", "board"):
+		unused.append("filter_field")
+	if unused:
+		errors.append(f"{', '.join(unused)} cannot be used with archetype {archetype}; use one of: {', '.join(LIST_PAGES)}")
+	if "load_more" in p and type(p["load_more"]) is not bool:
+		errors.append("load_more must be true or false")
+	if one.get("filter_field") and meta.type(one["filter_field"]) != "Select":
+		selects = ", ".join(f for f in meta.map if meta.type(f) == "Select") or "none"
+		errors.append(f"filter_field {one['filter_field']!r} must be a Select field; Select fields: {selects}")
 
 
 def _fields(value: Any, meta: Fields, name: str, errors: list[str]) -> list[str]:
@@ -252,10 +286,26 @@ class _Build:
 
 	def binding(self, bid: str, fields: list[str], filters: list, sort: dict) -> dict[str, Any]:
 		limit = self.params.get("limit", 30)
-		if type(limit) is not int or not 1 <= limit <= 30:
-			self.errors.append("limit must be a whole number from 1 to 30")
+		if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
+			self.errors.append(f"limit must be a whole number from 1 to {MAX_LIMIT}")
 			limit = 30
 		return {"id": bid, "kind": "document_list", "doctype": self.meta.doctype, "fields": list(fields), "filters": [list(f) for f in filters], "sort": sort, "limit": limit}
+
+	def sub(self, doctype: Any, params: Mapping, title: str, errors: list[str]) -> _Build:
+		"""The same helpers over another DocType, for a related list."""
+		meta = Fields(str(doctype), self.fields_of(doctype))
+		fields = _fields(params["fields"], meta, "fields", errors)
+		return _Build(meta, fields, _filters(params.get("filters", []), meta, errors), {}, {"limit": _record_params.RELATED_LIMIT, **params}, title, errors)
+
+	def list_slots(self, slots: dict[str, Any]) -> dict[str, Any]:
+		"""Add what the caller asked of the page's table."""
+		if "opens" in self.params:
+			slots["opens"] = self.params["opens"]
+		if self.params.get("load_more"):
+			slots["load_more"] = True
+		if self.one.get("filter_field"):
+			slots["filter_field"] = self.one["filter_field"]
+		return slots
 
 	def of_type(self, types: set[str], exclude: tuple[str, ...] = ()) -> str | None:
 		return next((f for f in self.fields if self.meta.type(f) in types and f not in exclude and f not in STANDARD), None)
@@ -358,7 +408,7 @@ def _work_queue(ctx: _Build):
 		slots["primary_action"] = header
 	if row:
 		slots["row_action"] = row
-	return slots, ctx.bindings, ctx.actions
+	return ctx.list_slots(slots), ctx.bindings, ctx.actions
 
 
 def _browse_detail(ctx: _Build):
@@ -374,7 +424,7 @@ def _browse_detail(ctx: _Build):
 		slots["primary_action"] = header
 	if row:
 		slots["row_action"] = row
-	return slots, ctx.bindings, ctx.actions
+	return ctx.list_slots(slots), ctx.bindings, ctx.actions
 
 
 def _overview(ctx: _Build):
@@ -401,6 +451,7 @@ def _board(ctx: _Build):
 		ctx.errors.append("title_field is required for a board (the field shown as the card title)")
 	meta_fields = [f for f in ctx.fields if f not in {status, title} and f not in STANDARD][:2]
 	slots: dict[str, Any] = {"title": ctx.title, "binding": "items", "status_field": status, "title_field": title, "meta_fields": meta_fields}
+	ctx.list_slots(slots)
 	if header:
 		slots["primary_action"] = header
 	return slots, ctx.bindings, ctx.actions
@@ -427,10 +478,10 @@ def _entry(ctx: _Build):
 		ctx.errors.append("entry needs primary_action.kind create_doc (the form the page collects)")
 		return {}, ctx.bindings, ctx.actions
 	slots = {"title": ctx.title, "primary_action": action["id"], "binding": "items", "columns": ctx.columns(), "list_title": "Recent", **ctx.empty(action["id"])}
-	return slots, ctx.bindings, ctx.actions
+	return ctx.list_slots(slots), ctx.bindings, ctx.actions
 
 
-_BUILDERS = {"work_queue": _work_queue, "browse_detail": _browse_detail, "overview": _overview, "board": _board, "schedule": _schedule, "entry": _entry}
+_BUILDERS = {"work_queue": _work_queue, "browse_detail": _browse_detail, "overview": _overview, "board": _board, "schedule": _schedule, "entry": _entry, "record": _record_params.build}
 
 
 def frappe_fields(doctype: str) -> dict[str, Any]:

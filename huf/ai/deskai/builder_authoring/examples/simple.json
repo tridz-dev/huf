@@ -1,0 +1,59 @@
+{
+	"when": "Policy, terms or notice: the answer in the lead, short headed paragraphs, who to contact. Content only, no decoration.",
+	"spec": {
+		"route": "returns",
+		"title": "Returns and replacements",
+		"archetype": "simple",
+		"meta": {
+			"description": "What to do when a plant from Mossgate Nursery arrives damaged or fails to grow."
+		},
+		"brief": {
+			"for": "Customers with a damaged plant",
+			"style": "corporate"
+		},
+		"design": {
+			"palette": "forest",
+			"type": "technical"
+		},
+		"content": {
+			"brand": "Mossgate Nursery",
+			"links": [
+				{
+					"label": "Plants",
+					"href": "/plants"
+				},
+				{
+					"label": "Delivery",
+					"href": "/delivery"
+				},
+				{
+					"label": "Returns",
+					"href": "/returns"
+				}
+			],
+			"page_header": {
+				"heading": "Returns and replacements",
+				"lead": "If a plant arrives damaged, send a photo within 7 days and we replace it."
+			},
+			"rich_text": {
+				"body": "## Damaged on arrival\n\nKeep the plant and the packaging. We may ask for a second photo, but you never need to post a plant back.\n\n## Failed to grow\n\nHardy shrubs and trees are covered for 12 months if they were planted and watered as the label says. Bedding plants and bulbs are not covered.\n\n## Changed your mind\n\nReturn pots, tools and seeds unopened within 30 days. You pay the postage.\n\n## How refunds are paid\n\nWe refund the card you paid with once the parcel is checked in.",
+				"aside": [
+					{
+						"label": "Applies to",
+						"value": "Online orders"
+					},
+					{
+						"label": "In force from",
+						"value": "1 March 2026"
+					}
+				]
+			},
+			"contact_facts": {
+				"variant": "table",
+				"heading": "Start a return",
+				"email": "returns@mossgate.example",
+				"phone": "+44 1632 960 077"
+			}
+		}
+	}
+}

@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Huf and contributors
 # For license information, please see license.txt
 
-"""Attach the Studio skill and the ERPNext setup playbook to the DeskAI default agent.
+"""Attach the Studio and Builder skills and the ERPNext setup playbook to the DeskAI default agent.
 
 Runs on every migrate (after the skills sync and the DeskAI settings migration). Each skill is
 attached once per agent: a site default records that it was offered, so a user who later detaches
@@ -13,7 +13,9 @@ import frappe
 
 logger = frappe.logger("huf")
 
-DEFAULT_DESKAI_SKILLS = ("huf_studio", "erpnext_setup_playbook")
+DEFAULT_DESKAI_SKILLS = ("huf_studio", "erpnext_setup_playbook", "huf_builder")
+# A skill that only helps when another app is there is offered once this DocType exists.
+REQUIRED_DOCTYPE = {"huf_builder": "Builder Page"}
 
 
 def _marker(skill, agent):
@@ -25,6 +27,11 @@ def pending_skills(attached, offered, skills=DEFAULT_DESKAI_SKILLS):
 	return [s for s in skills if s not in attached and s not in offered]
 
 
+def _usable(skill):
+	needs = REQUIRED_DOCTYPE.get(skill)
+	return bool(frappe.db.exists("Skill", skill)) and (not needs or bool(frappe.db.exists("DocType", needs)))
+
+
 def attach_default_deskai_skills():
 	"""Attach the default skills to the DeskAI default agent. Returns the skills attached."""
 	agent_name = frappe.db.get_single_value("Huf DeskAI Settings", "default_agent")
@@ -33,8 +40,8 @@ def attach_default_deskai_skills():
 
 	attached = set(frappe.get_all("Agent Skill", filters={"parent": agent_name}, pluck="skill"))
 	offered = {s for s in DEFAULT_DESKAI_SKILLS if frappe.db.get_default(_marker(s, agent_name))}
-	# A skill that is not installed yet is retried on the next migrate.
-	todo = [s for s in pending_skills(attached, offered) if frappe.db.exists("Skill", s)]
+	# A skill that is not installed or not usable yet is retried on the next migrate.
+	todo = [s for s in pending_skills(attached, offered) if _usable(s)]
 	if not todo:
 		return []
 

@@ -65,6 +65,15 @@ export interface PublishingStatus {
   can_view_all_requests: boolean;
 }
 
+/** A request told in words instead of arguments (Huf's own actions, such as publishing a page). */
+export interface RequestCard {
+  title: string;
+  facts: { label: string; value: string }[];
+  preview_url: string | null;
+  /** Some details were too long to show in full. */
+  shortened: boolean;
+}
+
 export interface CapabilityRequest {
   id: string;
   capability: string;
@@ -77,6 +86,7 @@ export interface CapabilityRequest {
   decided_at: string | null;
   error: string | null;
   arguments: Record<string, unknown>;
+  card?: RequestCard | null;
 }
 
 export interface TargetOption {

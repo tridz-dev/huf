@@ -15,6 +15,8 @@ class BlockValidationContext:
 	action_rows: dict[str, dict[str, Any]]
 	routes: set[str]
 	field_map: Callable[[str], dict[str, Any]]
+	# Record page route -> DocType it shows. `routes` holds only pages a plain link can open.
+	record_routes: dict[str, str | None] = field(default_factory=dict)
 
 
 @dataclass
@@ -36,6 +38,13 @@ class BlockCompileContext:
 
 	rail: bool = False
 	variables: list[dict] = field(default_factory=list)
+	# Binding ids whose full record count the page shows; their count source is added after every control is bound.
+	totals: list[str] = field(default_factory=list)
+
+	def add_total(self, binding_id: str) -> str:
+		if binding_id not in self.totals:
+			self.totals.append(binding_id)
+		return f"{binding_id}_total"
 
 	def add_variable(self, name: str, variable_type: str, initial: str) -> str:
 		"""Declare a page variable (deduped by name); initial is the JSON text Studio stores."""

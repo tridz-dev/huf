@@ -25,6 +25,18 @@ STAT = obj({"label": string(40), "binding": string(None, "binding id"), "tone": 
 CHART = obj({"binding": string(None, "binding id"), "chart_kind": enum(["bar", "line", "donut"]), "group_by": string(None, "field of the binding"), "title": string(80)}, ["binding", "chart_kind", "group_by"])
 TOP = obj({"binding": string(None, "binding id"), "columns": array(COLUMN, 1, 6), "title": string(80), "row_action": string(None, "action id"), "open_filter": string(None, "binding id already limited to open records; replaces the top binding")}, ["binding", "columns"])
 SECONDARY = obj({"binding": string(None, "binding id"), "columns": array(COLUMN, 1, 3), "title": string(80), "empty_title": string(80)}, ["binding", "columns"])
+RELATED = obj(
+	{
+		"binding": string(None, "binding id of the related records"),
+		"link_field": string(None, "Link field of those records that points at this record"),
+		"title": string(80),
+		"columns": array(COLUMN, 1, 6),
+		"empty_title": string(80),
+		"opens": string(None, "route of a record page for these records"),
+		"load_more": {"type": "boolean"},
+	},
+	["binding", "link_field", "title", "columns"],
+)
 _ACTION_ID = string(None, "action id declared in the plan")
 _FIELD = string(None, "field of the binding")
 # Every slot any pattern accepts. tests/test_schema.py fails when a pattern declares a slot missing here.
@@ -41,7 +53,7 @@ SLOT_SCHEMA = {
 	"row_action": _ACTION_ID,
 	"list_title": string(80),
 	"search_field": _FIELD,
-	"detail_fields": array(DETAIL, 1, 8),
+	"detail_fields": array(DETAIL, 1, 12, "browse_detail: at most 8"),
 	"detail_title": string(80),
 	"placeholder": string(60),
 	"chart": CHART,
@@ -54,6 +66,10 @@ SLOT_SCHEMA = {
 	"filter_field": _FIELD,
 	"date_field": _FIELD,
 	"overdue": obj({"date_field": _FIELD}, ["date_field"]),
+	"opens": string(None, "route of a record page in this app, e.g. /customers/:customer; the whole row opens it"),
+	"load_more": {"type": "boolean", "description": "true: a Load more button and the true total"},
+	"back": ROUTE_LABEL,
+	"related": array(RELATED, 0, 3),
 	"select": {"type": "boolean", "description": "true to let a row be selected (feeds detail_panel)"},
 }
 
@@ -111,9 +127,9 @@ def columns(value: Any, source: dict, maximum: int = 6) -> list[dict]:
 	return out
 
 
-def detail_fields(value: Any, source: dict) -> list[dict]:
+def detail_fields(value: Any, source: dict, maximum: int = 8) -> list[dict]:
 	out = []
-	for item in _list(value, 1, 8, "detail_fields"):
+	for item in _list(value, 1, maximum, "detail_fields"):
 		item = spec_slots(item, DETAIL)
 		row = {"field": field(item["field"], source, "detail_fields"), "label": text(item["label"], 40, "detail label")}
 		if "kind" in item:
@@ -157,6 +173,14 @@ def empty(row: dict, ctx) -> dict:
 
 HEADER_SLOTS = {"subtitle", "primary_action"}
 EMPTY_SLOTS = {"empty_title", "empty_caption", "empty_cta"}
+LIST_SLOTS = {"opens", "load_more"}
+
+
+def chips(row: dict, source: dict) -> list[dict]:
+	"""Optional filter_field slot: one Select field as filter chips, applied to all records on the server."""
+	if "filter_field" not in row:
+		return []
+	return [{"kind": "filter_chips", "binding": source["id"], "field": field(row["filter_field"], source, "filter_field")}]
 
 
 def table(row: dict, source: dict, ctx, *, select: bool = False) -> dict:
@@ -169,6 +193,8 @@ def table(row: dict, source: dict, ctx, *, select: bool = False) -> dict:
 		block["select"] = True
 	elif "select" in row:
 		raise ContractError("Pattern slot select must be true")
+	for key in LIST_SLOTS & set(row):
+		block[key] = row[key]
 	if "overdue" in row:
 		flag = slots_object(row["overdue"], {"date_field"}, set())
 		block["overdue"] = {"date_field": field(flag["date_field"], source, "overdue date_field")}

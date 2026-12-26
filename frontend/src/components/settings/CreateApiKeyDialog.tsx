@@ -15,7 +15,7 @@ import {
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { toast } from 'sonner';
 import { getAgents } from '@/services/agentApi';
-import { createApiKey, type ApiKeyScope, type ApiKeyAgentRestrictionMode, type CreatedApiKey } from '@/services/developerApi';
+import { API_KEY_SCOPE_OPTIONS, createApiKey, type ApiKeyScope, type ApiKeyAgentRestrictionMode, type CreatedApiKey } from '@/services/developerApi';
 import { handleFrappeError } from '@/lib/frappe-error';
 
 interface CreateApiKeyDialogProps {
@@ -24,16 +24,8 @@ interface CreateApiKeyDialogProps {
   onCreated: (key: CreatedApiKey) => void;
 }
 
-const SCOPE_OPTIONS: { value: ApiKeyScope; label: string }[] = [
-  { value: 'agents:read', label: 'Read agents' },
-  { value: 'agents:run', label: 'Run agents' },
-  { value: 'conversations:read', label: 'Read conversations' },
-  { value: 'conversations:write', label: 'Write conversations' },
-  { value: 'files:read', label: 'Read files' },
-  { value: 'files:write', label: 'Write files' },
-  { value: 'voice:use', label: 'Use voice' },
-  { value: 'ocr:use', label: 'Use OCR' },
-];
+/** Everything a coding agent needs to build pages. Publishing still waits for a person's approval. */
+const CODING_AGENT_SCOPES: ApiKeyScope[] = ['mcp:read', 'pages:read', 'pages:write', 'pages:publish'];
 
 type ExpirationChoice = 'never' | '30' | '90' | 'custom';
 
@@ -84,6 +76,11 @@ export function CreateApiKeyDialog({ open, onOpenChange, onCreated }: CreateApiK
     setScopes((prev) =>
       prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
     );
+  };
+
+  const applyCodingAgentPreset = () => {
+    setScopes(CODING_AGENT_SCOPES);
+    setLabel((current) => current || 'Coding agent');
   };
 
   const handleSubmit = async () => {
@@ -179,9 +176,18 @@ export function CreateApiKeyDialog({ open, onOpenChange, onCreated }: CreateApiK
           </div>
 
           <div className="space-y-2">
-            <Label>Permissions</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label>Permissions</Label>
+              <Button type="button" variant="outline" size="sm" onClick={applyCodingAgentPreset}>
+                Coding agent
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Coding agent selects what an outside coding tool needs to build pages here. It works as you, uses its
+              own AI model, and cannot publish a page until you approve it.
+            </p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-              {SCOPE_OPTIONS.map((option) => (
+              {API_KEY_SCOPE_OPTIONS.map((option) => (
                 <div key={option.value} className="flex items-center gap-2">
                   <Checkbox
                     id={`scope-${option.value}`}

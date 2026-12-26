@@ -10,9 +10,11 @@ from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks import empty_state
 from huf.ai.deskai.studio_authoring.blocks.empty_state import SPEC as EMPTY
 from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
+from huf.ai.deskai.studio_authoring.blocks._routes import check_opens
 from huf.ai.deskai.studio_authoring.blocks._util import BINDING_ID, FIELD_NAME, _list, _object, array, enum, obj, spec_object, string
 from huf.ai.deskai.studio_authoring.blocks._util import _label
 from huf.ai.deskai.studio_authoring.blocks._util import _text as _plain
+from huf.ai.deskai.studio_authoring.blocks.data import _rows
 from huf.ai.deskai.studio_authoring import generic_actions
 from huf.ai.deskai.studio_authoring.component_packaging import COMPONENT_ID
 from huf.ai.deskai.studio_authoring.generic_packaging import generic_component
@@ -26,6 +28,8 @@ COLUMN = obj(
 	{"field": FIELD_NAME, "label": string(40), "kind": enum(sorted(_COLUMN_KINDS)), "route": string(None, "page route; link columns only")},
 	["field", "label"],
 )
+OPENS = string(None, "route of a record page in this app, e.g. /customers/:customer; the whole row opens that record")
+LOAD_MORE = {"type": "boolean", "description": "true: a Load more button after `limit` rows and the true total beside the title"}
 OVERDUE = obj({"date_field": string(None, "Date/Datetime field in the binding's fields")}, ["date_field"])
 SPEC = obj(
 	{
@@ -35,6 +39,8 @@ SPEC = obj(
 		"title": string(80),
 		"row_action": string(None, "id of a declared set_field/transition action (or return_book)"),
 		"select": {"type": "boolean", "description": "true to let a row be selected (feeds detail_panel)"},
+		"opens": OPENS,
+		"load_more": LOAD_MORE,
 		"overdue": OVERDUE,
 		"nulls_last": string(None, "Date field of the binding; records without a date sort last"),
 		"empty": EMPTY,
@@ -73,7 +79,7 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		kind = item.get("kind", "text")
 		if kind not in _COLUMN_KINDS:
 			raise ContractError("Table column kind must be text, date, badge or link")
-		if kind == "date" and getattr(fields.get(item["field"]), "fieldtype", None) not in _DATE_FIELDTYPES:
+		if kind == "date" and item["field"] not in {"creation", "modified"} and getattr(fields.get(item["field"]), "fieldtype", None) not in _DATE_FIELDTYPES:
 			raise ContractError("Date columns must use a Date or Datetime field")
 		if kind == "link":
 			if item.get("route") not in ctx.routes:
@@ -100,6 +106,14 @@ def validate(raw: Any, ctx) -> dict[str, Any]:
 		if row["select"] is not True:
 			raise ContractError("Table select must be true")
 		result["select"] = True
+	if "opens" in row:
+		if "select" in row:
+			raise ContractError("Use opens (go to the record page) or select (show it beside the table), not both")
+		result["opens"] = check_opens(row["opens"], ctx, binding["doctype"])
+	if row.get("load_more") is True:
+		if f"{binding['id']}_total" in ctx.binding_ids:
+			raise ContractError("A data source ID collides with a generated total count")
+		result["load_more"] = True
 	if "overdue" in row:
 		flag = spec_object(row["overdue"], OVERDUE)
 		date_field = flag["date_field"]
@@ -179,7 +193,12 @@ def _badge_theme_expression(field: str) -> str:
 	)
 
 
-def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = "", styled: bool = False) -> dict:
+def _phone_badge(columns: list[dict]) -> str | None:
+	"""Field of the one badge a phone row has room for; further badge columns join the meta line as text."""
+	return next((c["field"] for c in columns[1:] if c["kind"] == "badge"), None)
+
+
+def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = "", styled: bool = False, phone_badge: str | None = None) -> dict:
 	field, kind = column["field"], column["kind"]
 	cell_id = f"cell-{index}-{position}"
 	lead = position == 1
@@ -232,11 +251,11 @@ def _cell(column: dict, index: int, position: int, titles: dict, overdue: str = 
 		"baseStyles": {"minWidth": "0px", "overflow": "hidden"},
 		"children": children,
 	}
-	# Phone list item: first column is the title line, badges sit right of it, and the other
-	# text columns are folded into the meta line, so their own cells hide.
+	# Phone list item: first column is the title line, the first badge sits right of it, and the other
+	# columns are folded into the meta line, so their own cells hide.
 	if lead:
 		cell["tabletStyles"] = {"gridColumn": "1", "gridRow": "1"}
-	elif kind == "badge":
+	elif field == phone_badge:
 		cell["tabletStyles"] = {"gridColumn": "2", "gridRow": "1", "justifySelf": "end"}
 	else:
 		cell["tabletStyles"] = {"display": "none"}
@@ -259,7 +278,7 @@ def _row_controls(row_action: str, actions: dict, index: int, ctx) -> dict:
 def _meta_line(columns: list[dict], index: int, titles: dict, styled: bool = False) -> dict | None:
 	parts = []
 	for column in columns[1:]:
-		if column["kind"] == "badge":
+		if column["field"] == _phone_badge(columns):
 			continue
 		parts.append(_date_value(column["field"]) if column["kind"] == "date" else _value(column["field"], titles))
 	if not parts:
@@ -292,7 +311,7 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 		for position, col in enumerate(columns, start=1)
 	]
 	overdue = _overdue_expression(block, binding) if "overdue" in block else ""
-	row_cells = [_cell(col, index, position, titles, overdue, styled) for position, col in enumerate(columns, start=1)]
+	row_cells = [_cell(col, index, position, titles, overdue, styled, _phone_badge(columns)) for position, col in enumerate(columns, start=1)]
 	if overdue:
 		row_cells.append(
 			{
@@ -336,10 +355,18 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 		elif "status" in binding["fields"]:
 			action_cell["visibilityCondition"] = "{{ dataItem.status !== 'Returned' }}"
 		row_cells.append(action_cell)
+	if "opens" in block:
+		for cell, col in zip(row_cells, columns, strict=False):
+			if col["kind"] == "link":
+				_rows.lift(cell)
+		if row_action:
+			_rows.lift(row_cells[-1])
+		row_cells.append(_rows.row_link(block["opens"], index, _value(columns[0]["field"], titles)))
+	layered = overdue or "opens" in block
 	row = {
 		"componentId": f"row-{index}",
 		"componentName": "div",
-		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE, **({"position": "relative", "isolation": "isolate"} if overdue else {})},
+		"baseStyles": {"minHeight": "48px", "padding": "8px 0px", **grid, **_HAIRLINE, **({"position": "relative", "isolation": "isolate"} if layered else {})},
 		"tabletStyles": {
 			"gridTemplateColumns": "minmax(0, 1fr) auto",
 			"columnGap": "12px",
@@ -379,9 +406,10 @@ def _data_table(block: dict, binding: dict, actions: dict, index: int, header_pr
 		],
 	}
 	section = []
+	total = ctx.add_total(name) if block.get("load_more") else ""
 	if "title" in block:
-		section.append(_text(f"table-{index}-title", block["title"], "h2", "text-lg", {"fontWeight": "600", "color": "var(--ink-gray-8)"}))
-	section += [table, *empty_state.compile(block, ctx)]
+		section.append(_text(f"table-{index}-title", _rows.total_title(block["title"], total) if total else block["title"], "h2", "text-lg", {"fontWeight": "600", "color": "var(--ink-gray-8)"}))
+	section += [table, *([_rows.more_footer(name, total, binding["limit"], index)] if total else []), *empty_state.compile(block, ctx)]
 	return {
 		"componentId": f"data-table-{index}",
 		"componentName": "div",

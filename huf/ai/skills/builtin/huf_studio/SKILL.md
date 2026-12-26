@@ -14,7 +14,7 @@ A web app, portal or phone app request goes to Studio; explicit Studio wording b
 
 ## Authoring
 
-Set app.navigation to sidebar. Prefer a pattern {name, slots}: work_queue (row_action), browse_detail, overview, board, schedule, entry. They expand to page_header, stat_cards, data_table and more. One primary action per screen, a badge for status columns, an empty state with a CTA, Sentence case, no raw HTML or scripts. Drafts only: preview for review, propose publish only when asked.
+Set app.navigation to sidebar. Prefer a pattern {name, slots}: work_queue (row_action), browse_detail, overview, board, schedule, entry, record (a page for one record, on a route like /customers/:customer; a list opens it with opens). They expand to page_header, stat_cards, data_table and more. At most one primary action per screen and none on a read-only list, a badge for status columns, an empty state (with a CTA when there is a create action), load_more for lists longer than one page, Sentence case, no raw HTML or scripts. Drafts only: preview for review, propose publish only when asked.
 
 ## Semantics
 

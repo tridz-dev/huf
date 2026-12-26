@@ -1,0 +1,9 @@
+{
+	"v": 1,
+	"name": "huf/page-check",
+	"label": "Huf",
+	"description": "Checks the open page and shows what needs fixing before you publish.",
+	"version": "1.0.0",
+	"entry": "main.js",
+	"icon": "icon.svg"
+}

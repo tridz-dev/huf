@@ -9,6 +9,7 @@ import frappe
 
 from huf.ai.deskai import action_registry
 from huf.ai.deskai.settings_api import SETTINGS_DOCTYPE
+from huf.ai.deskai.tools.builder_declarations import BUILDER_TOOLS
 from huf.ai.deskai.tools.session import (
 	TOOL_CATEGORY,
 )
@@ -290,6 +291,7 @@ DESKAI_TOOLS = [
 			_p("roles", "array", required=True, description="Roles that may open the page."),
 		],
 	},
+	*BUILDER_TOOLS,
 ]
 TOOL_NAMES = tuple(tool["tool_name"] for tool in DESKAI_TOOLS)
 

@@ -1,4 +1,4 @@
-"""Records needing action: header with a create action, optional stats, a table of open items, an empty state."""
+"""A list of records: header, optional create action, counts and filter chips, a table, an empty state."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from huf.ai.deskai.studio_authoring.patterns import _slots as s
 
 NAME = "work_queue"
 REQUIRED = {"title", "binding", "columns"}
-OPTIONAL = s.HEADER_SLOTS | s.EMPTY_SLOTS | {"secondary", "stats", "row_action", "list_title", "overdue", "select"}
+OPTIONAL = s.HEADER_SLOTS | s.EMPTY_SLOTS | {"secondary", "stats", "row_action", "list_title", "overdue", "select", "filter_field"} | s.LIST_SLOTS
 
 
 def expand(raw, ctx) -> list[dict]:
@@ -15,6 +15,7 @@ def expand(raw, ctx) -> list[dict]:
 	blocks = [s.header(row, ctx)]
 	if "stats" in row:
 		blocks.append({"kind": "stat_cards", "cards": s.stats(row["stats"], ctx)})
+	blocks += s.chips(row, source)
 	main = s.table(row, source, ctx)
 	if "secondary" not in row:
 		# Compiler adds a compact "Recently updated" list to the desktop rail so wide screens have purpose.

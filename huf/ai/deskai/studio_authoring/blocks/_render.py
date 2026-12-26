@@ -62,3 +62,12 @@ def _trigger(action_id: str, block_id: str, variant: str, ctx=None) -> dict:
 		"isStudioComponent": True,
 		"componentProps": {"actions": [action_id], "trigger": _ACTION_LABELS[action_id], "variant": variant},
 	}
+
+
+def mark_containers(nodes: list[dict]) -> list[dict]:
+	"""Name the element of every layout div: Studio's editor treats a div as a container only when it is set."""
+	for node in nodes:
+		if node.get("componentName") == "div":
+			node.setdefault("originalElement", "div")
+		mark_containers(node.get("children") or [])
+	return nodes

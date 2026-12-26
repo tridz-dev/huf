@@ -22,6 +22,7 @@ LAYOUT = {
 	"tabs": {"kind": "tabs", "tabs": [{"label": "One", "blocks": [{"kind": "heading", "text": "In tab"}]}, {"label": "Two", "blocks": [{"kind": "filter_chips", "binding": "all_items", "field": "status"}]}]},
 	"board": {"kind": "board", "binding": "items", "group_by": "status", "title_field": "title", "meta_fields": ["owner_name"], "badge_field": "when"},
 	"schedule": {"kind": "schedule", "binding": "items", "date_field": "when", "title_field": "title"},
+	"record": patterns.expand_pattern({"name": "record", "slots": SLOTS["record"]}, _ctx("Thing", _fields()))[0],
 	"chart": {"kind": "chart", "binding": "items", "chart_kind": "bar", "group_by": "status", "title": "By status"},
 }
 
@@ -67,6 +68,7 @@ def _plan_frappe(monkeypatch):
 		"status": SimpleNamespace(fieldname="status", fieldtype="Select", options="Open\nDone"),
 		"when": SimpleNamespace(fieldname="when", fieldtype="Date", options=""),
 		"owner_name": SimpleNamespace(fieldname="owner_name", fieldtype="Data", options=""),
+		"parent_thing": SimpleNamespace(fieldname="parent_thing", fieldtype="Link", options="Thing"),
 	}
 	frappe_mock = SimpleNamespace(
 		db=SimpleNamespace(exists=lambda doctype, name: name == "Thing"),
@@ -90,7 +92,7 @@ def test_validate_plan_is_idempotent_for_every_block_and_pattern(monkeypatch):
 	layout = [{**LAYOUT[k], "fields": ["title"]} if k == "search" else LAYOUT[k] for k in kinds if k != "empty_state"]
 	tabs = {"kind": "tabs", "tabs": [{"label": "One", "blocks": [{"kind": "heading", "text": "In tab"}]}, {"label": "Two", "blocks": [{"kind": "filter_chips", "binding": "all_items", "field": "status"}]}]}
 	pages = [
-		{"id": f"p_{n}", "title": f"Page {n}", "route": "/" if n == "work_queue" else "/" + n.replace("_", "-"), "guest_access": False, "pattern": {"name": n, "slots": SLOTS[n]}}
+		{"id": f"p_{n}", "title": f"Page {n}", "route": "/" if n == "work_queue" else "/things/:thing" if n == "record" else "/" + n.replace("_", "-"), "guest_access": False, "pattern": {"name": n, "slots": SLOTS[n]}}
 		for n in sorted(SLOTS)
 	]
 	pages.append({"id": "everything", "title": "Everything", "route": "/everything", "guest_access": False, "layout": [layout[0], layout[1], *layout[2:3], tabs, *layout[4:]]})

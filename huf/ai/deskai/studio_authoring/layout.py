@@ -8,8 +8,11 @@ import hashlib
 
 from huf.ai.deskai.contracts import ContractError
 from huf.ai.deskai.studio_authoring.blocks import REGISTRY, flatten
-from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text
+from huf.ai.deskai.studio_authoring.blocks._render import _HAIRLINE, _text, mark_containers
+from huf.ai.deskai.studio_authoring.blocks._routes import is_record_route
 from huf.ai.deskai.studio_authoring.blocks.context import BlockCompileContext
+from huf.ai.deskai.studio_authoring.blocks.data._titles import link_titles as _link_titles
+from huf.ai.deskai.studio_authoring.blocks.data._rows import total_resource
 
 # Verified in Studio's json_types/studio/{TextBlock,Repeater}.json and
 # json_types/frappeui/Button.json, plus the installed runtime implementations.
@@ -39,7 +42,7 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 	bindings = {item["id"]: item for item in plan["bindings"]}
 	actions = {item["id"]: item for item in plan["actions"]}
 	layout = _with_recent_rail(page["layout"], bindings) if plan["app"].get("navigation") else page["layout"]
-	has_header = bool(layout) and layout[0]["kind"] == "page_header"
+	has_header = bool(layout) and layout[0]["kind"] in {"page_header", "record"}
 	header_primary = has_header and "primary_action" in layout[0]
 	navigation_style = plan["app"].get("navigation")
 	children = []
@@ -52,7 +55,7 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 			children.append(legacy_nav)
 	resources = []
 	resource_ids = set()
-	table_bindings = {b["binding"] for b in flatten(layout) if b["kind"] == "data_table"}
+	table_bindings = {b["binding"] for b in flatten(layout) if b["kind"] in {"data_table", "record"}}
 	title_bindings = {b["binding"] for b in flatten(layout) if b["kind"] in _TITLED_KINDS}
 	titles = {bid: _link_titles(bindings[bid]) for bid in title_bindings}
 
@@ -104,11 +107,13 @@ def _compile_page(plan: dict, page: dict) -> tuple[list[dict], list[dict], list[
 			children.extend(compiled)
 	if rail_indexes:
 		children.append(_two_column(main_children, rail_children))
+	for binding_id in ctx.totals:
+		resources.append(total_resource(plan, page, bindings[binding_id], resources))
 	if navigation_style:
 		_body_text_14(children)
 		resources.append(_access_resource(plan, page))
-		return [_shell_root(plan, page, children, navigation_style)], resources, ctx.variables
-	return [_root(page, children)], resources, ctx.variables
+	root = _shell_root(plan, page, children, navigation_style) if navigation_style else _root(page, children)
+	return mark_containers([root]), resources, ctx.variables
 
 
 def _body_text_14(nodes: list[dict]) -> None:
@@ -132,6 +137,8 @@ def _with_recent_rail(layout: list[dict], bindings: dict) -> list[dict]:
 	rid = f"{source['id']}_recent"
 	derived = {**source, "id": rid, "sort": {"field": "modified", "order": "DESC"}, "limit": 5}
 	extra = {"kind": "data_table", "binding": rid, "title": "Recently updated", "columns": marked["columns"][:2]}
+	if "opens" in marked:
+		extra["opens"] = marked["opens"]
 	candidate = [*layout, extra]
 	if not _rail_indexes(candidate):
 		return layout
@@ -187,13 +194,13 @@ def _two_column(main: list[dict], rail: list[dict]) -> dict:
 
 
 def _legacy_navigation(plan: dict, page: dict) -> dict | None:
-	navigation = [item for item in plan["pages"] if item["route"] != page["route"]]
+	navigation = [item for item in plan["pages"] if item["route"] != page["route"] and not is_record_route(item["route"])]
 	if not navigation:
 		return None
 	return {
 		"componentId": "page-navigation",
 		"componentName": "div",
-		"originalElement": "nav",
+		"attributes": {"role": "navigation"},
 		"baseStyles": {"display": "flex", "flexWrap": "wrap", "gap": "8px"},
 		"mobileStyles": {"gap": "6px"},
 		"children": [
@@ -227,7 +234,7 @@ def _root(page: dict, children: list[dict]) -> dict:
 			{
 				"componentId": "content",
 				"componentName": "div",
-				"originalElement": "main",
+				"attributes": {"role": "main"},
 				"baseStyles": {
 					"display": "flex",
 					"flexDirection": "column",
@@ -348,6 +355,9 @@ def _access_panel(plan: dict) -> dict:
 
 def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dict:
 	"""App shell: left rail (sidebar) or top bar (header); the rail collapses to tabs below 768px."""
+	current = page["route"]
+	if is_record_route(current):
+		current = next((b["back"]["route"] for b in page["layout"] if b["kind"] == "record" and "back" in b), current)
 	items = [
 		{
 			"componentId": f"shell-link-{item['id']}",
@@ -355,13 +365,14 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 			"componentProps": {
 				"label": item["title"],
 				"route": item["route"],
-				"variant": "subtle" if item["route"] == page["route"] else "ghost",
+				"variant": "subtle" if item["route"] == current else "ghost",
 				"size": "md",
 			},
 			"baseStyles": {"width": "100%", "justifyContent": "flex-start"} if style == "sidebar" else {"flex": "none"},
 			"tabletStyles": {"width": "auto", "flex": "none", "minHeight": "40px"},
 		}
 		for item in plan["pages"]
+		if not is_record_route(item["route"])
 	]
 	title = _text(
 		"shell-title",
@@ -411,7 +422,7 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 	nav = {
 		"componentId": "shell-navigation",
 		"componentName": "div",
-		"originalElement": "nav",
+		"attributes": {"role": "navigation"},
 		"baseStyles": nav_styles,
 		"tabletStyles": nav_tablet,
 		"children": [title, *items],
@@ -419,7 +430,7 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 	content = {
 		"componentId": "content",
 		"componentName": "div",
-		"originalElement": "main",
+		"attributes": {"role": "main"},
 		"baseStyles": {"flex": "1", "minWidth": "0px", "color": "var(--ink-gray-8)"},
 		"children": [
 			{
@@ -459,41 +470,4 @@ def _shell_root(plan: dict, page: dict, children: list[dict], style: str) -> dic
 	}
 
 
-_TITLED_KINDS = frozenset({"data_table", "schedule", "board", "record_list"})
-
-
-def _link_titles(binding: dict) -> dict[str, tuple[str, str]]:
-	"""Map Link fields to (display alias, select spec) so tables show titles, not record IDs.
-
-	Uses Frappe's `link_field.target_field as alias` select. A title is joined only when the
-	compiling user can read the target DocType and title field. Viewers at runtime may lack that
-	read: Frappe's db_query strips joined columns the viewer cannot read (db_query.py:766-787),
-	so the alias is then absent and cells fall back to the stored ID (`alias || field`).
-	"""
-	result: dict[str, tuple[str, str]] = {}
-	try:
-		import frappe
-		from frappe.model import get_permitted_fields
-
-		meta = frappe.get_meta(binding["doctype"])
-		for field in binding["fields"]:
-			df = meta.get_field(field)
-			target = getattr(df, "options", None) if df is not None and df.fieldtype == "Link" else None
-			if not target or not frappe.has_permission(target, "read"):
-				continue
-			target_meta = frappe.get_meta(target)
-			readable = set(get_permitted_fields(target))
-			candidates = [
-				target_meta.get("title_field"),
-				*[f.strip() for f in (target_meta.get("search_fields") or "").split(",")],
-				"title",
-				"full_name",
-			]
-			title = next((f for f in candidates if f and f != "name" and target_meta.has_field(f) and f in readable), None)
-			alias = f"{field}_{title}" if title else ""
-			if title and alias not in binding["fields"]:
-				result[field] = (alias, f"{field}.{title} as {alias}")
-	except Exception:  # noqa: BLE001 - no site/meta available: fall back to plain IDs
-		return {}
-	return result
-
+_TITLED_KINDS = frozenset({"data_table", "schedule", "board", "record_list", "record"})

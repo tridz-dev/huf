@@ -1,0 +1,104 @@
+{
+	"when": "One record per address with a photo and key facts. Repeats the public_filter and key of its listing and handles a missing record.",
+	"spec": {
+		"route": "homes/:home",
+		"title": "Home to rent",
+		"archetype": "detail",
+		"meta": {
+			"description": "Rent, floor area and availability of this home."
+		},
+		"brief": {
+			"for": "Tenants comparing homes",
+			"do": {
+				"label": "Arrange a viewing",
+				"href": "/viewings"
+			},
+			"style": "corporate"
+		},
+		"source": {
+			"doctype": "Rental Home",
+			"fields": {
+				"title": "title",
+				"meta": [
+					"neighbourhood",
+					"monthly_rent"
+				],
+				"summary": "summary",
+				"image": "cover_photo",
+				"body": "description",
+				"facts": [
+					"bedrooms",
+					"floor_area",
+					"available_from",
+					"deposit"
+				]
+			},
+			"public_filter": {
+				"status": [
+					"in",
+					[
+						"Available",
+						"Viewing"
+					]
+				]
+			},
+			"key": "slug"
+		},
+		"sections": [
+			{
+				"kind": "nav",
+				"brand": "Fennick Lettings",
+				"links": [
+					{
+						"label": "Homes",
+						"href": "/homes"
+					},
+					{
+						"label": "Tenants",
+						"href": "/tenants"
+					}
+				]
+			},
+			{
+				"kind": "record_header",
+				"variant": "split",
+				"back": {
+					"label": "All homes",
+					"href": "/homes"
+				},
+				"actions": [
+					{
+						"label": "Arrange a viewing",
+						"href": "/viewings"
+					}
+				],
+				"note": "Viewings on weekdays until 19:00."
+			},
+			{
+				"kind": "facts",
+				"variant": "strip"
+			},
+			{
+				"kind": "record_body",
+				"heading": "Inside the home"
+			},
+			{
+				"kind": "not_found",
+				"heading": "This home is no longer listed",
+				"body": "It may have been let. The others are still open for viewings.",
+				"actions": [
+					{
+						"label": "See all homes",
+						"href": "/homes"
+					}
+				]
+			},
+			{
+				"kind": "footer",
+				"variant": "line",
+				"brand": "Fennick Lettings",
+				"legal": "Shore, Leith"
+			}
+		]
+	}
+}

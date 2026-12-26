@@ -1,0 +1,99 @@
+{
+	"when": "A place people visit, with a real photo of it: picture first, few words, brand palette on a named style.",
+	"spec": {
+		"route": "tables",
+		"title": "Osteria Malva",
+		"archetype": "landing",
+		"meta": {
+			"description": "Three neighbourhood dining rooms in Turin, one pasta kitchen."
+		},
+		"brief": {
+			"for": "People in Turin who want a good dinner tonight",
+			"do": {
+				"label": "Reserve a table",
+				"href": "/reserve"
+			},
+			"know": [
+				{
+					"say": "The pasta is made here every day",
+					"in": "kitchen"
+				},
+				{
+					"say": "One of the rooms suits you",
+					"in": "rooms"
+				}
+			],
+			"proof": [],
+			"tone": "calm, premium",
+			"style": "advisory"
+		},
+		"design": {
+			"palette": "ocean",
+			"type": "humanist"
+		},
+		"sections": [
+			{
+				"kind": "nav",
+				"brand": "Malva",
+				"links": [
+					{
+						"label": "Rooms",
+						"href": "#rooms"
+					},
+					{
+						"label": "Kitchen",
+						"href": "#kitchen"
+					}
+				]
+			},
+			{
+				"kind": "hero",
+				"variant": "full_bleed",
+				"heading": "Pasta rolled at noon, served at seven",
+				"lead": "Three small dining rooms in Turin that share one kitchen table.",
+				"image": {
+					"src": "/files/malva-dining-room.jpg",
+					"alt": "Candlelit dining room with six wooden tables"
+				}
+			},
+			{
+				"kind": "statement",
+				"id": "kitchen",
+				"variant": "margin",
+				"label": "The kitchen",
+				"text": "Every sheet of pasta comes from Via Baretti and travels to the other rooms by cargo bike.",
+				"body": "The menu has nine dishes. When one runs out, we wipe it off the board."
+			},
+			{
+				"kind": "features",
+				"id": "rooms",
+				"variant": "index",
+				"heading": "Pick a room",
+				"items": [
+					{
+						"title": "San Salvario",
+						"body": "The first one. Open kitchen, counter seats, loud on Fridays."
+					},
+					{
+						"title": "Vanchiglia",
+						"body": "A courtyard with a fig tree. Dogs welcome."
+					},
+					{
+						"title": "Crocetta",
+						"body": "Quiet, with a back room for up to fourteen guests."
+					}
+				]
+			},
+			{
+				"kind": "cta",
+				"heading": "Closed on Mondays. Open every other evening."
+			},
+			{
+				"kind": "footer",
+				"variant": "columns",
+				"brand": "Malva",
+				"note": "Via Baretti 21, Turin"
+			}
+		]
+	}
+}

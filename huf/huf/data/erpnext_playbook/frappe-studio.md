@@ -11,7 +11,7 @@ Card: frappe-studio (frappe studio)
 User wants to build custom pages or apps visually on top of Frappe data instead of writing frontend code.
 
 ## Steps
-1. Open `/studio` (Studio is part of the Frappe Framework in v16; on a site without it the route is missing).
+1. Open `/studio` (Studio ships inside newer Frappe Framework versions; on a site without it the route is missing).
 2. Create a page, drag frappe-ui components onto the canvas.
 3. Connect data sources to Frappe DocTypes; edit component props and slots.
 4. Optionally add page `script` code on the Studio Page.

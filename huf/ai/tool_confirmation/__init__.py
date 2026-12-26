@@ -285,16 +285,16 @@ def decide(id, approve):
 		_publish("approval-resolved", doc)
 		return {"confirmation": _serialize(doc), "result": None}
 
+	changed = "changed since the request"
 	try:
 		args = json.loads(doc.raw_args or "{}")
 		if not verify_args_hash(args, doc.args_hash):
-			doc.state, doc.error = "failed", "args hash mismatch"
-			_close(doc, clear_args=True)
-			frappe.db.commit()
+			changed = "args hash mismatch"
 			raise ArgsChanged(id)
 		mcp_capability.assert_decision_allowed(doc, user, mcp_row)
-	except RoleDenied:
-		doc.state, doc.error = "failed", "permission re-check failed"
+	except (ArgsChanged, RoleDenied) as e:
+		doc.state = "failed"
+		doc.error = "permission re-check failed" if isinstance(e, RoleDenied) else changed
 		_close(doc, clear_args=True)
 		frappe.db.commit()
 		raise

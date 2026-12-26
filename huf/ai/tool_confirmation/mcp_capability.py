@@ -61,8 +61,8 @@ def guard_decision(doc) -> bool:
 
 
 def assert_decision_allowed(doc, user: str, mcp_row: bool) -> None:
-	"""Approve-time permission re-check for either kind of row (raises ``RoleDenied``)."""
-	from huf.ai.tool_confirmation import RoleDenied, assert_agent_scope, assert_user_may_run
+	"""Approve-time re-check for either kind of row: ``RoleDenied``, or ``ArgsChanged`` for a page edited meanwhile."""
+	from huf.ai.tool_confirmation import ArgsChanged, RoleDenied, assert_agent_scope, assert_user_may_run
 
 	if not mcp_row and is_remote_site_row(doc):
 		from huf.ai.remote_site import approval
@@ -83,7 +83,8 @@ def assert_decision_allowed(doc, user: str, mcp_row: bool) -> None:
 	try:
 		recheck_for_decision(doc, user)
 	except frappe.PermissionError as e:
-		raise RoleDenied(str(e)) from e
+		refusal = ArgsChanged if getattr(e, "code", None) == "draft_changed" else RoleDenied
+		raise refusal(str(e)) from e
 
 
 def mark_approved(doc) -> dict:

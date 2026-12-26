@@ -54,6 +54,10 @@ ALLOWED_SCOPES = frozenset(
 		"decisions:run",
 		"decisions:evaluate",
 		"decisions:admin",
+		# Page authoring over MCP (huf.ai.external.pages), on top of mcp:read.
+		"pages:read",
+		"pages:write",
+		"pages:publish",
 	]
 )
 
