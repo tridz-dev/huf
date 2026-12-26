@@ -41,6 +41,8 @@ To roll back, apply revision n's manifests again. That creates a new revision. O
 
 `GET /config/kinds` lists every kind with its DocType, apply order, whether it is external, and a JSON Schema for validating a manifest offline.
 
+`atomic` rolls back with savepoints, and MariaDB commits the transaction on DDL, so a `DataTable` create or change makes everything applied up to it permanent: the savepoint is set again after it, items applied after it are still rolled back on a failure, and the response says `atomic_partial`. Put tables in their own apply when you need all-or-nothing.
+
 Writes run in this order: local kinds in dependency order, then external kinds, then prune deletes in reverse order. An external item runs only when every local item succeeded. Its result is `submitted` with an `operation_id` when the third party finishes later.
 
 A kind is an `Applier` subclass (`appliers/`). To add one, register it in `appliers/__init__.py`. Its `check_permission(action, manifest, doc)` decides whether the caller may `create`, `read`, `write` or `delete`; the default is the DocType's Frappe permission. A kind that writes through a service layer with its own gate overrides it, and the engine still never uses `ignore_permissions` on the resource. The ledger and revision rows are the engine's own bookkeeping and are written after that check has passed.

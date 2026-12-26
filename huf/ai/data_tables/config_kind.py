@@ -48,6 +48,7 @@ def _projection(field: dict, keys=_COMPARED) -> dict:
 class DataTableApplier(Applier):
 	kind = "DataTable"
 	doctype = DOCTYPE
+	commits = True  # creating or altering the generated table is DDL, which MariaDB commits
 	scalars = {
 		"description": STR, "table_group": STR, "icon": STR,
 		"autoname_method": FieldSpec("str", ("Autoincrement", "Hash", "By Field")),

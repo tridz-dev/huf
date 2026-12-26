@@ -29,6 +29,9 @@ class Applier:
 	# The engine runs them after every local write. `create` / `update` may return a dict with an
 	# `operation_id`; the item is then reported as `submitted` and completed later.
 	external: bool = False
+	# True for kinds whose write commits the transaction (MariaDB DDL: a table is created or altered). Savepoints taken before
+	# it are gone afterwards, so an atomic apply can only roll back what was written after the last such item.
+	commits: bool = False
 
 	# --- permissions --------------------------------------------------------
 
