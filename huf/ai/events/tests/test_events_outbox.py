@@ -133,6 +133,15 @@ class TestEvents(IntegrationTestCase):
 		self.assertEqual({i["flow"] for i in items}, {flow})
 		self.assertEqual(items[0]["correlation"]["run_id"], run.name)
 
+	def test_a_chat_run_event_carries_the_gateway_of_its_trigger_payload(self):
+		run = frappe._dict(name="evt-run-1", flow_id="evt-flow", status="Running", gateway_event=None, trigger_payload=json.dumps({"gateway": "evt-gw", "text": "hi"}))
+		producers.on_flow_event(run, "flow_node_start", {"node_id": "t", "node_type": "trigger.whatsapp"})
+		item = self._list(gateway="evt-gw")["items"][0]
+		self.assertEqual((item["type"], item["gateway"], item["flow"]), ("flow_run.step_entered", "evt-gw", "evt-flow"))
+		run.trigger_payload = {"gateway": "evt-gw2"}  # an already parsed payload works too
+		producers.on_flow_event(run, "flow_completed", {"node_id": "end"})
+		self.assertEqual(self._list(gateway="evt-gw2")["items"][0]["type"], "flow_run.completed")
+
 	def _conversation(self):
 		sfx = frappe.generate_hash(length=6)
 		settings = frappe.get_doc({"doctype": "Integration Settings", "service": "whatsapp", "credentials": [

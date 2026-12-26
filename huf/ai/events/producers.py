@@ -73,13 +73,26 @@ def _finish_operation(template: str, status: str, data: dict) -> None:
 	)
 
 
+def _run_gateway(flow_run) -> str | None:
+	"""The gateway a run came from: its trigger payload names it (a chat trigger), else its Gateway Event does."""
+	payload = flow_run.get("trigger_payload")
+	if isinstance(payload, str):
+		try:
+			payload = json.loads(payload)
+		except ValueError:
+			payload = None
+	if isinstance(payload, dict) and payload.get("gateway"):
+		return str(payload["gateway"])
+	if flow_run.get("gateway_event"):
+		return frappe.db.get_value("Gateway Event", flow_run.gateway_event, "gateway")
+	return None
+
+
 def on_flow_event(flow_run, event_type: str, data: dict | None = None) -> None:
 	name = _FLOW_EVENT_TYPES.get(event_type)
 	if not name:
 		return
-	gateway = None
-	if flow_run.get("gateway_event"):
-		gateway = frappe.db.get_value("Gateway Event", flow_run.gateway_event, "gateway")
+	gateway = _run_gateway(flow_run)
 	data = data or {}
 	body = {"flow": flow_run.get("flow_id"), "status": data.get("status") or flow_run.get("status")}
 	if data.get("node_id"):
