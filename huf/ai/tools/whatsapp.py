@@ -392,8 +392,7 @@ def _capped_dispatch(action: str, kwargs: dict, gateway_name: str, run_id: Optio
 	refusal = send_scope.check_caps(gateway_name, run_id, **({"solution": solution} if solution else {}))
 	if refusal:
 		return refusal
-	with send_ref.step_ref(send_ref.flow_step()):
-		raw = _dispatch(action, kwargs)
+	raw = send_ref.run_in_step(_dispatch, gateway_name, action, kwargs)
 	if action.startswith("send_") and action != "send_reaction":
 		try:
 			if json.loads(raw).get("success"):

@@ -18,6 +18,7 @@ import json
 
 import frappe
 
+from huf.ai.events import send_trace
 from huf.ai.events.emit import DOCTYPE, emit
 
 _FLOW_EVENT_TYPES = {
@@ -36,7 +37,13 @@ def on_delivery_status(gateway=None, provider_message_id=None, status=None, erro
 	data = {"status": str(status)[:40]}
 	if error_code:
 		data["error_code"] = str(error_code)[:80]
-	emit("message.status_changed", "message", provider_message_id, data=data, gateway=gateway, transition_key=str(status).lower())
+	sent_by = send_trace.recall(gateway, provider_message_id)  # a flow step's send: name its run and node
+	if sent_by.get("node"):
+		data["node_id"] = sent_by["node"]
+	emit(
+		"message.status_changed", "message", provider_message_id, data=data, gateway=gateway,
+		flow=sent_by.get("flow"), run_id=sent_by.get("run"), transition_key=str(status).lower(),
+	)
 
 
 def on_template_status(template=None, event=None, payload=None, **_) -> None:
