@@ -20,6 +20,10 @@ class GatewayAdapter(ABC):
 	credential_schema: GatewayCredentialSchema
 	capabilities: GatewayCapabilities
 
+	def is_sandbox(self) -> bool:
+		"""True when this gateway talks to a provider stand-in on the site's sandbox allowlist, not the real provider."""
+		return False
+
 	@abstractmethod
 	def verify_inbound(self, request: GatewayInboundRequest) -> bool:
 		"""Return true only when the provider has authenticated this request."""

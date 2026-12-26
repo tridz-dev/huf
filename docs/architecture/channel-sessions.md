@@ -1,0 +1,16 @@
+# Channel sessions
+
+## Reset one contact
+
+`POST /huf/api/v1/gateways/{gateway}/contacts/{contact}/reset` puts one customer back to "never wrote in" on one gateway. Scope `channels:reset`; the caller must also be able to write the gateway (Frappe permission or `system.integrations.manage`).
+
+What it clears, for the flows that answer on the gateway (a chat trigger naming it, plus the gateway's default flow):
+
+- the contact's unfinished runs (cancelled, unsent messages withdrawn) and the entry-policy member row, so a "once per member" flow can start again (`remove_member`);
+- saved flow data (`Flow State`): every row whose key contains the contact id (`session:{sender}`), or exactly the keys in `state_keys`;
+- the conversation: `conversation` is `reset` (default: clears the 24h window and returns to AI), `close`, or `keep`;
+- optionally Data Table rows (`tables: [{table, field}]`) where the field equals the contact id (needs `data.tables.manage`).
+
+A phone number may be written with `+`, spaces or dashes. The answer lists what was removed.
+
+A sandbox gateway (its Graph API is on the site's `whatsapp_sandbox_graph_hosts` allowlist, asked of the adapter through `is_sandbox()`) resets freely. A live gateway needs `"allow_live": true` in the body because the customer is real.

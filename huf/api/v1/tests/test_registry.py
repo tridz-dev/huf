@@ -47,6 +47,7 @@ LEGACY_ALLOWED_SCOPES = {
 }
 
 NEW_SCOPES = {
+	"channels:reset",
 	"events:read",
 	"evals:run",
 	"runs:read",
