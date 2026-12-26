@@ -6,7 +6,7 @@ from frappe.model.document import Document
 
 from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
 from huf.ai.gateway_adapters.registered import get_adapter_class
-from huf.ai.gateways.identity_policy import is_identity_required
+from huf.ai.gateways.identity_policy import open_direct_problem
 
 
 class Gateway(Document):
@@ -38,8 +38,10 @@ class Gateway(Document):
             from huf.ai.flow.gateways.route_warning import warn_if_flow_not_live
 
             warn_if_flow_not_live(self.default_flow)  # Q11: warn, never refuse
-        if self.direct_policy == "Open" and not is_identity_required(self.provider):
-            frappe.throw(_("Public direct-message gateways are not available in this release."))
+        if self.direct_policy == "Open":
+            problem = open_direct_problem(self.provider, self.get("open_direct_ack"), self.get("inbound_sender_limit"))
+            if problem:
+                frappe.throw(_(problem))
 
         # Every provider gets the same "linked Integration Settings must match
         # this provider's service" check now, via the one canonical

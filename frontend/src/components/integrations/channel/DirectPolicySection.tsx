@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { AccessTab } from '@/components/whatsapp/AccessTab';
-import { OPEN_POLICY_HELPER_TEXT, directPolicyOptions } from '@/components/gateway/directPolicy';
+import { OPEN_POLICY_HELPER_TEXT, canOpenToPublic, directPolicyOptions } from '@/components/gateway/directPolicy';
 import type { GatewayDoc, GatewayPolicy } from '@/services/gatewayApi';
 
 interface PolicySectionProps {
@@ -34,6 +34,9 @@ export function DirectPolicySection({ gateway, onChange }: PolicySectionProps) {
               {directPolicyOptions(gateway.provider).includes('Open') && (
                 <SelectItem value="Open">Open — people connect their own account first</SelectItem>
               )}
+              {canOpenToPublic(gateway.provider) && (
+                <SelectItem value="Open">Open — anyone can message this number</SelectItem>
+              )}
               <SelectItem value="Allow list">Allow list — require an approved contact</SelectItem>
               <SelectItem value="Pairing">Pairing — require approval for new senders</SelectItem>
               <SelectItem value="Disabled">Disabled — reject direct messages</SelectItem>
@@ -43,6 +46,23 @@ export function DirectPolicySection({ gateway, onChange }: PolicySectionProps) {
       </Field>
       {directPolicyOptions(gateway.provider).includes('Open') && (
         <p className="text-xs text-muted-foreground">{OPEN_POLICY_HELPER_TEXT}</p>
+      )}
+
+      {canOpenToPublic(gateway.provider) && gateway.direct_policy === 'Open' && (
+        <Field
+          label="Anyone may message this number"
+          hint="Strangers start conversations and your replies cost you. Keep the messages-per-person limit above 0. People can still stop messages by sending STOP."
+          size="sm"
+          id="channel-open-direct-ack"
+        >
+          <div className="flex h-control-md items-center">
+            <Switch
+              id="channel-open-direct-ack"
+              checked={Boolean(gateway.open_direct_ack)}
+              onCheckedChange={(checked) => onChange({ open_direct_ack: checked ? 1 : 0 })}
+            />
+          </div>
+        </Field>
       )}
 
       {gateway.direct_policy === 'Pairing' && (

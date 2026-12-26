@@ -21,3 +21,8 @@ export function directPolicyOptions(provider?: string | null): GatewayPolicy[] {
 export function defaultDirectPolicy(provider?: string | null): GatewayPolicy {
   return isIdentityProvider(provider) ? 'Open' : 'Pairing';
 }
+
+/** WhatsApp can be opened to the public on purpose (needs the acknowledgement); mirrors identity_policy.open_direct_problem. */
+export function canOpenToPublic(provider?: string | null): boolean {
+  return (provider ?? '').trim().toLowerCase() === 'whatsapp';
+}

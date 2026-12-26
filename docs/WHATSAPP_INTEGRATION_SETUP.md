@@ -152,11 +152,12 @@ Create a **Gateway**:
 | Fallback template (`fallback_template`) | Optional. Name of an approved template with no variables. Used when a reply is due and the 24h window is closed |
 | Fallback template language (`fallback_template_language`) | Language code of that template. Defaults to `en_US` |
 | Run as user (`execution_user`) | Least-privileged Huf user. Never `Administrator` |
-| Direct-message policy (`direct_policy`) | `Allow list` (default), `Pairing`, `Open` or `Disabled` |
+| Direct-message policy (`direct_policy`) | `Allow list` (default), `Pairing`, `Open` or `Disabled`. `Open` needs the two settings in "Open number" below |
 | Enabled (`is_enabled`) | Checked |
 
 Admission:
 
+- **Open number.** `Open` admits anyone who messages the number, so it is opt-in and saving is refused unless the Gateway has **Anyone may message this number** (`open_direct_ack`) ticked and **Inbound messages per sender** (`inbound_sender_limit`, default 20 per 10 minutes) above 0. A stranger's STOP is honoured and recorded (the number is never messaged again until they send START), a template can still be sent only to contacts who did not opt out, and every reply still costs you, so point an open number at a flow or agent that answers with a bounded cost. Other providers still refuse `Open` (except Slack and Teams, where the identity link is the authorization).
 - With `Allow list`, a direct message is denied unless an approved **Gateway Access Entry** matches the sender. The sender's `external_id` is stored digits-only (see section 8).
 - With `Pairing`, an unknown sender creates a pending pairing request and gets a reply with their pairing code (`pairing_reply_enabled`, on by default, capped by `pairing_reply_daily_limit`). The triggering message is not executed. If replies were off when the request was created, the code is sent with the sender's next message once they are turned on. Approving the request sends the sender a welcome message.
 

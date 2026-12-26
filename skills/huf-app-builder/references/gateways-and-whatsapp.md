@@ -23,7 +23,7 @@ Admission policies on `Gateway`:
 
 | Field | Values | Notes |
 | --- | --- | --- |
-| `direct_policy` | Disabled, Pairing, Allow list, Open | `Open` is rejected at save. Use Pairing or Allow list. |
+| `direct_policy` | Disabled, Pairing, Allow list, Open | `Open` is rejected at save, except for WhatsApp with `open_direct_ack` = 1 and `inbound_sender_limit` > 0 (anyone may message that number), and for Slack and Teams. Otherwise use Pairing or Allow list. |
 | `room_policy` | Disabled, Allow list, Open | Group/channel admission |
 | `room_sender_policy` | Allow list, Open | Senders inside admitted rooms |
 | `mention_required` | check | Room messages must mention the gateway |
