@@ -205,6 +205,27 @@ class TestConfigBundlesLive(IntegrationTestCase):
 		assert [m["metadata"]["name"] for m in rev["manifests"]] == ["cfgb-a", "cfgb-b"]
 		assert frappe.db.get_value("Huf Config Resource", "Skill-cfgb-a", "bundle") == BUNDLE
 
+	def test_every_bundle_read_endpoint_renders_as_json_after_a_revision(self):
+		"""Revision and ledger rows carry datetimes: the list, the bundle, the revisions and one revision must all serialise."""
+		from huf.api.v1.config import handlers
+		from huf.api.v1.context import AuthMode, RequestContext
+		from huf.api.v1.router import ApiV1Router
+
+		self._bundle("cfgb-a", source_ref="git:1")
+		context = RequestContext(user="Administrator", auth_mode=AuthMode.SESSION)
+		router = ApiV1Router("huf/api/v1/config/bundles", 200)
+		bodies = {
+			"list": handlers.handle_list_bundles(context),
+			"bundle": handlers.handle_get_bundle(context, BUNDLE),
+			"revisions": handlers.handle_list_revisions(context, BUNDLE),
+			"revision": handlers.handle_get_revision(context, BUNDLE, "1"),
+		}
+		for label, data in bodies.items():
+			response = router._render_success(data, "req-1")
+			assert response.status_code == 200, label
+			assert json.loads(response.get_data(as_text=True))["data"], label
+		assert any(b["bundle"] == BUNDLE and b["revision"] == 1 for b in bodies["list"]["bundles"])
+
 	def test_noop_reapply_adds_no_revision_but_new_source_does(self):
 		self._bundle("cfgb-a", source_ref="git:1")
 		again = self._bundle("cfgb-a", source_ref="git:1")
