@@ -17,7 +17,7 @@ from frappe.utils import now_datetime
 SERVICE_ROLE = "Channel Builder Service"
 SERVICE_ROLE_DESCRIPTION = (
 	"Service role for a channel builder. Manages WhatsApp channels, templates, Flows and broadcasts, "
-	"replies to conversations, builds and publishes flows (chat triggers need flows.publish_sensitive), agents and data tables. "
+	"replies to conversations, builds and publishes flows started from chat (not document triggers or web requests), agents and data tables. "
 	"Not an administrator."
 )
 SERVICE_ROLE_WEIGHT = 20
@@ -30,7 +30,7 @@ SERVICE_ROLE_CAPABILITIES = [
 	"flows.use",
 	"flows.create",
 	"flows.manage",
-	"flows.publish_sensitive",
+	"flows.publish_chat",
 	"agent.use",
 	"agent.create",
 	"agent.edit",
@@ -39,6 +39,8 @@ SERVICE_ROLE_CAPABILITIES = [
 	"data.records.view_all",
 	"data.records.edit_all",
 ]
+#: Granted by an earlier release; ``ensure_service_role`` takes it away again (the preset publishes chat flows only).
+RETIRED_SERVICE_CAPABILITIES = ("flows.publish_sensitive",)
 DEFAULT_SERVICE_SCOPES = [
 	"config:apply",
 	"gateways:read",
@@ -74,7 +76,10 @@ def ensure_service_role() -> None:
 	missing = [cap for cap in SERVICE_ROLE_CAPABILITIES if cap not in present]
 	for cap in missing:
 		doc.append("permissions", {"capability": cap})
-	if missing:
+	retired = [row for row in doc.permissions if row.capability in RETIRED_SERVICE_CAPABILITIES]
+	for row in retired:
+		doc.remove(row)
+	if missing or retired:
 		doc.save(ignore_permissions=True)
 
 

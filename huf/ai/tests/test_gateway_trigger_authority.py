@@ -100,6 +100,24 @@ class TestSensitive(_Base):
 		):
 			publish_guard.check_can_publish(_flow(), None, "alice")
 
+	def test_chat_only_capability_publishes_a_chat_flow_but_not_a_document_trigger(self):
+		doc_event = _flow()
+		doc_event["nodes"].append({"id": "d", "type": "trigger.doc-event", "config": {"doctype": "ToDo", "event": "after_insert"}})
+
+		def holds(user, cap):
+			return cap == publish_guard.CHAT_CAPABILITY
+
+		with (
+			mock.patch("huf.permissions.has_capability", side_effect=holds),
+			mock.patch.object(publish_guard.frappe, "throw", side_effect=_throw),
+			mock.patch.object(publish_guard, "_", lambda s: s),
+			mock.patch("huf.ai.flow.code_node.check_publish"),
+			mock.patch("huf.ai.flow.gateways.authority.check_gateway_authority"),
+		):
+			publish_guard.check_can_publish(_flow(), None, "carol")
+			with self.assertRaises(_Throw):
+				publish_guard.check_can_publish(doc_event, None, "carol")
+
 	def test_publish_with_capability_still_needs_gateway_write(self):
 		with (
 			mock.patch.object(publish_guard, "can_publish_sensitive", return_value=True),

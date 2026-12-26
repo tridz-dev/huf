@@ -22,14 +22,14 @@ CONTRACT = (
 	"flows.use",
 	"flows.create",
 	"flows.manage",
-	"flows.publish_sensitive",
+	"flows.publish_chat",
 	"agent.use",
 	"agent.create",
 	"agent.edit",
 	"data.tables.manage",
 )
 # What it must never hold.
-FORBIDDEN = ("users.manage", "users.invite", "roles.manage", "developer.keys.manage", "code_execution.run", "ssh.run")
+FORBIDDEN = ("flows.publish_sensitive", "users.manage", "users.invite", "roles.manage", "developer.keys.manage", "code_execution.run", "ssh.run")
 
 
 class TestServiceUsers(IntegrationTestCase):
@@ -68,6 +68,15 @@ class TestServiceUsers(IntegrationTestCase):
 		service_users.ensure_service_role()
 		caps = frappe.get_all("Huf Role Permission", {"parent": service_users.SERVICE_ROLE}, pluck="capability")
 		self.assertEqual(sorted(caps), sorted(set(service_users.SERVICE_ROLE_CAPABILITIES)))
+
+	def test_ensure_service_role_takes_back_the_retired_broad_publish_capability(self):
+		doc = frappe.get_doc("Huf Role", service_users.SERVICE_ROLE)
+		doc.append("permissions", {"capability": "flows.publish_sensitive"})
+		doc.save(ignore_permissions=True)
+		service_users.ensure_service_role()
+		caps = frappe.get_all("Huf Role Permission", {"parent": service_users.SERVICE_ROLE}, pluck="capability")
+		self.assertNotIn("flows.publish_sensitive", caps)
+		self.assertIn("flows.publish_chat", caps)
 
 	def test_events_read_scope_is_reserved_and_default_scopes_are_valid(self):
 		self.assertIn("events:read", ALLOWED_SCOPES)
