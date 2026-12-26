@@ -80,7 +80,7 @@
     "react-hook-form": "^7.53.0",
     "react-icons": "^5.7.0",
     "react-jsx-parser": "^2.4.1",
-    "react-resizable-panels": "^2.1.3",
+    "react-resizable-panels": "^4.28.0",
     "react-router-dom": "7.18.8",
     "reactflow": "^11.11.4",
     "recharts": "^2.12.7",
