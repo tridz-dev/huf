@@ -68,6 +68,7 @@ from huf.ai.whatsapp import pre_send, send_file as send_file
 from huf.ai.whatsapp.parts.carousel_args import _carousel_list
 from huf.ai.whatsapp.parts.tool_args import _body_values, _json_list
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge, whatsapp_messages as wm, whatsapp_templates as wt
+from huf.ai.gateway_adapters.whatsapp_parts import send_ref
 from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
 from huf.ai.tools.whatsapp_messages import list_messages as _list_messages
 
@@ -391,7 +392,8 @@ def _capped_dispatch(action: str, kwargs: dict, gateway_name: str, run_id: Optio
 	refusal = send_scope.check_caps(gateway_name, run_id, **({"solution": solution} if solution else {}))
 	if refusal:
 		return refusal
-	raw = _dispatch(action, kwargs)
+	with send_ref.step_ref(send_ref.flow_step()):
+		raw = _dispatch(action, kwargs)
 	if action.startswith("send_") and action != "send_reaction":
 		try:
 			if json.loads(raw).get("success"):
@@ -542,7 +544,7 @@ def _send_message(kwargs: dict) -> str:
 	if blocked := _pre_send_refusal(kwargs, recipient, "text", "text"):
 		return blocked
 	try:
-		res = requests.post(url, json=payload, headers=headers, timeout=15)
+		res = requests.post(url, json=send_ref.apply(payload), headers=headers, timeout=15)
 		data = res.json()
 		if res.status_code != 200 or "error" in data:
 			return _error(
@@ -652,7 +654,7 @@ def _deliver_typed(kwargs: dict, recipient: str, built: tuple, bridge_call: Any,
 	try:
 		res = requests.post(
 			f"{_graph_root(kwargs['gateway_name'])}/{phone_number_id}/messages",
-			json=payload,
+			json=send_ref.apply(payload),
 			headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
 			timeout=15,
 		)
@@ -953,7 +955,7 @@ def _send_template(kwargs: dict) -> str:
 	if blocked := _pre_send_refusal(kwargs, recipient, "template", "template"):
 		return blocked
 	try:
-		res = requests.post(url, json=payload, headers=headers, timeout=15)
+		res = requests.post(url, json=send_ref.apply(payload), headers=headers, timeout=15)
 		data = res.json()
 		if res.status_code != 200 or "error" in data:
 			return _error(
