@@ -83,6 +83,14 @@ def _plan_item(m, manifest_keys: set) -> dict:
 			if (ref_kind, ref_name) not in manifest_keys and not frappe.db.exists(ref_doctype, ref_name):
 				raise ValidationError(f"Referenced {ref_doctype} '{ref_name}' does not exist.")
 		applier.prepare(m)
+		found = applier.issues(m)
+		if found:
+			item["issues"] = found
+			problems = [i for i in found if i.get("severity") == "error"]
+			if problems:
+				raise ValidationError(
+					"; ".join(i["message"] for i in problems[:3]) + (f" (and {len(problems) - 3} more)" if len(problems) > 3 else "")
+				)
 		if frappe.db.exists(applier.doctype, m.name):
 			live = frappe.get_doc(applier.doctype, m.name)
 			if not applier.check_permission("read", m, live):

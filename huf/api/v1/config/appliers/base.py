@@ -77,6 +77,15 @@ class Applier:
 					refs.append((table.ref_kind, REF_DOCTYPES[table.ref_kind], row[table.key]))
 		return refs
 
+	def issues(self, manifest: Manifest) -> list[dict]:
+		"""Findings about the manifest that plan reports without writing: `{path, code, message, severity}`.
+
+		`path` is a JSON pointer into the manifest's `spec`. Any `error` makes the item an error (so an atomic apply
+		does not start); `warning` is shown only. The default is none; kinds with a validator in the service layer
+		(flows, templates) return its findings here, so plan is the validator.
+		"""
+		return []
+
 	# --- desired state ------------------------------------------------------
 
 	def desired_scalars(self, manifest: Manifest) -> dict:

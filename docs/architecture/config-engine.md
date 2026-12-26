@@ -80,6 +80,32 @@ spec:
 - **Prune.** Deleting the manifest from a bundle with `prune` deletes the Gateway and its credential (if no other Gateway uses it).
 - **Not here.** Templates, forms and routing are other kinds. `default_agent` may name an Agent in the same request.
 
+### Plan issues
+
+An applier may override `issues(manifest)` to report findings during plan: `{path, code, message, severity}`, where `path` is a JSON pointer into the manifest. An `error` makes the item an error (an atomic apply does not start); a `warning` is shown only. This is how a kind with a validator in the service layer makes plan the validator.
+
+### `Flow`
+
+A flow definition as code, in `huf/ai/flow/config/kind.py`.
+
+```yaml
+apiVersion: huf.dev/v1
+kind: Flow
+metadata: {name: ff_pickup_booking}      # the flow_id
+spec:
+  flow_name: Pickup booking
+  definition: {schema_version: "1.0.0", entry: ..., nodes: [...]}   # the graph
+  publish: true                          # Active + one Flow Version per changed graph; false = Draft; absent = untouched
+  note: "Spec v42"                       # kept on the Flow Version
+  live_send: true                        # switched on after the publish (a republish turns it off)
+```
+
+- **Diff.** The graph is compared canonically (key order does not matter; webhook secrets and pinned samples are left out), so re-applying is a no-op. A change lists the added, removed and changed steps under `changes[].steps`.
+- **Publish.** Goes through the same checks as `publish_flow`: `record_publication` dedupes an unchanged graph, so unpublishing and publishing again adds no version.
+- **Plan is the validator.** Structural errors, unfinished steps (an error when publishing, a warning for a draft) and the activation rules come back as `issues` with a pointer such as `/definition/nodes/3`.
+- **Secrets.** A webhook secret is never part of a manifest; an update keeps the one the live flow holds.
+- **Permission.** The DocType permission, or the `flows.create` (create) and `flows.manage` (write, delete) capabilities, so the Channel Builder Service preset can apply flows without DocType permissions. App-owned flows stay refused for anyone but privileged users.
+
 ## Secret references
 
 A manifest never carries a credential. Where a kind takes a `secretRef` (`McpServer`: `spec.auth.secretRef`; `WhatsAppGateway`: `spec.credentials.secretRef`, a stash with several values and no `#field`), it is one of:
