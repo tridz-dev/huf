@@ -269,6 +269,18 @@ def _request_body() -> bytes:
 	return frappe.request.get_data() if getattr(frappe, "request", None) else b""
 
 
+def _gateway_arg(gateway: str | None) -> str:
+	"""The `gateway` query argument.
+
+	Frappe fills `form_dict` from the JSON body alone when the request is
+	`application/json` (what Razorpay and Stripe send), so a `?gateway=` in the
+	URL never reaches the function argument. Read it from the query string.
+	"""
+	req = getattr(frappe, "request", None)
+	from_query = req.args.get("gateway") if req is not None else None
+	return from_query or gateway or ""
+
+
 def _gateway_secret(gateway: str, key: str) -> str:
 	if not gateway or not frappe.db.exists("Gateway", gateway):
 		return ""
@@ -319,10 +331,10 @@ def _reject(result: dict[str, Any]) -> dict[str, Any]:
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def razorpay_webhook(gateway: str | None = None) -> dict[str, Any]:
 	sig = frappe.get_request_header("X-Razorpay-Signature") or ""
-	return _reject(process_razorpay(_request_body(), sig, gateway or ""))
+	return _reject(process_razorpay(_request_body(), sig, _gateway_arg(gateway)))
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def stripe_webhook(gateway: str | None = None) -> dict[str, Any]:
 	sig = frappe.get_request_header("Stripe-Signature") or ""
-	return _reject(process_stripe(_request_body(), sig, gateway or ""))
+	return _reject(process_stripe(_request_body(), sig, _gateway_arg(gateway)))
