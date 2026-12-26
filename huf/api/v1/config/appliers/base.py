@@ -25,6 +25,29 @@ class Applier:
 	# When True a stored-hash mismatch counts as drift even if no field differs
 	# (used for values that are written but never read back, e.g. secrets).
 	hash_gated: bool = False
+	# True for kinds whose apply reaches a third party (a template submitted to Meta, a form published).
+	# The engine runs them after every local write. `create` / `update` may return a dict with an
+	# `operation_id`; the item is then reported as `submitted` and completed later.
+	external: bool = False
+
+	# --- permissions --------------------------------------------------------
+
+	def check_permission(self, action: str, manifest: Manifest | None = None, doc=None) -> bool:
+		"""May the caller `create`, `read`, `write` or `delete` this resource?
+
+		The default is the DocType's Frappe permission for the caller. A kind whose write goes through a
+		service layer with its own gate overrides this (for example with a capability check) and keeps the
+		rule that the caller, never the engine, is the one being checked.
+		"""
+		if action == "create":
+			return bool(frappe.has_permission(self.doctype, "create"))
+		return bool(frappe.has_permission(self.doctype, action, doc=doc))
+
+	# --- schema -------------------------------------------------------------
+
+	def extra_schema_properties(self) -> dict:
+		"""JSON Schema for spec keys that are not plain scalars or tables (e.g. a secret reference)."""
+		return {}
 
 	# --- validation ---------------------------------------------------------
 
@@ -114,6 +137,16 @@ class Applier:
 		self.after_build(doc, manifest)
 		doc.save()
 		return doc
+
+
+	# --- removal (prune) ----------------------------------------------------
+
+	def delete(self, docname: str) -> None:
+		"""Remove the live resource. Runs with the caller's permissions."""
+		frappe.delete_doc(self.doctype, docname)
+
+	def unlink(self, docname: str) -> None:
+		"""Stop managing the resource without deleting it (used for external kinds unless `pruneExternal`)."""
 
 
 # manifest kind -> DocType, for reference checks across kinds

@@ -39,6 +39,17 @@ class McpServerApplier(Applier):
 	def allowed_keys(self):
 		return super().allowed_keys() | {"auth"}
 
+	def extra_schema_properties(self):
+		return {
+			"auth": {
+				"type": "object",
+				"description": "Credential reference. Credentials are never inline.",
+				"properties": {"secretRef": {"type": "string", "description": "A site-config key starting with huf_."}},
+				"required": ["secretRef"],
+				"additionalProperties": False,
+			}
+		}
+
 	def validate(self, manifest):
 		super().validate(manifest)
 		spec, label = manifest.spec, manifest.label

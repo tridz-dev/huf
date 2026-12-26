@@ -22,7 +22,7 @@ def test_spec_validates_as_openapi_31():
 def test_spec_lists_every_registry_route():
 	spec = get_openapi_spec()
 	for route in registry.ROUTES:
-		op = spec["paths"][f"/huf/api/v1{route.path}"][route.method.lower()]
+		op = spec["paths"][f"/huf/api/v1{route.openapi_path}"][route.method.lower()]
 		assert op["operationId"] == route.operation_id
 		assert "responses" in op
 

@@ -68,21 +68,47 @@ class Route:
 		module_name, _, attr = self.handler.partition(":")
 		return getattr(importlib.import_module(module_name), attr)
 
+	@property
+	def openapi_path(self) -> str:
+		"""The path template with `{name:path}` written as `{name}` (OpenAPI has no greedy parameters)."""
+		return _GREEDY_RE.sub(lambda m: "{" + m.group(1) + "}", self.path)
+
 	def match_segments(self, segments: list[str]) -> dict | None:
-		"""Return path params if `segments` fit this route's template, else None."""
-		if len(segments) != len(self.segments):
+		"""Return path params if `segments` fit this route's template, else None.
+
+		One `{name:path}` segment is greedy: it takes every segment the fixed ones around it leave over,
+		joined with `/`, so a name such as `team/prod` fits in a URL.
+		"""
+		greedy = next((i for i, s in enumerate(self.segments) if _GREEDY_RE.fullmatch(s)), None)
+		if greedy is None:
+			return _match_fixed(self.segments, segments)
+		tail = len(self.segments) - greedy - 1
+		if len(segments) < greedy + 1 + tail:
 			return None
-		params = {}
-		for template, actual in zip(self.segments, segments):
-			param = _PARAM_RE.fullmatch(template)
-			if param:
-				params[param.group(1)] = actual
-			elif template != actual:
-				return None
-		return params
+		cut = len(segments) - tail
+		params = _match_fixed(self.segments[:greedy], segments[:greedy])
+		rest = _match_fixed(self.segments[greedy + 1 :], segments[cut:])
+		if params is None or rest is None:
+			return None
+		params[_GREEDY_RE.fullmatch(self.segments[greedy]).group(1)] = "/".join(segments[greedy:cut])
+		return {**params, **rest}
 
 
-_PARAM_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_PARAM_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::path)?\}")
+_GREEDY_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*):path\}")
+
+
+def _match_fixed(templates, actual) -> dict | None:
+	if len(templates) != len(actual):
+		return None
+	params = {}
+	for template, value in zip(templates, actual):
+		param = _PARAM_RE.fullmatch(template)
+		if param:
+			params[param.group(1)] = value
+		elif template != value:
+			return None
+	return params
 
 
 # --- adapters for routes whose handler needs request-payload parsing ---------
@@ -401,7 +427,10 @@ ROUTES = ROUTES + (
 
 )
 
+from huf.api.v1.registry_config import build_config_routes  # noqa: E402
 from huf.api.v1.registry_decisions import build_decision_routes  # noqa: E402
+
+ROUTES = ROUTES + build_config_routes(Route, _ep, _ep_no_params)
 
 ROUTES = ROUTES + build_decision_routes(Route, _ep, _ep_no_params)
 

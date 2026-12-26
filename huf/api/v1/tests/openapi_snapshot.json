@@ -136,6 +136,12 @@
           "atomic": {
             "type": "boolean"
           },
+          "bundle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "items": {
             "items": {
               "additionalProperties": true,
@@ -144,6 +150,15 @@
             "type": "array"
           },
           "ok": {
+            "type": "boolean"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "revision_created": {
             "type": "boolean"
           },
           "summary": {
@@ -155,14 +170,50 @@
         },
         "type": "object"
       },
+      "ConfigBundle": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ConfigBundleList": {
+        "properties": {
+          "bundles": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ConfigKindList": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "ConfigManifestRequest": {
-        "description": "Provide one of manifests (list), manifest (object) or yaml (string).",
+        "description": "Provide one of manifests (list), manifest (object), yaml (string) or plan_id (apply only). A manifest may name its bundle in metadata.bundle.",
         "properties": {
           "atomic": {
             "type": "boolean"
           },
+          "bundle": {
+            "description": "Name of the bundle these manifests belong to, such as team/prod.",
+            "type": "string"
+          },
           "dry_run": {
             "type": "boolean"
+          },
+          "expected_revision": {
+            "description": "Refuse with 409 revision_conflict unless the bundle is at this revision.",
+            "type": "integer"
           },
           "manifest": {
             "additionalProperties": true,
@@ -175,6 +226,22 @@
             },
             "type": "array"
           },
+          "plan_id": {
+            "description": "A plan_id from POST /config/plan. Applies that reviewed plan; 409 plan_stale if live state moved.",
+            "type": "string"
+          },
+          "prune": {
+            "description": "Delete resources recorded under the bundle that this request no longer lists.",
+            "type": "boolean"
+          },
+          "prune_external": {
+            "description": "With prune, also delete resources that live at a third party. Without it they are only unlinked.",
+            "type": "boolean"
+          },
+          "source_ref": {
+            "description": "Where the manifests came from, such as a Git commit. Stored on the revision.",
+            "type": "string"
+          },
           "yaml": {
             "type": "string"
           }
@@ -184,6 +251,12 @@
       "ConfigPlan": {
         "additionalProperties": true,
         "properties": {
+          "bundle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "dry_run": {
             "type": "boolean"
           },
@@ -197,11 +270,37 @@
           "ok": {
             "type": "boolean"
           },
+          "plan_id": {
+            "type": "string"
+          },
+          "revision": {
+            "description": "The bundle's current revision (0 when none).",
+            "type": "integer"
+          },
           "summary": {
             "additionalProperties": {
               "type": "integer"
             },
             "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "ConfigRevision": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ConfigRevisionList": {
+        "properties": {
+          "bundle": {
+            "type": "string"
+          },
+          "revisions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -3229,6 +3328,515 @@
           }
         ],
         "summary": "Idempotently apply declarative manifests (dry_run and atomic options)",
+        "tags": [
+          "config"
+        ],
+        "x-huf-scope": "config:apply"
+      }
+    },
+    "/huf/api/v1/config/bundles": {
+      "get": {
+        "operationId": "listConfigBundles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfigBundleList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List config bundles with their current revision",
+        "tags": [
+          "config"
+        ],
+        "x-huf-scope": "config:apply"
+      }
+    },
+    "/huf/api/v1/config/bundles/{bundle}": {
+      "get": {
+        "operationId": "getConfigBundle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bundle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfigBundle"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get a bundle's current revision and the resources recorded under it",
+        "tags": [
+          "config"
+        ],
+        "x-huf-scope": "config:apply"
+      }
+    },
+    "/huf/api/v1/config/bundles/{bundle}/revisions": {
+      "get": {
+        "operationId": "listConfigRevisions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bundle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfigRevisionList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List a bundle's revisions, newest first",
+        "tags": [
+          "config"
+        ],
+        "x-huf-scope": "config:apply"
+      }
+    },
+    "/huf/api/v1/config/bundles/{bundle}/revisions/{revision}": {
+      "get": {
+        "operationId": "getConfigRevision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bundle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfigRevision"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get one bundle revision with the manifests that were applied",
+        "tags": [
+          "config"
+        ],
+        "x-huf-scope": "config:apply"
+      }
+    },
+    "/huf/api/v1/config/kinds": {
+      "get": {
+        "operationId": "listConfigKinds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConfigKindList"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List config manifest kinds with their JSON Schema",
         "tags": [
           "config"
         ],

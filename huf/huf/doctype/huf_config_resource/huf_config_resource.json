@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "kind",
+  "bundle",
   "resource_name",
   "doctype_name",
   "docname",
@@ -22,6 +23,15 @@
    "label": "Kind",
    "reqd": 1,
    "set_only_once": 1
+  },
+  {
+   "fieldname": "bundle",
+   "fieldtype": "Data",
+   "label": "Bundle",
+   "search_index": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "The bundle that last applied this resource."
   },
   {
    "fieldname": "resource_name",
@@ -65,7 +75,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Huf",
  "name": "Huf Config Resource",
