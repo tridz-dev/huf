@@ -587,7 +587,9 @@ class TestBridgeMode(FakeGraphCase):
 		posts = self.server.requests_to("POST", "/messages")
 		self.assertEqual(len(posts), 1)
 		self.assertEqual(self.server.sent[-1]["text"]["body"], "bridge answer")
-		row = frappe.get_doc("WhatsApp Message", {"message_id": delivery.provider_message_id})
+		# the fake server numbers its wamids from 1 on every start, so a site that kept messages from an earlier
+		# fake-server run (a demo, another test run) already has a row with this id: look in this test's account
+		row = frappe.get_doc("WhatsApp Message", {"message_id": delivery.provider_message_id, "whatsapp_account": self.account.name})
 		self.assertEqual((row.type, row.to, row.whatsapp_account), ("Outgoing", SENDER, self.account.name))
 
 	def test_rich_template_create_list_sync_approve_send(self):
@@ -647,7 +649,7 @@ class TestBridgeMode(FakeGraphCase):
 		self.assertEqual(by_type["body"]["parameters"], [{"type": "text", "text": "Ann"}, {"type": "text", "text": "today"}])
 		self.assertEqual(by_type["button"]["parameters"], [{"type": "text", "text": "A-100"}])
 		# exactly one Graph send, mirrored once into WhatsApp Message with the same wamid
-		self.assertEqual(frappe.db.count("WhatsApp Message", {"message_id": body["_wamid"]}), 1)
+		self.assertEqual(frappe.db.count("WhatsApp Message", {"message_id": body["_wamid"], "whatsapp_account": self.account.name}), 1)
 
 		# missing dynamic-URL param is a structured error, no request made
 		before = len(self.server.requests_to("POST", "/messages"))
