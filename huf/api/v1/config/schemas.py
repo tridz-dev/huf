@@ -31,6 +31,14 @@ class Manifest:
 	name: str
 	spec: dict
 	index: int = 0
+	bundle: str | None = None
+
+	def to_raw(self) -> dict:
+		"""The manifest as a request object again (what saved plans and revisions store)."""
+		metadata = {"name": self.name}
+		if self.bundle:
+			metadata["bundle"] = self.bundle
+		return {"apiVersion": API_VERSION, "kind": self.kind, "metadata": metadata, "spec": self.spec}
 
 	@property
 	def key(self) -> tuple[str, str]:
@@ -130,6 +138,11 @@ def parse_manifest(raw, index: int = 0) -> Manifest:
 		raise ValidationError(
 			f"Manifest #{index + 1}: metadata.name is required (1-100 chars: letters, digits, space, . _ -)."
 		)
+	bundle = metadata.get("bundle")
+	if bundle is not None:
+		from huf.api.v1.config.options import check_bundle_name
+
+		check_bundle_name(bundle, f"{kind}/{name}: metadata.bundle")
 	spec = raw.get("spec", {})
 	if spec is None:
 		spec = {}
@@ -138,7 +151,7 @@ def parse_manifest(raw, index: int = 0) -> Manifest:
 	extra = set(raw) - {"apiVersion", "kind", "metadata", "spec"}
 	if extra:
 		raise ValidationError(f"{kind}/{name}: unknown top-level field(s): {', '.join(sorted(extra))}.")
-	return Manifest(kind=kind, name=name, spec=spec, index=index)
+	return Manifest(kind=kind, name=name, spec=spec, index=index, bundle=bundle)
 
 
 def _as_bool(value, default=False) -> bool:

@@ -11,6 +11,7 @@ import copy
 import json
 from pathlib import Path
 
+from huf.api.v1.openapi_config import CONFIG_SCHEMAS
 from huf.api.v1.registry import API_PREFIX, ROUTES, Route
 from huf.api.v1.scopes import ALLOWED_SCOPES
 
@@ -282,38 +283,6 @@ SCHEMAS: dict[str, dict] = {
 		"properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
 	},
 	"KnowledgeSearchResult": {"type": "object", "additionalProperties": True},
-	"ConfigManifestRequest": {
-		"type": "object",
-		"description": "Provide one of manifests (list), manifest (object) or yaml (string).",
-		"properties": {
-			"manifests": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-			"manifest": {"type": "object", "additionalProperties": True},
-			"yaml": {"type": "string"},
-			"dry_run": {"type": "boolean"},
-			"atomic": {"type": "boolean"},
-		},
-	},
-	"ConfigPlan": {
-		"type": "object",
-		"properties": {
-			"ok": {"type": "boolean"},
-			"dry_run": {"type": "boolean"},
-			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
-			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-		},
-		"additionalProperties": True,
-	},
-	"ConfigApplyResult": {
-		"type": "object",
-		"properties": {
-			"ok": {"type": "boolean"},
-			"applied": {"type": "boolean"},
-			"atomic": {"type": "boolean"},
-			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
-			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-		},
-		"additionalProperties": True,
-	},
 	"McpRequest": {
 		"type": "object",
 		"required": ["jsonrpc", "method"],
@@ -368,6 +337,7 @@ SCHEMAS: dict[str, dict] = {
 }
 
 SCHEMAS.update(_decision_schemas())
+SCHEMAS.update(CONFIG_SCHEMAS)
 SCHEMAS.update(
 	{
 		"DecisionCallList": _list_of("DecisionCall"),
@@ -477,7 +447,7 @@ def get_openapi_spec() -> dict:
 	"""Return the OpenAPI 3.1 document generated from the route registry."""
 	paths: dict[str, dict] = {}
 	for route in ROUTES:
-		paths.setdefault(f"{API_PREFIX}{route.path}", {})[route.method.lower()] = _operation(route)
+		paths.setdefault(f"{API_PREFIX}{route.openapi_path}", {})[route.method.lower()] = _operation(route)
 
 	return {
 		"openapi": OPENAPI_VERSION,

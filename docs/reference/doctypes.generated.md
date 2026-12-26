@@ -2,7 +2,7 @@
 
 **Generated file — do not hand-edit.** Regenerate with `python3 docs/reference/generate_doctypes.py`. Source of truth is `huf/huf/doctype/*/*.json`; if this file and the schema ever disagree, the schema wins and this file is stale — regenerate it.
 
-155 DocTypes as of this generation.
+157 DocTypes as of this generation.
 
 ## Agent
 
@@ -2100,6 +2100,42 @@
 | `last_synced_at` | Datetime |  | Last Synced At |
 | `sync_status` | Select -> (blank), Active, Invalid, Missing |  | Sync Status |
 | `sync_error` | Small Text |  | Sync Error |
+
+## Huf Config Resource
+
+- **Module**: Huf
+- **Schema**: `huf/huf/doctype/huf_config_resource/huf_config_resource.json`
+- **Naming**: format:{kind}-{resource_name}
+
+| Fieldname | Type | Required | Description |
+|---|---|---|---|
+| `kind` | Data | required | Kind |
+| `bundle` | Data |  | The bundle that last applied this resource. |
+| `resource_name` | Data | required | Resource Name |
+| `doctype_name` | Data |  | DocType |
+| `docname` | Data |  | Document |
+| `content_hash` | Data |  | Content Hash |
+| `applied_by` | Link -> User |  | Applied By |
+| `applied_at` | Datetime |  | Applied At |
+
+## Huf Config Revision
+
+- **Module**: Huf
+- **Schema**: `huf/huf/doctype/huf_config_revision/huf_config_revision.json`
+- **Naming**: hash
+
+| Fieldname | Type | Required | Description |
+|---|---|---|---|
+| `bundle` | Data | required | Bundle |
+| `revision` | Int | required | Revision |
+| `source_ref` | Data |  | Where the manifests came from, for example a Git commit or a spec version. |
+| `applied_by` | Link -> User |  | Applied By |
+| `applied_at` | Datetime |  | Applied At |
+| `plan_id` | Data |  | Plan |
+| `manifests_hash` | Data |  | Manifests Hash |
+| `resource_count` | Int |  | Resources |
+| `summary` | Code |  | Summary |
+| `manifests` | Code |  | Manifests |
 
 ## Huf Data Table
 
