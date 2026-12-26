@@ -199,7 +199,7 @@ def create_data_table(
 		"permissions",
 		[_table_permission_row(role) for role in _import_permitted_roles()],
 	)
-	dt.insert()
+	dt.insert(ignore_permissions=True)  # the data.tables.manage gate above is the check; DocType write needs System Manager
 
 	data_field_count = len([f for f in validated_fields if f["fieldtype"] not in LAYOUT_FIELD_TYPES])
 
@@ -260,7 +260,7 @@ def update_data_table(
 		for field_data in validated_fields:
 			dt.append("fields", field_data)
 		dt.search_fields = get_search_fields(validated_fields)
-		dt.save()
+		dt.save(ignore_permissions=True)
 
 		registry.field_count = len([f for f in validated_fields if f["fieldtype"] not in LAYOUT_FIELD_TYPES])
 
@@ -271,7 +271,7 @@ def update_data_table(
 	if icon is not None:
 		registry.icon = icon
 
-	registry.save()
+	registry.save(ignore_permissions=True)
 	if fields is not None:
 		from .rows import resync_table_tools
 
@@ -301,9 +301,9 @@ def delete_data_table(name: str) -> dict:
 
 	remove_table_tools(doctype_name)
 	if frappe.db.exists("DocType", doctype_name):
-		frappe.delete_doc("DocType", doctype_name, force=True)
+		frappe.delete_doc("DocType", doctype_name, force=True, ignore_permissions=True)
 
-	frappe.delete_doc("Huf Data Table", name)
+	frappe.delete_doc("Huf Data Table", name, ignore_permissions=True)
 
 	return {"success": True, "data": {"deleted_records": record_count}}
 
