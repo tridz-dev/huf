@@ -1,0 +1,113 @@
+# Copyright (c) 2026, Huf and contributors
+# For license information, please see license.txt
+
+"""The places events come from. Each function maps one existing signal onto ``emit`` and never raises.
+
+* ``on_delivery_status``: the ``huf_gateway_delivery_status`` hook -> ``message.status_changed``
+* ``on_template_status``: the ``huf_template_status_changed`` hook -> ``whatsapp_template.status_changed``, and finishes the
+  operation a config apply submitted for that template
+* ``on_flow_event``: the flow engine's realtime publisher -> ``flow_run.*``
+* ``handoff_started`` / ``handoff_returned``: the conversation handoff and return
+* ``config_applied``, ``operation_submitted``: the config engine
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import frappe
+
+from huf.ai.events.emit import DOCTYPE, emit
+
+_FLOW_EVENT_TYPES = {
+	"flow_node_start": "flow_run.step_entered",
+	"flow_paused": "flow_run.waiting",
+	"flow_completed": "flow_run.completed",
+	"flow_failed": "flow_run.failed",
+	"flow_error": "flow_run.failed",
+}
+_TEMPLATE_BAD = {"REJECTED", "DISABLED", "PAUSED", "FLAGGED"}
+
+
+def on_delivery_status(gateway=None, provider_message_id=None, status=None, error_code=None, **_) -> None:
+	if not provider_message_id or not status:
+		return
+	data = {"status": str(status)[:40]}
+	if error_code:
+		data["error_code"] = str(error_code)[:80]
+	emit("message.status_changed", "message", provider_message_id, data=data, gateway=gateway, transition_key=str(status).lower())
+
+
+def on_template_status(template=None, event=None, payload=None, **_) -> None:
+	if not template:
+		return
+	payload = payload or {}
+	data = {
+		"event": event, "name": payload.get("message_template_name"), "language": payload.get("message_template_language"),
+		"status": payload.get("status") or payload.get("event"), "reason": str(payload.get("reason") or "")[:200] or None,
+		"quality": payload.get("new_quality_score"), "category": payload.get("new_category"),
+	}
+	data = {k: v for k, v in data.items() if v not in (None, "")}
+	transition = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:16]
+	emitted = emit("whatsapp_template.status_changed", "whatsapp_template", template, data=data, transition_key=transition)
+	if emitted:
+		_finish_operation(template, str(data.get("status") or event or "").upper(), data)
+
+
+def _finish_operation(template: str, status: str, data: dict) -> None:
+	"""A template submitted by a config apply has an ``operation_id``; the review result completes or fails it."""
+	if status not in ("APPROVED", *_TEMPLATE_BAD):
+		return
+	row = frappe.db.get_value(
+		DOCTYPE, {"event_type": "operation.submitted", "subject_kind": "WhatsAppTemplate", "subject_name": template},
+		["operation_id", "bundle"], as_dict=True, order_by="name desc",
+	)
+	if not row or not row.operation_id:
+		return
+	ok = status == "APPROVED"
+	emit(
+		"operation.completed" if ok else "operation.failed", "WhatsAppTemplate", template,
+		data={"status": status, **({} if ok else {"reason": data.get("reason")})}, bundle=row.bundle,
+		operation_id=row.operation_id, transition_key=f"{row.operation_id}:{status}",
+	)
+
+
+def on_flow_event(flow_run, event_type: str, data: dict | None = None) -> None:
+	name = _FLOW_EVENT_TYPES.get(event_type)
+	if not name:
+		return
+	gateway = None
+	if flow_run.get("gateway_event"):
+		gateway = frappe.db.get_value("Gateway Event", flow_run.gateway_event, "gateway")
+	data = data or {}
+	body = {"flow": flow_run.get("flow_id"), "status": data.get("status") or flow_run.get("status")}
+	if data.get("node_id"):
+		body["node_id"] = data["node_id"]
+		body["node_type"] = data.get("node_type")
+	if data.get("error"):
+		body["error"] = str(data["error"])[:300]
+	emit(name, "flow_run", flow_run.name, data={k: v for k, v in body.items() if v is not None}, gateway=gateway, flow=flow_run.get("flow_id"), run_id=flow_run.name)
+
+
+def handoff_started(conversation, target: str | None = None) -> None:
+	emit(
+		"conversation.handoff_started", "conversation", conversation.name, gateway=conversation.gateway,
+		data={"target": target, "handoff_doctype": conversation.get("handoff_doctype"), "handoff_name": conversation.get("handoff_name")},
+	)
+
+
+def handoff_returned(conversation) -> None:
+	emit("conversation.handoff_returned", "conversation", conversation.name, gateway=conversation.gateway)
+
+
+def config_applied(bundle: str | None, revision: int, summary: dict, source_ref: str | None = None, plan_id: str | None = None) -> None:
+	emit(
+		"config.applied", "bundle", bundle or "", bundle=bundle,
+		data={"revision": revision, "summary": summary, "source_ref": source_ref, "plan_id": plan_id},
+		transition_key=f"{bundle}:{revision}",
+	)
+
+
+def operation_submitted(kind: str, name: str, operation_id: str, bundle: str | None = None) -> None:
+	emit("operation.submitted", kind, name, bundle=bundle, operation_id=operation_id, data={"operation_id": operation_id}, transition_key=operation_id)

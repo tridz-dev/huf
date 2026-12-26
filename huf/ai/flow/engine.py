@@ -52,6 +52,7 @@ from frappe import _
 from frappe.realtime import get_doc_room, get_user_room
 from frappe.utils import now_datetime
 
+from huf.ai.events import producers as events
 from huf.ai.flow import state as flow_state  # noqa: F401  tests patch engine.flow_state
 from huf.ai.flow.app_scope.access import flow_access
 from huf.ai.flow.catalog import node_registry
@@ -2316,6 +2317,7 @@ def _publish_flow_event(flow_run, event_type: str, data: dict):
 	(app editors never read run documents, but follow their own runs on the canvas). Error text is masked.
 	"""
 	try:
+		events.on_flow_event(flow_run, event_type, data)  # the thin event outbox (GET /events), best effort
 		message = {"flow_run_id": flow_run.name, "flow_id": flow_run.flow_id, **data}
 		if message.get("error"):
 			message["error"] = plain_error(mask_text(str(message["error"])))

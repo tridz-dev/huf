@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from huf.api.v1.openapi_config import CONFIG_SCHEMAS
+from huf.api.v1.events.schemas import EVENT_SCHEMAS
 from huf.api.v1.registry import API_PREFIX, ROUTES, Route
 from huf.api.v1.scopes import ALLOWED_SCOPES
 
@@ -338,6 +339,7 @@ SCHEMAS: dict[str, dict] = {
 
 SCHEMAS.update(_decision_schemas())
 SCHEMAS.update(CONFIG_SCHEMAS)
+SCHEMAS.update(EVENT_SCHEMAS)
 SCHEMAS.update(
 	{
 		"DecisionCallList": _list_of("DecisionCall"),

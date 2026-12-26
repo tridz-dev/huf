@@ -55,6 +55,8 @@ class Applier:
 
 	def docname_of(self, outcome, manifest: Manifest) -> str:
 		"""The name of the document `create` / `update` produced (for the ledger)."""
+		if isinstance(outcome, dict):
+			return outcome.get("docname") or manifest.name  # an external item names its document in the result
 		return getattr(outcome, "name", None) or manifest.name
 
 	# --- secrets ------------------------------------------------------------

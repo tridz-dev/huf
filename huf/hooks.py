@@ -16,11 +16,11 @@ from huf.hooks_decision import huf_decision_backends
 # A STOP keyword (existing ``huf_gateway_opt_out`` notify hook) also exits the sender from every flow.
 huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
 # Channel outbox (H-W2-15): mirror provider delivery status onto the queued flow send.
-huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status"]
+huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status", "huf.ai.events.producers.on_delivery_status"]
 
 # Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
 # WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
-huf_template_status_changed = []
+huf_template_status_changed = ["huf.ai.events.producers.on_template_status"]
 
 # Each item in the list will be shown as an app in the apps page
 add_to_apps_screen = [
@@ -53,7 +53,6 @@ def _versioned(path):
 			return f"{path}?v={hashlib.sha1(f.read()).hexdigest()[:10]}"
 	except OSError:
 		return path
-
 
 app_include_css = [
 	_versioned("/assets/huf/css/huf_deskai.bundle.css"),
@@ -381,6 +380,7 @@ scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_lo
 scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
 scheduler_events["all"].append("huf.ai.deskai.action_claims.expire_pending")  # Pending approvals past expiry -> Expired
 scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
+scheduler_events["daily"].append("huf.ai.events.retention.purge_expired")  # Huf Event outbox, 30 days by default
 scheduler_events["daily"].append("huf.ai.agent.chat_guards.lifecycle.auto_archive_inactive_conversations")  # Agent.auto_archive_after_days
 
 # Testing
