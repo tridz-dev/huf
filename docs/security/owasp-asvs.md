@@ -92,7 +92,7 @@ client-side storage review, and dependency vulnerability scanning in CI.
 | V14.2.1 | 1 | Sensitive data not in URL | Huf | Pass | Flow webhook secret header-only huf/ai/flow/api.py:933-935 | huf/ai/flow/tests/test_flow_ux1_security.py | — |
 | V14.2.4 | 2 | Sensitive data redacted in logs/telemetry | Huf | Pass | huf/ai/secrets/__init__.py:134 redact; huf/ai/observability/redact.py:46 | huf/ai/observability/tests/test_redact.py, huf/ai/flow/tests/test_flow_ux25_redact.py | Prompts/outputs stored in DB by design |
 | V14.3.1 | 1 | Client storage holds no sensitive data | Huf | Gap | No evidence yet; frontend localStorage use not reviewed | — | — |
-| V15.1.1 | 1 | Components with known vulns remediated | Huf+Frappe | Gap | No dependency scanning in .github/workflows | — | Add pip-audit / npm audit (production-hardening.md) |
+| V15.1.1 | 1 | Components with known vulns remediated | Huf+Frappe | Gap | Dependabot alerts at repo level only; no audit step in .github/workflows | — | Add pip-audit / npm audit (production-hardening.md) |
 | V15.2.1 | 1 | Dependencies from trusted sources | Huf | Partial | pyproject.toml, yarn.lock | review | No SBOM |
 | V15.3.1 | 1 | Mass-assignment protection | Huf+Frappe | Partial | Frappe set_only_once/read_only; explicit field allowlist e.g. huf/ai/agent/config_api.py:135 | review | — |
 | V16.2.1 | 2 | Security events logged with who/what/when | Huf+Frappe | Partial | Agent Run / Agent Tool Call records; huf/ai/external/audit.py; MCP Server track_changes (mcp_server.json:453) | review | No track_changes on AI Provider, Agent, Agent Tool Function (F-4) |

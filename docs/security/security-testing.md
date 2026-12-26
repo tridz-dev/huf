@@ -40,7 +40,7 @@ name pattern and are listed by control below. Server tests run in CI through
 - Change history on configuration DocTypes (F-4).
 - Prompt-injection behaviour against a live model.
 - XML/archive parsing in knowledge extractors.
-- Dependency vulnerability scanning (F-6).
+- Dependency vulnerability scanning in CI (F-6; Dependabot alerts exist at repo level).
 
 ## Running
 
