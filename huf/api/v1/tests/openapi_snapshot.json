@@ -9908,6 +9908,279 @@
         "x-huf-scope": "agents:run"
       }
     },
+    "/huf/api/v1/sandbox/graph-hosts": {
+      "get": {
+        "operationId": "listSandboxGraphHosts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'hosts': {'type': 'array', 'items': {'type': 'object', 'properties': {'host': {'type': 'string'}, 'managed': {'type': 'boolean', 'description': \"True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.\"}}}}}}"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "System Manager only: the Graph API hosts a sandbox gateway may point at",
+        "tags": [
+          "gateways"
+        ],
+        "x-huf-scope": "gateways:sandbox"
+      },
+      "post": {
+        "operationId": "addSandboxGraphHost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/{'type': 'object', 'required': ['host'], 'properties': {'host': {'type': 'string', 'description': 'A host name or IP address with an optional port, for example `emulator.internal:8660`.'}}}"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'hosts': {'type': 'array', 'items': {'type': 'object', 'properties': {'host': {'type': 'string'}, 'managed': {'type': 'boolean', 'description': \"True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.\"}}}}}}"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "System Manager only: allow one more sandbox Graph API host (takes effect at once, no restart)",
+        "tags": [
+          "gateways"
+        ],
+        "x-huf-scope": "gateways:sandbox"
+      }
+    },
+    "/huf/api/v1/sandbox/graph-hosts/remove": {
+      "post": {
+        "operationId": "removeSandboxGraphHost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/{'type': 'object', 'required': ['host'], 'properties': {'host': {'type': 'string', 'description': 'A host name or IP address with an optional port, for example `emulator.internal:8660`.'}}}"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'hosts': {'type': 'array', 'items': {'type': 'object', 'properties': {'host': {'type': 'string'}, 'managed': {'type': 'boolean', 'description': \"True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.\"}}}}}}"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "System Manager only: stop allowing a sandbox Graph API host",
+        "tags": [
+          "gateways"
+        ],
+        "x-huf-scope": "gateways:sandbox"
+      }
+    },
     "/huf/api/v1/skills": {
       "get": {
         "operationId": "listSkills",
