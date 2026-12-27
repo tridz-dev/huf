@@ -9,20 +9,16 @@ from urllib.parse import urlparse
 
 import frappe
 
-SANDBOX_GRAPH_HOSTS_KEY = "whatsapp_sandbox_graph_hosts"
+from huf.ai.sandbox_graph.hosts import SANDBOX_GRAPH_HOSTS_KEY, _split, site_file_hosts
 
 
 def sandbox_graph_hosts() -> set[str]:
-	"""``host`` / ``host:port`` entries of the site-config key (a list or a comma string).
+	"""``host`` / ``host:port`` entries of the site-config key (a list or a comma string), live, plus the process's config.
 
-	Only someone who can edit ``site_config.json`` can add a host, so a gateway admin cannot aim the access
-	token at an arbitrary server. Absent or empty means no sandbox host (the default).
+	Only a System Manager (API) or someone who can edit ``site_config.json`` can add a host, so a gateway admin
+	cannot aim the access token at an arbitrary server. Absent or empty means no sandbox host (the default).
 	"""
-	raw = frappe.conf.get(SANDBOX_GRAPH_HOSTS_KEY)
-	if not raw:
-		return set()
-	items = raw.split(",") if isinstance(raw, str) else list(raw) if isinstance(raw, (list, tuple, set)) else [raw]
-	return {str(item).strip().lower() for item in items if str(item or "").strip()}
+	return _split(frappe.conf.get(SANDBOX_GRAPH_HOSTS_KEY)) | site_file_hosts()
 
 
 def is_sandbox_graph_url(url: str) -> bool:

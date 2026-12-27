@@ -23,6 +23,9 @@ class TestSandboxGraphUrl(unittest.TestCase):
 		conf.start()
 		self.addCleanup(conf.stop)
 		frappe.conf.pop(KEY, None)
+		files = patch.object(sandbox_graph, "site_file_hosts", return_value=set())  # the site's own file is not under test here
+		files.start()
+		self.addCleanup(files.stop)
 		self._in_test = getattr(frappe.flags, "in_test", False)
 		frappe.flags.in_test = False  # production behaviour
 		self.addCleanup(setattr, frappe.flags, "in_test", self._in_test)

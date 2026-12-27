@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import unittest
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
@@ -78,6 +80,9 @@ class TestWhatsAppGatewayKind(IntegrationTestCase):
 		self._cleanup()
 		self._prev_hosts = frappe.local.conf.get("whatsapp_sandbox_graph_hosts")
 		frappe.local.conf["whatsapp_sandbox_graph_hosts"] = [HOST]
+		files = patch("huf.ai.gateway_adapters.whatsapp_parts.sandbox_graph.site_file_hosts", return_value=set())  # the site's own file is not under test
+		files.start()
+		self.addCleanup(files.stop)
 		if not frappe.db.exists("Role", "Huf Gateway User"):
 			frappe.get_doc({"doctype": "Role", "role_name": "Huf Gateway User"}).insert(ignore_permissions=True)
 		if not frappe.db.exists("User", EXEC_USER):
