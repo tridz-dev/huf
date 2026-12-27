@@ -1,53 +1,36 @@
 name: Bug report
-description: Report something that does not work as expected.
-labels: ["bug"]
+description: Something in Huf is broken
+labels: ["type:bug", "status:new"]
 body:
   - type: markdown
-    attributes:
-      value: |
-        Thanks for reporting. **Security problems must not be reported here**; follow [SECURITY.md](https://github.com/tridz-dev/huf/blob/develop/SECURITY.md).
-        Do not paste API keys, credentials or customer data.
+    attributes: {value: "Please fill every required field. Incomplete reports are paused until the details arrive."}
   - type: textarea
-    id: description
-    attributes:
-      label: What happened?
-      description: A clear description of the bug.
-    validations:
-      required: true
+    id: what
+    attributes: {label: What happened?, description: "What you saw, and what you expected instead."}
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes: {label: Where?, description: "Page / URL path, DocType, agent, tool or API endpoint", placeholder: "/huf/agents/... or Agent Run form"}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: Huf version or branch, description: "Settings → About, or `bench version`. Include commit if on a branch.", placeholder: "v1.0.0-beta.13 / develop@abc123"}
+    validations: {required: true}
+  - type: input
+    id: env
+    attributes: {label: Environment, placeholder: "Frappe v16.x, self-hosted/Frappe Cloud, browser, AI provider + model"}
+    validations: {required: true}
   - type: textarea
     id: steps
-    attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Go to ...
-        2. Click ...
-        3. See error
-    validations:
-      required: true
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected behavior
-    validations:
-      required: true
-  - type: input
-    id: huf-version
-    attributes:
-      label: Huf version or commit
-    validations:
-      required: true
-  - type: input
-    id: frappe-version
-    attributes:
-      label: Frappe version
-  - type: input
-    id: environment
-    attributes:
-      label: Environment
-      description: OS, browser, Docker or bench, LLM provider.
+    attributes: {label: Steps to reproduce, value: "1.\n2.\n3.\n"}
+    validations: {required: true}
   - type: textarea
     id: logs
-    attributes:
-      label: Logs or screenshots
-      description: Error tracebacks, browser console output or screenshots (redacted).
-      render: shell
+    attributes: {label: Error / logs, description: "Traceback, Error Log entry, browser console. Remove API keys.", render: text}
+  - type: textarea
+    id: media
+    attributes: {label: Screenshot or video, description: "Drag files here. Required for UI problems."}
+  - type: dropdown
+    id: impact
+    attributes: {label: Impact, options: ["Blocks my work, no workaround", "Broken, but I have a workaround", "Minor / cosmetic"]}
+    validations: {required: true}
