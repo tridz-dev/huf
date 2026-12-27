@@ -107,7 +107,7 @@ changing it in settings and calling `set_webhook` again (section 2.4).
    default is **Allow list**; set **Pairing** for a bot that talks to strangers (see section 3). `Open` admits
    anyone and should be used only for guest-style bots.
 3. **Execution user** (`execution_user`): the Frappe user that agent runs execute as. It must hold the
-   **Huf Gateway User** role (or a role listed in the `huf_gateway_execution_roles` hook).
+   **Huf Gateway User** or **Channel Builder Service** role (or a role listed in the `huf_gateway_execution_roles` hook).
    `gateway.py` (`_validate_execution_user_role`) rejects the save otherwise with
    `execution_user '<user>' must have one of these roles: Huf Gateway User`. Do not use Administrator
    (operator guidance; the role check alone does not block it).

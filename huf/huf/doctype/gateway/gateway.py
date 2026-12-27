@@ -349,10 +349,12 @@ class Gateway(Document):
     def _validate_execution_user_role(self):
         """Ensure execution_user is in an allowed role.
 
-        Allowed roles (configurable via frappe.conf, defaults to "Huf Gateway User").
+        Allowed roles: Huf Gateway User, Channel Builder Service and any role in the ``huf_gateway_execution_roles`` hook.
         """
         user_doc = frappe.get_doc("User", self.execution_user)
-        allowed_roles = frappe.get_hooks("huf_gateway_execution_roles") or ["Huf Gateway User"]
+        from huf.ai.service_access.execution_roles import execution_roles
+
+        allowed_roles = execution_roles()
 
         user_roles = set(role.role for role in user_doc.get("roles", []))
         if not user_roles.intersection(set(allowed_roles)):
@@ -367,7 +369,7 @@ class Gateway(Document):
         if not has_capability(self.execution_user, "agent.use"):
             frappe.throw(
                 _(
-                    "Execution user {0} lacks the agent.use capability; give the user the Huf Gateway User role."
+                    "Execution user {0} lacks the agent.use capability; give the user the Huf Gateway User role or the Channel Builder Service role."
                 ).format(self.execution_user)
             )
 

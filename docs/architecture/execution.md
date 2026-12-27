@@ -94,6 +94,8 @@ An integration, such as a channel builder, should not run as a System Manager. `
 
 `huf.ai.permissions_api.create_service_user(name, huf_role, scopes)` creates the user, assigns the Huf Role and issues one API key in a single call. It needs `users.manage`, and the caller must hold every capability of the role it assigns. The key is returned once as `api_key` and only its hash is stored. `scopes` default to `config:apply`, `gateways:read`, `flows:read`, `runs:read`, `events:read` and `channels:reply`; a key can only narrow what the role allows. `events:read` is reserved for the upcoming events endpoint.
 
+**Runner identity.** A gateway's `execution_user` must hold one of the roles in `huf/ai/service_access/execution_roles.py`: `Huf Gateway User`, `Channel Builder Service`, or any role in the `huf_gateway_execution_roles` hook. So one service user created with the preset can both build a channel and run its gateways (it holds `agent.use`, `channels.reply` and the flow capabilities); no second runner user and no System Manager is needed. The role's capabilities are the union over every Huf role the user holds, so adding the `Huf Gateway User` Frappe role to a service user also works.
+
 ## 2. Execution Profiles (tool sandbox policy — not RBAC)
 
 Execution Profile is a **different subsystem** from the RBAC layer above: it doesn't gate dashboard/API access by user, it gates what a sandboxed **tool call** (the Code Execution tool, the SSH Execution tool) is allowed to do at runtime, and whether that specific call needs a human approval step before it runs. The old AGENTS.md conflated this with RBAC in places; treat them as separate.
