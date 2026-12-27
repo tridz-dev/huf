@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from typing import Any
 
 import frappe
@@ -71,9 +72,20 @@ def normalize_ttl(ttl_seconds: Any) -> int | None:
 	return ttl_seconds
 
 
+def _json_default(value: Any):
+	"""What a database row carries beyond JSON: dates and times as ISO text, decimals as numbers."""
+	if isinstance(value, (datetime, date, time)):
+		return value.isoformat()
+	if isinstance(value, Decimal):
+		return int(value) if value == value.to_integral_value() else float(value)
+	if isinstance(value, timedelta):
+		return value.total_seconds()
+	raise TypeError(f"{type(value).__name__} is not JSON serialisable")
+
+
 def encode_value(value: Any) -> str:
 	try:
-		encoded = json.dumps(value)
+		encoded = json.dumps(value, default=_json_default)
 	except (TypeError, ValueError) as exc:
 		raise FlowStateError("The value to save cannot be stored. Save text, numbers, yes/no values, lists or records only.") from exc
 	if len(encoded.encode("utf-8")) > MAX_VALUE_BYTES:
