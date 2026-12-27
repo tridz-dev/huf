@@ -28,7 +28,7 @@ def fingerprint(manifests, opts: PlanOptions, revision: int, items: list[dict]) 
 	]
 	payload = {
 		"manifests": sorted((m.to_raw() for m in manifests), key=lambda r: (r["kind"], r["metadata"]["name"])),
-		"options": opts.to_dict(),
+		"options": {k: v for k, v in opts.to_dict().items() if k != "full_check"},  # same plan with or without it
 		"revision": revision,
 		"state": state,
 	}

@@ -71,7 +71,7 @@ class TestUnchangedFastPath(IntegrationTestCase):
 		self.assertEqual((calls, result["items"][0]["action"]), (1, "update"))
 
 		docname = result["items"][0]["docname"]
-		frappe.db.set_value("Flow Definition", docname, "description", "edited in Desk", update_modified=True)
+		frappe.db.set_value("Flow Definition", docname, "status", "Draft", update_modified=True)  # edited in Desk
 		frappe.db.commit()
 		result, calls = self._checks(m)
 		self.assertEqual(calls, 1)
