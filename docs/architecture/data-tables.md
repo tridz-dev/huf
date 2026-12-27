@@ -66,6 +66,8 @@ tables on failure rather than aborting the whole rebuild. This is also exposed a
 `apply_data_permissions()` (`huf/huf/doctype/huf_data_table/api.py:757-766`), called by the Huf Role `on_update`
 hook.
 
+Built-in Huf Roles use the fixed role map. A custom Huf Role with a Frappe role of its own (the `Channel Builder Service` preset) gets a row for that role too, so a service user can read the rows of the tables it makes; a custom role whose Frappe role is also a built-in role's (or System Manager) is skipped, so it can never widen what every Huf Viewer or Huf User may do. `get_table_record_counts` takes the registry name or the generated `HF ...` name and answers `DoesNotExist` for anything else (it used to answer 0).
+
 ## API surface (`huf/huf/doctype/huf_data_table/api.py`)
 
 All entry points below are `@frappe.whitelist()`. The old AGENTS.md only listed create/update/delete/count —
