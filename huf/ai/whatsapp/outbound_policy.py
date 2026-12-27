@@ -149,6 +149,10 @@ def enforce_template(
 ) -> None:
 	"""Bridge-level gate: the named gateway, else every gateway linked to the account (fail closed)."""
 	gateways = [gateway] if gateway else gateways_for_account(account)
+	if row:  # FIN-1: a PENDING row whose review webhook was lost is read again from Meta (at most once a minute)
+		from huf.ai.whatsapp.template_access import status_refresh
+
+		row["status"] = status_refresh.refresh_row(account, row)
 	check_recipient(None, recipient)
 	for name in gateways or [None]:
 		check_recipient(name, recipient)
