@@ -3,7 +3,8 @@
 `GET /events` pages thin events (message status, template status, flow steps, handoff, config and operations) by cursor:
 `?after=<id>&types=a,b&bundle=&gateway=&limit=`. `GET /events/{event_id}` returns one. `GET /events/stream` is Server-Sent
 Events over the same filters: it replays from `Last-Event-ID` (or `?after=`), then tails until `SSE_MAX_TAIL_SECONDS`
-pass; a client reconnects with the last id it saw. `GET /events/types` lists the catalogue.
+pass; a client reconnects with the last id it saw. Tailing holds a web worker, so it needs a slot (`huf.api.v1.sse_slots`):
+without one the stream replays and ends with a `retry:` hint. `GET /events/types` lists the catalogue.
 
 Scope `events:read`. Each event is shown only to callers who may read what it is about (`huf.ai.events.access`).
 """
@@ -18,6 +19,7 @@ import frappe
 from huf.ai.events import feed
 from huf.ai.events.access import Viewer
 from huf.ai.events.types import EVENT_TYPES
+from huf.api.v1 import sse_slots
 from huf.api.v1.context import RequestContext
 from huf.api.v1.endpoints.runs_events import parse_after
 from huf.api.v1.errors import NotFoundError, ValidationError
@@ -81,8 +83,8 @@ def handle_event_types(context: RequestContext) -> dict:
 	return {"types": [{"type": name, "description": meta["description"]} for name, meta in EVENT_TYPES.items()]}
 
 
-def _stream(viewer: Viewer, after: int, types, bundle, gateway):
-	deadline = time.monotonic() + SSE_MAX_TAIL_SECONDS
+def _stream(viewer: Viewer, after: int, types, bundle, gateway, tail_seconds: float | None = None):
+	deadline = time.monotonic() + (SSE_MAX_TAIL_SECONDS if tail_seconds is None else tail_seconds)
 	last_beat = time.monotonic()
 	cursor = after
 	while True:
@@ -110,4 +112,7 @@ def handle_event_stream(context: RequestContext):
 	after = parse_after(_last_event_id())
 	viewer = Viewer(context.user)
 	types, bundle, gateway = feed.parse_types(_form("types")), _form("bundle"), _form("gateway")
-	return Response(_stream(viewer, after, types, bundle, gateway), mimetype="text/event-stream", headers=dict(_SSE_HEADERS))
+	body = sse_slots.bounded(
+		context.user, lambda tail: _stream(viewer, after, types, bundle, gateway, tail), SSE_MAX_TAIL_SECONDS
+	)
+	return Response(body, mimetype="text/event-stream", headers=dict(_SSE_HEADERS))

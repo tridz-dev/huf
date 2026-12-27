@@ -45,6 +45,11 @@ Scope `events:read` (in the Channel Builder Service preset).
   so one consumer follows every gateway and bundle it cares about with one request or one stream instead of one per source.
 - `GET /events/{id}` returns one event; `GET /events/stream` is Server-Sent Events over the same filters. It replays from
   `Last-Event-ID` (or `?after=`), then tails for up to 55 seconds with keepalive comments; the client reconnects with the last id.
+- A tailing stream holds a web worker, so tailing needs a slot (`huf/api/v1/sse_slots.py`, also used by
+  `GET /runs/{id}/events` streams): at most `huf_sse_max_streams` per site (default a quarter of `gunicorn_workers`, at least
+  1; 2 when unknown) and `huf_sse_max_streams_per_user` per user (default 2). Without a free slot the stream still replays
+  what is there, then ends at once with `retry: 5000`, so the client reconnects later instead of holding a worker. A slot is
+  a Redis lease that expires 30 seconds after the longest tail, so a dead worker cannot keep one.
 
 Rate limits: every request (a page, or opening a stream) counts against the API key's per-minute budget
 (`Huf API Key.rate_limit_per_minute`, default 120); the minutes a stream stays open do not. A service consumer that needs more

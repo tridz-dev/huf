@@ -193,8 +193,8 @@ def _last_event_id() -> str | None:
 		return None
 
 
-def _sse_stream(run_id: str, after: int):
-	deadline = time.monotonic() + SSE_MAX_TAIL_SECONDS
+def _sse_stream(run_id: str, after: int, tail_seconds: float | None = None):
+	deadline = time.monotonic() + (SSE_MAX_TAIL_SECONDS if tail_seconds is None else tail_seconds)
 	last_beat = time.monotonic()
 	cursor = after
 	while True:
@@ -230,7 +230,10 @@ def handle_run_events(context: RequestContext, run_id: str):
 	if _wants_sse():
 		from werkzeug.wrappers import Response
 
-		return Response(_sse_stream(run_id, after), mimetype="text/event-stream", headers=dict(_SSE_HEADERS))
+		from huf.api.v1 import sse_slots
+
+		body = sse_slots.bounded(context.user, lambda tail: _sse_stream(run_id, after, tail), SSE_MAX_TAIL_SECONDS)
+		return Response(body, mimetype="text/event-stream", headers=dict(_SSE_HEADERS))
 
 	events, status = _load_run_events(run_id)
 	items = [e for e in events if int(e["id"]) > after]
