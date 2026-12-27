@@ -50,7 +50,10 @@ def holding(names):
 
 def held_response(gateway_name: str) -> dict | None:
 	"""The webhook answer for a POST to a held gateway, or None when it is not held (or the request is not a POST)."""
-	method = getattr(getattr(frappe, "request", None), "method", "") or ""
+	try:
+		method = str(frappe.request.method or "")
+	except (AttributeError, RuntimeError):  # no request bound (a job, a test)
+		method = ""
 	if method.upper() != "POST" or not is_held(gateway_name):
 		return None
 	frappe.local.response.http_status_code = 503
