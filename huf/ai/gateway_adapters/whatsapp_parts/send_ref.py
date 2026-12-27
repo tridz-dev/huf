@@ -17,6 +17,7 @@ from typing import Any
 MAX_REF_CHARS = 256  # Meta's limit on biz_opaque_callback_data
 
 _step_ref: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_step_ref", default="")
+_last_payload: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_last_payload", default=None)
 
 
 @contextmanager
@@ -38,6 +39,7 @@ def apply(payload: dict[str, Any]) -> dict[str, Any]:
 	ref = _step_ref.get()
 	if ref and isinstance(payload, dict) and not payload.get("biz_opaque_callback_data"):
 		payload["biz_opaque_callback_data"] = ref
+	_last_payload.set(payload)  # the sent copy (``sent_copy.keep``) reads the body that was posted last
 	return payload
 
 
@@ -54,7 +56,9 @@ def run_in_step(fn, gateway: str, *args):
 	message id it sent so the delivery statuses can name the run (``huf.ai.events.send_trace``)."""
 	step = flow_step()
 	with step_ref(step):
+		_last_payload.set(None)
 		raw = fn(*args)
+	_keep_sent_copy(raw, gateway)
 	if step:
 		from huf.ai.events import send_trace
 		from huf.ai.flow.tool_executor import _ambient_run_context
@@ -64,3 +68,20 @@ def run_in_step(fn, gateway: str, *args):
 		if wamid:
 			send_trace.remember(gateway, wamid, str((getattr(ctx, "extra", None) or {}).get("flow_run") or ""), step)
 	return raw
+
+
+def _keep_sent_copy(raw, gateway: str) -> None:
+	"""A tool action that posted a message: keep its text on a sandbox gateway (``sent_copy.keep``). Never raises."""
+	payload = _last_payload.get()
+	if not payload or not gateway:
+		return
+	try:
+		from huf.ai.events import send_trace
+		from huf.ai.gateway_adapters.whatsapp_parts import sent_copy
+		from huf.ai.tools.whatsapp import _graph_root
+
+		wamid = send_trace.wamid_of(raw)
+		if wamid:
+			sent_copy.keep(gateway, _graph_root(gateway), payload, wamid)
+	except Exception:  # noqa: BLE001 - a log must never fail a send
+		pass

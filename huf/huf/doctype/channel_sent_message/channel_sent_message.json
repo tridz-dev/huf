@@ -1,0 +1,23 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["gateway", "conversation", "provider_message_id", "kind", "text", "run_id", "node_id"],
+ "fields": [
+  {"fieldname":"gateway","fieldtype":"Link","in_list_view":1,"label":"Gateway","options":"Gateway","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"conversation","fieldtype":"Link","label":"Conversation","options":"Channel Conversation","read_only":1,"search_index":1},
+  {"fieldname":"provider_message_id","fieldtype":"Data","in_list_view":1,"label":"Message id","length":255,"reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"kind","fieldtype":"Data","label":"Kind","length":40,"read_only":1},
+  {"fieldname":"text","fieldtype":"Small Text","label":"Text","read_only":1},
+  {"fieldname":"run_id","fieldtype":"Data","label":"Flow run","length":140,"read_only":1},
+  {"fieldname":"node_id","fieldtype":"Data","label":"Flow step","length":140,"read_only":1}
+ ],
+ "in_create": 1,
+ "module": "Huf",
+ "name": "Channel Sent Message",
+ "permissions": [{"read": 1, "role": "System Manager"}],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

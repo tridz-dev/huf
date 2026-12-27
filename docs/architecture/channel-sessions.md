@@ -18,3 +18,7 @@ A sandbox gateway (its Graph API is on the site's `whatsapp_sandbox_graph_hosts`
 ## Fast-forward a sandbox clock
 
 `POST /huf/api/v1/gateways/{gateway}/clock/advance` with `{"seconds": N, "wake": true}` (scope `gateways:sandbox`) moves what depends on "now" for one gateway forward by N seconds (at most 90 days): flow runs of its customers that wait on a timer become due earlier (the due ones are woken at once unless `wake` is false), the 24h window of its conversations, and the expiry of saved flow data of its flows. The site clock, other gateways and live gateways are untouched, and only a sandbox gateway can be advanced (a live number answers 403). A three day wait is tested with `seconds: 259200`.
+
+## Sent copies on sandbox gateways
+
+`get_conversation` shows both sides of a chat. A sandbox gateway keeps one `Channel Sent Message` row per message it sends (an agent's reply, a flow step's send, a tool's send): the message id, a link to the conversation (never the phone number), the text, and the flow run and step when a step sent it (`huf/ai/channels/sent_copy/log.py`). Rows are deleted after `huf_sent_log_retention_days` (default 14, `0` keeps them). A live gateway keeps no copy: an agent reply shows the run's answer, a live flow or tool send is not listed.
