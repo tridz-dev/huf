@@ -374,6 +374,8 @@ class FakeGraphServer:
 				return self._delete_template(rec)
 		if node.isdigit() and not rest and method == "POST" and any(t["id"] == node for t in self.templates.values()):
 			return self._edit_template(rec, node)
+		if node.isdigit() and not rest and method == "GET" and (t := next((t for t in self.templates.values() if t["id"] == node), None)):
+			return 200, {"id": node, "status": t["status"], "category": t["category"], "rejected_reason": t.get("rejected_reason") or "NONE"}, "application/json"
 		if node == self.phone_id and not rest and method == "GET":
 			fields = [f for f in rec["query"].get("fields", "").split(",") if f]
 			return 200, {"id": node, **{f: self.phone[f] for f in fields if f in self.phone}}, "application/json"
