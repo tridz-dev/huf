@@ -22,7 +22,7 @@ _BUTTON_KINDS = {"URL": "url", "COPY_CODE": "copy_code", "QUICK_REPLY": "quick_r
 
 def _gateway(gateway: str) -> dict[str, Any] | None:
 	row = frappe.db.get_value("Gateway", gateway, ["name", "provider", "whatsapp_account"], as_dict=True)
-	if not row or str(row.get("provider") or "").lower() != "whatsapp":
+	if not isinstance(row, dict) or str(row.get("provider") or "").lower() != "whatsapp":
 		return None
 	return row
 
