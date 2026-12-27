@@ -20,6 +20,7 @@ from frappe import _
 
 from huf.ai.app_seeding import apps_loader
 from huf.ai.sdk_tools import _sanitize_for_doctype
+from huf.huf.doctype.huf_data_table.tool_access import require_row_access
 
 BUILDER_ROLES = ("System Manager", "Huf Manager")
 
@@ -691,8 +692,7 @@ def list_table_rows(
 	Read-only. table_name may be the human table name or the Huf Data Table
 	registry name. filters follows the frappe.get_list filter format.
 	"""
-	_require_builder_capability()
-	_require_doc_permission("Huf Data Table", "read")
+	require_row_access("read")
 
 	registry = _get_table_registry(table_name)
 	doctype_name = registry.doctype_name
@@ -727,8 +727,7 @@ def add_table_row(table_name: str, data, confirm: bool = False) -> dict:
 	confirm=False: returns the proposed row, validated against the dynamic
 	DocType's meta (unknown fields are dropped). confirm=True: inserts.
 	"""
-	_require_builder_capability()
-	_require_doc_permission("Huf Data Table", "write")
+	require_row_access("create")
 	confirm = _as_bool(confirm)
 
 	registry = _get_table_registry(table_name)
@@ -759,8 +758,7 @@ def update_table_row(table_name: str, row_name: str, data, confirm: bool = False
 	confirm=False: returns an old/new diff of the proposed changes without
 	saving. confirm=True: applies and saves.
 	"""
-	_require_builder_capability()
-	_require_doc_permission("Huf Data Table", "write")
+	require_row_access("write")
 	confirm = _as_bool(confirm)
 
 	registry = _get_table_registry(table_name)
@@ -802,8 +800,7 @@ def delete_table_row(table_name: str, row_name: str, confirm: bool = False) -> d
 
 	confirm=False: previews the deletion. confirm=True: deletes the row.
 	"""
-	_require_builder_capability()
-	_require_doc_permission("Huf Data Table", "write")
+	require_row_access("delete")
 	confirm = _as_bool(confirm)
 
 	registry = _get_table_registry(table_name)
