@@ -121,6 +121,35 @@ class TestHandoffNode(IntegrationTestCase):
 		out = self._run(self._node(conversation="no-such-conversation"))
 		self.assertEqual(out["status"], "failed")
 
+	def _from_gateway_message(self, conversation):
+		event = frappe.get_doc(
+			{
+				"doctype": "Gateway Event",
+				"gateway": self.gw.name,
+				"idempotency_key": frappe.generate_hash(length=20),
+				"sender_id": self.contact,
+				"channel_conversation": conversation,
+			}
+		).insert(ignore_permissions=True)
+		self.run_doc.db_set("gateway_event", event.name)
+
+	def test_defaults_to_the_conversation_of_the_runs_gateway_message(self):
+		self._from_gateway_message(self.conv.name)
+		out = self._run(self._node(reason="x"))
+		self.assertTrue(out.is_paused)
+		self.assertEqual(self._status(), "handed_off")
+
+	def test_default_needs_a_gateway_message_with_an_open_conversation(self):
+		self.assertEqual(self._run(self._node())["status"], "failed")  # not started by a gateway message
+		self._from_gateway_message(self.conv.name)
+		frappe.db.set_value("Channel Conversation", self.conv.name, "status", "closed")
+		self.assertEqual(self._run(self._node())["status"], "failed")
+
+	def test_explicit_target_wins_over_the_default(self):
+		self._from_gateway_message(self.conv.name)
+		self.assertEqual(self._run(self._node(gateway=self.gw.name, recipient="15550000000"))["status"], "failed")
+		self.assertEqual(self._status(), "ai")
+
 	def test_not_live_hands_nothing_over_and_sends_nothing(self):
 		before = self._status()
 		out = self._run(self._node(conversation=self.conv.name, message="hello"), live=False)
