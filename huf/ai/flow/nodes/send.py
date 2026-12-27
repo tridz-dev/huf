@@ -3,7 +3,8 @@
 Config: ``gateway`` (Gateway name), ``recipient`` (a reference resolving to a phone number, or ``"$member"``:
 the run's member, resolved by ``huf_send_recipient_providers`` at send time and again at delivery),
 ``template`` or ``text``
-(exactly one), ``variables`` (token names, bound at send time by ``huf_send_token_providers``), ``category``
+(exactly one), ``variables`` (token names, bound at send time by ``huf_send_token_providers``), ``parameters`` (run values:
+a list for positional slots, or ``{name: value}`` for a NAMED template; ``channels/outbound/param_binder.py``), ``category``
 (``marketing`` | ``service``), optional ``header`` (media or location header) and ``language``.
 
 Order (CONTRACTS.md section 7): bind tokens, then :func:`huf.ai.channels.outbound.guard.evaluate`, then the outbox.
@@ -72,8 +73,12 @@ def config_problem(config: dict) -> str | None:
 	):
 		return "Variables must be a list of token names."
 	parameters = config.get("parameters")
-	if parameters is not None and not (isinstance(parameters, list) and config.get("template") and len(parameters) <= MAX_PARAMETERS):
-		return "Parameters must be a list of at most %d values, and need a template." % MAX_PARAMETERS
+	shaped = isinstance(parameters, list) or (isinstance(parameters, dict) and param_binder.valid_names(parameters))
+	if parameters is not None and not (shaped and config.get("template") and len(parameters) <= MAX_PARAMETERS):
+		return (
+			"Parameters must be a list of at most %d values, or a map of template parameter names (a-z, 0-9, _) "
+			"to values, and need a template." % MAX_PARAMETERS
+		)
 	return None
 
 
@@ -116,8 +121,9 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 	if template is not None:
 		template = ctx.resolve(template)
 	token_names = list(config.get("variables") or [])
-	parameters = list(config.get("parameters") or [])  # values from this run; resolved again at delivery, never provider tokens
-	slot_names = token_names + param_binder.names_for(len(parameters))
+	parameters = config.get("parameters") or []  # values from this run; resolved again at delivery, never provider tokens
+	parameters = dict(parameters) if isinstance(parameters, dict) else list(parameters)
+	slot_names = token_names + param_binder.names_for(parameters)
 	member_key = getattr(flow_run, "member_key", None)
 	node_id = node.get("id") or ""
 	refs = {
@@ -223,7 +229,7 @@ def _body_params(token_names: list[str], values: dict, named: bool = False):
 	re-sorted by name.
 	"""
 	if named:
-		return {name: values[name] for name in token_names}
+		return {param_binder.template_name(name): values[name] for name in token_names}
 	return [values[name] for name in token_names]
 
 

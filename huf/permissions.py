@@ -89,7 +89,7 @@ CAPABILITIES: dict[str, str] = {
 	# --- Docker Execution ---
 	"docker.run": "Run Docker Execution Tool",
 	# --- Channels ---
-	"channels.reply": "Reply to Channel Conversations",
+	"channels.reply": "Reply to Channel Conversations", "channels.send_templates": "Send WhatsApp Templates From Gateways They May Write",
 	# --- WhatsApp ---
 	"whatsapp.templates.manage": "Create And Edit WhatsApp Templates",
 	"whatsapp.broadcasts.manage": "Create And Schedule WhatsApp Broadcasts",
