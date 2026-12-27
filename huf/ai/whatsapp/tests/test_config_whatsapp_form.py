@@ -89,6 +89,23 @@ class TestWhatsAppFormKind(FakeGraphCase):
 		self.assertEqual(self._plan(_manifest(self.gw))["items"][0]["action"], "create")
 		self.assertEqual(len(self.server.requests), before)
 
+	def test_plan_also_refuses_what_metas_validator_would(self):
+		"""No Footer, a terminal Footer that navigates, a long label, another layout: errors with pointers before any Graph call."""
+		broken = copy.deepcopy(DEFINITION)
+		children = broken["screens"][0]["layout"]["children"]
+		footer = next(c for c in children if c["type"] == "Footer")
+		children.remove(footer)
+		before = len(self.server.requests)
+		item = self._plan(_manifest(self.gw, definition=broken))["items"][0]
+		self.assertEqual(item["action"], "error")
+		self.assertIn(("/spec/definition/screens/0/layout/children", "form.no_footer"), {(i["path"], i["code"]) for i in item["issues"]})
+		broken["screens"][0]["layout"]["children"] = [*children, {**footer, "label": "x" * 40, "on-click-action": {"name": "navigate", "next": {"type": "screen", "name": "X"}, "payload": {}}}]
+		broken["screens"][0]["terminal"] = True
+		broken["screens"][0]["layout"]["type"] = "Grid"
+		codes = {i["code"] for i in self._plan(_manifest(self.gw, definition=broken))["items"][0]["issues"]}
+		self.assertLessEqual({"form.layout_type", "form.label_too_long", "form.terminal_footer"}, codes)
+		self.assertEqual(len(self.server.requests), before)
+
 	def test_create_upload_and_publish_then_reapply_is_a_noop(self):
 		res = self._apply(_manifest(self.gw, publish=True))
 		self.assertTrue(res["applied"], res)
@@ -123,7 +140,7 @@ class TestWhatsAppFormKind(FakeGraphCase):
 		broken = copy.deepcopy(DEFINITION)
 		broken["screens"][0]["id"] = "Screen 1"  # passes the pointer check? no: it fails there too, so use a layout Meta refuses
 		broken["screens"][0]["id"] = "ADDRESS"
-		broken["screens"].append({"id": "SECOND", "layout": {}})
+		broken["screens"].append({"id": "SECOND", "layout": {"type": "SingleColumnLayout", "children": [{"type": "Footer", "label": "Next", "on-click-action": {"name": "complete", "payload": {}}}]}})
 		broken["routing_model"] = {"ADDRESS": ["SECOND"], "SECOND": []}
 		self.assertEqual(self._plan(_manifest(self.gw, definition=broken, publish=True))["items"][0]["action"], "create")  # the shape is fine
 		self.server.flows.clear()

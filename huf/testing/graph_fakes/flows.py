@@ -11,7 +11,8 @@
 * ``POST /{ver}/{flow}/publish``           refused while validation errors exist; PUBLISHED flows are immutable
 
 The JSON check is a small stand-in for Meta's: a string ``version``, a non-empty ``screens`` list, unique upper-case
-``id``s, a ``layout`` per screen and, when ``routing_model`` is present, targets that exist.
+``id``s, a ``layout`` per screen that follows the rules in ``huf/ai/flowjson/rules.py`` (one Footer, a terminal
+screen completes, label caps) and, when ``routing_model`` is present, targets that exist.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ import json
 import re
 from email import message_from_bytes
 from urllib.parse import parse_qs
+
+from huf.ai.flowjson.rules import layout_problems
 
 _ID_RE = re.compile(r"^[A-Za-z_]+$")
 
@@ -49,6 +52,9 @@ def validation_errors(flow_json) -> list[dict]:
 			seen.add(sid)
 		if not isinstance(screen, dict) or not isinstance(screen.get("layout"), dict):
 			err("MISSING_PROPERTY", "screen needs a layout", f"screens[{i}].layout")
+			continue
+		for path, code, message in layout_problems(screen):  # the same rules the WhatsAppForm kind plans with
+			err("INVALID_PROPERTY_VALUE", message, f"screens[{i}]." + path.replace("/", "."))
 	routing = flow_json.get("routing_model")
 	if isinstance(routing, dict):
 		for source, targets in routing.items():
