@@ -52,14 +52,34 @@ def send_free_text(gateway_name: str, handle: str, text: str) -> str:
 
 
 def _send_template(gateway_name: str, handle: str, template: str, params: Any) -> str:
+	account = frappe.db.get_value("Gateway", gateway_name, "whatsapp_account")
+	if not account:
+		return _send_template_direct(gateway_name, handle, template, params)
 	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 
-	account = frappe.db.get_value("Gateway", gateway_name, "whatsapp_account")
 	res = bridge.send_template(
 		account, handle, template, body_params=params or None, trusted=True, gateway_name=gateway_name
 	)
 	res = res if isinstance(res, dict) else {}
 	return str(res.get("wamid") or res.get("message_id") or res.get("id") or res.get("name") or "")
+
+
+def _send_template_direct(gateway_name: str, handle: str, template: str, params: Any) -> str:
+	"""A gateway without a WhatsApp Account: the template comes from the lookup, its adapter sends it."""
+	from huf.ai.channels.templates import lookup
+	from huf.ai.gateway_webhook import get_gateway_adapter
+	from huf.ai.whatsapp import outbound_policy as policy
+
+	policy.check_recipient(gateway_name, handle)  # the same refusal order as the bridge: recipient, then template
+	try:
+		found = lookup.find_template(gateway_name, template)
+	except lookup.TemplateAmbiguous as exc:
+		raise policy.OutboundRefused(str(exc), "template_not_approved") from exc
+	if not found or found["status"] != "APPROVED" or found["blocked"]:
+		raise policy.OutboundRefused("The template is not approved here, so it was not sent.", "template_not_approved")
+	adapter = get_gateway_adapter(frappe.get_doc("Gateway", gateway_name))
+	delivery = adapter.send_template(handle, found["name"], found["language"], params or None, trusted=True)
+	return str(delivery.provider_message_id)
 
 
 _POLICY_CODES = frozenset({"recipient_not_allowlisted", "bsuid_recipient", "opted_out", "template_not_approved", "marketing_opted_out", "blocked_by_hook"})
@@ -130,21 +150,25 @@ def send_reply(conversation: str, text: str | None = None, template: str | None 
 
 @frappe.whitelist()
 def list_templates(gateway: str) -> dict[str, Any]:
-	"""Approved templates of the gateway's WhatsApp account, for the reply composer."""
+	"""Approved templates of the gateway (any ``huf_template_lookup`` provider), for the reply composer."""
+	from huf.ai.channels.templates import lookup
+
 	_require_reply()
 	if not gateway or not frappe.db.exists("Gateway", gateway):
 		return {"success": False, "error": "not_found"}
-	account = frappe.db.get_value("Gateway", gateway, "whatsapp_account")
-	if not account:
-		return {"success": False, "error": "no_account"}
-	rows = frappe.get_all(
-		"WhatsApp Templates",
-		filters={"whatsapp_account": account, "status": "APPROVED"},
-		fields=["name", "template_name", "actual_name", "category", "language_code", "status", "template", "header_type", "header"],
-		order_by="modified desc",
-		limit_page_length=500,
-	)
+	rows = [_composer_row(t) for t in lookup.list_templates(gateway, status="APPROVED") if not t["blocked"]]
 	return {"success": True, "templates": rows}
+
+
+def _composer_row(t: dict[str, Any]) -> dict[str, Any]:
+	"""The composer's row shape (``name`` is the record the send names; header details when the store keeps them)."""
+	extra = t.get("extra") or {}
+	return {
+		"name": t["ref"] or t["name"], "template_name": t["name"], "actual_name": t["name"], "category": t["category"],
+		"language_code": t["language"], "status": t["status"], "template": t["body"],
+		"header_type": extra.get("header_type") or ((t["parameters"].get("header") or {}).get("type") or "").title(),
+		"header": extra.get("header") or "", "provider": t["provider"],
+	}
 
 
 @frappe.whitelist(methods=["POST"])

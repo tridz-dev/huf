@@ -14,6 +14,8 @@ A `plan_id` is a hash of the manifests, the options, the bundle's current revisi
 
 Re-applying the same manifests is all `noop`. A secret is never part of the plan output.
 
+**Unchanged resources skip their checks.** A `Flow` whose manifest hash equals the ledger's, whose record nobody modified since the engine last wrote it, whose references still exist and which the caller may read is a `noop` (with `unchanged: true`) without running the graph validator (`config/unchanged.py`; a kind opts in with `Applier.skip_unchanged`). Anything else, external kinds and manifests that deliver a secret reference included, takes the full path. The `plan_id` is the same either way. Send `full_check: true` to run every check anyway, for example after a referenced resource changed outside the bundle.
+
 ## Bundles
 
 A bundle is a named set of resources applied together, such as `team/prod` (one to three parts of letters, digits, `.`, `_`, `-`, separated by `/`; a part may not be `revisions`). Name it with `bundle` on the request or `metadata.bundle` on every manifest.
@@ -167,7 +169,7 @@ spec:
 - **Permission.** `whatsapp.templates.manage` (create, edit) or the DocType permission; deleting needs `system.integrations.manage`. The bridge backend needs `frappe_whatsapp` and a gateway with a WhatsApp Account.
 - **Two backends.** A gateway with a WhatsApp Account (and `frappe_whatsapp` installed) keeps its templates in `WhatsApp Templates` through the bridge. A gateway without one, or any gateway on a site without `frappe_whatsapp`, is in **direct mode** (`template_direct_kind.py`): the template lives in Huf's own `Huf WhatsApp Template` (one row per gateway, name and language, so a second language under one name works) and reaches Meta with the gateway's credential. Plan validates with the same rules; apply creates, edits a changed definition (`POST /{template-id}`; only an approved, rejected or paused template, Meta's edit allowance applies) and `prune_external` deletes that language at Meta and in the store. Changes are judged on the text, format and buttons of each component, so Meta's echo after a sync is not a change. Template Usage rows of a direct gateway use the key `gateway:<name>` in place of a WhatsApp Account. The applier answers per document with `locate_manifest` and `doctype_for` (engine extension points).
 - **Meta's template library (direct mode).** `library_template_name` with optional `library_template_body_inputs` / `library_template_button_inputs` and no body creates the template from Meta's library (UTILITY only); plan checks the inputs with no Graph call, apply sends no components. A library template cannot be edited (use a new name). On a bridge gateway such a manifest is refused at plan time (`template.library_needs_direct`).
-- **Whitelisted, direct mode.** Besides create, list, sync and library browse, `huf.ai.whatsapp.templates_direct.api.edit_gateway_template(gateway, payload)` (full payload, same keys as create) and `delete_gateway_template(gateway, name, language)` (needs `system.integrations.manage`).
+- **Whitelisted, direct mode.** Besides create, list, sync and library browse, `huf.ai.whatsapp.templates_direct.api.edit_gateway_template(gateway, payload)` (full payload, same keys as create) and `delete_gateway_template(gateway, name, language)` (needs `system.integrations.manage`). The same operations for both backends are REST routes under `/huf/api/v1/gateways/{gateway}/templates` (see [`plugin-points.md`](plugin-points.md)).
 
 ### `DataTable`
 
@@ -189,6 +191,7 @@ spec:
 - **Destructive changes are plan-only.** Removing a field or changing its type can lose data, so plan reports `data_table.destructive` at `/spec/fields/<name>` as an error and an apply refuses it, unless `allow_destructive: true` (the plan then shows a warning and the record count).
 - **Fixed at creation.** `autoname_method` and `title_field` cannot change on an existing table (`data_table.immutable`).
 - **Prune** deletes a table only while it is empty (`data_table_not_empty` otherwise).
+- **Cost.** A create saves only the new DocType, with the permission rows a sync would write; a permission sync saves only tables whose rows differ.
 - **Permission.** The `data.tables.manage` capability. `huf_data_table.api` now writes the generated DocType after that gate with `ignore_permissions`, so the Channel Builder Service role can create and change tables without System Manager.
 
 ### `WhatsAppForm`

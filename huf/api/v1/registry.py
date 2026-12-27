@@ -461,6 +461,13 @@ ROUTES = ROUTES + (
 EXTRA_ACTION_SCOPES = {"responses:stream": "agents:run", "channels:reply": "channels:reply"}
 
 
+def all_routes() -> tuple[Route, ...]:
+	"""Core routes plus those installed apps register through the ``huf_api_v1_routes`` hook (see ``extensions``)."""
+	from huf.api.v1.extensions import extension_routes
+
+	return ROUTES + extension_routes(ROUTES)
+
+
 def find_routes(path: str) -> list[Route]:
 	"""All routes matching `path` (relative to the prefix), ignoring method."""
 	return [r for r, _ in _matches(path)]
@@ -468,7 +475,7 @@ def find_routes(path: str) -> list[Route]:
 
 def _matches(path: str):
 	segments = [s for s in path.split("/") if s]
-	for route in ROUTES:
+	for route in all_routes():
 		params = route.match_segments(segments)
 		if params is not None:
 			yield route, params

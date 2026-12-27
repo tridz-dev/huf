@@ -79,9 +79,17 @@ def _lint(defn, flow_id: str | None) -> list[Finding]:
 def template_exists(name: str, gateway: str | None = None, language: str | None = None) -> bool:
 	"""Whether ``name`` is a template a send can use.
 
-	frappe_whatsapp names its rows ``<template_name>-<language_code>``, so a bare Meta name is also looked up
-	by ``actual_name`` / ``template_name`` (within the gateway's account, and language, when known).
+	With an existing gateway, any ``huf_template_lookup`` provider decides (a WhatsApp gateway's frappe_whatsapp
+	templates and Huf's own direct-mode store both count), then Telegram's templates. Without one, frappe_whatsapp rows
+	are matched by document name or by ``actual_name`` / ``template_name`` (and language, when known) across accounts.
 	"""
+	if gateway and frappe.db.exists("Gateway", gateway):
+		from huf.ai.channels.templates import lookup
+
+		doctype = TEMPLATE_DOCTYPES[1]
+		return lookup.exists(gateway, name, language) or bool(
+			frappe.db.exists("DocType", doctype) and _template_row_exists(doctype, name, gateway, language)
+		)
 	return any(
 		frappe.db.exists("DocType", doctype) and _template_row_exists(doctype, name, gateway, language)
 		for doctype in TEMPLATE_DOCTYPES
@@ -89,16 +97,12 @@ def template_exists(name: str, gateway: str | None = None, language: str | None 
 
 
 def _template_row_exists(doctype: str, name: str, gateway: str | None, language: str | None) -> bool:
-	account = None
-	if doctype == "WhatsApp Templates" and gateway:
-		account = frappe.db.get_value("Gateway", gateway, "whatsapp_account")
-	scope = {"whatsapp_account": account} if account else {}
-	if frappe.db.exists(doctype, {"name": name, **scope}):
+	if frappe.db.exists(doctype, {"name": name}):
 		return True
 	if doctype != "WhatsApp Templates":
 		return False
 	for field in ("actual_name", "template_name"):
-		filters = {**scope, field: name}
+		filters = {field: name}
 		if language:
 			filters["language_code"] = language
 		if frappe.db.exists(doctype, filters):

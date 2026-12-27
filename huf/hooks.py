@@ -22,6 +22,10 @@ huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_stat
 # WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
 huf_template_status_changed = ["huf.ai.events.producers.on_template_status"]
 
+# Plug-in points (huf.ai.channels.templates.lookup, huf.api.v1.extensions); WhatsApp registers one module for both.
+huf_template_lookup = ["huf.ai.whatsapp.extension"]
+huf_api_v1_routes = ["huf.ai.whatsapp.extension"]
+
 # Each item in the list will be shown as an app in the apps page
 add_to_apps_screen = [
 	{
@@ -468,13 +472,8 @@ huf_knowledge_rerankers = {}
 huf_knowledge_pipeline_stages = {}
 huf_knowledge_chunkers = {}
 
-# Voice Engines Hook
-# ------------------
-# Register additional voice engines with the hook-based engine registry (see
-# huf.ai.voice). Maps engine_key -> dotted path to a VoiceEngine subclass.
-# Built-in engine keys cannot be overridden by a hook. Built-in engines land
-# in a later phase, so this starts empty.
-
+# Voice Engines Hook: extra voice engines for the hook-based registry (huf.ai.voice), engine_key -> dotted path to a
+# VoiceEngine subclass. Built-in engine keys cannot be overridden by a hook; built-ins land later, so this starts empty.
 huf_voice_engines = {}
 
 # PR3 Jev semantic adapter; provider transport is injected by deployment resolution.

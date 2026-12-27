@@ -24,9 +24,11 @@ class PlanOptions:
 	prune_external: bool = False
 	source_ref: str | None = None
 	expected_revision: int | None = None
+	full_check: bool = False  # run every kind's checks, even for resources the ledger shows unchanged
 
 	def to_dict(self) -> dict:
 		return {
+			"full_check": self.full_check,
 			"bundle": self.bundle,
 			"prune": self.prune,
 			"prune_external": self.prune_external,
@@ -90,6 +92,7 @@ def parse_options(form, manifests) -> PlanOptions:
 		prune_external=_flag(form, "prune_external", "pruneExternal"),
 		source_ref=source_ref,
 		expected_revision=expected,
+		full_check=_flag(form, "full_check", "fullCheck"),
 	)
 	if (opts.prune or opts.prune_external) and not opts.bundle:
 		raise ValidationError("prune needs a bundle: it only removes resources recorded under that bundle.")

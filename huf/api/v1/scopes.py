@@ -53,6 +53,9 @@ ALLOWED_SCOPES = frozenset(
 		"gateways:read",
 		"gateways:sandbox",
 		"events:read",
+		# Message templates of a gateway (routes come from the huf_api_v1_routes hook; channel-neutral names).
+		"templates:read",
+		"templates:write",
 		"decisions:read",
 		"decisions:run",
 		"decisions:evaluate",

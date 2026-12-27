@@ -143,20 +143,39 @@ def guard_shared(account: Any, template: Any, language: Any, acknowledge: Any) -
 	return out
 
 
-def template_identity(docname: str) -> tuple[str, str, str] | None:
+def usage_account(gateway: str) -> str:
+	"""The account key of a gateway's templates: its WhatsApp Account, or ``gateway:<name>`` in direct mode."""
+	from huf.ai.whatsapp.setup.template_direct_kind import usage_key
+
+	account = frappe.db.get_value("Gateway", gateway, "whatsapp_account") if gateway else None
+	return account or (usage_key(gateway) if gateway else "")
+
+
+def template_identity(docname: str, gateway: str | None = None) -> tuple[str, str, str] | None:
 	"""``(account, Meta template name, language)`` of a WhatsApp Templates document, or None.
 
-	Safe on sites without frappe_whatsapp (returns None).
+	With ``gateway``, a template no WhatsApp Templates row names is looked up through ``huf_template_lookup`` (so Huf's
+	own direct-mode store counts; its account key is :func:`usage_account`). Safe on sites without frappe_whatsapp.
 	"""
 	try:
 		row = frappe.db.get_value(
 			"WhatsApp Templates", docname, ["whatsapp_account", "actual_name", "template_name", "language_code"], as_dict=True
 		)
 	except Exception:
+		row = None
+	if row:
+		return (row.get("whatsapp_account") or "", row.get("actual_name") or row.get("template_name") or "", row.get("language_code") or "")
+	if not gateway:
 		return None
-	if not row:
+	from huf.ai.channels.templates import lookup
+
+	try:
+		found = lookup.find_template(gateway, docname)
+	except lookup.TemplateAmbiguous:
 		return None
-	return (row.get("whatsapp_account") or "", row.get("actual_name") or row.get("template_name") or "", row.get("language_code") or "")
+	if not found:
+		return None
+	return (found["extra"].get("account") or usage_account(gateway), found["name"], found["language"])
 
 
 def solution_for_run(run_id: str | None) -> str | None:
