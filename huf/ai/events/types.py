@@ -16,6 +16,7 @@ EVENT_TYPES: dict[str, dict] = {
 	"flow_run.waiting": {"domain": "flow", "description": "A flow run paused and waits for a person, a time or a reply."},
 	"flow_run.completed": {"domain": "flow", "description": "A flow run finished."},
 	"flow_run.failed": {"domain": "flow", "description": "A flow run failed."},
+	"flow_run.not_understood": {"domain": "flow", "description": "An AI router step could not choose a path and took its default (ids and a reason code, never the message)."},
 	"conversation.handoff_started": {"domain": "gateway", "description": "A conversation was handed to a person."},
 	"conversation.handoff_returned": {"domain": "gateway", "description": "A handed-off conversation went back to the AI."},
 	"config.applied": {"domain": "config", "description": "A config apply changed a bundle."},

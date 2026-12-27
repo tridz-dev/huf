@@ -27,21 +27,40 @@ _FIELDS = [
 ]
 
 
+def _utc(value) -> str | None:
+	"""A naive site-local datetime as ISO 8601 UTC (``Z``): Frappe stores times without an offset, in the site's zone."""
+	if not value:
+		return None
+	from datetime import UTC
+	from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+	moment = frappe.utils.get_datetime(value)
+	if moment.tzinfo is None:
+		try:
+			moment = moment.replace(tzinfo=ZoneInfo(frappe.utils.get_system_timezone()))
+		except ZoneInfoNotFoundError:
+			moment = moment.replace(tzinfo=UTC)
+	return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
 def shape(row) -> dict:
 	data = row.get("data")
 	try:
 		data = json.loads(data) if isinstance(data, str) and data else (data or {})
 	except ValueError:
 		data = {}
+	# ids that tie the event to a customer's conversation sit under ``correlation``, not in the payload
+	refs = {k: data.pop(k) for k in ("conversation", "gateway_event") if isinstance(data, dict) and k in data}
 	return {
 		"id": str(row["name"]),
 		"type": row["event_type"],
 		"occurred_at": str(row["occurred_at"]) if row.get("occurred_at") else None,
+		"occurred_at_utc": _utc(row.get("occurred_at")),
 		"subject": {"kind": row.get("subject_kind"), "name": row.get("subject_name")},
 		"bundle": row.get("bundle"),
 		"gateway": row.get("gateway"),
 		"flow": row.get("flow"),
-		"correlation": {"run_id": row.get("run_id"), "operation_id": row.get("operation_id")},
+		"correlation": {"run_id": row.get("run_id"), "operation_id": row.get("operation_id"), **refs},
 		"data": data,
 	}
 
