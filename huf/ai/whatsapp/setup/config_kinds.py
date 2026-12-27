@@ -148,6 +148,21 @@ class WhatsAppGatewayApplier(Applier):
 			except Exception:
 				raise ValidationError(f"{label}: spec.holidays[{i}].holiday_date must be a date such as 2026-12-25.") from None
 
+	def issues(self, manifest, siblings=frozenset()):
+		"""``direct_policy: Open`` needs ``open_direct_ack`` and a sender limit (here or already on the gateway): plan says so
+		instead of apply failing on the gateway rule."""
+		spec = manifest.spec
+		if spec.get("direct_policy") != "Open":
+			return []
+		from huf.ai.gateways.identity_policy import open_direct_problem
+
+		stored = frappe.db.get_value("Gateway", manifest.name, ["open_direct_ack", "inbound_sender_limit"], as_dict=True) or {}
+		ack = spec.get("open_direct_ack", stored.get("open_direct_ack"))
+		limit = spec.get("inbound_sender_limit", stored.get("inbound_sender_limit", 20))  # the field's default is 20
+		problem = open_direct_problem("WhatsApp", ack, limit)
+		path = "/spec/inbound_sender_limit" if ack else "/spec/open_direct_ack"
+		return [{"path": path, "code": "gateway.open_not_acknowledged", "message": f"{manifest.label}: {problem}", "severity": "error"}] if problem else []
+
 	def references(self, manifest):
 		refs = super().references(manifest)
 		if manifest.spec.get("default_agent"):

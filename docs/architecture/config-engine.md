@@ -79,6 +79,7 @@ spec:
 - **Sandbox host.** `mode: sandbox` is refused (`sandbox_host_not_allowed`) unless `graph_api_url` is on the site's `whatsapp_sandbox_graph_hosts` list, which the operator sets once per site. `mode: live` refuses a `graph_api_url`. With `frappe_whatsapp` installed, the linked WhatsApp Account gets the same allowed host instead of `graph.facebook.com`.
 - **Permission.** The caller needs an admin role or the `system.integrations.manage` capability (the Channel Builder Service preset has it). DocType permissions are not enough, because the write also covers the credential. The service then writes with `ignore_permissions` after that gate. `stash_secret` follows the same rule.
 - **Hours.** `business_hours` takes one window per weekday (times are `HH:MM`), `holidays` one row per date. Rows not listed in the manifest are replaced when the key is present and left alone when it is absent.
+- **Open number.** `direct_policy: Open` (anyone may message the number) is opt-in: the manifest must also carry `open_direct_ack: true` and keep `inbound_sender_limit` above 0 (the gateway's default is 20 per 10 minutes), or already have them stored. Plan reports `gateway.open_not_acknowledged` (an error) instead of apply failing on the gateway rule. Costs from strangers are the owner's.
 - **Prune.** Deleting the manifest from a bundle with `prune` deletes the Gateway and its credential (if no other Gateway uses it).
 - **Not here.** Templates, forms and routing are other kinds. `default_agent` may name an Agent in the same request.
 

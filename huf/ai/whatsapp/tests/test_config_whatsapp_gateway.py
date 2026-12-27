@@ -183,6 +183,18 @@ class TestWhatsAppGatewayKind(IntegrationTestCase):
 		)
 		self.assertEqual(stash.inspect_stash(ref.removeprefix("stash://"))["state"], "consumed")
 
+	def test_the_kind_sets_an_open_number_and_refuses_it_without_the_acknowledgement(self):
+		"""``direct_policy: Open`` is opt-in (#1306): the tick box and a sender limit. The kind carries both."""
+		plan = self._plan(_manifest(self._stash(), direct_policy="Open"))
+		self.assertFalse(plan["ok"], plan)  # no open_direct_ack: the gateway rule refuses it at apply
+		res = self._apply(_manifest(self._stash(), direct_policy="Open"))
+		self.assertFalse(res["applied"], res)
+		self.assertFalse(frappe.db.exists("Gateway", NAME) and frappe.db.get_value("Gateway", NAME, "direct_policy") == "Open")
+		res = self._apply(_manifest(self._stash(), direct_policy="Open", open_direct_ack=True, inbound_sender_limit=20))
+		self.assertTrue(res["applied"], res)
+		gw = frappe.get_doc("Gateway", NAME)
+		self.assertEqual((gw.direct_policy, gw.open_direct_ack, gw.inbound_sender_limit), ("Open", 1, 20))
+
 	def test_reapplying_the_same_manifest_with_the_spent_ref_is_a_noop(self):
 		ref = self._stash()
 		self._apply(_manifest(ref))
