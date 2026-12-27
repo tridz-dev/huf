@@ -4,6 +4,7 @@ from frappe import _
 from huf.ai.tools.support.registry_cleanup import remove_orphaned_tools
 from huf.ai.tools.support.scan_cache import _get_apps_to_scan, _update_cached_scans
 from huf.ai.transaction import commit_if_background
+from huf.ai.tools.support import capability_roles
 from huf.ai.tools.http_operation import http_operation_allowed
 
 logger = frappe.logger("huf")
@@ -86,7 +87,7 @@ class PermissionAwareToolRegistry:
             return True
         if not user or user == "Guest":
             return False
-        if user == "Administrator":
+        if user == "Administrator" or capability_roles.opens_tool(tool_doc, user):
             return True
         return bool(set(roles) & set(frappe.get_roles(user)))
 
