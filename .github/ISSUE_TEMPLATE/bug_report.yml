@@ -1,6 +1,6 @@
 name: Bug report
 description: Report something that does not work as expected.
-labels: ["bug"]
+labels: ["bug", "status:new"]
 body:
   - type: markdown
     attributes:
@@ -12,6 +12,13 @@ body:
     attributes:
       label: What happened?
       description: A clear description of the bug.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where?
+      description: Page or URL path, DocType, agent, tool or API endpoint.
     validations:
       required: true
   - type: textarea
@@ -51,3 +58,18 @@ body:
       label: Logs or screenshots
       description: Error tracebacks, browser console output or screenshots (redacted).
       render: shell
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or video
+      description: Drag files here. Needed for UI problems.
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      options:
+        - Blocks my work, no workaround
+        - Broken, but I have a workaround
+        - Minor or cosmetic
+    validations:
+      required: true

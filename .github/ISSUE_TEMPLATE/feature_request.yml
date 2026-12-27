@@ -1,6 +1,6 @@
 name: Feature request
 description: Suggest an idea or improvement.
-labels: ["enhancement"]
+labels: ["enhancement", "status:new"]
 body:
   - type: markdown
     attributes:
