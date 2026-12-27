@@ -139,11 +139,27 @@ def _require_role_capabilities_held(huf_role: str) -> None:
 		)
 
 
-def create_service_user(name: str, huf_role: str, scopes=None) -> dict:
+MAX_KEY_RATE_PER_MINUTE = 6000
+
+
+def _rate_limit(value) -> int | None:
+	if value in (None, "", 0, "0"):
+		return None
+	try:
+		rate = int(value)
+	except (TypeError, ValueError):
+		rate = -1
+	if not 0 < rate <= MAX_KEY_RATE_PER_MINUTE:
+		frappe.throw(_("rate_limit_per_minute must be between 1 and {0}.").format(MAX_KEY_RATE_PER_MINUTE))
+	return rate
+
+
+def create_service_user(name: str, huf_role: str, scopes=None, rate_limit_per_minute=None) -> dict:
 	"""Create a service user with ``huf_role`` and one API key limited to ``scopes``. The key is returned once.
 
 	Returns ``{user, huf_role, api_key_id, api_key, scopes}``. Callers must hold ``users.manage``
 	(checked by the whitelisted wrapper) and every capability of the role they assign.
+	``rate_limit_per_minute`` sets the key's own API budget (empty: the default, 120), for a consumer that follows many sources.
 	"""
 	from huf.api.v1.scopes import ALLOWED_SCOPES
 	from huf.huf.doctype.huf_api_key.huf_api_key import generate_key
@@ -155,6 +171,7 @@ def create_service_user(name: str, huf_role: str, scopes=None) -> dict:
 	if unknown:
 		frappe.throw(_("Unknown scope(s): {0}").format(", ".join(unknown)))
 	_require_role_capabilities_held(huf_role)
+	key_rate = _rate_limit(rate_limit_per_minute)
 
 	email = _service_email(name)
 	if frappe.db.exists("User", email):
@@ -195,6 +212,8 @@ def create_service_user(name: str, huf_role: str, scopes=None) -> dict:
 	key.agent_restriction_mode = "all"
 	key.restricted_agents = json.dumps([])
 	key.status = "Active"
+	if key_rate:
+		key.rate_limit_per_minute = key_rate
 	key._raw_secret = raw_secret
 	key.owner = email
 	key.insert(ignore_permissions=True)

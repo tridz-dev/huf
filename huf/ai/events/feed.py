@@ -21,6 +21,7 @@ from huf.ai.events.types import EVENT_TYPES
 
 MAX_LIMIT = 200
 _SCAN_PAGES = 5
+MAX_SOURCES = 50  # gateways or bundles one feed/stream request may follow
 _FIELDS = [
 	"name", "event_type", "occurred_at", "subject_kind", "subject_name", "gateway", "flow", "bundle", "actor",
 	"run_id", "operation_id", "data",
@@ -81,11 +82,23 @@ def _filters(after: int, types, bundle, gateway) -> list:
 	filters: list = [["name", ">", after]]
 	if types and not any(t.endswith(".*") for t in types):
 		filters.append(["event_type", "in", types])  # a wildcard is matched in Python, after the read
-	if bundle:
-		filters.append(["bundle", "=", bundle])
-	if gateway:
-		filters.append(["gateway", "=", gateway])
+	for field, value in (("bundle", bundle), ("gateway", gateway)):
+		names = parse_names(value, field)
+		if names:
+			filters.append([field, "in", names] if len(names) > 1 else [field, "=", names[0]])
 	return filters
+
+
+def parse_names(raw, field: str = "value") -> list[str]:
+	"""``a,b`` (or a list) -> names, so one feed or stream follows many gateways or bundles (at most MAX_SOURCES)."""
+	if not raw:
+		return []
+	names = list(dict.fromkeys(n.strip() for n in (raw if isinstance(raw, list) else str(raw).split(",")) if n and n.strip()))
+	if len(names) > MAX_SOURCES:
+		from huf.api.v1.errors import ValidationError
+
+		raise ValidationError(f"At most {MAX_SOURCES} values for {field}.")
+	return names
 
 
 def _matches_types(row, types) -> bool:

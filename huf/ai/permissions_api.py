@@ -236,13 +236,14 @@ def get_huf_roles() -> list[dict]:
 
 
 @frappe.whitelist(methods=["POST"])
-def create_service_user(name: str, huf_role: str, scopes: list | str | None = None) -> dict:
+def create_service_user(name: str, huf_role: str, scopes: list | str | None = None, rate_limit_per_minute: int | None = None) -> dict:
 	"""
 	Create a service user with a Huf Role and one API key, in one call.
 
 	``scopes`` limits what the key may do (default: the channel builder set). The key
 	is returned once and cannot be read again. The caller must hold every capability of
 	the role being assigned.
+	``rate_limit_per_minute`` gives the key its own API budget (default 120 per minute).
 
 	Returns {user, huf_role, api_key_id, api_key, scopes}.
 	Requires: users.manage
@@ -251,7 +252,7 @@ def create_service_user(name: str, huf_role: str, scopes: list | str | None = No
 
 	from huf.ai.service_access.service_users import create_service_user as _create
 
-	return _create(name, huf_role, scopes)
+	return _create(name, huf_role, scopes, rate_limit_per_minute)
 
 
 @frappe.whitelist()
