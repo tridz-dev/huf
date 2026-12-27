@@ -99,6 +99,7 @@ Every node may also carry `_sample` (UI extra like `_label`) and `_sample_at` (I
 | Google Sheets | `tool.call` | `tool_id` `gsheets_read` (`spreadsheet_id`*, `range`), `gsheets_update` (`spreadsheet_id`*, `range`*, `data`*), `gsheets_create` (`title`*) |
 | End | `output` | `value`* Value, `outcome` `{label?: string 1-60, tone?: good/neutral/bad}` (section 11.3). No `next` key at all (not even null). |
 | Get / Set / Delete state | `state.get` / `state.set` / `state.delete` | get: `key`* Value, `default` Value; set: `key`*, `value`*, `ttl_seconds` int 1-2592000 or Value; delete: `key`* |
+| Send message | `send.message` | `gateway`*, `recipient`* Value (or `$member`), `category`* marketing/service, `template` or `text` (one), `language`, `header`; `variables` token names bound by `huf_send_token_providers` (a member's own values); `parameters` an array of Value (a literal or `{"$from": ...}`: a document row, a schedule or webhook payload), read again from the run at delivery, filling the template slots after `variables` (`__param0`, `__param1`, ...; a template with dynamic URL buttons uses `variables` only). Needs no member, so a document-event or schedule flow can remind the owner of a record. A value that is empty, a list or missing blocks the send as `param_unbound`. |
 | Create document | `doc.create` | `doctype`* string literal (must be in site allow-list `huf_flow_create_doc_doctypes`), `fields`* object of Value |
 | (assertions) | `validate` | `assertions`* array (min 1) of `{expression*, code*, message*}` |
 

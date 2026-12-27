@@ -2210,6 +2210,13 @@
                   },
                   "description": "Template token names, bound at send time"
                 },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/Value"
+                  },
+                  "description": "Template body values read from this run (a document row, a schedule or webhook payload): literals or references, resolved again at delivery. They fill the slots after the variables."
+                },
                 "category": {
                   "enum": [
                     "marketing",
