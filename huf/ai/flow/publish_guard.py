@@ -8,8 +8,9 @@ system: a document-event trigger (the flow receives every matching document the 
 a web request step (``http_request``, or a tool of type GET / POST), and a chat trigger (messages from anyone who writes
 to the channel start the flow). Publishing a flow that has one
 of them therefore needs the ``flows.publish_sensitive`` capability, which Huf Manager and Huf Admin
-(System Manager) hold by default. A chat trigger alone is also covered by the narrower ``flows.publish_chat``
-(the Channel Builder Service preset holds only that one: it cannot publish document triggers or web requests). Other flows are published by anyone who may write flows.
+(System Manager) hold by default. A chat trigger alone is also covered by the narrower ``flows.publish_chat``, and a document trigger on a
+Huf Data Table alone (the rows a channel builder keeps: reminders, record rules) by ``flows.publish_records``. The Channel Builder Service
+preset holds those two only: it cannot publish a trigger on any other document type or a web request. Other flows are published by anyone who may write flows.
 
 Pure helpers first (no database), then the check the Flow Definition validator and ``publish_flow``
 call.
@@ -27,6 +28,8 @@ from huf.ai.flow.gateways.registry import GATEWAY_NODE_TYPES
 SENSITIVE_CAPABILITY = "flows.publish_sensitive"
 #: Narrower: publish flows that only start from chat messages. ``flows.publish_sensitive`` implies it.
 CHAT_CAPABILITY = "flows.publish_chat"
+#: Narrower: publish flows whose document trigger is a Huf Data Table. ``flows.publish_sensitive`` implies it.
+RECORDS_CAPABILITY = "flows.publish_records"
 
 DOC_EVENT_TYPE = "trigger.doc-event"
 TOOL_CALL_TYPE = "tool.call"
@@ -40,6 +43,17 @@ DOC_EVENT_LABEL = "a document-event trigger"
 WEB_REQUEST_LABEL = "a web request step"
 CODE_LABEL = "an Execute code step"
 CHAT_LABEL = "a chat trigger"
+DATA_TABLE_LABEL = "a Data Table trigger"
+
+
+def is_data_table(doctype) -> bool:
+	"""True when ``doctype`` is the generated DocType of a Huf Data Table (a place the flow's own rows live)."""
+	if not isinstance(doctype, str) or not doctype:
+		return False
+	try:
+		return bool(frappe.db.exists("Huf Data Table", {"doctype_name": doctype}))
+	except Exception:
+		return False
 
 
 def _is_web_tool(tool_id) -> bool:
@@ -65,6 +79,8 @@ def sensitive_nodes(defn) -> list[dict]:
 		if node.get("type") == DOC_EVENT_TYPE:
 			label = DOC_EVENT_LABEL
 			shape = {"doctype": config.get("doctype"), "event": config.get("event")}
+			if is_data_table(config.get("doctype")):
+				label, capability = DATA_TABLE_LABEL, RECORDS_CAPABILITY
 		elif node.get("type") == TOOL_CALL_TYPE and _is_web_tool(config.get("tool_id")):
 			label = WEB_REQUEST_LABEL
 			shape = {"tool_id": config.get("tool_id"), "input": config.get("input")}
@@ -119,11 +135,25 @@ def can_publish_chat(user: str | None = None) -> bool:
 	return can_publish_sensitive(user) or has_capability(user or frappe.session.user, CHAT_CAPABILITY)
 
 
+def can_publish_records(user: str | None = None) -> bool:
+	from huf.permissions import has_capability
+
+	return can_publish_sensitive(user) or has_capability(user or frappe.session.user, RECORDS_CAPABILITY)
+
+
+def owner_may_fire_doc_event(owner: str, doctype: str) -> bool:
+	"""A document-event flow fires only while its owner may still publish it: the broad capability, or the Data Table one for a Data Table."""
+	return can_publish_records(owner) if is_data_table(doctype) else can_publish_sensitive(owner)
+
+
+_HELD = {CHAT_CAPABILITY: can_publish_chat, RECORDS_CAPABILITY: can_publish_records}
+
+
 def unheld_labels(items: list[dict], user: str | None = None) -> list[str]:
 	"""Labels of the ``items`` (from ``sensitive_nodes``) that ``user`` lacks the capability for."""
 	labels: list[str] = []
 	for item in items:
-		held = can_publish_chat(user) if item.get("capability") == CHAT_CAPABILITY else can_publish_sensitive(user)
+		held = _HELD.get(item.get("capability"), can_publish_sensitive)(user)
 		if not held and item["label"] not in labels:
 			labels.append(item["label"])
 	return labels

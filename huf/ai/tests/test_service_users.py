@@ -23,6 +23,7 @@ CONTRACT = (
 	"flows.create",
 	"flows.manage",
 	"flows.publish_chat",
+	"flows.publish_records",
 	"agent.use",
 	"agent.create",
 	"agent.edit",

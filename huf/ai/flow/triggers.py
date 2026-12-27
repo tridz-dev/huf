@@ -470,8 +470,7 @@ def run_doc_event_flows(doc, method=None, *args, **kwargs):
 	if is_recursion_skipped(doctype, frappe.get_meta(doctype).module):
 		return
 
-	from huf.ai.flow.publish_guard import SENSITIVE_CAPABILITY
-	from huf.permissions import has_capability
+	from huf.ai.flow.publish_guard import owner_may_fire_doc_event
 
 	for entry in by_event[method]:
 		owner = entry["owner"]
@@ -480,7 +479,7 @@ def run_doc_event_flows(doc, method=None, *args, **kwargs):
 				continue
 			# A document-event flow reads documents on the owner's behalf: it only fires while the owner
 			# may still publish such flows.
-			if not has_capability(owner, SENSITIVE_CAPABILITY):
+			if not owner_may_fire_doc_event(owner, doctype):
 				continue
 			if not frappe.has_permission(doctype, "read", doc=doc, user=owner):
 				continue

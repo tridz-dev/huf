@@ -17,7 +17,7 @@ from frappe.utils import now_datetime
 SERVICE_ROLE = "Channel Builder Service"
 SERVICE_ROLE_DESCRIPTION = (
 	"Service role for a channel builder. Manages WhatsApp channels, templates, Flows and broadcasts, "
-	"replies to conversations, builds and publishes flows started from chat (not document triggers or web requests), agents and data tables. "
+	"replies to conversations, builds and publishes flows started from chat or by Data Table rows (not triggers on other documents or web requests), agents and data tables. "
 	"Not an administrator."
 )
 SERVICE_ROLE_WEIGHT = 20
@@ -31,6 +31,7 @@ SERVICE_ROLE_CAPABILITIES = [
 	"flows.create",
 	"flows.manage",
 	"flows.publish_chat",
+	"flows.publish_records",
 	"agent.use",
 	"agent.create",
 	"agent.edit",
