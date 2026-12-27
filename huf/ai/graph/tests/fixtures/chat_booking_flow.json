@@ -1,0 +1,738 @@
+{
+  "schema_version": "1.0.0",
+  "profile": "flow",
+  "entry": "t",
+  "nodes": [
+    {
+      "id": "t",
+      "type": "trigger.whatsapp",
+      "config": {
+        "gateway": "wf-laundry"
+      },
+      "next": "gs"
+    },
+    {
+      "id": "gs",
+      "type": "state.get",
+      "config": {
+        "key": {
+          "$template": "session:{s}",
+          "vars": {
+            "s": {
+              "$from": "input.sender_id"
+            }
+          }
+        },
+        "default": {
+          "step": "start"
+        }
+      },
+      "next": "disp"
+    },
+    {
+      "id": "disp",
+      "type": "router.decision",
+      "config": {
+        "options": [
+          {
+            "label": "first message -> welcome menu",
+            "node_id": "menu_send",
+            "expression": "gs['value']['step'] == 'start'"
+          },
+          {
+            "label": "menu: schedule a pickup",
+            "node_id": "slots_send",
+            "expression": "gs['value']['step'] == 'menu' and input['interactive_reply']['id'] == 'schedule'"
+          },
+          {
+            "label": "menu: monthly plans",
+            "node_id": "plans_send",
+            "expression": "gs['value']['step'] == 'menu' and input['interactive_reply']['id'] == 'plans'"
+          },
+          {
+            "label": "menu: my orders",
+            "node_id": "inv_send",
+            "expression": "gs['value']['step'] == 'menu' and input['interactive_reply']['id'] == 'orders'"
+          },
+          {
+            "label": "slot picked",
+            "node_id": "slot_save",
+            "expression": "gs['value']['step'] == 'slot' and input['message_type'] == 'list_reply'"
+          },
+          {
+            "label": "address form submitted",
+            "node_id": "addr_b",
+            "expression": "gs['value']['step'] == 'address' and startswith(input['text'], 'Form submitted')"
+          },
+          {
+            "label": "confirm",
+            "node_id": "book_row",
+            "expression": "gs['value']['step'] == 'confirm' and input['interactive_reply']['id'] == 'confirm'"
+          },
+          {
+            "label": "choose another time",
+            "node_id": "slots_send",
+            "expression": "gs['value']['step'] == 'confirm' and input['interactive_reply']['id'] == 'another-time'"
+          },
+          {
+            "label": "booked: view invoice",
+            "node_id": "inv_send",
+            "expression": "gs['value']['step'] == 'booked' and input['interactive_reply']['id'] == 'invoice'"
+          },
+          {
+            "label": "booked: track",
+            "node_id": "track_send",
+            "expression": "gs['value']['step'] == 'booked' and input['interactive_reply']['id'] == 'track'"
+          }
+        ],
+        "default": "understand"
+      }
+    },
+    {
+      "id": "menu_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_buttons",
+          "body": "Welcome to FreshFold Laundry. Pickup and delivery in Dubai Marina and JLT, every day 8 AM to 10 PM. What would you like to do?",
+          "buttons": [
+            {
+              "id": "schedule",
+              "title": "Schedule a pickup"
+            },
+            {
+              "id": "plans",
+              "title": "Monthly plans"
+            },
+            {
+              "id": "orders",
+              "title": "My orders"
+            }
+          ]
+        }
+      },
+      "next": "menu_save"
+    },
+    {
+      "id": "menu_save",
+      "type": "transform",
+      "config": {
+        "op": "merge_object",
+        "input": {
+          "objects": [
+            {
+              "$from": "gs.value"
+            },
+            {
+              "step": "menu"
+            }
+          ]
+        }
+      },
+      "next": "menu_save_set"
+    },
+    {
+      "id": "menu_save_set",
+      "type": "state.set",
+      "config": {
+        "key": {
+          "$template": "session:{s}",
+          "vars": {
+            "s": {
+              "$from": "input.sender_id"
+            }
+          }
+        },
+        "value": {
+          "$from": "menu_save"
+        },
+        "ttl_seconds": 2592000
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "slots_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_list",
+          "body": "When should we pick up your laundry?",
+          "button_text": "Pick a time",
+          "sections": [
+            {
+              "title": "Tomorrow",
+              "rows": [
+                {
+                  "id": "tmrw-8",
+                  "title": "8 AM to 10 AM"
+                },
+                {
+                  "id": "tmrw-10",
+                  "title": "10 AM to 12 PM",
+                  "description": "Most popular"
+                },
+                {
+                  "id": "tmrw-12",
+                  "title": "12 PM to 2 PM"
+                },
+                {
+                  "id": "tmrw-18",
+                  "title": "6 PM to 8 PM"
+                }
+              ]
+            },
+            {
+              "title": "Today",
+              "rows": [
+                {
+                  "id": "today-16",
+                  "title": "4 PM to 6 PM",
+                  "description": "Order before 2 PM"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "next": "slots_save"
+    },
+    {
+      "id": "slots_save",
+      "type": "transform",
+      "config": {
+        "op": "merge_object",
+        "input": {
+          "objects": [
+            {
+              "$from": "gs.value"
+            },
+            {
+              "step": "slot"
+            }
+          ]
+        }
+      },
+      "next": "slots_save_set"
+    },
+    {
+      "id": "slots_save_set",
+      "type": "state.set",
+      "config": {
+        "key": {
+          "$template": "session:{s}",
+          "vars": {
+            "s": {
+              "$from": "input.sender_id"
+            }
+          }
+        },
+        "value": {
+          "$from": "slots_save"
+        },
+        "ttl_seconds": 2592000
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "slot_save",
+      "type": "transform",
+      "config": {
+        "op": "merge_object",
+        "input": {
+          "objects": [
+            {
+              "$from": "gs.value"
+            },
+            {
+              "step": "address",
+              "slot": {
+                "$from": "input.text"
+              },
+              "slot_id": {
+                "$from": "input.interactive_reply.id"
+              }
+            }
+          ]
+        }
+      },
+      "next": "slot_save_set"
+    },
+    {
+      "id": "slot_save_set",
+      "type": "state.set",
+      "config": {
+        "key": {
+          "$template": "session:{s}",
+          "vars": {
+            "s": {
+              "$from": "input.sender_id"
+            }
+          }
+        },
+        "value": {
+          "$from": "slot_save"
+        },
+        "ttl_seconds": 2592000
+      },
+      "next": "form_send"
+    },
+    {
+      "id": "form_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_flow",
+          "flow_name": "laundry_pickup_address",
+          "cta": "Add pickup address",
+          "body": "Where should we collect from? It takes about 20 seconds."
+        }
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "addr_b",
+      "type": "transform",
+      "config": {
+        "op": "trim",
+        "input": {
+          "text": {
+            "$from": "input.text"
+          }
+        }
+      },
+      "next": "addr_save"
+    },
+    {
+      "id": "addr_save",
+      "type": "transform",
+      "config": {
+        "op": "merge_object",
+        "input": {
+          "objects": [
+            {
+              "$from": "gs.value"
+            },
+            {
+              "step": "confirm",
+              "building": {
+                "$from": "input.form.building"
+              },
+              "street": {
+                "$from": "input.form.street"
+              },
+              "area": {
+                "$from": "input.form.area"
+              }
+            }
+          ]
+        }
+      },
+      "next": "addr_save_set"
+    },
+    {
+      "id": "addr_save_set",
+      "type": "state.set",
+      "config": {
+        "key": {
+          "$template": "session:{s}",
+          "vars": {
+            "s": {
+              "$from": "input.sender_id"
+            }
+          }
+        },
+        "value": {
+          "$from": "addr_save"
+        },
+        "ttl_seconds": 2592000
+      },
+      "next": "confirm_send"
+    },
+    {
+      "id": "confirm_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_buttons",
+          "body": {
+            "$template": "Pickup: {slot}\nAddress: {building}, {street}, {area}",
+            "vars": {
+              "slot": {
+                "$from": "addr_save.slot"
+              },
+              "building": {
+                "$from": "addr_save.building"
+              },
+              "street": {
+                "$from": "addr_save.street"
+              },
+              "area": {
+                "$from": "addr_save.area"
+              }
+            }
+          },
+          "buttons": [
+            {
+              "id": "confirm",
+              "title": "Confirm pickup"
+            },
+            {
+              "id": "another-time",
+              "title": "Choose another time"
+            }
+          ]
+        }
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "book_row",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "add_table_row",
+        "input": {
+          "table_name": "Laundry Booking",
+          "confirm": true,
+          "data": {
+            "customer": {
+              "$from": "input.display_name"
+            },
+            "phone": {
+              "$from": "input.sender_id"
+            },
+            "slot": {
+              "$from": "gs.value.slot"
+            },
+            "building": {
+              "$from": "gs.value.building"
+            },
+            "street": {
+              "$from": "gs.value.street"
+            },
+            "area": {
+              "$from": "gs.value.area"
+            },
+            "status": "booked"
+          }
+        }
+      },
+      "next": "inv_row"
+    },
+    {
+      "id": "inv_row",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "add_table_row",
+        "input": {
+          "table_name": "Laundry Invoice",
+          "confirm": true,
+          "data": {
+            "booking": {
+              "$from": "book_row.row"
+            },
+            "amount_minor": 8600,
+            "currency": "AED",
+            "status": "unpaid",
+            "pay_url": "https://pay.freshfold.example/invoices/FF-INV-1"
+          }
+        }
+      },
+      "next": "booked_send"
+    },
+    {
+      "id": "booked_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_buttons",
+          "body": {
+            "$template": "You're booked! Your pickup reference is FF-{ref}.",
+            "vars": {
+              "ref": {
+                "$from": "book_row.row"
+              }
+            }
+          },
+          "buttons": [
+            {
+              "id": "track",
+              "title": "Track my order"
+            },
+            {
+              "id": "invoice",
+              "title": "View invoice"
+            }
+          ]
+        }
+      },
+      "next": "booked_save"
+    },
+    {
+      "id": "booked_save",
+      "type": "transform",
+      "config": {
+        "op": "merge_object",
+        "input": {
+          "objects": [
+            {
+              "$from": "gs.value"
+            },
+            {
+              "step": "booked",
+              "booking": {
+                "$from": "book_row.row"
+              },
+              "invoice": {
+                "$from": "inv_row.name"
+              }
+            }
+          ]
+        }
+      },
+      "next": "booked_save_set"
+    },
+    {
+      "id": "booked_save_set",
+      "type": "state.set",
+      "config": {
+        "key": {
+          "$template": "session:{s}",
+          "vars": {
+            "s": {
+              "$from": "input.sender_id"
+            }
+          }
+        },
+        "value": {
+          "$from": "booked_save"
+        },
+        "ttl_seconds": 2592000
+      },
+      "next": "wait3d"
+    },
+    {
+      "id": "wait3d",
+      "type": "wait",
+      "config": {
+        "mode": "duration",
+        "duration": {
+          "value": 3,
+          "unit": "days"
+        }
+      },
+      "next": "inv_chk"
+    },
+    {
+      "id": "inv_chk",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "list_table_rows",
+        "input": {
+          "table_name": "Laundry Invoice",
+          "filters": {
+            "booking": {
+              "$from": "book_row.row"
+            }
+          }
+        }
+      },
+      "next": "unpaid_q"
+    },
+    {
+      "id": "unpaid_q",
+      "type": "condition",
+      "config": {
+        "expression": "inv_chk['total'] > 0 and inv_chk['rows'][0]['status'] == 'unpaid'",
+        "on_true": "remind",
+        "on_false": "end_ok"
+      }
+    },
+    {
+      "id": "remind",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_template",
+          "template_name": "laundry_payment_reminder",
+          "language_code": "en",
+          "parameters": [
+            {
+              "$from": "input.display_name"
+            },
+            "AED 86.00",
+            "31 Dec"
+          ],
+          "button_params": [
+            {
+              "index": 0,
+              "sub_type": "url",
+              "text": "FF-INV-1"
+            }
+          ]
+        }
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "inv_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_cta_url",
+          "body": "Invoice FF-1038: AED 86.00, due 31 Dec.",
+          "display_text": "Pay invoice",
+          "url": "https://pay.freshfold.example/invoices/FF-1038"
+        }
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "track_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_message",
+          "text": "Order FF-1038 is out for delivery. Arriving today, 6 PM to 8 PM."
+        }
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "plans_send",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_message",
+          "text": "Monthly plans are coming soon."
+        }
+      },
+      "next": "end_ok"
+    },
+    {
+      "id": "understand",
+      "type": "router.llm",
+      "config": {
+        "prompt": "A laundry customer typed this message in WhatsApp: {input.text}. What do they want?",
+        "options": [
+          {
+            "label": "wants to book or change a pickup time",
+            "node_id": "chg_extract"
+          },
+          {
+            "label": "asks for an invoice, payment or order status",
+            "node_id": "inv_send"
+          },
+          {
+            "label": "unclear, unrelated or gibberish message",
+            "node_id": "menu_send"
+          }
+        ],
+        "default": "menu_send",
+        "model": "claude-haiku-4-5"
+      }
+    },
+    {
+      "id": "chg_extract",
+      "type": "llm.extract",
+      "config": {
+        "fields": [
+          {
+            "name": "preferred_day",
+            "type": "string",
+            "description": "day the customer wants, e.g. tomorrow, Friday",
+            "required": false
+          },
+          {
+            "name": "preferred_time",
+            "type": "string",
+            "description": "time of day wanted, e.g. evening, 6 PM",
+            "required": false
+          }
+        ],
+        "source": {
+          "$from": "input.text"
+        },
+        "model": "claude-haiku-4-5",
+        "on_invalid": "partial"
+      },
+      "next": "chg_ack"
+    },
+    {
+      "id": "chg_ack",
+      "type": "tool.call",
+      "config": {
+        "tool_id": "whatsapp",
+        "input": {
+          "action": "send_message",
+          "text": {
+            "$template": "Sure, {day} {time}. Here are our pickup times:",
+            "vars": {
+              "day": {
+                "$from": "chg_extract.values.preferred_day"
+              },
+              "time": {
+                "$from": "chg_extract.values.preferred_time"
+              }
+            }
+          }
+        }
+      },
+      "next": "slots_send"
+    },
+    {
+      "id": "end_ok",
+      "type": "output",
+      "config": {
+        "value": {
+          "ok": true
+        }
+      }
+    }
+  ],
+  "contract": {
+    "input_schema": {},
+    "output_schema": {},
+    "applies_when": [],
+    "permission_envelope": {
+      "read": [
+        {
+          "doctype": "HF Laundry Invoice"
+        },
+        {
+          "doctype": "HF Laundry Booking"
+        }
+      ],
+      "write": [
+        {
+          "doctype": "HF Laundry Booking"
+        },
+        {
+          "doctype": "HF Laundry Invoice"
+        }
+      ],
+      "http": "none",
+      "code": "none"
+    },
+    "limits": {
+      "max_nodes": 200,
+      "max_rows": 1000,
+      "max_output_bytes": 1000000,
+      "max_parallel_calls": 1,
+      "max_foreach_iterations": 100,
+      "max_external_calls": 200,
+      "max_writes": 50,
+      "max_wall_time_ms": 600000,
+      "fail_closed": true
+    }
+  },
+  "fingerprint": "bc555a5fcb57402df36abe4d3b207c5171f06e77ef974c62e387a1c19e7e86a9"
+}
