@@ -6,6 +6,7 @@ decides. Exactly one worker must continue to processing; the others must answer 
 """
 
 import threading
+import traceback
 import uuid
 from unittest.mock import patch
 
@@ -54,10 +55,10 @@ class TestFirstDeliveryRace(IntegrationTestCase):
 				frappe.db.commit()
 				with guard:
 					results.append(result)
-			except Exception as exc:  # reported below
+			except Exception:  # reported below
 				frappe.db.rollback()
 				with guard:
-					errors.append(repr(exc))
+					errors.append(traceback.format_exc())
 			finally:
 				frappe.destroy()
 
@@ -71,7 +72,7 @@ class TestFirstDeliveryRace(IntegrationTestCase):
 			for t in threads:
 				t.join(timeout=120)
 
-		self.assertEqual(errors, [])
+		self.assertEqual(errors, [], "\n".join(errors))
 		self.assertEqual(len(results), WORKERS)
 		self.assertEqual(frappe.db.count("Gateway Event", {"idempotency_key": _idempotency_key(self.gateway, mid)}), 1)
 		self.assertEqual(len(continued), 1)

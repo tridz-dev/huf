@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import frappe
 
 from huf.ai import gateway_webhook
+from huf.ai.gateway_adapters.types import GatewayInboundRequest
 from huf.ai.gateway_core.event_helpers import _idempotency_key
 from huf.ai.gateway_parts import ingest_budget
 
@@ -66,7 +67,8 @@ class TestBatchedDeliveryCharge(unittest.TestCase):
 			patch("huf.ai.whatsapp.inbound_detail.persist_before_scrub", return_value=(None, None, None)),
 			patch("huf.ai.whatsapp.inbound_detail.link_event"),
 		):
-			gateway_webhook._handle_batched_payload(SimpleNamespace(name="GW", whatsapp_account=""), adapter, MagicMock())
+			gateway_webhook._handle_batched_payload(SimpleNamespace(name="GW", whatsapp_account=""), adapter,
+				GatewayInboundRequest(body=b"{}", headers={}, query={}, method="POST"))
 		return gate
 
 	def test_redelivery_of_stored_messages_is_not_charged(self):
