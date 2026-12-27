@@ -18,7 +18,7 @@ from contextlib import contextmanager
 import frappe
 
 from huf.ai.events import producers as events
-from huf.api.v1.config import differ, ledger, revisions, saved_plans
+from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
 from huf.api.v1.config.errors import BundleBusyError, PlanStaleError, RevisionConflictError
@@ -308,6 +308,7 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 		for i, item in enumerate(items):
 			if item.get("status") in ("applied", "submitted") and i >= floor:
 				item["status"] = "rolled_back"
+		atomic_report.mark_external_kept(items, floor, result)
 		if floor:
 			result["atomic_partial"] = (
 				"A DataTable change commits the transaction, so items applied before it were kept. "

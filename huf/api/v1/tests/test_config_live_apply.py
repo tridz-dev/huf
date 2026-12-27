@@ -22,6 +22,24 @@ class _LateSkill(SkillApplier):
 	kind = "LateSkill"
 
 
+class _SentSkill(SkillApplier):
+	"""An item that reaches a third party: its effect survives a rollback."""
+
+	kind = "SentSkill"
+	external = True
+
+	def create(self, manifest):
+		super().create(manifest)
+		return {"operation_id": f"op_{manifest.name}", "docname": manifest.name}
+
+
+class _BoomExternal(_SentSkill):
+	kind = "BoomExternal"
+
+	def create(self, manifest):
+		raise frappe.ValidationError("refused by the third party")
+
+
 class _BoomSkill(SkillApplier):
 	kind = "BoomSkill"
 
@@ -40,13 +58,13 @@ def _parse(*manifests):
 class TestAtomicApplyAcrossDdl(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		for cls in (_LateSkill, _BoomSkill):
+		for cls in (_LateSkill, _BoomSkill, _SentSkill, _BoomExternal):
 			appliers.register(cls())
 		self._cleanup()
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		for kind in ("LateSkill", "BoomSkill"):
+		for kind in ("LateSkill", "BoomSkill", "SentSkill", "BoomExternal"):
 			appliers._REGISTRY.pop(kind, None)
 			if kind in appliers.APPLY_ORDER:
 				appliers.APPLY_ORDER.remove(kind)
@@ -86,6 +104,24 @@ class TestAtomicApplyAcrossDdl(IntegrationTestCase):
 		assert res["applied"] is False and "atomic_partial" not in res
 		assert {i["name"]: i["status"] for i in res["items"]} == {"dfix-one": "rolled_back", "dfix-boom": "failed"}
 		assert not frappe.db.exists("Skill", "dfix-one")
+
+
+	def test_an_external_item_that_already_left_is_reported_not_called_rolled_back(self):
+		skill = {"title": "x", "status": "Active"}
+		manifests = _parse(
+			_m("Skill", "dfix-local", **skill), _m("SentSkill", "dfix-sent", **skill), _m("BoomExternal", "dfix-refused", **skill),
+		)
+		res = engine.apply(manifests, atomic=True, opts=PlanOptions())
+		assert res["applied"] is False
+		assert {i["name"]: i["status"] for i in res["items"]} == {"dfix-local": "rolled_back", "dfix-sent": "kept_external", "dfix-refused": "failed"}
+		assert res["external_kept"] == [{"kind": "SentSkill", "name": "dfix-sent", "docname": "dfix-sent", "operation_id": "op_dfix-sent"}]
+		assert "third party" in res["atomic_external"]
+		assert not frappe.db.exists("Skill", "dfix-local")
+
+	def test_without_an_external_item_the_result_has_no_external_note(self):
+		skill = {"title": "x", "status": "Active"}
+		res = engine.apply(_parse(_m("Skill", "dfix-one", **skill), _m("BoomSkill", "dfix-boom", **skill)), atomic=True, opts=PlanOptions())
+		assert "external_kept" not in res and "atomic_external" not in res
 
 
 class TestRouterJson(IntegrationTestCase):
