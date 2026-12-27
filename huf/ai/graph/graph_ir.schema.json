@@ -2374,7 +2374,7 @@
               "properties": {
                 "conversation": {
                   "$ref": "#/$defs/Value",
-                  "description": "Channel Conversation to hand over."
+                  "description": "Channel Conversation to hand over. With no conversation, gateway or recipient: the conversation of the gateway message that started the run."
                 },
                 "gateway": {
                   "$ref": "#/$defs/Value",
