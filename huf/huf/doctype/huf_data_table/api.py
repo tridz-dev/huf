@@ -13,7 +13,7 @@ from huf.permissions import (
 	has_capability,
 )
 
-from .permissions import sync_data_table_permissions
+from .permissions import sync_data_table_permissions, table_permissions
 from .validators import (
 	LAYOUT_FIELD_TYPES,
 	drop_removed_field_references,
@@ -195,10 +195,8 @@ def create_data_table(
 			"allow_import": 1,
 		}
 	)
-	dt.set(
-		"permissions",
-		[_table_permission_row(role) for role in _import_permitted_roles()],
-	)
+	# The rows a permission sync would write, so the new DocType is saved once (a sync re-saved every table).
+	dt.set("permissions", table_permissions())
 	dt.insert(ignore_permissions=True)  # the data.tables.manage gate above is the check; DocType write needs System Manager
 
 	data_field_count = len([f for f in validated_fields if f["fieldtype"] not in LAYOUT_FIELD_TYPES])
@@ -217,10 +215,9 @@ def create_data_table(
 		}
 	)
 	registry.insert(ignore_permissions=True)
-
-	# Sync permissions so all roles with data.* capabilities get access
-	# to this new table immediately.
-	sync_data_table_permissions()
+	# Creating the table was DDL, which MariaDB already committed; commit the registry row with it so a later rollback
+	# cannot leave a generated DocType without its registry entry (the permission sync used to do this implicitly).
+	frappe.db.commit()  # nosemgrep
 
 	return {
 		"success": True,

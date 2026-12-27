@@ -67,6 +67,7 @@ class FlowApplier(Applier):
 	name_field = "flow_id"
 	scalars = {"flow_name": STR, "description": STR, "category": STR}
 	create_defaults = {"status": "Draft"}
+	skip_unchanged = True  # graph, status and live_send all live on the Flow record
 
 	# --- permissions --------------------------------------------------------
 

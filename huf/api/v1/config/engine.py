@@ -19,7 +19,7 @@ import frappe
 
 from huf.ai.events import producers as events
 from huf.ai.gateway_parts import setup_hold
-from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans
+from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans, unchanged
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
 from huf.api.v1.config.errors import BundleBusyError, PlanStaleError, RevisionConflictError
@@ -66,7 +66,7 @@ def _error(exc: Exception) -> dict:
 	return {"code": "internal_error", "message": "Unexpected error while applying this resource."}
 
 
-def _plan_item(m, manifest_keys: set) -> dict:
+def _plan_item(m, manifest_keys: set, full_check: bool = False) -> dict:
 	applier = get_applier(m.kind)
 	new_hash = differ.content_hash(m.kind, m.name, m.spec)
 	item = {
@@ -81,6 +81,10 @@ def _plan_item(m, manifest_keys: set) -> dict:
 	if applier.external:
 		item["external"] = True
 	try:
+		same = None if full_check else unchanged.unchanged(m, applier, new_hash, manifest_keys)
+		if same:
+			item.update(same, unchanged=True)
+			return item
 		for ref_kind, ref_doctype, ref_name in applier.references(m):
 			if (ref_kind, ref_name) not in manifest_keys and not frappe.db.exists(ref_doctype, ref_name):
 				raise ValidationError(f"Referenced {ref_doctype} '{ref_name}' does not exist.")
@@ -169,7 +173,7 @@ def plan(manifests, opts: PlanOptions | None = None, *, save: bool = True) -> di
 	opts = opts or PlanOptions()
 	validate_manifests(manifests)
 	keys = {m.key for m in manifests}
-	items = [_plan_item(m, keys) for m in _ordered(manifests)]
+	items = [_plan_item(m, keys, opts.full_check) for m in _ordered(manifests)]
 	if opts.prune:
 		items += _prune_items(opts, keys)
 	summary = _summary(items, opts.prune)
