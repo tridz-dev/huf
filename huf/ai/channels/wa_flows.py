@@ -47,8 +47,8 @@ def fetch_flows(gateway: str, http_get: Callable[..., Any] | None = None) -> lis
 			status, body = token_check._call(
 				http_get or _graph_get, url, params=params, headers={"Authorization": f"Bearer {creds['token']}"}
 			)
-		except Exception:
-			frappe.throw(_("Couldn't reach Meta."))
+		except Exception as exc:
+			frappe.throw(_unreachable(exc))
 		err = token_check._error_of(status, body)
 		if err:
 			frappe.throw(_("Meta refused the Flows request ({0}).").format(err.get("code")))
@@ -64,6 +64,29 @@ def fetch_flows(gateway: str, http_get: Callable[..., Any] | None = None) -> lis
 def list_wa_flows(gateway: str, refresh: int | str = 1) -> list[dict]:
 	"""Flows managers: sync the WABA's Flows into the ``WhatsApp Flow Cache`` doctype and return them (``refresh=0`` = cache only)."""
 	return sync_flows(gateway, refresh)
+
+
+GONE_STATUS = "DELETED"  # a Flow that left Meta but still has answers recorded against it
+
+
+def _forget_flow(name: str) -> None:
+	"""A Flow gone from Meta: drop its cache row, or keep it marked ``DELETED`` while form answers still link to it
+	(deleting would fail with a link error and stop the whole sync). A DELETED row is never listed or sent."""
+	if frappe.db.exists("WhatsApp Flow Response", {"flow": name}):
+		frappe.db.set_value("WhatsApp Flow Cache", name, "status", GONE_STATUS)
+	else:
+		frappe.delete_doc("WhatsApp Flow Cache", name, ignore_permissions=True)
+
+
+def _unreachable(exc: Exception) -> str:
+	"""What failed, in words, without echoing the error text (it could carry the token)."""
+	import requests
+
+	if isinstance(exc, token_check._Timeout) or isinstance(exc, requests.Timeout):
+		return _("Meta did not answer in time.")
+	if isinstance(exc, (token_check._Transport, requests.RequestException)):
+		return _("Couldn't reach Meta.")
+	return _("The request to Meta failed ({0}).").format(type(exc).__name__)
 
 
 def sync_flows(gateway: str, refresh: int | str = 1, http_get: Callable[..., Any] | None = None) -> list[dict]:
@@ -88,10 +111,10 @@ def sync_flows(gateway: str, refresh: int | str = 1, http_get: Callable[..., Any
 				frappe.get_doc({"doctype": "WhatsApp Flow Cache", "gateway": gateway, "flow_id": str(row["id"]), **values}).insert(ignore_permissions=True)
 		for name, fid in frappe.get_all("WhatsApp Flow Cache", {"gateway": gateway}, ["name", "flow_id"], as_list=True):
 			if fid not in seen:
-				frappe.delete_doc("WhatsApp Flow Cache", name, ignore_permissions=True)
+				_forget_flow(name)
 	return frappe.get_all(
-		"WhatsApp Flow Cache", {"gateway": gateway}, ["name", "flow_id", "flow_name", "status", "categories", "last_synced"],
-		order_by="flow_name asc",
+		"WhatsApp Flow Cache", {"gateway": gateway, "status": ["!=", GONE_STATUS]},
+		["name", "flow_id", "flow_name", "status", "categories", "last_synced"], order_by="flow_name asc",
 	)
 
 
@@ -116,8 +139,8 @@ def _post(gateway: str, path: str, data=None, files=None, http_post=None) -> dic
 		resp = (http_post or _graph_post)(url, data=data, files=files, headers={"Authorization": f"Bearer {creds['token']}"})
 		body = resp.json()
 		status = int(getattr(resp, "status_code", 0) or 0)
-	except Exception:
-		frappe.throw(_("Couldn't reach Meta."))
+	except Exception as exc:
+		frappe.throw(_unreachable(exc))
 	body = body if isinstance(body, dict) else {}
 	err = token_check._error_of(status, body)
 	if err:

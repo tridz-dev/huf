@@ -65,6 +65,37 @@ class TestWaFlows(IntegrationTestCase):
 		self.assertEqual(rows[0]["categories"], "SIGN_UP")
 		self.assertFalse(frappe.db.exists("WhatsApp Flow Cache", {"flow_id": "OLD"}))
 
+	def test_sync_keeps_a_gone_flow_that_form_answers_still_link_to(self):
+		gone = self._flow("GONE", "Old form")
+		frappe.get_doc({"doctype": "WhatsApp Flow Response", "gateway": self.gw.name, "flow": gone.name, "flow_token": "huf:GONE:x",
+			"response": "{}"}).insert(ignore_permissions=True, ignore_links=True)
+		self._flow("OLD", "Unused")
+
+		def http_get(url, params=None, headers=None):
+			return _resp({"data": [{"id": "F1", "name": "Signup", "status": "PUBLISHED", "categories": ["SIGN_UP"]}]})
+
+		rows = wa_flows.sync_flows(self.gw.name, http_get=http_get)  # used to fail: LinkExistsError on the delete
+		self.assertEqual([r["flow_id"] for r in rows], ["F1"])
+		self.assertEqual(frappe.db.get_value("WhatsApp Flow Cache", gone.name, "status"), wa_flows.GONE_STATUS)
+		self.assertFalse(frappe.db.exists("WhatsApp Flow Cache", {"flow_id": "OLD"}))
+		self.assertEqual(wa_flows.send_flow(self.gw.name, "15550001111", "Old form", "Open")["error"], "flow_not_sendable")
+
+	def test_a_timeout_a_network_failure_and_an_unreadable_answer_are_told_apart(self):
+		import requests
+
+		def timeout(url, params=None, headers=None):
+			raise requests.ReadTimeout("secret-token-text")
+
+		def down(url, params=None, headers=None):
+			raise requests.ConnectionError("secret-token-text")
+
+		for fn, wanted in ((timeout, "Meta did not answer in time."), (down, "Couldn't reach Meta.")):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				wa_flows.sync_flows(self.gw.name, http_get=fn)
+			self.assertIn(wanted, str(ctx.exception))
+			self.assertNotIn("secret-token-text", str(ctx.exception))
+		self.assertIn("(ValueError)", wa_flows._unreachable(ValueError("a local bug, not Meta")))
+
 	def test_list_requires_admin(self):
 		user = "flows-nobody@example.com"
 		if not frappe.db.exists("User", user):
