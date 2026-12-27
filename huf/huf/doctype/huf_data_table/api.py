@@ -215,6 +215,9 @@ def create_data_table(
 		}
 	)
 	registry.insert(ignore_permissions=True)
+	# Creating the table was DDL, which MariaDB already committed; commit the registry row with it so a later rollback
+	# cannot leave a generated DocType without its registry entry (the permission sync used to do this implicitly).
+	frappe.db.commit()  # nosemgrep
 
 	return {
 		"success": True,
