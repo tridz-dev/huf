@@ -2253,6 +2253,18 @@
                 },
                 "language": {
                   "type": "string"
+                },
+                "quick_replies": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 10,
+                  "propertyNames": {
+                    "pattern": "^[0-9]$"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Value"
+                  },
+                  "description": "Payloads for the template's quick-reply buttons by button number (0-9): literals or references read from this run, resolved again at delivery, at most 256 characters each."
                 }
               }
             }
