@@ -22,14 +22,27 @@ _DATA_EDIT_OWN = "data.records.edit_own"
 _DATA_CREATE = "data.records.create"
 
 
+def table_permissions() -> list[dict]:
+	"""The DocType permission rows a generated data table gets now (what a sync would write)."""
+	return _build_permissions(_get_role_capabilities())
+
+
+_PERM_KEYS = ("role", "if_owner", "permlevel", "read", "write", "create", "delete", "print", "email", "share", "import")
+
+
+def _perm_rows(rows) -> list[tuple]:
+	return sorted(tuple(int(r.get(k) or 0) if k != "role" else (r.get(k) or "") for k in _PERM_KEYS) for r in rows)
+
+
 def sync_data_table_permissions() -> None:
 	"""
 	Rebuild the DocType Permission rows for every generated data table.
 
 	Permissions are derived from the current capability assignments of all
 	Huf Roles (except Huf Admin, which maps to System Manager and always
-	keeps full access). Failures for individual tables are logged and skipped
-	so that one broken table does not block the rest.
+	keeps full access). A table whose rows already match is not saved again
+	(each DocType save rebuilds its schema cache). Failures for individual
+	tables are logged and skipped so that one broken table does not block the rest.
 	"""
 	if not frappe.db.table_exists("Huf Data Table"):
 		return
@@ -42,7 +55,8 @@ def sync_data_table_permissions() -> None:
 	if not data_tables:
 		return
 
-	role_caps = _get_role_capabilities()
+	new_permissions = _build_permissions(_get_role_capabilities())
+	wanted = _perm_rows(new_permissions)
 
 	for table in data_tables:
 		doctype_name = table.doctype_name
@@ -55,8 +69,9 @@ def sync_data_table_permissions() -> None:
 				continue
 
 			dt = frappe.get_doc("DocType", doctype_name)
-			new_permissions = _build_permissions(role_caps)
-			dt.set("permissions", new_permissions)
+			if _perm_rows(dt.permissions) == wanted:
+				continue
+			dt.set("permissions", [dict(row) for row in new_permissions])
 			dt.save(ignore_permissions=True)
 		except Exception:
 			# frappe.throw queues a popup even when caught; drop it so an unrelated

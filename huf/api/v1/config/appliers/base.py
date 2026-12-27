@@ -35,6 +35,9 @@ class Applier:
 	# True for kinds that receive inbound webhooks (a gateway). While an apply creates one, its webhook answers 503 +
 	# Retry-After so a message sent before the rest of the bundle exists is redelivered, not lost.
 	holds_inbound: bool = False
+	# True for kinds whose whole live state is their own record (its `modified` moves on every change): a plan may then
+	# skip their checks for a manifest the ledger shows unchanged (see `config/unchanged.py`).
+	skip_unchanged: bool = False
 
 	# --- permissions --------------------------------------------------------
 

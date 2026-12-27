@@ -14,6 +14,8 @@ A `plan_id` is a hash of the manifests, the options, the bundle's current revisi
 
 Re-applying the same manifests is all `noop`. A secret is never part of the plan output.
 
+**Unchanged resources skip their checks.** A `Flow` whose manifest hash equals the ledger's, whose record nobody modified since the engine last wrote it, whose references still exist and which the caller may read is a `noop` (with `unchanged: true`) without running the graph validator (`config/unchanged.py`; a kind opts in with `Applier.skip_unchanged`). Anything else, external kinds and manifests that deliver a secret reference included, takes the full path. The `plan_id` is the same either way. Send `full_check: true` to run every check anyway, for example after a referenced resource changed outside the bundle.
+
 ## Bundles
 
 A bundle is a named set of resources applied together, such as `team/prod` (one to three parts of letters, digits, `.`, `_`, `-`, separated by `/`; a part may not be `revisions`). Name it with `bundle` on the request or `metadata.bundle` on every manifest.
@@ -189,6 +191,7 @@ spec:
 - **Destructive changes are plan-only.** Removing a field or changing its type can lose data, so plan reports `data_table.destructive` at `/spec/fields/<name>` as an error and an apply refuses it, unless `allow_destructive: true` (the plan then shows a warning and the record count).
 - **Fixed at creation.** `autoname_method` and `title_field` cannot change on an existing table (`data_table.immutable`).
 - **Prune** deletes a table only while it is empty (`data_table_not_empty` otherwise).
+- **Cost.** A create saves only the new DocType, with the permission rows a sync would write; a permission sync saves only tables whose rows differ.
 - **Permission.** The `data.tables.manage` capability. `huf_data_table.api` now writes the generated DocType after that gate with `ignore_permissions`, so the Channel Builder Service role can create and change tables without System Manager.
 
 ### `WhatsAppForm`
