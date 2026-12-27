@@ -97,3 +97,44 @@ class TestSandboxClock(IntegrationTestCase):
 		with self.assertRaises(AuthorizationError):
 			handlers.handle_advance_clock(
 				RequestContext(user="Administrator", auth_mode=AuthMode.API_KEY, credential_scopes=frozenset({"channels:reset"})), self.gw.name)
+
+	def _doc_event_run(self, gateway):
+		payload = {"_trigger": {"doctype": "ToDo", "docname": "x", "event": "after_insert", "origin": {"gateway": gateway, "run": self.run.name}}}
+		return frappe.get_doc({"doctype": "Agent Flow Run", "flow_definition": self.fid, "flow_id": self.fid, "status": "Waiting Timer",
+			"trigger_type": "Doc Event", "trigger_payload": json.dumps(payload), "resume_at": self.due_in}).insert(ignore_permissions=True)
+
+	def test_a_run_started_by_a_row_the_gateway_run_wrote_moves_too(self):
+		mine, others = self._doc_event_run(self.gw.name), self._doc_event_run(self.gw.name + "x")
+		out = self._advance(3 * 24 * 3600 + 5, wake=False)
+		self.assertEqual(out["waiting_runs"], 2)
+		self.assertLess(get_datetime(frappe.db.get_value("Agent Flow Run", mine.name, "resume_at")), _now())
+		self.assertGreater(get_datetime(frappe.db.get_value("Agent Flow Run", others.name, "resume_at")), _now() + timedelta(days=2))
+
+
+class TestRunLineage(IntegrationTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(frappe.db.rollback)
+		self.clock = TestSandboxClock("setUp")
+		TestSandboxClock.setUp(self.clock)
+
+	def test_doc_event_payload_names_the_gateway_of_the_running_run(self):
+		from huf.ai.flow import triggers
+		from huf.ai.flow.engine_parts import lineage
+
+		todo = frappe.get_doc({"doctype": "ToDo", "description": "lineage"}).insert(ignore_permissions=True)
+		self.assertNotIn("origin", triggers.build_doc_event_payload(todo, "Administrator", "after_insert")["_trigger"])
+		with lineage.running(self.clock.run.name):
+			first = triggers.build_doc_event_payload(todo, "Administrator", "after_insert")
+		self.assertEqual(first["_trigger"]["origin"], {"gateway": self.clock.gw.name, "run": self.clock.run.name})
+		child = self.clock._doc_event_run(self.clock.gw.name)
+		with lineage.running(child.name):  # a row written by a descendant names the same gateway
+			second = triggers.build_doc_event_payload(todo, "Administrator", "after_insert")
+		self.assertEqual(second["_trigger"]["origin"]["gateway"], self.clock.gw.name)
+		self.assertIsNone(lineage.origin())
+
+	def test_a_forged_origin_is_dropped_from_caller_input(self):
+		from huf.ai.flow.engine import strip_reserved_keys
+
+		forged = {"_trigger": {"origin": {"gateway": "g"}}}
+		self.assertNotIn("_trigger", strip_reserved_keys(forged, None, "Webhook"))

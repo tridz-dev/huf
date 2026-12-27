@@ -23,6 +23,7 @@ import frappe
 
 from huf.ai.flow.catalog.data_tables import is_data_table_doctype
 from huf.ai.flow.catalog.links import LINK_KEY, linked_values
+from huf.ai.flow.engine_parts import lineage
 from huf.ai.flow.support.pii import log_flow_error
 from huf.ai.flow.catalog.trigger_cron import cron_is_due, latest_due_minute  # noqa: F401
 
@@ -440,6 +441,7 @@ def build_doc_event_payload(doc, owner: str, event: str | None = None) -> dict:
 		"event": event,
 		"owner": owner,
 		"timestamp": datetime.now(timezone.utc).isoformat(),
+		**({"origin": found} if (found := lineage.origin()) else {}),  # the gateway this journey descends from (Q-54)
 	}
 	return payload
 

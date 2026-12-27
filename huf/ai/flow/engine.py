@@ -755,12 +755,14 @@ def run_flow(flow_run_name: str):
 
 	from contextlib import ExitStack
 
+	from huf.ai.flow.engine_parts import lineage
 	from huf.ai.observability import propagation
 
 	trace_scope = ExitStack()
 	try:
 		# durable: the trace is read from the row (also on resume after a park), never from the queue payload
 		trace_scope.enter_context(propagation.adopt_row("Agent Flow Run", flow_run_name))
+		trace_scope.enter_context(lineage.running(flow_run_name))  # a doc event its writes fire names this run (Q-54)
 		flow_run = frappe.get_doc("Agent Flow Run", flow_run_name)
 		if flow_run.status in TERMINAL_STATUSES:
 			return  # finished or cancelled while this job was queued: never revive it
