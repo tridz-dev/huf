@@ -85,7 +85,7 @@ def _get_role_capabilities() -> dict[str, set[str]]:
 	role_caps: dict[str, set[str]] = {}
 	for role in roles:
 		role_name = role.name
-		if role_name not in HUF_ROLE_FRAPPE_ROLE_MAP:
+		if _backing_role(role_name) is None:
 			continue
 
 		rows = frappe.get_all(
@@ -97,6 +97,21 @@ def _get_role_capabilities() -> dict[str, set[str]]:
 		role_caps[role_name] = {r.capability for r in rows if r.capability}
 
 	return role_caps
+
+
+def _backing_role(huf_role: str) -> str | None:
+	"""The Frappe role a Huf Role's table permissions are written for.
+
+	A built-in Huf Role uses the fixed map. A custom Huf Role (for example ``Channel Builder Service``) uses its own
+	``frappe_role`` only when that role is dedicated to it: one that is also a built-in Huf role's backing role (or System
+	Manager) is ignored, so a custom role can never widen what every Huf Viewer or Huf User may do on a table.
+	"""
+	if huf_role in HUF_ROLE_FRAPPE_ROLE_MAP:
+		return HUF_ROLE_FRAPPE_ROLE_MAP[huf_role]
+	role = frappe.db.get_value("Huf Role", huf_role, "frappe_role")
+	if role and role != "System Manager" and role not in HUF_ROLE_FRAPPE_ROLE_MAP.values():
+		return role
+	return None
 
 
 def _build_permissions(role_caps: dict[str, set[str]]) -> list[dict]:
@@ -131,7 +146,7 @@ def _build_permissions(role_caps: dict[str, set[str]]) -> list[dict]:
 	rows: dict[tuple[str, int], dict] = {}
 
 	for huf_role, caps in role_caps.items():
-		frappe_role = HUF_ROLE_FRAPPE_ROLE_MAP.get(huf_role)
+		frappe_role = _backing_role(huf_role)
 		if not frappe_role:
 			continue
 

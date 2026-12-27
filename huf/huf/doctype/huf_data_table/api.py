@@ -322,12 +322,19 @@ def get_table_record_counts(names: str | list[str]) -> dict:
 		names = json.loads(names)
 
 	counts = {}
+	unknown = []
 	for name in names:
+		# The registry name, or the generated DocType name (``HF ...``) a caller already holds.
+		registry_name = name if frappe.db.exists("Huf Data Table", name) else frappe.db.get_value("Huf Data Table", {"doctype_name": name}, "name")
+		if not registry_name:
+			unknown.append(str(name))
+			continue
 		try:
-			registry = frappe.get_doc("Huf Data Table", name)
-			counts[name] = frappe.db.count(registry.doctype_name)
-		except (frappe.DoesNotExistError, frappe.DataError):
+			counts[name] = frappe.db.count(frappe.db.get_value("Huf Data Table", registry_name, "doctype_name"))
+		except frappe.DataError:
 			counts[name] = 0
+	if unknown:
+		frappe.throw(_("Unknown data table: {0}").format(", ".join(unknown)), frappe.DoesNotExistError)
 
 	return counts
 

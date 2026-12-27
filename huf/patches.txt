@@ -79,3 +79,4 @@ huf.patches.v1.ai_model_price_source
 huf.patches.v1.ai_model_price_source_inherit
 huf.patches.v1.agent_run_has_pricing_snapshot
 huf.patches.v1.clear_defaulted_conversation_runtime_mode
+huf.patches.v1.sync_data_table_permissions_custom_roles
