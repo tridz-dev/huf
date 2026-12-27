@@ -14,6 +14,35 @@ import frappe
 from huf.ai.graph.executor import GraphContext
 
 
+ROUTER_CONTEXT_MODES = ("message", "full")
+DEFAULT_ROUTER_CONTEXT = "full"  # a router that names no ``context`` keeps what it always sent; new flows are saved with "message"
+
+
+def router_context(mode, data: dict, steps: dict | None = None) -> dict:
+	"""What the model sees besides the instruction and the options.
+
+	``message`` (the private choice): only the current message text, so the customer's number, name and earlier answers
+	never reach the provider; the author can still put a field into the instruction with ``{input.field}``. ``full``
+	(and an absent or unknown value, for flows written before the option): the whole run input and every step's output.
+	"""
+	if mode == "message":
+		text = str((data or {}).get("text") or (data or {}).get("message") or "")
+		return {"message": text} if text else {}
+	return {"input": data, "steps": steps or {}}
+
+
+def default_router_context(definition: dict) -> dict:
+	"""A new flow's ``router.llm`` steps that name no ``context`` get ``message``. Returns the same dict."""
+	nodes = definition.get("nodes") if isinstance(definition, dict) else None
+	nodes = list(nodes.values()) if isinstance(nodes, dict) else (nodes or [])
+	for node in nodes:
+		if isinstance(node, dict) and node.get("type") == "router.llm":
+			config = node.setdefault("config", {})
+			if isinstance(config, dict):
+				config.setdefault("context", "message")
+	return definition
+
+
 def build_router_llm_prompt(prompt: str, options: list, context: dict) -> str:
 	"""Prompt asking the model to pick exactly one option label."""
 	labels = [str((o or {}).get("label")) for o in options]
@@ -29,7 +58,7 @@ def build_router_llm_prompt(prompt: str, options: list, context: dict) -> str:
 			*[f"- {label}" for label in labels],
 			"",
 			"## Workflow input",
-			json.dumps(context, default=str)[:4000],
+			json.dumps(context, default=str, ensure_ascii=False)[:4000]  # not ASCII-escaped: Arabic must reach the model as Arabic,
 		]
 	)
 
