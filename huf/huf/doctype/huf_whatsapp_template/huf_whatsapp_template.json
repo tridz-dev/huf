@@ -1,0 +1,148 @@
+{
+  "actions": [],
+  "autoname": "hash",
+  "creation": "2026-12-27 00:00:00.000000",
+  "doctype": "DocType",
+  "engine": "InnoDB",
+  "field_order": [
+    "gateway",
+    "template_name",
+    "language",
+    "status",
+    "category",
+    "template_id",
+    "body",
+    "components",
+    "library_template_name",
+    "library_params",
+    "quality_score",
+    "rejected_reason",
+    "created_via",
+    "last_synced"
+  ],
+  "fields": [
+    {
+      "fieldname": "gateway",
+      "fieldtype": "Link",
+      "label": "Gateway",
+      "options": "Gateway",
+      "reqd": 1,
+      "in_list_view": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "template_name",
+      "fieldtype": "Data",
+      "label": "Template Name",
+      "reqd": 1,
+      "in_list_view": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "language",
+      "fieldtype": "Data",
+      "label": "Language",
+      "reqd": 1,
+      "in_list_view": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "status",
+      "fieldtype": "Data",
+      "label": "Status",
+      "in_list_view": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "category",
+      "fieldtype": "Data",
+      "label": "Category",
+      "read_only": 1
+    },
+    {
+      "fieldname": "template_id",
+      "fieldtype": "Data",
+      "label": "Meta Template ID",
+      "read_only": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "body",
+      "fieldtype": "Small Text",
+      "label": "Body",
+      "read_only": 1
+    },
+    {
+      "fieldname": "components",
+      "fieldtype": "JSON",
+      "label": "Components",
+      "read_only": 1
+    },
+    {
+      "fieldname": "library_template_name",
+      "fieldtype": "Data",
+      "label": "Library Template Name",
+      "read_only": 1
+    },
+    {
+      "fieldname": "library_params",
+      "fieldtype": "JSON",
+      "label": "Library Params",
+      "read_only": 1,
+      "description": "Parameter types of a library template, by position, for the send-time check."
+    },
+    {
+      "fieldname": "quality_score",
+      "fieldtype": "Data",
+      "label": "Quality Score",
+      "read_only": 1
+    },
+    {
+      "fieldname": "rejected_reason",
+      "fieldtype": "Data",
+      "label": "Rejected Reason",
+      "read_only": 1
+    },
+    {
+      "fieldname": "created_via",
+      "fieldtype": "Select",
+      "label": "Created Via",
+      "options": "Huf\nMeta sync",
+      "read_only": 1
+    },
+    {
+      "fieldname": "last_synced",
+      "fieldtype": "Datetime",
+      "label": "Last Synced",
+      "read_only": 1
+    }
+  ],
+  "grid_page_length": 50,
+  "index_web_pages_for_search": 1,
+  "links": [],
+  "module": "Huf",
+  "name": "Huf WhatsApp Template",
+  "owner": "Administrator",
+  "permissions": [
+    {
+      "create": 1,
+      "delete": 1,
+      "read": 1,
+      "report": 1,
+      "role": "System Manager",
+      "write": 1
+    },
+    {
+      "create": 1,
+      "delete": 1,
+      "read": 1,
+      "report": 1,
+      "role": "Huf Admin",
+      "write": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "states": [],
+  "track_changes": 0
+}

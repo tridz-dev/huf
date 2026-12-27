@@ -8,6 +8,7 @@ adapter package or required credentials are unavailable.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from typing import Any
@@ -21,7 +22,7 @@ from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
 from huf.ai.gateway_adapters.registered import get_adapter_class
 from huf.ai.gateway_core.webhook_helpers import adapter_unavailable_response, reply_status_values, untracked_status_hook
 from huf.ai.whatsapp.broadcast import status as broadcast_status
-from huf.ai.whatsapp.gateway_hooks import fire_hook
+from huf.ai.whatsapp.gateway_hooks import fire_hook, record_template_store
 from huf.ai.gateway_delivery.failed_status import _FAILED_STATUS_TTL, _record_failed_status  # noqa: F401
 
 EXEMPT_AUTH_ROUTES: frozenset[str] = frozenset(
@@ -513,10 +514,8 @@ def _masked_error_text(exc: BaseException) -> str:
 
 
 def _warn(text: str) -> None:
-	try:
+	with contextlib.suppress(Exception):
 		frappe.logger("huf").warning(text)
-	except Exception:
-		pass
 
 
 def _route_template_update(gateway_name: str, update: dict) -> tuple[list[str], bool]:
@@ -530,6 +529,7 @@ def _route_template_update(gateway_name: str, update: dict) -> tuple[list[str], 
 	"""
 	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 
+	record_template_store(update)  # Huf's own template store, by Meta's template id; never raises
 	if not bridge.is_available():
 		return [""], True
 	waba_id = str(update.get("waba_id") or "").strip()
@@ -597,10 +597,8 @@ def _handle_calls(gateway, calls) -> list[dict]:
 
 
 def _savepoint(name: str) -> None:
-	try:
+	with contextlib.suppress(Exception):
 		frappe.db.savepoint(name)
-	except Exception:
-		pass
 
 
 def _rollback_to_savepoint(name: str) -> None:
