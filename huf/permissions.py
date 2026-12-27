@@ -71,7 +71,7 @@ CAPABILITIES: dict[str, str] = {
 	"data.records.edit_all": "Edit/Delete Any Data Record",
 	# --- Users & Roles ---
 	"users.invite": "Invite Users",
-	"users.manage": "Manage Users",
+	"users.manage": "Manage Users", "users.read_roles": "Read Users' Enabled State And Readable Roles",
 	"roles.manage": "Manage Roles",
 	# --- Code Execution ---
 	"execution_profile.manage": "Manage Execution Profiles",

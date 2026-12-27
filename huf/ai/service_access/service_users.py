@@ -28,6 +28,7 @@ SERVICE_ROLE_CAPABILITIES = [
 	"whatsapp.broadcasts.manage",
 	"channels.reply",
 	"channels.send_templates",
+	"users.read_roles",
 	"flows.use",
 	"flows.create",
 	"flows.manage",
@@ -50,6 +51,7 @@ DEFAULT_SERVICE_SCOPES = [
 	"runs:read",
 	"events:read",
 	"channels:reply",
+	"identity:read",
 ]
 SERVICE_EMAIL_DOMAIN = "service.huf"
 
