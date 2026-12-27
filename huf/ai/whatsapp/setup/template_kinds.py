@@ -30,6 +30,7 @@ from huf.api.v1.config import gates, ledger
 from huf.api.v1.config.appliers.base import Applier
 from huf.api.v1.config.errors import RefusedError
 from huf.api.v1.errors import ValidationError
+from huf.ai.whatsapp.setup import template_direct_kind as direct
 
 DOCTYPE = "WhatsApp Templates"
 _CAPS = {"read": "whatsapp.templates.manage", "create": "whatsapp.templates.manage", "write": "whatsapp.templates.manage", "delete": "system.integrations.manage"}
@@ -62,7 +63,7 @@ class WhatsAppTemplateApplier(Applier):
 	# --- schema and validation ----------------------------------------------
 
 	def allowed_keys(self):
-		return {"gateway", "category", "language", "solutions"} | _BODY_KEYS
+		return {"gateway", "category", "language", "solutions"} | _BODY_KEYS | direct.LIBRARY_KEYS
 
 	def extra_schema_properties(self):
 		return {
@@ -77,6 +78,8 @@ class WhatsAppTemplateApplier(Applier):
 			"parameter_format": {"type": "string", "enum": ["POSITIONAL", "NAMED"]}, "ttl_seconds": {"type": "integer"},
 			"template": {"type": "string", "description": "Alias of body."}, "cards": {"type": "array", "items": {"type": "object"}},
 			"limited_time_offer": {"type": "object"},
+			"library_template_name": {"type": "string", "description": "Create from Meta's template library (direct mode, UTILITY only)."},
+			"library_template_body_inputs": {"type": "object"}, "library_template_button_inputs": {"type": "array", "items": {"type": "object"}},
 		}
 
 	def validate(self, manifest):
@@ -105,12 +108,19 @@ class WhatsAppTemplateApplier(Applier):
 		return f"{manifest.name}-{manifest.spec['language']}"
 
 	def _account(self, manifest) -> str | None:
+		if direct.is_direct(manifest.spec["gateway"]):
+			return direct.usage_key(manifest.spec["gateway"])  # Template Usage key of a gateway with no WhatsApp Account
 		return frappe.db.get_value("Gateway", manifest.spec["gateway"], "whatsapp_account") or None
 
 	# --- plan: the validator --------------------------------------------------------
 
 	def issues(self, manifest, siblings=frozenset()):
+		if direct.is_direct(manifest.spec["gateway"], siblings):
+			return direct.issues(manifest, _BODY_KEYS, _field_pointer)
 		bridge = _bridge()
+		if manifest.spec.get("library_template_name"):
+			return [{"path": "/spec/library_template_name", "code": "template.library_needs_direct", "severity": "error",
+				"message": f"{manifest.label}: a template from Meta's library is created for a gateway without a WhatsApp Account."}]
 		if not bridge.is_available():
 			return [{"path": "/spec", "code": "template.bridge_unavailable", "severity": "error",
 				"message": f"{manifest.label}: creating templates needs the frappe_whatsapp app on this site."}]
@@ -131,6 +141,12 @@ class WhatsAppTemplateApplier(Applier):
 
 	def locate(self, name):
 		return frappe.db.get_value(DOCTYPE, {"actual_name": name}, "name") if frappe.db.exists("DocType", DOCTYPE) else None
+
+	def locate_manifest(self, manifest):
+		return direct.locate(manifest) if direct.is_direct(manifest.spec["gateway"]) else self.locate(manifest.name)
+
+	def doctype_for(self, docname):
+		return direct.store.DOCTYPE if frappe.db.exists(direct.store.DOCTYPE, docname) else DOCTYPE
 
 	def docname_of(self, outcome, manifest):
 		return outcome.get("docname") if isinstance(outcome, dict) and outcome.get("docname") else self.locate(manifest.name) or manifest.name
@@ -154,6 +170,10 @@ class WhatsAppTemplateApplier(Applier):
 		return [{"field": "template", "from": None, "to": f"submit {self._docname(manifest)} to Meta for review"}]
 
 	def diff(self, live, manifest):
+		if live.doctype == direct.store.DOCTYPE:
+			fields = direct.changed_fields(live, manifest, _BODY_KEYS)
+			changes = [{"field": "template", "from": "live", "to": "edit and resubmit", "fields": fields}] if fields else []
+			return changes + [{"field": "solutions", "from": None, "to": s} for s in manifest.spec.get("solutions", []) if not self._declared(manifest, s)]
 		if (live.get("language_code") or "") != manifest.spec["language"]:
 			raise ValidationError(f"{manifest.label}: the language of an existing template cannot change; use a new template name.")
 		changes = []
@@ -193,7 +213,9 @@ class WhatsAppTemplateApplier(Applier):
 		if not account:
 			raise RefusedError(f"{manifest.label}: gateway '{manifest.spec['gateway']}' has no WhatsApp Account.", code="template_no_account")
 		op, docname, payload = self._operation_id(manifest), self._docname(manifest), self._payload(manifest)
-		if not frappe.db.exists(DOCTYPE, docname):
+		if direct.is_direct(manifest.spec["gateway"]):
+			docname = direct.sync(manifest, _BODY_KEYS, bool(direct.locate(manifest)), self._fail)
+		elif not frappe.db.exists(DOCTYPE, docname):
 			self._fail(manifest, bridge.create_template(account, payload))
 		elif self._changed_fields(self._live_spec(docname), self._want_spec(manifest)):
 			edit = {k: v for k, v in payload.items() if k not in ("template_name", "language_code")}
@@ -212,6 +234,11 @@ class WhatsAppTemplateApplier(Applier):
 		return self._sync(manifest)
 
 	def delete(self, docname):
+		if frappe.db.exists(direct.store.DOCTYPE, docname):
+			result = direct.delete(docname)
+			if isinstance(result, dict) and result.get("error"):
+				raise RefusedError(f"WhatsAppTemplate/{docname}: {result.get('message') or result.get('error')}", code=f"template_{result['error']}")
+			return
 		name = frappe.db.get_value(DOCTYPE, docname, "actual_name") or docname
 		for row in frappe.get_all(DOCTYPE, filters={"actual_name": name}, pluck="name"):
 			result = _bridge().delete_template(row)
