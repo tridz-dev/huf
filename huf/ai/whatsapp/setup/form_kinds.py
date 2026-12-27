@@ -25,6 +25,7 @@ import re
 
 import frappe
 
+from huf.ai.flowjson.rules import layout_problems
 from huf.api.v1.config import differ, gates, ledger
 from huf.api.v1.config.appliers.base import Applier
 from huf.api.v1.config.errors import RefusedError
@@ -61,6 +62,8 @@ def structure_issues(definition) -> list[tuple[str, str, str]]:
 			seen.add(sid)
 		if not isinstance(screen, dict) or not isinstance(screen.get("layout"), dict):
 			found.append((f"/spec/definition/screens/{i}/layout", "form.layout", "A screen needs a layout."))
+		else:
+			found += [(f"/spec/definition/screens/{i}/{path}", code, message) for path, code, message in layout_problems(screen)]
 	routing = definition.get("routing_model")
 	for source, targets in (routing.items() if isinstance(routing, dict) else []):
 		for target in targets or []:
