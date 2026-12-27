@@ -25,6 +25,11 @@ def stored_secret(kind: str, name: str) -> str | None:
 	return frappe.db.get_value(LEDGER, record_name(kind, name), "secret_hash")
 
 
+def bundle_of(kind: str, name: str) -> str:
+	"""The bundle that owns this resource ("" when none, or when the engine never applied it)."""
+	return frappe.db.get_value(LEDGER, record_name(kind, name), "bundle") or ""
+
+
 def docname_of(kind: str, name: str) -> str | None:
 	"""The document name recorded for a manifest (differs from the manifest name for generated names)."""
 	return frappe.db.get_value(LEDGER, record_name(kind, name), "docname")
@@ -38,7 +43,8 @@ def upsert(
 		"content_hash": new_hash,
 		"doctype_name": doctype,
 		"docname": docname or manifest.name,
-		"bundle": bundle or "",
+		# an unbundled apply leaves the owner as it is; a bundled one is only reached for its own or a taken-over resource
+		"bundle": bundle or bundle_of(manifest.kind, manifest.name),
 		"applied_by": frappe.session.user,
 		"applied_at": frappe.utils.now_datetime(),
 	}

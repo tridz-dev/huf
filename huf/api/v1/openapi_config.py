@@ -19,6 +19,7 @@ CONFIG_SCHEMAS: dict[str, dict] = {
 			"prune_external": {"type": "boolean", "description": "With prune, also delete resources that live at a third party. Without it they are only unlinked."},
 			"source_ref": {"type": "string", "description": "Where the manifests came from, such as a Git commit. Stored on the revision."},
 			"expected_revision": {"type": "integer", "description": "Refuse with 409 revision_conflict unless the bundle is at this revision."},
+			"takeover": {"type": "boolean", "description": "Move resources that another bundle owns into this bundle. Without it such an item is an owned_by_other_bundle error."},
 		},
 	},
 	"ConfigPlan": {

@@ -68,6 +68,13 @@ class TestOptions:
 		o = _opts(ms, bundle="b", prune="true", pruneExternal=1, sourceRef="git:abc", expectedRevision="3")
 		assert (o.prune, o.prune_external, o.source_ref, o.expected_revision) == (True, True, "git:abc", 3)
 
+	def test_takeover_flag_needs_a_bundle(self):
+		ms = _parse(_skill("a"))
+		with pytest.raises(ValidationError, match="takeover needs a bundle"):
+			_opts(ms, takeover=True)
+		assert _opts(ms, bundle="b", takeOver="1").takeover is True
+		assert _opts(ms, bundle="b").takeover is False
+
 	def test_manifest_roundtrip_keeps_bundle(self):
 		(m,) = _parse(_m("Skill", "a", {"title": "A"}, bundle="t/p"))
 		assert schemas.parse_manifest(m.to_raw()) == m
@@ -252,6 +259,34 @@ class TestConfigBundlesLive(IntegrationTestCase):
 		self._bundle("cfgb-b")
 		pruned = self._apply([_skill("cfgb-b")], bundle=BUNDLE, prune=True)
 		assert not frappe.db.exists("Skill", "cfgb-a") and pruned["summary"]["delete"] == 1
+
+	def test_resource_of_another_bundle_is_refused_without_takeover(self):
+		self._apply([_skill("cfgb-a", description="v1")], bundle=BUNDLE)
+		other = "cfgb/other"
+		for spec in ({"description": "v1"}, {"description": "v2"}):  # noop (adopt) and update are both refused
+			res = self._apply([_skill("cfgb-a", **spec)], bundle=other)
+			(item,) = res["items"]
+			assert item["action"] == "error" and item["error"]["code"] == "owned_by_other_bundle", item
+			assert BUNDLE in item["error"]["message"]
+		assert frappe.db.get_value("Huf Config Resource", "Skill-cfgb-a", "bundle") == BUNDLE
+		assert frappe.db.get_value("Skill", "cfgb-a", "description") == "v1"
+		assert self._apply([_skill("cfgb-b")], bundle=other, prune=True)["summary"].get("delete", 0) == 0
+		assert frappe.db.exists("Skill", "cfgb-a")
+
+	def test_takeover_moves_the_resource(self):
+		self._apply([_skill("cfgb-a")], bundle=BUNDLE)
+		other = "cfgb/other"
+		plan = engine.plan(_parse(_skill("cfgb-a")), options.PlanOptions(bundle=other, takeover=True), save=False)
+		assert plan["items"][0]["takeover_from"] == BUNDLE and plan["items"][0]["action"] == "noop"
+		res = self._apply([_skill("cfgb-a", description="mine")], bundle=other, takeover=True)
+		assert res["items"][0]["status"] == "applied" and res["items"][0]["takeover_from"] == BUNDLE
+		assert frappe.db.get_value("Huf Config Resource", "Skill-cfgb-a", "bundle") == other
+		assert self._apply([_skill("cfgb-b")], bundle=BUNDLE, prune=True)["summary"].get("delete", 0) == 0
+
+	def test_unbundled_apply_keeps_the_owner(self):
+		self._apply([_skill("cfgb-a", description="v1")], bundle=BUNDLE)
+		self._apply([_skill("cfgb-a", description="v2")])
+		assert frappe.db.get_value("Huf Config Resource", "Skill-cfgb-a", "bundle") == BUNDLE
 
 	def test_unbundled_apply_writes_no_revision(self):
 		res = self._apply([_skill("cfgb-a")])

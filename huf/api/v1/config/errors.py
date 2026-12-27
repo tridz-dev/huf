@@ -23,6 +23,13 @@ class BundleBusyError(ConflictError):
 	default_message = "Another apply is running on this bundle. Retry shortly."
 
 
+class BundleOwnershipError(ValidationError):
+	"""A resource recorded under another bundle; only an explicit `takeover` moves it (Q-49b)."""
+
+	code = "owned_by_other_bundle"
+	default_message = "This resource belongs to another bundle. Send takeover to move it to this bundle."
+
+
 class SecretRefError(ValidationError):
 	"""A `secretRef` cannot be resolved (unknown, expired, already used, someone else's). `code` says which."""
 

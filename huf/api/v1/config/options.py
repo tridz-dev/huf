@@ -1,7 +1,8 @@
 """Request options for bundles, prune, saved plans and revisions (pure, no database access).
 
 A *bundle* is a named set of resources applied together (for example `team/prod`). The ledger records which
-bundle each resource belongs to, so a later request for the same bundle can prune what it no longer lists.
+bundle each resource belongs to, so a later request for the same bundle can prune what it no longer lists. A
+request for another bundle may not adopt or change a resource that one bundle owns unless it sends `takeover`.
 """
 
 from __future__ import annotations
@@ -25,10 +26,12 @@ class PlanOptions:
 	source_ref: str | None = None
 	expected_revision: int | None = None
 	full_check: bool = False  # run every kind's checks, even for resources the ledger shows unchanged
+	takeover: bool = False  # move resources recorded under another bundle into this one (otherwise refused)
 
 	def to_dict(self) -> dict:
 		return {
 			"full_check": self.full_check,
+			"takeover": self.takeover,
 			"bundle": self.bundle,
 			"prune": self.prune,
 			"prune_external": self.prune_external,
@@ -93,7 +96,10 @@ def parse_options(form, manifests) -> PlanOptions:
 		source_ref=source_ref,
 		expected_revision=expected,
 		full_check=_flag(form, "full_check", "fullCheck"),
+		takeover=_flag(form, "takeover", "takeOver"),
 	)
+	if opts.takeover and not opts.bundle:
+		raise ValidationError("takeover needs a bundle: it moves resources into that bundle.")
 	if (opts.prune or opts.prune_external) and not opts.bundle:
 		raise ValidationError("prune needs a bundle: it only removes resources recorded under that bundle.")
 	if opts.prune_external and not opts.prune:

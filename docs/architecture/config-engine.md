@@ -21,6 +21,7 @@ Re-applying the same manifests is all `noop`. A secret is never part of the plan
 A bundle is a named set of resources applied together, such as `team/prod` (one to three parts of letters, digits, `.`, `_`, `-`, separated by `/`; a part may not be `revisions`). Name it with `bundle` on the request or `metadata.bundle` on every manifest.
 
 - The ledger (`Huf Config Resource`) records the bundle of each resource. A resource that is already live and unchanged is adopted into the bundle on the next apply.
+- A resource another bundle owns is never adopted or changed silently: its item is an error with code `owned_by_other_bundle` (naming the owner). Send `takeover: true` to move it into this bundle on purpose; the item then carries `takeover_from`. A resource applied without a bundle is still adopted, and an apply without a bundle leaves the owner as it is.
 - `prune: true` plans a `delete` for every resource recorded under the bundle that the request no longer lists. It never touches other bundles or resources applied without a bundle. Prune runs after all other writes, and is skipped if anything failed.
 - A kind that reaches a third party (`external`, for example a template submitted to Meta) is only unlinked by prune: the live copy stays and the bundle stops managing it. `prune_external: true` deletes it too.
 - `expected_revision` makes the apply refuse with `409 revision_conflict` unless the bundle is at that revision, so two automations cannot overwrite each other.

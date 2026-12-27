@@ -8,7 +8,9 @@ the whole batch.
 Order: local writes first (dependencies before dependents), then items that reach a third party
 (`Applier.external`), then prune deletes in reverse order. An external item runs only if every local item
 succeeded. A request may name a `bundle`; the `Huf Config Resource` ledger records it, `prune` removes what the
-bundle no longer lists, and every apply that changes something writes a `Huf Config Revision`.
+bundle no longer lists, and every apply that changes something writes a `Huf Config Revision`. A resource another
+bundle owns is an `owned_by_other_bundle` error unless the request sends `takeover` (the item then names
+`takeover_from`).
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from huf.ai.gateway_parts import setup_hold
 from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans, unchanged
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
-from huf.api.v1.config.errors import BundleBusyError, PlanStaleError, RevisionConflictError
+from huf.api.v1.config.errors import BundleBusyError, BundleOwnershipError, PlanStaleError, RevisionConflictError
 from huf.api.v1.config.options import PlanOptions
 from huf.api.v1.errors import ValidationError
 
@@ -66,7 +68,20 @@ def _error(exc: Exception) -> dict:
 	return {"code": "internal_error", "message": "Unexpected error while applying this resource."}
 
 
-def _plan_item(m, manifest_keys: set, full_check: bool = False) -> dict:
+def _check_owner(m, item: dict, opts: PlanOptions) -> None:
+	"""Refuse a resource another bundle owns unless the request sends `takeover` (Q-49b)."""
+	owner = ledger.bundle_of(m.kind, m.name) if opts.bundle else ""
+	if not owner or owner == opts.bundle:
+		return
+	if not opts.takeover:
+		raise BundleOwnershipError(
+			f"{m.kind} '{m.name}' belongs to bundle '{owner}'. Send takeover to move it to '{opts.bundle}'."
+		)
+	item["takeover_from"] = owner
+
+
+def _plan_item(m, manifest_keys: set, opts: PlanOptions | None = None) -> dict:
+	opts = opts or PlanOptions()
 	applier = get_applier(m.kind)
 	new_hash = differ.content_hash(m.kind, m.name, m.spec)
 	item = {
@@ -81,7 +96,8 @@ def _plan_item(m, manifest_keys: set, full_check: bool = False) -> dict:
 	if applier.external:
 		item["external"] = True
 	try:
-		same = None if full_check else unchanged.unchanged(m, applier, new_hash, manifest_keys)
+		_check_owner(m, item, opts)
+		same = None if opts.full_check else unchanged.unchanged(m, applier, new_hash, manifest_keys)
 		if same:
 			item.update(same, unchanged=True)
 			return item
@@ -173,7 +189,7 @@ def plan(manifests, opts: PlanOptions | None = None, *, save: bool = True) -> di
 	opts = opts or PlanOptions()
 	validate_manifests(manifests)
 	keys = {m.key for m in manifests}
-	items = [_plan_item(m, keys, opts.full_check) for m in _ordered(manifests)]
+	items = [_plan_item(m, keys, opts) for m in _ordered(manifests)]
 	if opts.prune:
 		items += _prune_items(opts, keys)
 	summary = _summary(items, opts.prune)
