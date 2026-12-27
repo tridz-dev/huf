@@ -263,6 +263,22 @@ def _refused(code: str, message: str) -> str:
 	return json.dumps({"success": False, "error": code, "message": message})
 
 
+def _send_direct(gateway: str, to: str, spec: dict) -> dict[str, Any]:
+	"""Send a ``flow`` message straight to the Graph API with the gateway's own credentials (no WhatsApp Account).
+
+	The caller has applied the recipient, opt-out and window checks."""
+	from huf.ai.gateway_webhook import get_gateway_adapter
+
+	payload, errors = bridge.wm.build_interactive_payload(bridge.normalize_phone(to), "flow", spec, None)
+	if errors or not payload:
+		return {"success": False, "error": "invalid_params", "message": "; ".join(e.get("message", "") for e in errors or [])}
+	try:
+		delivery = get_gateway_adapter(frappe.get_doc("Gateway", gateway))._graph_send(payload)
+	except Exception as exc:  # the adapter raises its own send error with a readable message
+		return {"success": False, "error": "send_failed", "message": str(exc)}
+	return {"success": True, "message_id": delivery.provider_message_id}
+
+
 def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", screen: str | None = None,
 	data: Any = None, send: Callable[..., Any] | None = None, draft: bool = False, flow_token: str | None = None,
 	event: str | None = None, trusted: bool = False) -> dict[str, Any]:
@@ -293,7 +309,10 @@ def send_flow(gateway: str, to: str, flow_name: str, cta: str, body: str = "", s
 	spec = build_flow_spec(flow.flow_id, cta, body, screen, data, draft, flow_token)
 	account = mgmt._resolve_account_name(mgmt._gateway_whatsapp_account(gateway))
 	if isinstance(account, dict):
-		return account
+		if send is not None or mgmt._gateway_whatsapp_account(gateway):
+			return account  # a linked account that cannot be used is a real error; only direct mode sends without one
+		res = _send_direct(gateway, to, spec)  # direct mode: no WhatsApp Account to send through
+		return {**res, "flow_token": spec["flow_token"]} if res.get("success") else res
 	try:
 		res = (
 			send(account, to, "flow", spec) if send
