@@ -70,7 +70,7 @@ def _log_info(line: str) -> None:
 		pass
 
 
-from huf.ai.gateway_adapters.whatsapp_parts import send_ref
+from huf.ai.gateway_adapters.whatsapp_parts import send_ref, sent_copy
 from huf.ai.gateway_adapters.whatsapp_parts.send_errors import (  # noqa: F401
 	WhatsAppFallbackUnavailable,
 	WhatsAppPartsError,
@@ -826,6 +826,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		body = response.json() if hasattr(response, "json") else response
 		if not isinstance(body, Mapping) or not body.get("messages"):
 			raise WhatsAppSendError(f"WhatsApp API rejected outbound message: {body}", we.classify(body))
+		sent_copy.keep(self._gateway_name, self._graph_url, data, body["messages"][0]["id"])
 		return OutboundDelivery(provider_message_id=str(body["messages"][0]["id"]), provider_response=dict(body))
 
 	@staticmethod
