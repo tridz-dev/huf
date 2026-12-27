@@ -46,6 +46,20 @@ class TestSendFlowDirect(FakeGraphCase):
 		self.assertEqual(verified["event"], event)
 		self.assertIsNone(wa_flows.verify_flow_token(params["flow_token"], "15559999999"))
 
+	def test_the_management_send_flow_works_in_direct_mode(self):
+		"""``wa_flows.send_flow`` (the REST / agent tool path) used to answer ``no_account`` without a linked WhatsApp Account."""
+		gw = self.direct_gateway
+		self._flow(gw)
+		self._inbound(gw)
+		out = wa_flows.send_flow(gw.name, SENDER, "address_form", "Add address", body="Where to?")
+		self.assertTrue(out["success"], out)
+		self.assertTrue(out["message_id"])
+		self.assertEqual(len(self._flows_sent()), 1)
+		self.assertEqual(self._flows_sent()[0]["interactive"]["action"]["parameters"]["flow_cta"], "Add address")
+		self.server.sent.clear()
+		self.assertEqual(wa_flows.send_flow(gw.name, "15559990000", "address_form", "Open")["error"], "window_closed")
+		self.assertEqual(self._flows_sent(), [])
+
 	def test_unknown_unpublished_and_closed_window_are_refused_before_graph(self):
 		gw = self.direct_gateway
 		self._flow(gw, "draft_form", status="DRAFT")
