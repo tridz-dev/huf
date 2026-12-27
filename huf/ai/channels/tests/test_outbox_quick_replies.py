@@ -126,3 +126,29 @@ class TestOutboxDeliversQuickReplies(IntegrationTestCase):
 			outbox._post(row, "+919876543210", None, {"__param0": "INV-1038", quick_replies.VALUES_KEY: qr})
 		kwargs = bridge.send_template.call_args.kwargs
 		self.assertEqual(kwargs["button_params"], [{"index": 2, "sub_type": "url", "text": "INV-1038"}, *qr])
+
+
+from huf.ai.whatsapp.tests import test_whatsapp_fake_graph as fgc  # noqa: E402
+
+
+class TestQuickReplyReachesGraph(fgc.FakeGraphCase):
+	MODE = "bridge"
+
+	def test_the_payload_is_posted_as_a_button_component(self):
+		self._need_bridge()
+		made = self._make_template(
+			template_name="qr_pay", body="Invoice {{1}} is due", sample_values="INV-1", header_type=None, header=None,
+			sample=None, footer=None, buttons=[{"type": "QUICK_REPLY", "text": "Pay now"}, {"type": "QUICK_REPLY", "text": "Later"}],
+		)
+		self.assertTrue(made["success"], made)
+		self.server.approve("qr_pay")
+		frappe.db.set_value("WhatsApp Templates", made["name"], "status", "APPROVED")
+		row = frappe._dict(template=made["name"], token_names=json.dumps(["__param0"]), header=None, gateway=self.bridge_gateway.name,
+			language=None, run_id=None, step_key="qr-k1")
+		values = {"__param0": "INV-1038", quick_replies.VALUES_KEY: [{"index": 1, "sub_type": "quick_reply", "text": "later:INV-1038"}]}
+		with patch.object(outbox, "template_is_named", return_value=False):
+			outbox._post(row, fgc.SENDER, None, values)
+		components = self.server.sent[-1]["template"]["components"]
+		button = next(c for c in components if c.get("type") == "button")
+		self.assertEqual(button, {"type": "button", "sub_type": "quick_reply", "index": "1",
+			"parameters": [{"type": "payload", "payload": "later:INV-1038"}]})
