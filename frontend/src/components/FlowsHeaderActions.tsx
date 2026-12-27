@@ -50,14 +50,14 @@ export { FlowToolbarTitle } from './flow/header/FlowToolbarTitle';
  */
 export function FlowsHeaderActions() {
   const { activeFlow, saveState, hasUnsavedChanges, tidyLayout } = useFlowContext();
-  const { canManage, canPublishSensitive, canPublishChat, readOnlyReason } = useFlowPermissions();
+  const { canManage, canPublishSensitive, canPublishChat, canPublishRecords, readOnlyReason } = useFlowPermissions();
   const { isCompact, isPhone, width } = useViewport();
   const header = useFlowHeaderActions();
   const isPublished = activeFlow?.status === 'active';
   // A Data trigger or a web request step needs an extra permission to publish; say why Publish is off.
   const { status: codeStatus } = useCodeFlowStatus();
   const publishBlocked =
-    publishBlockedReason(activeFlow?.nodes ?? [], canPublishSensitive, canPublishChat) ??
+    publishBlockedReason(activeFlow?.nodes ?? [], canPublishSensitive, canPublishChat, canPublishRecords) ??
     codePublishBlockedReason(activeFlow?.nodes ?? [], codeStatus);
   const [showHistory, setShowHistory] = useState(false);
   const [showSettings, setShowSettings] = useState(false);

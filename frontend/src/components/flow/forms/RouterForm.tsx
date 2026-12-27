@@ -14,6 +14,9 @@ import { useAsValue } from './useAsValue';
 import { ValueField } from './fields';
 
 const DEFAULT_MODEL = '__provider_default__';
+/** What the AI sees besides the question (`context` on router.llm): everything (the default) or only the customer's message. */
+const CONTEXT_FULL = 'full';
+const CONTEXT_MESSAGE = 'message';
 
 export function RouterForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProps) {
   const { activeFlow, updateEdges } = useFlowContext();
@@ -47,7 +50,7 @@ export function RouterForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProp
         hintTestId="flow-hint-router-prompt"
         kind="longtext"
         placeholder="Is this request urgent or routine?"
-        hint="Ask a question that your path names answer, for example: Is this request urgent or routine? The AI also sees the data from the trigger and the steps before. Add details with + Use data, and say when each path applies."
+        hint="Ask a question that your path names answer, for example: Is this request urgent or routine? The AI also sees the data from the trigger and the steps before, unless you limit that under More options. Add details with + Use data, and say when each path applies."
         value={question}
         onChange={(v) => patch({ prompt: toQuestion(v) })}
       />
@@ -91,7 +94,20 @@ export function RouterForm({ nodeId, cfg, patch, f, Err, title }: ActionFormProp
           <Err field="default" />
         </div>
       )}
-      <MoreOptions defaultOpen={Boolean(cfg.model)}>
+      <MoreOptions defaultOpen={Boolean(cfg.model) || cfg.context === CONTEXT_MESSAGE}>
+        <div>
+          <Label htmlFor="router-context" size="sm">What the AI can see</Label>
+          <Select value={cfg.context === CONTEXT_MESSAGE ? CONTEXT_MESSAGE : CONTEXT_FULL} onValueChange={(v) => patch({ context: v === CONTEXT_MESSAGE ? CONTEXT_MESSAGE : undefined })}>
+            <SelectTrigger id="router-context" data-testid={f('context')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={CONTEXT_FULL} data-testid="flow-option-router-context-full">Everything: the trigger data and earlier steps</SelectItem>
+              <SelectItem value={CONTEXT_MESSAGE} data-testid="flow-option-router-context-message">Only the customer's message</SelectItem>
+            </SelectContent>
+          </Select>
+          <FieldHint testId="flow-hint-router-context">Choose "Only the customer's message" to keep names, numbers and earlier answers away from the AI provider. Data you add to the question is still sent.</FieldHint>
+        </div>
         <div>
           <Label htmlFor="router-model" size="sm">AI model (optional)</Label>
           <Select value={str(cfg.model) || DEFAULT_MODEL} onValueChange={(v) => patch({ model: v === DEFAULT_MODEL ? undefined : v })}>

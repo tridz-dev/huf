@@ -34,6 +34,14 @@ describe('flowPublishGuard', () => {
     expect(publishBlockedReason([chat], false, false)).toContain('chat-message');
   });
 
+  it('lets a records publisher publish a data table trigger but not another Data trigger', () => {
+    const tableTrigger = node({ triggerConfig: { type: 'doc-event', doctype: 'HF Orders', event: 'after_insert' } });
+    expect(sensitiveFlowFeatures([tableTrigger])).toEqual(['a data table trigger']);
+    expect(publishBlockedReason([tableTrigger], false, false, true)).toBeNull();
+    expect(publishBlockedReason([tableTrigger, dataTrigger], false, false, true)).toContain('a Data trigger');
+    expect(publishBlockedReason([tableTrigger], false, false, false)).toContain('a data table trigger');
+  });
+
   it('does not block a user who has the permission', () => {
     expect(publishBlockedReason([dataTrigger, httpStep], true)).toBeNull();
   });
