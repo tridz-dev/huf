@@ -534,6 +534,9 @@ class Router:
 			return None
 		if mode in (RoutingMode.SELF_ROUTED, RoutingMode.SELF_ROUTED_OPTIONAL):
 			next_id = outcome.next_node_id
+			if not next_id and outcome.status == "failed":
+				# A failed step names no successor: the run takes its on_error or fails with the step's own error (Q-52).
+				return None
 			if not next_id and mode == RoutingMode.SELF_ROUTED:
 				raise RoutingError(f"Node '{node.id}' of type '{node.type}' did not resolve a successor")
 			return next_id
