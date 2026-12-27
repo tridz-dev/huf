@@ -5,7 +5,7 @@
 
 Used at plan time by the ``WhatsAppForm`` kind, so a form Meta would refuse is an error before anything is created, and by the
 fake Graph API, so tests see the same refusals. The rules are the ones Meta documents: only ``SingleColumnLayout``, exactly one
-Footer per screen, the Footer of a terminal screen completes the Flow (never navigates), the reserved screen id ``SUCCESS``, and
+Footer per screen (directly in the layout or inside its ``Form``), the Footer of a terminal screen completes the Flow (never navigates), the reserved screen id ``SUCCESS``, and
 the label caps of the common inputs and the Footer. Anything Meta does not state is not invented here.
 """
 
@@ -29,20 +29,29 @@ def layout_problems(screen: dict) -> list[tuple[str, str, str]]:
 	children = layout.get("children")
 	if not isinstance(children, list) or not children:
 		return found + [("layout/children", "form.no_components", "A screen needs at least one component.")]
-	footers = [c for c in children if isinstance(c, dict) and c.get("type") == "Footer"]
+	flat = list(_components(children, "layout/children"))
+	footers = [c for _path, c in flat if c.get("type") == "Footer"]
 	if not footers:
 		found.append(("layout/children", "form.no_footer", "A screen needs a Footer (the button that moves on or finishes)."))
 	elif len(footers) > 1:
 		found.append(("layout/children", "form.many_footers", "A screen can have only one Footer."))
+	for path, child in flat:
+		label, cap = child.get("label"), LABEL_CAPS.get(child.get("type"))
+		if cap and isinstance(label, str) and len(label) > cap:
+			found.append((f"{path}/label", "form.label_too_long", f"A {child['type']} label is at most {cap} characters."))
+		if child.get("type") == "Footer":
+			if isinstance(label, str) and len(label) > FOOTER_LABEL_MAX:
+				found.append((f"{path}/label", "form.label_too_long", f"A Footer label is at most {FOOTER_LABEL_MAX} characters."))
+			if screen.get("terminal") and (child.get("on-click-action") or {}).get("name") != "complete":
+				found.append((f"{path}/on-click-action", "form.terminal_footer", "The Footer of a terminal screen must complete the Flow, not navigate."))
+	return found
+
+
+def _components(children: list, path: str):
+	"""Every component of a screen, with its path: the layout's own children and those of a ``Form`` (Meta puts inputs and the Footer there)."""
 	for j, child in enumerate(children):
 		if not isinstance(child, dict):
 			continue
-		label, cap = child.get("label"), LABEL_CAPS.get(child.get("type"))
-		if cap and isinstance(label, str) and len(label) > cap:
-			found.append((f"layout/children/{j}/label", "form.label_too_long", f"A {child['type']} label is at most {cap} characters."))
-		if child.get("type") == "Footer":
-			if isinstance(label, str) and len(label) > FOOTER_LABEL_MAX:
-				found.append((f"layout/children/{j}/label", "form.label_too_long", f"A Footer label is at most {FOOTER_LABEL_MAX} characters."))
-			if screen.get("terminal") and (child.get("on-click-action") or {}).get("name") != "complete":
-				found.append((f"layout/children/{j}/on-click-action", "form.terminal_footer", "The Footer of a terminal screen must complete the Flow, not navigate."))
-	return found
+		yield f"{path}/{j}", child
+		if child.get("type") == "Form" and isinstance(child.get("children"), list):
+			yield from _components(child["children"], f"{path}/{j}/children")
