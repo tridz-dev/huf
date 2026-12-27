@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 import frappe
 from frappe.utils import add_to_date, convert_utc_to_system_timezone, get_datetime, now_datetime
 
-from huf.ai.channels.outbound import button_tokens, guard, guard_steps, recipient_binder, token_binder
+from huf.ai.channels.outbound import button_tokens, guard, guard_steps, param_binder, recipient_binder, token_binder
 from huf.ai.channels.outbound.outbox_errors import (
 	AMBIGUOUS,
 	BLOCKED,
@@ -92,6 +92,7 @@ def enqueue(request: dict, *, deliver_now: bool = True) -> str:
 			"status": "Queued",
 			"attempts": 0,
 			"token_names": json.dumps(list(request.get("token_names") or [])),
+			"param_refs": json.dumps(list(request["param_refs"])) if request.get("param_refs") else None,
 			"header": json.dumps(request["header"]) if request.get("header") else None,
 			**{
 				key: request.get(key)
@@ -140,7 +141,7 @@ def deliver(name: str, *, transport: Callable | None = None, resolver: Callable 
 		return None
 	if row.status != "Sending":  # closed by the claim
 		return row.status
-	token_names = json.loads(row.token_names or "[]")
+	token_names, param_slots = param_binder.split_names(json.loads(row.token_names or "[]"))
 	values: dict = {}
 	if token_names:
 		try:
@@ -149,6 +150,12 @@ def deliver(name: str, *, transport: Callable | None = None, resolver: Callable 
 			values = token_binder.bind(row.template or "", token_names, row.member_key, _refs(row))
 		except token_binder.TokenUnbound as exc:
 			return _finish(row, "Blocked", delivery_error(exc))
+	if param_slots:  # values of this run, read again now (the references are all the row keeps)
+		try:
+			values = {**values, **_param_values(row)}
+		except param_binder.ParamUnbound:
+			values = {}
+			return _finish(row, "Blocked", delivery_error(param_binder.ParamUnbound.code))
 	try:
 		recipient, text = (resolver or resolve_from_run)(row)
 	except recipient_binder.RecipientUnbound as exc:
@@ -247,6 +254,13 @@ def on_delivery_status(gateway=None, provider_message_id=None, status=None, erro
 			frappe.db.set_value(DOCTYPE, row.name, values)
 	except Exception as exc:  # noqa: BLE001 - a status hook never raises
 		frappe.logger("huf.outbox").warning("delivery status: %s", type(exc).__name__)
+
+
+def _param_values(row) -> dict:
+	from huf.ai.flow.engine import _context_of
+
+	ctx = _context_of(frappe.get_doc("Agent Flow Run", row.run_id), None)
+	return param_binder.resolve(json.loads(row.param_refs or "[]"), ctx.resolve)
 
 
 def resolve_from_run(row) -> tuple[str | None, str | None]:

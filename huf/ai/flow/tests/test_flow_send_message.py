@@ -114,6 +114,22 @@ class TestSendMessageNode(IntegrationTestCase):
 		# values are bound again at delivery, never queued
 		self.assertNotIn(SENTINEL, frappe.as_json(self.transport.call_args.args[0]))
 
+	def test_parameters_fill_the_slots_after_the_variables_and_are_queued_as_references(self):
+		with patch.object(engine, "_context_of", return_value=GraphContext({"customer": "Maya", "phone": "+919876543210"})):
+			with patch.object(token_binder, "bind", return_value={"1": SENTINEL}):
+				result = self.run_node(variables=["1"], parameters=[{"$from": "customer"}, "AED 86"], recipient={"$from": "phone"})
+		self.assertEqual(result["output"], {"status": "queued"})
+		self.assertEqual(self.requests[-1]["token_names"], ["1", "__param0", "__param1"])
+		queued = self.transport.call_args.args[0]
+		self.assertEqual(queued["token_names"], ["1", "__param0", "__param1"])
+		self.assertEqual(queued["param_refs"], [{"$from": "customer"}, "AED 86"])
+
+	def test_an_unreadable_parameter_blocks_before_guard(self):
+		with patch.object(engine, "_context_of", return_value=GraphContext({"phone": "+919876543210"})):
+			result = self.run_node(parameters=[{"$from": "missing"}], recipient={"$from": "phone"})
+		self.assertEqual(result["output"], {"status": "blocked", "reason": "param_unbound"})
+		self.assertEqual(self.requests, [])
+
 	def test_unbound_token_blocks_before_guard(self):
 		with patch.object(token_binder, "bind", side_effect=token_binder.TokenUnbound(["1"])):
 			result = self.run_node(variables=["1"])
