@@ -5,7 +5,8 @@ the run's member, resolved by ``huf_send_recipient_providers`` at send time and 
 ``template`` or ``text``
 (exactly one), ``variables`` (token names, bound at send time by ``huf_send_token_providers``), ``parameters`` (run values:
 a list for positional slots, or ``{name: value}`` for a NAMED template; ``channels/outbound/param_binder.py``), ``category``
-(``marketing`` | ``service``), optional ``header`` (media or location header) and ``language``.
+(``marketing`` | ``service``), optional ``header`` (media or location header), ``language`` and ``quick_replies``
+(``{button index: payload}`` for the template's quick-reply buttons; ``channels/outbound/quick_replies.py``).
 
 Order (CONTRACTS.md section 7): bind tokens, then :func:`huf.ai.channels.outbound.guard.evaluate`, then the outbox.
 No path reaches the outbox without an allowing guard result. Every decided outcome is recorded under the
@@ -27,7 +28,7 @@ from __future__ import annotations
 
 import frappe
 
-from huf.ai.channels.outbound import guard, guard_steps, param_binder, recipient_binder, token_binder
+from huf.ai.channels.outbound import guard, guard_steps, param_binder, quick_replies, recipient_binder, token_binder
 from huf.ai.flow.nodes import split as split_node
 from huf.ai.flow.runs import member as flow_member
 from huf.ai.flow.runs import park
@@ -35,7 +36,7 @@ from huf.ai.flow.support import step_keys
 from huf.ai.flow.testrun import gate as test_gate
 
 CONFIG_KEYS = frozenset(
-	{"gateway", "recipient", "template", "text", "variables", "parameters", "category", "header", "language"}
+	{"gateway", "recipient", "template", "text", "variables", "parameters", "category", "header", "language", "quick_replies"}
 )
 CATEGORIES = ("marketing", "service")
 #: Output statuses of a decided send: the engine never runs such a send again (G2).
@@ -79,6 +80,9 @@ def config_problem(config: dict) -> str | None:
 			"Parameters must be a list of at most %d values, or a map of template parameter names (a-z, 0-9, _) "
 			"to values, and need a template." % MAX_PARAMETERS
 		)
+	replies = config.get("quick_replies")
+	if replies is not None and not (quick_replies.valid(replies) and config.get("template")):
+		return "Quick replies must map template button numbers (0-9) to payloads, and need a template."
 	return None
 
 
@@ -158,6 +162,16 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 		except param_binder.ParamUnbound:
 			return blocked(param_binder.ParamUnbound.code)
 
+	replies = dict(config.get("quick_replies") or {})
+	if replies:  # every payload must be readable now and each index a quick-reply button; read again at delivery
+		try:
+			quick_replies.resolve(replies, ctx.resolve)
+		except param_binder.ParamUnbound:
+			return blocked(param_binder.ParamUnbound.code)
+		problem = quick_replies.template_problem(guard_steps._load_template(gateway, template), replies)
+		if problem:
+			return blocked(problem)
+
 	live = is_live(flow_run)
 	request = {
 		"member_key": member_key,
@@ -204,6 +218,7 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 			"text_ref": config.get("text") or None,
 			"token_names": slot_names,
 			"param_refs": parameters,
+			"quick_replies": replies or None,
 			"header": config.get("header"),
 		}
 	)

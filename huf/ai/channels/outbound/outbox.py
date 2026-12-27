@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 import frappe
 from frappe.utils import add_to_date, convert_utc_to_system_timezone, get_datetime, now_datetime
 
-from huf.ai.channels.outbound import button_tokens, guard, guard_steps, param_binder, recipient_binder, token_binder
+from huf.ai.channels.outbound import button_tokens, guard, guard_steps, param_binder, quick_replies, recipient_binder, token_binder
 from huf.ai.channels.outbound.outbox_errors import (
 	AMBIGUOUS,
 	BLOCKED,
@@ -74,7 +74,7 @@ def enqueue(request: dict, *, deliver_now: bool = True) -> str:
 	"""Queue an allowed send; the row name. The same ``step_key`` gives the same row (a re-run queues nothing).
 
 	``request``: ``step_key``, ``run_id``, ``node_id``, ``member_key``, ``gateway``, ``channel``,
-	``category``, ``template``, ``language``, ``recipient_ref``, ``text_ref``, ``token_names``, ``header``.
+	``category``, ``template``, ``language``, ``recipient_ref``, ``text_ref``, ``token_names``, ``header``, ``quick_replies``.
 	Only a guard-allowed send comes here: a blocked send is final and never enqueued (G2).
 	"""
 	step_key = request.get("step_key")
@@ -94,6 +94,7 @@ def enqueue(request: dict, *, deliver_now: bool = True) -> str:
 			"token_names": json.dumps(list(request.get("token_names") or [])),
 			"param_refs": json.dumps(_param_refs(request["param_refs"])) if request.get("param_refs") else None,
 			"header": json.dumps(request["header"]) if request.get("header") else None,
+			"quick_replies": json.dumps(request["quick_replies"]) if request.get("quick_replies") else None,
 			**{
 				key: request.get(key)
 				for key in (
@@ -150,7 +151,7 @@ def deliver(name: str, *, transport: Callable | None = None, resolver: Callable 
 			values = token_binder.bind(row.template or "", token_names, row.member_key, _refs(row))
 		except token_binder.TokenUnbound as exc:
 			return _finish(row, "Blocked", delivery_error(exc))
-	if param_slots:  # values of this run, read again now (the references are all the row keeps)
+	if param_slots or row.get("quick_replies"):  # values of this run, read again now (the row keeps references only)
 		try:
 			values = {**values, **_param_values(row)}
 		except param_binder.ParamUnbound:
@@ -264,7 +265,8 @@ def _param_values(row) -> dict:
 	from huf.ai.flow.engine import _context_of
 
 	ctx = _context_of(frappe.get_doc("Agent Flow Run", row.run_id), None)
-	return param_binder.resolve(json.loads(row.param_refs or "[]"), ctx.resolve)
+	qr = json.loads(row.get("quick_replies") or "{}")  # quick-reply payloads ride along under a key no slot can have
+	return {**param_binder.resolve(json.loads(row.param_refs or "[]"), ctx.resolve), **quick_replies.values(qr, ctx.resolve)}
 
 
 def resolve_from_run(row) -> tuple[str | None, str | None]:
@@ -315,7 +317,7 @@ def _post(row, recipient, text, values) -> dict:
 			row.template,
 			_body_params(body_names, values, named=template_is_named(row.template)) if body_names else [],
 			[header] if header else [],
-			button_params=button_params or None,
+			button_params=[*button_params, *values.get(quick_replies.VALUES_KEY, [])] or None,
 			language_code=row.language or None,
 			gateway_name=row.gateway,
 			run_id=row.run_id,
