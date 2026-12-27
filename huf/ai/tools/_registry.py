@@ -284,7 +284,7 @@ WHATSAPP_TOOLS = [
 			_p(
 				"buttons",
 				type="array",
-				description="create_template: buttons [{type: QUICK_REPLY|URL|PHONE_NUMBER, text (25 chars), url, example, phone_number}] (max 3 quick replies or 2 call-to-action buttons). send_buttons: reply buttons [{id (max 256), title (max 20, unique)}], 1 to 3.",
+				description="create_template: buttons [{type: QUICK_REPLY|URL|PHONE_NUMBER, text (40 chars), url, example, phone_number}] (max 3 quick replies or 2 call-to-action buttons). send_buttons: reply buttons [{id (max 256), title (max 20, unique)}], 1 to 3.",
 			),
 			_p("header_params", type="array", description="send_template header parameter: one text value, or one {type: image|document, link} object."),
 			_p("button_params", type="array", description="send_template URL button parameters: [{index: 0, sub_type: 'url', text: '<url suffix>'}]."),

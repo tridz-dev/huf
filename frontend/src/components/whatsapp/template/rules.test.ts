@@ -159,11 +159,11 @@ describe('buttons', () => {
     expect(withButtons([url(), quick(), phone()]).buttons).toMatch(/together/);
   });
 
-  it('limits button text to 25 and requires it', () => {
+  it('limits button text to 40 and requires it', () => {
     expect(withButtons([quick()])).toEqual({});
     expect(withButtons([btn('QUICK_REPLY', { text: '' })])['buttons.0.text']).toMatch(/required/);
-    expect(withButtons([btn('QUICK_REPLY', { text: 'a'.repeat(26) })])['buttons.0.text']).toMatch(/25/);
-    expect(withButtons([btn('QUICK_REPLY', { text: 'a'.repeat(25) })])).toEqual({});
+    expect(withButtons([btn('QUICK_REPLY', { text: 'a'.repeat(41) })])['buttons.0.text']).toMatch(/40/);
+    expect(withButtons([btn('QUICK_REPLY', { text: 'a'.repeat(40) })])).toEqual({});
   });
 
   it('validates URL buttons, with the variable only at the end', () => {

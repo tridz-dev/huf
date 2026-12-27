@@ -684,7 +684,7 @@ Manage WhatsApp Business messaging via the Meta Cloud API, always through the ga
   | `header` | string |  | create_template: header text for a TEXT header (at most one {{1}} variable, 60 chars). send_buttons / send_list / send_cta_url: optional header text (max 60). |
   | `sample` | string |  | Header example: example value for a TEXT header variable, or an https URL of a sample file for IMAGE/DOCUMENT. |
   | `footer` | string |  | Optional footer (60 chars, no variables) for create_template, send_buttons, send_list and send_cta_url. |
-  | `buttons` | array |  | create_template: buttons [{type: QUICK_REPLY\|URL\|PHONE_NUMBER, text (25 chars), url, example, phone_number}] (max 3 quick replies or 2 call-to-action buttons). send_buttons: reply buttons [{id (max 256), title (max 20, unique)}], 1 to 3. |
+  | `buttons` | array |  | create_template: buttons [{type: QUICK_REPLY\|URL\|PHONE_NUMBER, text (40 chars), url, example, phone_number}] (max 3 quick replies or 2 call-to-action buttons). send_buttons: reply buttons [{id (max 256), title (max 20, unique)}], 1 to 3. |
   | `header_params` | array |  | send_template header parameter: one text value, or one {type: image\|document, link} object. |
   | `button_params` | array |  | send_template URL button parameters: [{index: 0, sub_type: 'url', text: '<url suffix>'}]. |
   | `carousel_params` | array |  | send_template for a media-carousel template: one entry per card, [{header: {id} or {link} or an https URL, body: [values], buttons: [{index, sub_type: 'url'\|'quick_reply', text}]}] in card order (2-10 cards). A JSON list or {cards: [...]} also works. |
