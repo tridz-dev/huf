@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 
 import frappe
 
+from huf.ai.channels.templates import lookup as template_lookup
 from huf.ai.flow.policy import frequency_cap, send_window
 
 WINDOW_STEP = "send_window"
@@ -48,7 +49,6 @@ MEDIA_HOSTS_CONF = (
 	"huf_send_media_hosts"  # list or comma string of hosts (``host:port`` for a port other than 443)
 )
 MEDIA_TYPES = ("image", "video", "document")
-BLOCKING_EVENTS = frozenset({"FLAGGED"})
 _E164 = re.compile(r"\+[1-9][0-9]{6,14}")
 _SEPARATORS = re.compile(r"[ ()\-]")
 
@@ -176,88 +176,64 @@ def _read_consent(request: dict) -> dict:
 
 
 def check_template(request: dict) -> dict:
-	"""G5: a WhatsApp template is sent only when its row exists and everything known says APPROVED."""
+	"""G5: a template is sent only when a ``huf_template_lookup`` provider knows it and everything known says APPROVED."""
 	template, header = request.get("template"), request.get("header")
 	if request.get("channel") != "whatsapp" or not template:
 		return _block("header_invalid") if header is not None else _allow()
 
 	gateway = request.get("gateway")
-	found = _cached(("template", gateway, template), lambda: _load_template(gateway, template), keep=bool)
-	if not found:
-		return _block("template_not_approved")
-	docname, req = found
-	row = req["tpl"]
-	if str(row.get("status") or "").upper() != "APPROVED":
-		return _block("template_not_approved")
-	account = row.get("whatsapp_account")
-	# only "nothing contradicts APPROVED" is reused; a blocking state is read again every send
-	if _cached(
-		("state", account, docname), lambda: _state_blocks(account, docname), keep=lambda v: v is False
-	):
+	# only a sendable answer is reused; a blocking one is read again every send
+	found = _cached(("template", gateway, template), lambda: _load_template(gateway, template), keep=_sendable)
+	if not _sendable(found):
 		return _block("template_not_approved")
 
-	if str(row.get("category") or "").upper() == "MARKETING":
+	if found["category"] == "MARKETING":
 		from huf.ai.whatsapp import outbound_policy
 
 		try:
-			outbound_policy.check_template(
-				request.get("gateway"), normalise_recipient(request.get("recipient"))[1:], row
-			)
+			outbound_policy.check_template(gateway, normalise_recipient(request.get("recipient"))[1:], found)
 		except outbound_policy.OutboundRefused as error:
 			return _block(error.code)
 
-	if not _params_match(req, request.get("token_names")):
+	params = found["parameters"]
+	if not _params_match(params, request.get("token_names")):
 		return _block("template_params_invalid")
-	reason = _header_problem(req, header)
+	reason = _header_problem(params, header)
 	return _block(reason) if reason else _allow()
 
 
-def _load_template(gateway: str | None, template: str) -> tuple[str, dict] | None:
-	"""(docname, send requirements) of ``template`` on the gateway's own account, else None."""
-	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
-	from huf.ai.whatsapp.broadcast.checks.template_check import template_requirements
+def _sendable(found: Any) -> bool:
+	return bool(found) and found.get("status") == "APPROVED" and not found.get("blocked")
 
-	account = frappe.db.get_value("Gateway", gateway, "whatsapp_account") if gateway else None
-	if not account or not frappe.db.exists("DocType", "WhatsApp Templates"):
+
+def _load_template(gateway: str | None, template: str) -> dict | None:
+	"""The template a send on the gateway would use (neutral shape of ``templates.lookup``), else None.
+
+	A name in several languages is not identified, so it is None. A provider read error raises, so the send blocks.
+	"""
+	if not gateway:
 		return None
 	try:
-		docname = bridge._template_docname(account, template)
-	except bridge.BridgeError:  # several languages share the name: the template is not identified
+		return template_lookup.find_template(gateway, template)
+	except template_lookup.TemplateAmbiguous:
 		return None
-	req = template_requirements(docname)
-	if not req or req["tpl"].get("whatsapp_account") != account:
-		return None
-	return docname, req
 
 
-def _state_blocks(account: str, docname: str) -> bool:
-	"""True when the webhook/sync state contradicts APPROVED. A read error raises, so it blocks."""
-	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
-
-	if not frappe.db.exists("DocType", bridge.STATE_DOCTYPE):
-		return False
-	state = frappe.db.get_value(
-		bridge.STATE_DOCTYPE, bridge.state_key(account, docname), ["status", "last_event"], as_dict=True
-	)
-	if not state:
-		return False
-	status = str(state.get("status") or "").upper()
-	return status not in ("", "APPROVED") or str(state.get("last_event") or "").upper() in BLOCKING_EVENTS
-
-
-def _params_match(req: dict, token_names: Any) -> bool:
+def _params_match(params: dict, token_names: Any) -> bool:
 	"""One token per body variable, text header variable and required button. Carousels cannot be checked."""
-	if not isinstance(token_names, list) or req["tv"].get("carousel"):
+	if not isinstance(token_names, list) or params.get("carousel"):
 		return False
-	header = req.get("header") or {}
+	header = params.get("header") or {}
 	expected = (
-		len(req["body"]) + (header.get("type") == "TEXT") + sum(bool(b["required"]) for b in req["buttons"])
+		len(params.get("body") or []) + (header.get("type") == "TEXT")
+		+ sum(bool(b.get("required")) for b in params.get("buttons") or [])
 	)
 	return len(token_names) == expected
 
 
-def _header_problem(req: dict, header: Any) -> str | None:
-	kind = str(req["tv"].get("header_type") or "").lower()
+def _header_problem(params: dict, header: Any) -> str | None:
+	spec = params.get("header") or {}
+	kind = str(spec.get("type") or "").lower()
 	if kind == "location":
 		ok = (
 			isinstance(header, dict)
@@ -270,7 +246,7 @@ def _header_problem(req: dict, header: Any) -> str | None:
 		return None if header is None else "header_invalid"
 	if header is None:
 		# only an image template can fall back to its own sample link (as the bridge does)
-		link = req["tpl"].get("sample") if kind == "image" else None
+		link = spec.get("default_link") if kind == "image" else None
 	elif isinstance(header, dict) and header.get("type") == kind:
 		link = header.get("link")
 	else:

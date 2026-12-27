@@ -9,23 +9,20 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from huf.ai.channels.outbound import guard, guard_steps
+from huf.ai.channels.templates import lookup
 from huf.ai.whatsapp import account_events, outbound_policy
 
 RECIPIENT = "+15550001234"
 LINK = "https://media.example.com/a.png"
 
 
-def template(status="APPROVED", header="", sample=None):
-	return (
-		"tpl-en",
-		{
-			"tpl": {"status": status, "whatsapp_account": "acct", "category": "UTILITY", "sample": sample},
-			"tv": {"header_type": header, "carousel": None},
-			"body": [{"index": 1}],
-			"header": None,
-			"buttons": [],
-		},
-	)
+def template(status="APPROVED", header="", sample=None, blocked=False):
+	"""A found template in the lookup's neutral shape."""
+	spec = {"type": header, "required": sample is None, "default_link": sample} if header else None
+	return lookup.normalise({
+		"provider": "test", "ref": "tpl-en", "name": "tpl", "language": "en", "status": status, "category": "UTILITY",
+		"blocked": blocked, "parameters": {"body": [{"index": 1}], "header": spec, "buttons": [], "carousel": False},
+	})
 
 
 def request(**over):
@@ -44,13 +41,11 @@ def request(**over):
 class TestGuardSteps(IntegrationTestCase):
 	def setUp(self):
 		self.found = template()
-		self.state_blocks = False
 		for patcher in (
 			patch.object(guard, "_hook_paths", return_value=[]),
 			patch.object(outbound_policy, "check_recipient"),
 			patch.object(account_events, "is_marketing_allowed", return_value=True),
 			patch.object(guard_steps, "_load_template", side_effect=lambda *a: self.found),
-			patch.object(guard_steps, "_state_blocks", side_effect=lambda *a: self.state_blocks),
 			patch.dict(frappe.conf, {guard_steps.MEDIA_HOSTS_CONF: "media.example.com"}),
 		):
 			patcher.start()
@@ -89,7 +84,7 @@ class TestGuardSteps(IntegrationTestCase):
 			with self.subTest(status=status):
 				self.found = template(status=status)
 				self.assertBlocked("template_not_approved", "template")
-		self.found, self.state_blocks = template(), True
+		self.found = template(blocked=True)
 		self.assertBlocked("template_not_approved", "template")
 
 	def test_variable_count(self):
@@ -138,18 +133,11 @@ class TestTemplateReads(IntegrationTestCase):
 		self.assertIsNone(guard_steps._load_template(None, "tpl"))
 		self.assertIsNone(guard_steps._load_template("no-such-gateway", "tpl"))
 
-	def test_state_row_that_contradicts_approved_blocks(self):
-		cases = (
-			(None, False),
-			({"status": "APPROVED"}, False),
-			({"status": "", "last_event": "REINSTATED"}, False),
-			({"status": "PAUSED"}, True),
-			({"status": "APPROVED", "last_event": "FLAGGED"}, True),
-		)
-		for state, blocks in cases:
-			with (
-				self.subTest(state=state),
-				patch.object(frappe.db, "exists", return_value=True),
-				patch.object(frappe.db, "get_value", return_value=state),
-			):
-				self.assertEqual(guard_steps._state_blocks("acct", "tpl-en"), blocks)
+	def test_a_name_in_several_languages_is_not_identified(self):
+		with patch.object(lookup, "find_template", side_effect=lookup.TemplateAmbiguous("tpl", ["en", "de"])):
+			self.assertIsNone(guard_steps._load_template("gw", "tpl"))
+
+	def test_a_read_error_raises_so_the_chain_blocks(self):
+		with patch.object(lookup, "find_template", side_effect=RuntimeError("db down")):
+			with self.assertRaises(RuntimeError):
+				guard_steps._load_template("gw", "tpl")
