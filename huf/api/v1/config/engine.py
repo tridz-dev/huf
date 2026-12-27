@@ -92,10 +92,10 @@ def _plan_item(m, manifest_keys: set) -> dict:
 				raise ValidationError(
 					"; ".join(i["message"] for i in problems[:3]) + (f" (and {len(problems) - 3} more)" if len(problems) > 3 else "")
 				)
-		docname = applier.locate(m.name)
+		docname = applier.locate_manifest(m)
 		if docname:
-			item["docname"] = docname
-			live = frappe.get_doc(applier.doctype, docname)
+			item.update(docname=docname, doctype=applier.doctype_for(docname))
+			live = frappe.get_doc(item["doctype"], docname)
 			if not applier.check_permission("read", m, live):
 				raise frappe.PermissionError
 			item["live_modified"] = str(live.get("modified") or "")
@@ -141,8 +141,8 @@ def _prune_items(opts: PlanOptions, manifest_keys: set) -> list[dict]:
 			if applier.external:
 				item["external"] = True
 			try:
-				if frappe.db.exists(applier.doctype, row["docname"]):
-					live = frappe.get_doc(applier.doctype, row["docname"])
+				if frappe.db.exists(applier.doctype_for(row["docname"]), row["docname"]):
+					live = frappe.get_doc(applier.doctype_for(row["docname"]), row["docname"])
 					item["live_modified"] = str(live.get("modified") or "")
 					if not applier.check_permission("delete", None, live):
 						raise frappe.PermissionError
@@ -221,7 +221,7 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	applier = get_applier(item["kind"])
 	action = item["action"]
 	if action == "delete":
-		if frappe.db.exists(applier.doctype, item["docname"]):
+		if frappe.db.exists(applier.doctype_for(item["docname"]), item["docname"]):
 			applier.delete(item["docname"])
 		ledger.remove(item["kind"], item["name"])
 		return
@@ -233,9 +233,10 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	if action == "create":
 		outcome = applier.create(m)
 	else:
-		outcome = applier.update(frappe.get_doc(applier.doctype, item["docname"]), m)
+		outcome = applier.update(frappe.get_doc(applier.doctype_for(item["docname"]), item["docname"]), m)
 	item["docname"] = applier.docname_of(outcome, m)
-	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle, applier.secret_fingerprint(m), item["docname"])
+	item["doctype"] = applier.doctype_for(item["docname"])
+	ledger.upsert(m, item["doctype"], item["hash"], opts.bundle, applier.secret_fingerprint(m), item["docname"])
 	if isinstance(outcome, dict) and outcome.get("operation_id"):
 		item["status"] = "submitted"
 		item["operation_id"] = outcome["operation_id"]

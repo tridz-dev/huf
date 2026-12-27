@@ -56,6 +56,15 @@ class Applier:
 		"""
 		return name if frappe.db.exists(self.doctype, name) else None
 
+	def locate_manifest(self, manifest: Manifest) -> str | None:
+		"""Like `locate`, for a kind whose natural key needs more than the name (a template: gateway, name and language)."""
+		return self.locate(manifest.name)
+
+	def doctype_for(self, docname: str) -> str:
+		"""The DocType holding `docname`. One per kind by default; a kind with two backends (a template kept by
+		frappe_whatsapp or by Huf's own store) answers per document."""
+		return self.doctype
+
 	def docname_of(self, outcome, manifest: Manifest) -> str:
 		"""The name of the document `create` / `update` produced (for the ledger)."""
 		if isinstance(outcome, dict):
