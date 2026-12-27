@@ -30,6 +30,7 @@ def _parse(*manifests):
 class TestDirectTemplateKind(_Base):
 	def setUp(self):
 		super().setUp()
+		self.start = len(self.server.requests)  # the fake server is shared by the class
 		self.addCleanup(self._drop_ledger)
 
 	def _drop_ledger(self):
@@ -44,7 +45,7 @@ class TestDirectTemplateKind(_Base):
 		return engine.apply(_parse(*m), opts=PlanOptions(**o))
 
 	def _requests(self, method, suffix):
-		return [r for r in self.server.requests if r["method"] == method and r["path"].endswith(suffix)]
+		return [r for r in self.server.requests[self.start:] if r["method"] == method and r["path"].endswith(suffix)]
 
 	def test_plan_validates_with_no_graph_call(self):
 		before = len(self.server.requests)
