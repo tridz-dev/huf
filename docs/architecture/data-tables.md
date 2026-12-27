@@ -137,6 +137,14 @@ These resolve the target table via `_get_table_registry()` (`builder.py:131-138`
 human `table_name` or the `Huf Data Table` registry name, then operate on the generated `HF {table_name}`
 DocType with `frappe.get_list`/`get_doc`/`delete_doc` — no separate storage layer.
 
+Who may call the row tools (`huf/huf/doctype/huf_data_table/tool_access.py`): a System Manager or Huf Manager as before
+(plus the `Huf Data Table` registry permission), or any user whose Huf role grants a capability for the
+action: read needs `data.records.view_all`, `data.records.view_own` or `data.tables.manage`; insert needs
+`data.records.create`; update and delete need `data.records.edit_all` or `data.records.edit_own`
+(`data.tables.manage` opens all four). The generated `HF *` DocType permission is checked in every case, so
+`*_own` users still reach only their own rows. This lets a Flow tool step run as a service user (for example
+the Channel Builder Service preset) without a builder role.
+
 ## Corrections vs. the old AGENTS.md summary
 
 - The DocType name `Huf Data Table` was correct as stated.
