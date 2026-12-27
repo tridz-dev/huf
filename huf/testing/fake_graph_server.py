@@ -452,7 +452,10 @@ class FakeGraphServer:
 		if "context" in body:
 			ctx = body["context"]
 			_need(isinstance(ctx, dict) and _is_str(ctx.get("message_id")), "context.message_id must be a string")
-		known = {"messaging_product", "to", "recipient_type", "type", "context", mtype}
+		if "biz_opaque_callback_data" in body:  # Meta allows it on every message type: a string of at most 256 characters
+			opaque = body["biz_opaque_callback_data"]
+			_need(isinstance(opaque, str) and 0 < len(opaque) <= 256, "biz_opaque_callback_data must be a string of at most 256 characters")
+		known = {"messaging_product", "to", "recipient_type", "type", "context", "biz_opaque_callback_data", mtype}
 		extra = set(body) - known
 		_need(not extra, f"Unexpected field(s) {sorted(extra)} for message type {mtype}")
 		_need(mtype in body, f"'{mtype}' object is required for message type {mtype}")
