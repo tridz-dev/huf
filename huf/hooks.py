@@ -240,13 +240,13 @@ doc_events = {
         # sync first: it reads the roles on the saved doc, which the default grant writes behind its back
         "on_update": [
             "huf.huf.doctype.huf_user_role.huf_user_role.sync_from_frappe_user",
-            "huf.huf.doctype.huf_user_role.huf_user_role.grant_default_huf_roles",
+            "huf.huf.doctype.huf_user_role.huf_user_role.grant_default_huf_roles", "huf.ai.service_access.capability_cache.bust_user",
             # an owner who is disabled or loses a role must stop triggering document-event flows now
             "huf.ai.flow.triggers.clear_trigger_cache",
         ],
-        "on_trash": "huf.ai.flow.triggers.clear_trigger_cache",
+        "on_trash": ["huf.ai.flow.triggers.clear_trigger_cache", "huf.ai.service_access.capability_cache.bust_user"],
     },
-    "Has Role": {"after_insert": "huf.ai.flow.triggers.clear_trigger_cache", "on_trash": "huf.ai.flow.triggers.clear_trigger_cache"},
+    "Has Role": {"after_insert": ["huf.ai.flow.triggers.clear_trigger_cache", "huf.ai.service_access.capability_cache.bust_has_role_user"], "on_trash": ["huf.ai.flow.triggers.clear_trigger_cache", "huf.ai.service_access.capability_cache.bust_has_role_user"]},
     "Telegram Admin Binding": {
         "on_update": "huf.ai.telegram_web_access_enforce.on_binding_update",
         "on_trash": "huf.ai.telegram_web_access_enforce.on_binding_trash",
