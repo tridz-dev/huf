@@ -429,6 +429,7 @@ ROUTES = ROUTES + (
 
 from huf.api.v1.channel_session.routes import build_channel_routes  # noqa: E402
 from huf.api.v1.sandbox_hosts.routes import build_sandbox_host_routes  # noqa: E402
+from huf.api.v1.site_time.routes import build_site_time_routes  # noqa: E402
 from huf.api.v1.registry_config import build_config_routes  # noqa: E402
 from huf.api.v1.registry_decisions import build_decision_routes  # noqa: E402
 from huf.api.v1.events.routes import build_event_routes  # noqa: E402
@@ -438,6 +439,7 @@ ROUTES = ROUTES + build_config_routes(Route, _ep, _ep_no_params)
 ROUTES = ROUTES + build_channel_routes(Route, _ep, _ep_no_params)
 
 ROUTES = ROUTES + build_sandbox_host_routes(Route, _ep, _ep_no_params)
+ROUTES = ROUTES + build_site_time_routes(Route, _ep, _ep_no_params)
 
 ROUTES = ROUTES + build_decision_routes(Route, _ep, _ep_no_params)
 

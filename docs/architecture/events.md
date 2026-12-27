@@ -28,6 +28,10 @@ was kept. A `transition_key` makes an event once per transition: a provider that
 `GET /events/types` lists the catalogue. A site turns a type off with `huf_events_disabled_types` in site config (for example
 `["flow_run.step_entered"]` where step-level write volume matters).
 
+## Times
+
+Frappe stores and returns datetimes without an offset, in the site's time zone (System Settings), which a service user cannot read. `GET /huf/api/v1/site/time` (any authenticated caller, no scope) answers `{time_zone, utc_offset_minutes, now}`; a client that reads a naive `occurred_at` applies that offset. Each event also carries `occurred_at_utc`, the same instant as ISO 8601 UTC (`...Z`).
+
 ## Feed and stream
 
 Scope `events:read` (in the Channel Builder Service preset).
