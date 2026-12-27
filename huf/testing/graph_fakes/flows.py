@@ -23,6 +23,7 @@ from email import message_from_bytes
 from urllib.parse import parse_qs
 
 from huf.ai.flowjson.rules import layout_problems
+from huf.testing.graph_fakes import library as fake_library
 
 _ID_RE = re.compile(r"^[A-Za-z_]+$")
 
@@ -78,7 +79,12 @@ def _multipart_file(rec: dict) -> str:
 
 
 def route(server, rec: dict, node: str, rest: list, method: str):
-	"""``(status, payload, content_type)`` for a Flows request, or None when the request is not one."""
+	"""``(status, payload, content_type)`` for a Flows request, or None when the request is not one.
+
+	Also the entry point of the other fakes kept outside ``fake_graph_server`` (Meta's template library).
+	"""
+	if (reply := fake_library.route(server, rec, node, rest, method)) is not None:
+		return reply
 	if node == server.waba_id and rest == ["phone_numbers"] and method == "GET":
 		return 200, {"data": [{"id": server.phone_id}], "paging": {}}, "application/json"
 	if node == server.waba_id and rest == ["flows"]:

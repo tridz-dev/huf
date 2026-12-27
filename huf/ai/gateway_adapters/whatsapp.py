@@ -9,6 +9,7 @@ leveraging frappe_whatsapp for document persistence and message tracking.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 from collections.abc import Callable, Mapping
@@ -21,6 +22,7 @@ from huf.ai.whatsapp.support import sender_identity as identity_mod
 from huf.ai.whatsapp import outbound_policy as policy
 from huf.ai.whatsapp import pre_send
 from huf.ai.whatsapp.pre_send import via_bridge as _via_bridge
+from huf.ai.whatsapp.templates_direct.library import library_param_errors
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 from huf.ai.gateway_adapters import whatsapp_calls as wc
 from huf.ai.gateway_adapters import whatsapp_errors as we
@@ -57,17 +59,13 @@ _ACCOUNT_EVENT_FIELDS = frozenset({"account_update", "user_preferences", "phone_
 
 def _log_ignored(reason: str) -> None:
 	"""Log a dropped webhook change (reason only: never payload content, never a phone number)."""
-	try:
+	with contextlib.suppress(Exception):
 		frappe.logger("huf.whatsapp").info(f"WhatsApp webhook change ignored: {reason}")
-	except Exception:
-		pass
 
 
 def _log_info(line: str) -> None:
-	try:
+	with contextlib.suppress(Exception):
 		frappe.logger("huf.whatsapp").info(line)
-	except Exception:
-		pass
 
 
 from huf.ai.gateway_adapters.whatsapp_parts import send_ref, sent_copy
@@ -762,6 +760,8 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		else:
 			params = [p if isinstance(p, dict) else str(p) for p in (body_params or [])]
 		header_arg: Any = header_params if isinstance(header_params, dict) else list(header_params or [])
+		if (problems := library_param_errors(self._gateway_name, template_name, language_code, params)):
+			raise bridge.BridgeError(send_error(problems))  # a library template's parameter types, before any Graph call
 		self._guard(to)
 		if self._bridge_mode():
 			usage: dict[str, Any] = {}

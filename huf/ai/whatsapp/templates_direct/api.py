@@ -45,3 +45,10 @@ def sync_gateway_templates(gateway: str) -> dict[str, Any]:
 	"""Read every template of the gateway's WhatsApp Business Account from Meta and update Huf's records."""
 	frappe.has_permission("Gateway", "read", gateway, throw=True)
 	return ops.sync(gateway)
+
+
+@frappe.whitelist()
+def browse_template_library(gateway: str, filters: Any = None) -> dict[str, Any]:
+	"""Read-only: Meta's template library through the gateway's credential. Filters: search, topic, usecase, industry, language, name."""
+	frappe.has_permission("Gateway", "read", gateway, throw=True)
+	return ops.browse_library(gateway, _as_dict(filters) if filters else {})
