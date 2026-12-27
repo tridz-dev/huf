@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from huf.ai.graph.agg.ops import bind_agg_ops
+from huf.ai.graph.calc.ops import bind_calc_ops
 from huf.ai.graph.expressions import evaluate_predicate as eval_row_predicate
 
 # --------------------------------------------------------------------------------------------------
@@ -798,6 +799,7 @@ def op_concat(input: dict, limits: Limits) -> TransformResult:
 # --------------------------------------------------------------------------------------------------
 
 _agg_ops = bind_agg_ops(TransformResult, _check_rows_limit, _check_output_bytes, ERR_BAD_INPUT)
+_calc = bind_calc_ops(TransformResult, ERR_BAD_INPUT)
 
 REGISTRY: dict[str, Callable[[dict, Limits], TransformResult]] = {
 	"select": op_select,
@@ -824,6 +826,11 @@ REGISTRY: dict[str, Callable[[dict, Limits], TransformResult]] = {
 	"split_first": op_split_first,
 	"regex_extract": op_regex_extract,
 	"concat": op_concat,
+	"math": _calc["math"],
+	"date_add": _calc["date_add"],
+	"date_diff": _calc["date_diff"],
+	"format_number": _calc["format_number"],
+	"format_date": _calc["format_date"],
 }
 
 

@@ -301,7 +301,12 @@
         "starts_with",
         "split_first",
         "regex_extract",
-        "concat"
+        "concat",
+        "math",
+        "date_add",
+        "date_diff",
+        "format_number",
+        "format_date"
       ]
     },
     "NodeCommon": {

@@ -33,6 +33,11 @@ NEEDS: dict[str, str] = {
 	"split_first": "some text and a separator that is not empty",
 	"regex_extract": "some text and a pattern to look for",
 	"concat": "the pieces to join together",
+	"math": "what to work out (add, subtract, multiply, divide, modulo, min, max, abs, round, floor or ceil) and the numbers to use",
+	"date_add": "a date such as 2026-12-25 and how much to move it (days, weeks, hours, minutes or months)",
+	"date_diff": "a start date, an end date and a unit (days, hours, minutes or seconds)",
+	"format_number": "a number, and optionally the decimals, a prefix such as AED and a suffix",
+	"format_date": "a date such as 2026-12-25 and optionally how to write it, such as %d %b %Y",
 }
 
 _ROWS_LIMIT = re.compile(r"^(\d+) rows exceeds max_rows=(\d+)")
