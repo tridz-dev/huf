@@ -14,7 +14,7 @@ def build_event_routes(Route, _ep, _ep_no_params) -> tuple:
 	return (
 		Route(
 			"GET", "/events", "listEvents",
-			"List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundle, gateway",
+			"List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundles, gateways (comma-separated)",
 			"huf.api.v1.events.handlers:handle_list_events",
 			scope="events:read", tags=("events",), query_params=("after", "types", "bundle", "gateway", "limit"),
 			response_schema="EventList",
