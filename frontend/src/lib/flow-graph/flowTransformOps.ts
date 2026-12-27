@@ -7,7 +7,7 @@ export interface TransformOpSpec {
   name: string;
   /** Plain name shown in the picker and on the step card. */
   label: string;
-  group: 'text' | 'rows';
+  group: 'text' | 'rows' | 'calc';
   /** Labelled group in the picker. */
   section: TransformSection;
   /** `input` keys. Keys in `optional` may be left blank. */
@@ -15,7 +15,7 @@ export interface TransformOpSpec {
   optional?: string[];
 }
 
-export type TransformSection = 'change-text' | 'find-in-text' | 'pick-rows' | 'group-combine' | 'values';
+export type TransformSection = 'change-text' | 'find-in-text' | 'pick-rows' | 'group-combine' | 'values' | 'numbers-dates';
 
 /** Picker groups in display order. */
 export const TRANSFORM_SECTIONS: Array<{ id: TransformSection; title: string }> = [
@@ -24,6 +24,7 @@ export const TRANSFORM_SECTIONS: Array<{ id: TransformSection; title: string }> 
   { id: 'pick-rows', title: 'Pick and sort rows' },
   { id: 'group-combine', title: 'Group and combine rows' },
   { id: 'values', title: 'Fill in blanks' },
+  { id: 'numbers-dates', title: 'Numbers and dates' },
 ];
 
 export const TRANSFORM_OPS: TransformOpSpec[] = [
@@ -36,6 +37,11 @@ export const TRANSFORM_OPS: TransformOpSpec[] = [
   { name: 'contains', label: 'Contains the words', group: 'text', section: 'find-in-text', params: ['text', 'needle', 'ignore_case'], optional: ['ignore_case'] },
   { name: 'starts_with', label: 'Starts with the words', group: 'text', section: 'find-in-text', params: ['text', 'prefix', 'ignore_case'], optional: ['ignore_case'] },
   { name: 'regex_extract', label: 'Find with a pattern', group: 'text', section: 'find-in-text', params: ['text', 'pattern', 'group', 'default'], optional: ['group', 'default'] },
+  { name: 'math', label: 'Work out a number', group: 'calc', section: 'numbers-dates', params: ['operation', 'values', 'value', 'decimals'], optional: ['values', 'value', 'decimals'] },
+  { name: 'format_number', label: 'Write a number (money, totals)', group: 'calc', section: 'numbers-dates', params: ['value', 'decimals', 'thousands', 'prefix', 'suffix'], optional: ['decimals', 'thousands', 'prefix', 'suffix'] },
+  { name: 'date_add', label: 'Move a date forward or back', group: 'calc', section: 'numbers-dates', params: ['date', 'weeks', 'days', 'hours', 'minutes', 'months'], optional: ['weeks', 'days', 'hours', 'minutes', 'months'] },
+  { name: 'date_diff', label: 'Time between two dates', group: 'calc', section: 'numbers-dates', params: ['from', 'to', 'unit'], optional: ['unit'] },
+  { name: 'format_date', label: 'Write a date', group: 'calc', section: 'numbers-dates', params: ['date', 'format'], optional: ['format'] },
   { name: 'select', label: 'Keep only some fields', group: 'rows', section: 'pick-rows', params: ['rows', 'fields'] },
   { name: 'filter', label: 'Keep rows that match', group: 'rows', section: 'pick-rows', params: ['rows', 'where'] },
   { name: 'sort', label: 'Sort rows', group: 'rows', section: 'pick-rows', params: ['rows', 'key', 'order'], optional: ['order'] },

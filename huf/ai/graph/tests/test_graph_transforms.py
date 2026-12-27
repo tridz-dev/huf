@@ -76,8 +76,8 @@ class TestRegistryShape(unittest.TestCase):
 	}
 
 	def test_registry_is_exactly_the_documented_ops(self):
-		self.assertEqual(set(T.REGISTRY), self.EXPECTED_OPS | self.TEXT_OPS)
-		self.assertEqual(len(T.REGISTRY), 24)
+		self.assertEqual(set(T.REGISTRY), self.EXPECTED_OPS | self.TEXT_OPS | {"math", "date_add", "date_diff", "format_number", "format_date"})
+		self.assertEqual(len(T.REGISTRY), 29)
 
 	def test_unknown_op_is_typed_failure_not_exception(self):
 		result = run("does_not_exist", {"rows": []})

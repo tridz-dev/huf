@@ -44,7 +44,8 @@ export type ForeachMode = 'sequential' | 'parallel';
 export type TransformOp =
   | 'select' | 'filter' | 'sort' | 'limit' | 'group_by' | 'aggregate' | 'join'
   | 'lookup' | 'batch' | 'distinct' | 'coalesce' | 'coalesce_non_empty' | 'concat_lists' | 'merge_object' | 'branch_map' | 'lower' | 'upper' | 'trim'
-  | 'replace' | 'contains' | 'starts_with' | 'split_first' | 'regex_extract' | 'concat';
+  | 'replace' | 'contains' | 'starts_with' | 'split_first' | 'regex_extract' | 'concat'
+  | 'math' | 'date_add' | 'date_diff' | 'format_number' | 'format_date';
 
 /**
  * ActionType: the canvas discriminator for action nodes. Each maps 1:1 onto a
