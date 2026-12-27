@@ -84,6 +84,7 @@ spec:
 - **Open number.** `direct_policy: Open` (anyone may message the number) is opt-in: the manifest must also carry `open_direct_ack: true` and keep `inbound_sender_limit` above 0 (the gateway's default is 20 per 10 minutes), or already have them stored. Plan reports `gateway.open_not_acknowledged` (an error) instead of apply failing on the gateway rule. Costs from strangers are the owner's.
 - **Prune.** Deleting the manifest from a bundle with `prune` deletes the Gateway and its credential (if no other Gateway uses it).
 - **Not here.** Templates, forms and routing are other kinds. `default_agent` may name an Agent in the same request.
+- **Messages during the first apply.** While an apply that **creates** a gateway runs, a POST to that gateway's webhook is answered `503` with `Retry-After: 20` and nothing is stored, so a message sent before the bundle's flows and tables exist is redelivered by Meta (or the emulator) instead of being lost (`huf/ai/gateway_parts/setup_hold.py`). The hold is a cache key with a 15 minute TTL, released when the apply ends; an apply that only updates a live gateway never holds it, and callback verification (GET) is never held. A kind opts in with `holds_inbound = True` on its applier.
 
 ### Plan issues
 
