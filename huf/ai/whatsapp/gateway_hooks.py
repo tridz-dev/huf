@@ -74,3 +74,10 @@ def gate_hook(hook_name: str, **payload: Any) -> None:
 			raise OutboundRefused("Blocked by gateway hook", "blocked_by_hook")
 		if verdict is not None:
 			raise OutboundRefused("Blocked by gateway hook", "blocked_by_hook")
+
+
+def record_template_store(update: dict[str, Any]) -> str | None:
+	"""Reflect a template webhook change in Huf's own template store (see ``templates_direct``). Never raises."""
+	from huf.ai.whatsapp.templates_direct.ops import apply_webhook_update
+
+	return apply_webhook_update(update)
