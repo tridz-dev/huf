@@ -2223,11 +2223,24 @@
                   "description": "Template token names, bound at send time"
                 },
                 "parameters": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/$defs/Value"
-                  },
-                  "description": "Template body values read from this run (a document row, a schedule or webhook payload): literals or references, resolved again at delivery. They fill the slots after the variables."
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/Value"
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "pattern": "^[a-z_][a-z0-9_]{0,59}$"
+                      },
+                      "additionalProperties": {
+                        "$ref": "#/$defs/Value"
+                      }
+                    }
+                  ],
+                  "description": "Template body values read from this run (a document row, a schedule or webhook payload): literals or references, resolved again at delivery. A list fills the slots after the variables; a map of parameter names fills a NAMED template."
                 },
                 "category": {
                   "enum": [

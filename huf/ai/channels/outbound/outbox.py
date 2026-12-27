@@ -92,7 +92,7 @@ def enqueue(request: dict, *, deliver_now: bool = True) -> str:
 			"status": "Queued",
 			"attempts": 0,
 			"token_names": json.dumps(list(request.get("token_names") or [])),
-			"param_refs": json.dumps(list(request["param_refs"])) if request.get("param_refs") else None,
+			"param_refs": json.dumps(_param_refs(request["param_refs"])) if request.get("param_refs") else None,
 			"header": json.dumps(request["header"]) if request.get("header") else None,
 			**{
 				key: request.get(key)
@@ -254,6 +254,10 @@ def on_delivery_status(gateway=None, provider_message_id=None, status=None, erro
 			frappe.db.set_value(DOCTYPE, row.name, values)
 	except Exception as exc:  # noqa: BLE001 - a status hook never raises
 		frappe.logger("huf.outbox").warning("delivery status: %s", type(exc).__name__)
+
+
+def _param_refs(refs):
+	return dict(refs) if isinstance(refs, dict) else list(refs)  # a NAMED map keeps its names (Q-55)
 
 
 def _param_values(row) -> dict:

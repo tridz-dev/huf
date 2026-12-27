@@ -38,6 +38,38 @@ class TestParamBinder(IntegrationTestCase):
 				param_binder.resolve([bad], ctx.resolve)
 
 
+class TestNamedParameters(IntegrationTestCase):
+	"""Q-55: ``parameters`` as ``{name: value}`` fills a NAMED template."""
+
+	def test_named_slots_resolve_and_map_back_to_template_names(self):
+		refs = {"first_name": {"$from": "input.customer"}, "amount": "AED 86.00"}
+		slots = param_binder.names_for(refs)
+		self.assertEqual(slots, ["__param:first_name", "__param:amount"])
+		self.assertEqual(param_binder.split_names(["1", *slots]), (["1"], slots))
+		values = param_binder.resolve(refs, GraphContext({"customer": "Maya"}).resolve)
+		self.assertEqual(values, {"__param:first_name": "Maya", "__param:amount": "AED 86.00"})
+		self.assertEqual(send._body_params(slots, values, named=True), {"first_name": "Maya", "amount": "AED 86.00"})
+		self.assertEqual(send._body_params(["__param0"], {"__param0": "x"}, named=True), {"__param0": "x"})  # unchanged shape
+
+	def test_config_accepts_a_map_of_valid_names_only(self):
+		base = TestSendConfig.CONFIG
+		self.assertIsNone(send.config_problem({**base, "parameters": {"first_name": "x", "_n2": {"$from": "input.a"}}}))
+		for bad in ({"First": "x"}, {"1abc": "x"}, {"a-b": "x"}, {f"p{i}": "x" for i in range(21)}):
+			self.assertIn("Parameters", send.config_problem({**base, "parameters": bad}), bad)
+
+	def test_the_outbox_keeps_the_names_and_delivers_named_values(self):
+		run = TestOutboxDeliversParams._run(self)
+		refs = {"first_name": {"$from": "input.customer"}}
+		with patch.object(frappe.db, "commit"), patch.object(outbox, "_blocked_now", return_value=None):
+			name = outbox.enqueue(request(token_names=param_binder.names_for(refs), param_refs=refs, member_key=None, run_id=run.name), deliver_now=False)
+			self.assertEqual(json.loads(frappe.db.get_value(outbox.DOCTYPE, name, "param_refs")), refs)
+			transport = FakeTransport()
+			with patch("huf.ai.flow.engine._context_of", return_value=GraphContext({"customer": "Maya"})):
+				self.assertEqual(outbox.deliver(name, transport=transport, resolver=resolver), "Sent")
+		self.assertEqual(transport.seen[0], (["__param:first_name"], {"__param:first_name": "Maya"}))
+		frappe.db.rollback()
+
+
 class TestSendConfig(IntegrationTestCase):
 	CONFIG = {"gateway": "gw", "recipient": {"$from": "input.phone"}, "template": "reminder", "category": "service"}
 
