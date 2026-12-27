@@ -107,6 +107,7 @@ from huf.ai.flow.support.redact import pinned_json
 from huf.ai.flow.support.router_text import (
 	_router_completion,
 	build_router_llm_prompt,
+	router_context,
 	choose_option,
 	render_text_refs,
 	resolve_router_model,
@@ -1681,7 +1682,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 		flow_run=flow_run,
 		node=node,
 		run_kind="tool",
-		prompt=f"Tool: {tool_name}\nArgs: {json.dumps(args, default=str)}",
+		prompt=f"Tool: {tool_name}\nArgs: {json.dumps(args, default=str, ensure_ascii=False)}",
 	)
 
 	from huf.ai.mcp_client import find_unique_mcp_server_for_tool

@@ -171,6 +171,8 @@ export interface RouterLlmActionConfig {
   prompt?: string;
   /** AI Model record name; absent = the provider default. */
   model?: string;
+  /** What the model sees besides the prompt: `message` = the current message text only; `full` or absent = the whole run input. Kept as saved. */
+  context?: 'message' | 'full';
   /**
    * Fallback target node id. Kept only while it is still a routed target of this
    * node; otherwise the serializer falls back to the first option target.

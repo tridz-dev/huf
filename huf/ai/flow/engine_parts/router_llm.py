@@ -7,7 +7,7 @@ an import cycle.
 
 
 def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""Execute router.llm node (config: ``prompt``, ``options[{label,node_id}]``, ``default``, ``model``).
+	"""Execute router.llm node (config: ``prompt``, ``options[{label,node_id}]``, ``default``, ``model``, ``context``).
 
 	The model picks an option by label; no match, an unusable reply, or any failure routes to
 	``default`` (required, so routing is total). ``model`` is an optional AI Model name; absent means
@@ -35,7 +35,7 @@ def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict
 			engine.build_router_llm_prompt(
 				engine.render_text_refs(config.get("prompt") or "", ctx),
 				options,
-				{"input": ctx.as_dict(), "steps": ctx.node_outputs},
+				engine.router_context(config.get("context"), ctx.as_dict(), ctx.node_outputs),
 			),
 			provider,
 			model,

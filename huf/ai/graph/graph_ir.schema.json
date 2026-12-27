@@ -927,6 +927,13 @@
                   "type": "string",
                   "minLength": 1,
                   "description": "Name of the AI Model record the router asks. Absent means the first keyed provider's default chat model."
+                },
+                "context": {
+                  "enum": [
+                    "message",
+                    "full"
+                  ],
+                  "description": "What the model sees besides the instruction and the options. message: only the current message text (no phone number, name or earlier answers). full or absent: the whole run input and step outputs."
                 }
               }
             }
