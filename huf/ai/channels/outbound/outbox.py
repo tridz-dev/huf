@@ -319,6 +319,11 @@ def _post(row, recipient, text, values) -> dict:
 			redact_params=True,
 			opaque_ref=row.step_key,
 		)
+	if not account:
+		# Direct mode (no WhatsApp Account): the gateway's own adapter posts to the Graph API with the gateway credentials.
+		from huf.ai.channels.reply_api import send_free_text
+
+		return {"message_id": send_free_text(row.gateway, phone, str(text))}
 	return bridge.send_text(account, phone, str(text), gateway_name=row.gateway)
 
 
