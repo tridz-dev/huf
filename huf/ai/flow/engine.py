@@ -2319,8 +2319,9 @@ def _publish_flow_event(flow_run, event_type: str, data: dict):
 	needs read permission on the run, and to the person who started the run while they may still view its flow
 	(app editors never read run documents, but follow their own runs on the canvas). Error text is masked.
 	"""
+	with contextlib.suppress(Exception):  # the thin event outbox (GET /events); its failure must not cost the UI the event
+		events.on_flow_event(flow_run, event_type, data)
 	try:
-		events.on_flow_event(flow_run, event_type, data)  # the thin event outbox (GET /events), best effort
 		message = {"flow_run_id": flow_run.name, "flow_id": flow_run.flow_id, **data}
 		if message.get("error"):
 			message["error"] = plain_error(mask_text(str(message["error"])))

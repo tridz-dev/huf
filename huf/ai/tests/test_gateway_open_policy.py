@@ -93,12 +93,18 @@ class TestModule(SupportCase):
 				heavy.Gateway.validate(_doc(provider))
 
 	def test_open_blocked_for_other_providers(self):
-		for provider in ["Telegram", "WhatsApp", "Discord", "", None]:
+		for provider in ["Telegram", "Discord", "", None]:
 			with self.subTest(provider=provider):
 				self.reset_fixtures()
 				heavy = self.use(_fx_heavy)
 				with self.assertRaisesRegex(ValueError, "Public direct-message gateways are not available"):
 					heavy.Gateway.validate(_doc(provider))
+
+	def test_whatsapp_open_still_refused_without_the_acknowledgement(self):
+		# WhatsApp may be opened, but only on purpose (open_direct_ack plus a sender limit); a bare Open is refused
+		heavy = self.use(_fx_heavy)
+		with self.assertRaisesRegex(ValueError, "Anyone may message this number"):
+			heavy.Gateway.validate(_doc("WhatsApp"))
 
 	def test_other_policies_unaffected(self):
 		heavy = self.use(_fx_heavy)
