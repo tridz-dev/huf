@@ -109,3 +109,34 @@ def get_library(acct: dict[str, Any], filters: dict[str, Any], http_get: Callabl
 	except Exception as exc:
 		raise DirectError(bridge._graph_err("library_failed", exc)) from None
 	return _json(resp, "library_failed")
+
+
+def post_edit(acct: dict[str, Any], template_id: str, body: dict[str, Any], http_post: Callable[..., Any] | None = None) -> dict[str, Any]:
+	"""``POST /{template-id}`` with the FULL components (Meta's edit); returns Meta's ``{success}``."""
+	try:
+		resp = (http_post or bridge._default_post)(
+			f"{acct['url']}/{acct['version']}/{template_id}", json=body, headers=_headers(acct), timeout=TIMEOUT,
+		)
+	except Exception as exc:
+		raise DirectError(bridge._graph_err("edit_failed", exc)) from None
+	return _json(resp, "edit_failed")
+
+
+def _default_delete(url: str, **kwargs: Any) -> Any:
+	import requests
+
+	kwargs.setdefault("timeout", TIMEOUT)
+	return requests.delete(url, allow_redirects=False, **kwargs)
+
+
+def delete_template(acct: dict[str, Any], name: str, template_id: str | None = None,
+		http_delete: Callable[..., Any] | None = None) -> dict[str, Any]:
+	"""``DELETE /{waba}/message_templates?name=`` (with ``hsm_id``: only that language). Returns Meta's ``{success}``."""
+	params = {"name": name, **({"hsm_id": template_id} if template_id else {})}
+	try:
+		resp = (http_delete or _default_delete)(
+			f"{acct['url']}/{acct['version']}/{acct['business_id']}/message_templates", params=params, headers=_headers(acct),
+		)
+	except Exception as exc:
+		raise DirectError(bridge._graph_err("delete_failed", exc)) from None
+	return _json(resp, "delete_failed")

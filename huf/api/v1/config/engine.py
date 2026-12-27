@@ -18,6 +18,7 @@ from contextlib import contextmanager
 import frappe
 
 from huf.ai.events import producers as events
+from huf.ai.gateway_parts import setup_hold
 from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
@@ -92,10 +93,10 @@ def _plan_item(m, manifest_keys: set) -> dict:
 				raise ValidationError(
 					"; ".join(i["message"] for i in problems[:3]) + (f" (and {len(problems) - 3} more)" if len(problems) > 3 else "")
 				)
-		docname = applier.locate(m.name)
+		docname = applier.locate_manifest(m)
 		if docname:
-			item["docname"] = docname
-			live = frappe.get_doc(applier.doctype, docname)
+			item.update(docname=docname, doctype=applier.doctype_for(docname))
+			live = frappe.get_doc(item["doctype"], docname)
 			if not applier.check_permission("read", m, live):
 				raise frappe.PermissionError
 			item["live_modified"] = str(live.get("modified") or "")
@@ -141,8 +142,8 @@ def _prune_items(opts: PlanOptions, manifest_keys: set) -> list[dict]:
 			if applier.external:
 				item["external"] = True
 			try:
-				if frappe.db.exists(applier.doctype, row["docname"]):
-					live = frappe.get_doc(applier.doctype, row["docname"])
+				if frappe.db.exists(applier.doctype_for(row["docname"]), row["docname"]):
+					live = frappe.get_doc(applier.doctype_for(row["docname"]), row["docname"])
 					item["live_modified"] = str(live.get("modified") or "")
 					if not applier.check_permission("delete", None, live):
 						raise frappe.PermissionError
@@ -221,7 +222,7 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	applier = get_applier(item["kind"])
 	action = item["action"]
 	if action == "delete":
-		if frappe.db.exists(applier.doctype, item["docname"]):
+		if frappe.db.exists(applier.doctype_for(item["docname"]), item["docname"]):
 			applier.delete(item["docname"])
 		ledger.remove(item["kind"], item["name"])
 		return
@@ -233,9 +234,10 @@ def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
 	if action == "create":
 		outcome = applier.create(m)
 	else:
-		outcome = applier.update(frappe.get_doc(applier.doctype, item["docname"]), m)
+		outcome = applier.update(frappe.get_doc(applier.doctype_for(item["docname"]), item["docname"]), m)
 	item["docname"] = applier.docname_of(outcome, m)
-	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle, applier.secret_fingerprint(m), item["docname"])
+	item["doctype"] = applier.doctype_for(item["docname"])
+	ledger.upsert(m, item["doctype"], item["hash"], opts.bundle, applier.secret_fingerprint(m), item["docname"])
 	if isinstance(outcome, dict) and outcome.get("operation_id"):
 		item["status"] = "submitted"
 		item["operation_id"] = outcome["operation_id"]
@@ -249,8 +251,18 @@ def apply(
 	opts = opts or PlanOptions()
 	if dry_run:
 		return _apply(manifests, atomic, True, opts, expect_plan_id)
-	with _bundle_lock(opts.bundle):
+	with _bundle_lock(opts.bundle), setup_hold.holding(_new_inbound_names(manifests)):
 		return _apply(manifests, atomic, False, opts, expect_plan_id)
+
+
+def _new_inbound_names(manifests) -> list[str]:
+	"""Names of resources this apply creates whose kind takes inbound traffic (held while the apply runs)."""
+	names = []
+	for m in manifests:
+		applier = get_applier(m.kind)
+		if applier is not None and applier.holds_inbound and applier.locate(m.name) is None:
+			names.append(m.name)
+	return names
 
 
 def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_plan_id: str | None) -> dict:

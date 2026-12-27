@@ -38,3 +38,14 @@ def _flow_trigger_payload(event, gateway, attachments: list[str]) -> dict:
 	return build_payload(
 		event, gateway, attachments, provider_hooks.get(gateway.provider, "extra_event_fields")
 	)
+
+
+def stored_event_name(key: str) -> str | None:
+	"""Name of the Gateway Event with idempotency ``key`` after a duplicate-key insert lost a race (Q-44).
+
+	A locking read sees the winner's committed row even though this transaction's snapshot predates it. It must be a
+	SHARED lock: the failed insert already holds one on that index record, and several racing losers asking for an
+	exclusive lock (``FOR UPDATE``) deadlock each other, which answered a redelivery storm with 5xx.
+	"""
+	rows = frappe.db.sql("select name from `tabGateway Event` where idempotency_key=%s lock in share mode", (key,))
+	return rows[0][0] if rows else None

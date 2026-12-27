@@ -32,6 +32,9 @@ class Applier:
 	# True for kinds whose write commits the transaction (MariaDB DDL: a table is created or altered). Savepoints taken before
 	# it are gone afterwards, so an atomic apply can only roll back what was written after the last such item.
 	commits: bool = False
+	# True for kinds that receive inbound webhooks (a gateway). While an apply creates one, its webhook answers 503 +
+	# Retry-After so a message sent before the rest of the bundle exists is redelivered, not lost.
+	holds_inbound: bool = False
 
 	# --- permissions --------------------------------------------------------
 
@@ -55,6 +58,15 @@ class Applier:
 		document through the ledger instead, so the manifest name stays the natural key.
 		"""
 		return name if frappe.db.exists(self.doctype, name) else None
+
+	def locate_manifest(self, manifest: Manifest) -> str | None:
+		"""Like `locate`, for a kind whose natural key needs more than the name (a template: gateway, name and language)."""
+		return self.locate(manifest.name)
+
+	def doctype_for(self, docname: str) -> str:
+		"""The DocType holding `docname`. One per kind by default; a kind with two backends (a template kept by
+		frappe_whatsapp or by Huf's own store) answers per document."""
+		return self.doctype
 
 	def docname_of(self, outcome, manifest: Manifest) -> str:
 		"""The name of the document `create` / `update` produced (for the ledger)."""

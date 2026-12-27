@@ -47,6 +47,16 @@ describe('RouterForm', () => {
     expect(latest.prompt).toBe('Is this urgent or routine?');
   });
 
+  it('offers what the AI can see, everything by default, and stores only the private choice', async () => {
+    renderForm(RouterForm, { type: 'router', prompt: 'x', context: 'message' });
+    expect((await screen.findByTestId('flow-more-options')).dataset.state).toBe('open');
+    expect(screen.getByTestId('flow-field-test-context').textContent).toContain("Only the customer's message");
+    expect(screen.getByTestId('flow-hint-router-context').textContent).toContain('AI provider');
+    cleanup();
+    renderForm(RouterForm, { type: 'router', prompt: 'x' });
+    expect((await screen.findByTestId('flow-more-options')).dataset.state).toBe('closed');
+  });
+
   it('a path is named in a full-width box and says where it goes', async () => {
     flow.edges.push({ id: 'o1', source: 'step', target: 'end', sourceHandle: 'option', label: '', data: { route: 'option' } });
     renderForm(RouterForm, { type: 'router', prompt: 'x' });

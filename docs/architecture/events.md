@@ -41,9 +41,14 @@ Scope `events:read` (in the Channel Builder Service preset).
 
 - `GET /events?after=<id>&types=a,b&bundle=&gateway=&limit=` returns `{items, last_event_id, has_more}` oldest first. `types` takes
   exact names and `prefix.*` wildcards. `last_event_id` is the highest id scanned, including events the caller may not see, so it
-  is always safe to send back as `after`.
+  is always safe to send back as `after`. `bundle` and `gateway` each take one name or a comma-separated list (at most 50),
+  so one consumer follows every gateway and bundle it cares about with one request or one stream instead of one per source.
 - `GET /events/{id}` returns one event; `GET /events/stream` is Server-Sent Events over the same filters. It replays from
   `Last-Event-ID` (or `?after=`), then tails for up to 55 seconds with keepalive comments; the client reconnects with the last id.
+
+Rate limits: every request (a page, or opening a stream) counts against the API key's per-minute budget
+(`Huf API Key.rate_limit_per_minute`, default 120); the minutes a stream stays open do not. A service consumer that needs more
+gets its own budget on its key (`create_service_user(..., rate_limit_per_minute=)`, up to 6000, or edit the key).
 
 Ids are assigned at insert. A transaction that commits late can appear after a higher id, so the feed guarantees the order of ids,
 not gapless delivery. `huf_events_settle_seconds` (default 0) hides the newest rows for that long when a consumer needs to be safe

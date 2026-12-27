@@ -43,9 +43,11 @@ class TestUniqueRaceIsDuplicate(unittest.TestCase):
 		with (
 			patch.object(gateway_service.frappe, "get_doc", side_effect=fake_get_doc),
 			patch.object(gateway_service.frappe.db, "get_value", side_effect=fake_get_value),
+			patch.object(gateway_service, "stored_event_name", return_value="GEV-1") as reread,  # the shared-lock re-read (Q-44)
 			patch.object(gateway_service.frappe, "log_error") as log_error,
 		):
 			result = gateway_service.ingest_gateway_event("GW", "wamid.1", {}, verified_sender=True)
+		reread.assert_called_once()
 		self.assertEqual(result, {"duplicate": True, "event_name": "GEV-1"})
 		log_error.assert_not_called()
 

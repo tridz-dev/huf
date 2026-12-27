@@ -6266,7 +6266,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundle, gateway",
+        "summary": "List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundles, gateways (comma-separated)",
         "tags": [
           "events"
         ],

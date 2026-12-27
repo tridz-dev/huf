@@ -20,6 +20,7 @@ from frappe.rate_limiter import rate_limit
 from huf.ai.gateway_adapters import provider_hooks
 from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
 from huf.ai.gateway_adapters.registered import get_adapter_class
+from huf.ai.gateway_parts import ingest_budget, setup_hold
 from huf.ai.gateway_core.webhook_helpers import adapter_unavailable_response, reply_status_values, untracked_status_hook
 from huf.ai.whatsapp.broadcast import status as broadcast_status
 from huf.ai.whatsapp.gateway_hooks import fire_hook, record_template_store
@@ -268,7 +269,7 @@ def _text_response(value: str) -> None:
 
 
 def _ingest_rate_gate() -> None:
-	"""Count one request against the per-gateway ingest rate limit (100/60s).
+	"""Count one request against the per-gateway ingest rate limit (see ingest_budget).
 
 	This used to be a decorator on ``handle_gateway_webhook``, which counted
 	every POST. Providers that batch and interleave delivery receipts
@@ -279,7 +280,7 @@ def _ingest_rate_gate() -> None:
 	"""
 
 
-_ingest_rate_limited = rate_limit(key="gateway_name", limit=100, seconds=60)(_ingest_rate_gate)
+_ingest_rate_limited = rate_limit(key="gateway_name", limit=ingest_budget.ingest_limit, seconds=60)(_ingest_rate_gate)
 _RATE_LIMIT_WINDOW_SECONDS = 60
 MAX_BODY_BYTES = 3 * 1024 * 1024  # Meta's webhook payload cap
 MAX_MESSAGES_PER_PAYLOAD = 100  # calls handled per delivery
@@ -668,7 +669,7 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 		return {"success": False, "error": "Invalid payload"}
 
 	messages = list(parsed.messages)
-	if messages or getattr(parsed, "calls", ()):
+	if getattr(parsed, "calls", ()) or ingest_budget.has_new_messages(gateway.name, messages):  # redeliveries are free (Q-43)
 		_ingest_rate_gate()
 
 	ingested = duplicates = 0
@@ -847,6 +848,9 @@ def handle_gateway_webhook() -> dict | None:
 	# form_dict key would be empty; key the buckets on the query-string name.
 	frappe.form_dict["gateway_name"] = gateway_name
 
+	held = setup_hold.held_response(gateway_name)  # a gateway a config apply is still creating: 503 so the sender retries
+	if held is not None:
+		return held
 	try:
 		gateway = frappe.get_doc("Gateway", gateway_name)
 	except frappe.DoesNotExistError:

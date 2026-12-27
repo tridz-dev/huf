@@ -84,6 +84,7 @@ class WhatsAppGatewayApplier(Applier):
 		"holidays": TableSpec("holidays", "holiday_date", {"holiday_date": STR, "description": STR}),
 	}
 	hash_gated = True
+	holds_inbound = True
 
 	# --- permissions --------------------------------------------------------
 

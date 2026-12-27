@@ -15,6 +15,7 @@ import os
 
 from jsonschema import Draft202012Validator
 
+from huf.ai.graph.validation import schema_fast
 from huf.ai.graph.validation.result import ValidationError
 
 # The Graph IR schema is the contract shared by the validator, the Agent Procedure DocType and
@@ -100,6 +101,8 @@ def _is_unfinished(err, prefix: list) -> bool:
 
 
 def _check_schema(graph: dict, profile: str, draft: bool = False) -> list[ValidationError]:
+	if schema_fast.valid(graph, profile, GRAPH_IR_SCHEMA, _node_defs_by_type(profile), _PROFILE_SCHEMA_DEF[profile]):
+		return []  # same answer as the full check below, which only runs to name the problems (Q-46)
 	def_name = _PROFILE_SCHEMA_DEF[profile]
 	subschema = {"$defs": GRAPH_IR_SCHEMA["$defs"], "$ref": f"#/$defs/{def_name}"}
 	validator = Draft202012Validator(subschema)

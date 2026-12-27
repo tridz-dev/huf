@@ -52,3 +52,21 @@ def browse_template_library(gateway: str, filters: Any = None) -> dict[str, Any]
 	"""Read-only: Meta's template library through the gateway's credential. Filters: search, topic, usecase, industry, language, name."""
 	frappe.has_permission("Gateway", "read", gateway, throw=True)
 	return ops.browse_library(gateway, _as_dict(filters) if filters else {})
+
+
+@frappe.whitelist(methods=["POST"])
+def edit_gateway_template(gateway: str, payload: Any = None) -> dict[str, Any]:
+	"""Send a changed definition of a template (full payload, same keys as create; name and language stay)."""
+	from huf.ai.whatsapp.templates_direct import edits
+
+	frappe.has_permission("Gateway", "read", gateway, throw=True)
+	return edits.edit(gateway, _as_dict(payload))
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_gateway_template(gateway: str, name: str, language: str) -> dict[str, Any]:
+	"""Delete one language of a template at Meta and in Huf. Needs system.integrations.manage."""
+	from huf.ai.whatsapp.templates_direct import edits
+
+	frappe.has_permission("Gateway", "read", gateway, throw=True)
+	return edits.delete(gateway, name, language)

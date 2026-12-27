@@ -32,6 +32,17 @@ Compatibility rules:
 - A client that does not find a feature it needs should fall back to the
   device-secret flow it already uses rather than failing hard.
 
+## Routes with no scope
+
+Every route checks a scope (`x-huf-scope`) except these, which still need an authenticated caller
+(`huf/api/v1/tests/test_registry.py` pins the list; adding one is a security-boundary change):
+
+| Route | Why it needs no scope |
+| --- | --- |
+| `GET /me` | The caller's own identity and capabilities: the handshake every client makes first. |
+| `GET /auth/device/lookup`, `POST /auth/device/approve` | The handlers refuse every credential except a desk session, so an API key can never mint a key. |
+| `GET /site/time` | Returns only the site's IANA time zone, its current UTC offset and the clock: no record, nothing per user, nothing a desk user does not already get at boot. Huf and Frappe return datetimes without an offset in that zone, so every client that reads any datetime (runs, flows, conversations, events) needs it; tying it to one scope such as `events:read` would make a narrowly scoped key misread every other timestamp. Reviewed 2026-12-27: kept. |
+
 ## Runner status
 
 The external runner (`scripts/external_runner/runner.py`, from #869) is not
