@@ -2267,6 +2267,7 @@
       "flows:run",
       "gateways:read",
       "gateways:sandbox",
+      "identity:read",
       "knowledge:read",
       "knowledge:write",
       "mcp:read",
@@ -8386,6 +8387,128 @@
           "templates"
         ],
         "x-huf-scope": "templates:read"
+      }
+    },
+    "/huf/api/v1/identity/users/{user}": {
+      "get": {
+        "operationId": "getUserRoles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "enabled": {
+                          "description": "False for a disabled User: treat the person as signed out.",
+                          "type": "boolean"
+                        },
+                        "roles": {
+                          "description": "The User's roles that the site lets services read (site config `huf_identity_readable_roles`); never any other role.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "user": {
+                          "description": "The User's name (normally the email).",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "One user's enabled flag and those of their roles the site lets services read, for apps that re-check a signed-in person with their own key",
+        "tags": [
+          "identity"
+        ],
+        "x-huf-scope": "identity:read"
       }
     },
     "/huf/api/v1/knowledge/imports/{import_id}": {
