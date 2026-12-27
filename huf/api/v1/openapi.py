@@ -1,7 +1,8 @@
 """OpenAPI 3.1 generator for the Huf public developer API (v1).
 
-The document is built entirely from `huf.api.v1.registry.ROUTES`, so adding
-a route to the registry is all it takes to document it. Schemas referenced
+The document is built entirely from `huf.api.v1.registry.all_routes()` (core
+routes plus the `huf_api_v1_routes` hook), so adding a route is all it takes
+to document it. Schemas referenced
 by name from routes live in `SCHEMAS` below.
 """
 
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from huf.api.v1.openapi_config import CONFIG_SCHEMAS
 from huf.api.v1.events.schemas import EVENT_SCHEMAS
-from huf.api.v1.registry import API_PREFIX, ROUTES, Route
+from huf.api.v1.registry import API_PREFIX, Route, all_routes
 from huf.api.v1.scopes import ALLOWED_SCOPES
 
 OPENAPI_VERSION = "3.1.0"
@@ -376,7 +377,10 @@ _DECISION_ERROR_RESPONSES = {
 }
 
 
-def _ref(name: str) -> dict:
+def _ref(name: str | dict) -> dict:
+	"""A named schema becomes a `$ref`; a route's inline schema (a dict) is written in place."""
+	if isinstance(name, dict):
+		return copy.deepcopy(name)
 	return {"$ref": f"#/components/schemas/{name}"}
 
 
@@ -448,7 +452,7 @@ def _operation(route: Route) -> dict:
 def get_openapi_spec() -> dict:
 	"""Return the OpenAPI 3.1 document generated from the route registry."""
 	paths: dict[str, dict] = {}
-	for route in ROUTES:
+	for route in all_routes():
 		paths.setdefault(f"{API_PREFIX}{route.openapi_path}", {})[route.method.lower()] = _operation(route)
 
 	return {

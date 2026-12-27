@@ -23,6 +23,7 @@ below; if you're browsing directly, match your task's area to the "Read first" c
 | SSRF protection + API key/credential storage | [`architecture/security.md`](../architecture/security.md) | `huf/ai/outbound/ssrf.py`, `huf/ai/http_handler.py`, `huf/ai/providers/litellm.py` |
 | Frontend structure, commands, visual design pointer | [`architecture/frontend.md`](../architecture/frontend.md) | `frontend/src/`; visual rules in [`../../DESIGN.md`](../../DESIGN.md) |
 | Gateways (inbound channels, provider adapters, and runbooks) | [`../gateways/`](../gateways/) and [`../features/whatsapp.md`](../features/whatsapp.md); no single architecture overview yet | `huf/ai/gateway_service.py`, `huf/ai/gateway_*`, `huf/ai/flow/gateways/` |
+| Plug-in points core reads without naming a feature (`huf_template_lookup`, `huf_api_v1_routes`) | [`architecture/plugin-points.md`](../architecture/plugin-points.md) | `huf/ai/channels/templates/lookup.py`, `huf/api/v1/extensions/` |
 | API idempotency (`Idempotency-Key` on `/api/method` and v1) | [`architecture/api-idempotency.md`](../architecture/api-idempotency.md) | `huf/api/idempotency.py`, `huf/ai/whatsapp/send_keys.py` |
 
 ## Reference (exact inventories — generated, not hand-maintained)
