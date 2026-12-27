@@ -79,6 +79,18 @@ class TestServiceUsers(IntegrationTestCase):
 		self.assertNotIn("flows.publish_sensitive", caps)
 		self.assertIn("flows.publish_chat", caps)
 
+	def test_a_service_user_can_log_the_runs_it_starts_and_old_users_are_topped_up(self):
+		user = self._create()["user"]
+		self.assertIn("Huf Gateway User", frappe.get_roles(user))  # the runner role: own Agent Run / Agent Conversation
+		for doctype in ("Agent Run", "Agent Conversation"):
+			self.assertTrue(frappe.has_permission(doctype, "create", user=user), doctype)
+		frappe.db.delete("Has Role", {"parent": user, "role": "Huf Gateway User"})
+		frappe.clear_cache(user=user)
+		self.assertNotIn("Huf Gateway User", frappe.get_roles(user))
+		service_users.ensure_service_role()  # what migrate runs
+		frappe.clear_cache(user=user)
+		self.assertIn("Huf Gateway User", frappe.get_roles(user))
+
 	def test_events_read_scope_is_reserved_and_default_scopes_are_valid(self):
 		self.assertIn("events:read", ALLOWED_SCOPES)
 		self.assertTrue(set(service_users.DEFAULT_SERVICE_SCOPES) <= ALLOWED_SCOPES)

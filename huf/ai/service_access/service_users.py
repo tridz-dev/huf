@@ -53,8 +53,27 @@ DEFAULT_SERVICE_SCOPES = [
 SERVICE_EMAIL_DOMAIN = "service.huf"
 
 
+#: The plain runner role: its DocPerms (create/read/write own Agent Run and Agent Conversation) are what the flow engine
+#: needs to log a run's tool steps. The preset has no DocPerm of its own on those, so its users hold this role as well.
+RUNNER_FRAPPE_ROLE = "Huf Gateway User"
+
+
+def ensure_runner_role() -> None:
+	"""Every user of the preset holds the runner Frappe role, so one service user can build a channel and run it (idempotent)."""
+	if not frappe.db.exists("Role", RUNNER_FRAPPE_ROLE):
+		return
+	for user in frappe.get_all("Huf User Role", filters={"huf_role": SERVICE_ROLE, "enabled": 1}, pluck="user"):
+		if frappe.db.exists("User", user) and not frappe.db.exists("Has Role", {"parent": user, "role": RUNNER_FRAPPE_ROLE}):
+			frappe.get_doc("User", user).add_roles(RUNNER_FRAPPE_ROLE)
+
+
 def ensure_service_role() -> None:
 	"""Idempotent: the backing Frappe Role and the ``Channel Builder Service`` Huf Role with its capability rows."""
+	_ensure_service_role()
+	ensure_runner_role()
+
+
+def _ensure_service_role() -> None:
 	if not frappe.db.exists("Role", SERVICE_ROLE):
 		frappe.get_doc({"doctype": "Role", "role_name": SERVICE_ROLE, "desk_access": 0}).insert(ignore_permissions=True)
 	if not frappe.db.exists("Huf Role", SERVICE_ROLE):
@@ -165,6 +184,8 @@ def create_service_user(name: str, huf_role: str, scopes=None) -> dict:
 			"invited_on": now_datetime(),
 		}
 	).insert(ignore_permissions=True)
+	if huf_role == SERVICE_ROLE:
+		ensure_runner_role()
 
 	key_id, raw_secret = generate_key()
 	key = frappe.new_doc("Huf API Key")
