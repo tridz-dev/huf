@@ -3,7 +3,8 @@
 A journey with a three day wait or a 24 hour window cannot be tested in real time. ``advance`` moves what depends on
 "now" for one gateway back by ``seconds``, as if that much time had passed:
 
-- flow runs of that gateway's customers that wait on a timer are due earlier (and the ones now due are woken at once);
+- flow runs of that gateway's customers that wait on a timer are due earlier (and the ones now due are woken at once),
+  including document-event runs started by rows those runs wrote (``flow/engine_parts/lineage.py``, Q-54);
 - the 24h window of the gateway's conversations (last inbound / outbound stamps);
 - the expiry of saved flow data (``Flow State``) of the gateway's flows.
 
@@ -22,6 +23,7 @@ from frappe.utils import get_datetime
 
 from huf.ai.channels.reset.session import _is_sandbox, gateway_flows
 from huf.ai.flow import state as flow_state
+from huf.ai.flow.engine_parts import lineage
 from huf.ai.flow.gateways.authority import may_write_gateway
 
 MAX_ADVANCE_SECONDS = 90 * 24 * 3600
@@ -43,7 +45,8 @@ def _check(gateway: str, seconds) -> int:
 	return seconds
 
 
-def _shift_waiting_runs(gateway: str, delta: timedelta) -> list[tuple[str, datetime]]:
+def _waiting_runs(gateway: str) -> list[dict]:
+	"""Timer-waiting runs of the gateway's customers, and runs started by rows those runs (or their descendants) wrote."""
 	rows = frappe.db.sql(
 		"""select r.name, r.resume_at, r.waiting from `tabAgent Flow Run` r
 		join `tabGateway Event` e on e.name = r.gateway_event
@@ -51,6 +54,18 @@ def _shift_waiting_runs(gateway: str, delta: timedelta) -> list[tuple[str, datet
 		(gateway,),
 		as_dict=True,
 	)
+	descended = frappe.db.sql(
+		"""select name, resume_at, waiting, trigger_payload from `tabAgent Flow Run`
+		where status = 'Waiting Timer' and resume_at is not null and ifnull(gateway_event, '') = ''
+		and trigger_type = 'Doc Event' and trigger_payload like %s""",
+		(f"%{gateway}%",),  # a wildcard in the name only widens the match; the exact check is below
+		as_dict=True,
+	)
+	return rows + [r for r in descended if lineage.origin_gateway(r.trigger_payload) == gateway]
+
+
+def _shift_waiting_runs(gateway: str, delta: timedelta) -> list[tuple[str, datetime]]:
+	rows = _waiting_runs(gateway)
 	moved = []
 	for row in rows:
 		resume_at = get_datetime(row.resume_at) - delta
