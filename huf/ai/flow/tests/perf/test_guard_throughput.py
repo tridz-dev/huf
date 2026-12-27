@@ -44,16 +44,11 @@ def wa_request(**over):
 	}
 
 
-TEMPLATE = (
-	"tpl-en",
-	{
-		"tpl": {"status": "APPROVED", "whatsapp_account": "acct", "category": "UTILITY", "sample": None},
-		"tv": {"header_type": "", "carousel": None},
-		"body": [{"index": 1}],
-		"header": None,
-		"buttons": [],
-	},
-)
+TEMPLATE = {
+	"provider": "test", "ref": "tpl-en", "name": "tpl", "language": "en", "status": "APPROVED", "category": "UTILITY",
+	"blocked": False, "parameters": {"body": [{"index": 1}], "header": None, "buttons": [], "carousel": False},
+}
+BLOCKED = {**TEMPLATE, "blocked": True}
 
 
 class QueryCounter:
@@ -97,28 +92,26 @@ class TestGuardBatchCache(IntegrationTestCase):
 		self.assertLessEqual(per_send, MAX_QUERIES_PER_SEND, f"{counter.count} queries for 3 sends")
 
 	def test_template_read_once_per_batch(self):
-		loads, states = [], []
+		loads = []
 		with (
 			patch.object(outbound_policy, "check_recipient"),
 			patch.object(account_events, "is_marketing_allowed", return_value=True),
-			patch.object(guard_steps, "_load_template", side_effect=lambda *a: loads.append(a) or TEMPLATE),
-			patch.object(guard_steps, "_state_blocks", side_effect=lambda *a: states.append(a) or False),
+			patch.object(guard_steps, "_load_template", side_effect=lambda *a: loads.append(a) or dict(TEMPLATE)),
 		):
 			with guard.batch():
 				for _ in range(5):
 					self.assertTrue(guard.evaluate(wa_request()).allowed)
-			self.assertEqual((len(loads), len(states)), (1, 1))
+			self.assertEqual(len(loads), 1)
 			for _ in range(2):
 				self.assertTrue(guard.evaluate(wa_request()).allowed)
-			self.assertEqual((len(loads), len(states)), (3, 3), "outside a batch nothing is reused")
+			self.assertEqual(len(loads), 3, "outside a batch nothing is reused")
 
 	def test_template_block_is_never_cached(self):
-		blocks = iter([True, False])
+		answers = iter([BLOCKED, TEMPLATE])
 		with (
 			patch.object(outbound_policy, "check_recipient"),
 			patch.object(account_events, "is_marketing_allowed", return_value=True),
-			patch.object(guard_steps, "_load_template", return_value=TEMPLATE),
-			patch.object(guard_steps, "_state_blocks", side_effect=lambda *a: next(blocks)),
+			patch.object(guard_steps, "_load_template", side_effect=lambda *a: dict(next(answers))),
 			guard.batch(),
 		):
 			self.assertEqual(guard.evaluate(wa_request()).reason, "template_not_approved")

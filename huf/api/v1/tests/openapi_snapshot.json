@@ -2276,6 +2276,8 @@
       "runs:cancel",
       "runs:read",
       "skills:read",
+      "templates:read",
+      "templates:write",
       "tools:read",
       "voice:use"
     ]
@@ -7063,7 +7065,21 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/{'type': 'object', 'required': ['seconds'], 'properties': {'seconds': {'type': 'integer', 'minimum': 1, 'description': \"How far to move the gateway's clock forward (at most 90 days).\"}, 'wake': {'type': 'boolean', 'description': 'Wake the waits that are now due at once (default true) instead of at the next scheduler tick.'}}}"
+                "properties": {
+                  "seconds": {
+                    "description": "How far to move the gateway's clock forward (at most 90 days).",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "wake": {
+                    "description": "Wake the waits that are now due at once (default true) instead of at the next scheduler tick.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "seconds"
+                ],
+                "type": "object"
               }
             }
           },
@@ -7076,7 +7092,31 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'gateway': {'type': 'string'}, 'advanced_seconds': {'type': 'integer'}, 'waiting_runs': {'type': 'integer'}, 'conversations': {'type': 'integer'}, 'saved_data_rows': {'type': 'integer'}, 'woken': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Flow runs woken by this call.'}}}"
+                      "properties": {
+                        "advanced_seconds": {
+                          "type": "integer"
+                        },
+                        "conversations": {
+                          "type": "integer"
+                        },
+                        "gateway": {
+                          "type": "string"
+                        },
+                        "saved_data_rows": {
+                          "type": "integer"
+                        },
+                        "waiting_runs": {
+                          "type": "integer"
+                        },
+                        "woken": {
+                          "description": "Flow runs woken by this call.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -7186,7 +7226,48 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/{'type': 'object', 'properties': {'conversation': {'type': 'string', 'enum': ['reset', 'close', 'keep'], 'description': \"What to do with the contact's conversation row: clear its 24h window (default), close it, or leave it.\"}, 'state_keys': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Exact Flow State keys to delete instead of every key that contains the contact id.'}, 'tables': {'type': 'array', 'items': {'type': 'object', 'properties': {'table': {'type': 'string'}, 'field': {'type': 'string'}}, 'required': ['table', 'field']}, 'description': 'Data Table rows to delete where the field equals the contact id.'}, 'allow_live': {'type': 'boolean', 'description': 'Required to reset a contact on a gateway that is not a sandbox gateway.'}}}"
+                "properties": {
+                  "allow_live": {
+                    "description": "Required to reset a contact on a gateway that is not a sandbox gateway.",
+                    "type": "boolean"
+                  },
+                  "conversation": {
+                    "description": "What to do with the contact's conversation row: clear its 24h window (default), close it, or leave it.",
+                    "enum": [
+                      "reset",
+                      "close",
+                      "keep"
+                    ],
+                    "type": "string"
+                  },
+                  "state_keys": {
+                    "description": "Exact Flow State keys to delete instead of every key that contains the contact id.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "tables": {
+                    "description": "Data Table rows to delete where the field equals the contact id.",
+                    "items": {
+                      "properties": {
+                        "field": {
+                          "type": "string"
+                        },
+                        "table": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "table",
+                        "field"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
               }
             }
           },
@@ -7199,7 +7280,36 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'gateway': {'type': 'string'}, 'contact': {'type': 'string'}, 'flows': {'type': 'array', 'items': {'type': 'string'}}, 'members_removed': {'type': 'integer'}, 'flow_state_removed': {'type': 'integer'}, 'conversations': {'type': 'integer'}, 'table_rows_removed': {'type': 'object', 'additionalProperties': {'type': 'integer'}}}}"
+                      "properties": {
+                        "contact": {
+                          "type": "string"
+                        },
+                        "conversations": {
+                          "type": "integer"
+                        },
+                        "flow_state_removed": {
+                          "type": "integer"
+                        },
+                        "flows": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "gateway": {
+                          "type": "string"
+                        },
+                        "members_removed": {
+                          "type": "integer"
+                        },
+                        "table_rows_removed": {
+                          "additionalProperties": {
+                            "type": "integer"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -7282,6 +7392,996 @@
           "gateways"
         ],
         "x-huf-scope": "channels:reset"
+      }
+    },
+    "/huf/api/v1/gateways/{gateway}/templates": {
+      "get": {
+        "operationId": "listGatewayTemplates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "gateway": {
+                          "type": "string"
+                        },
+                        "templates": {
+                          "items": {
+                            "description": "A template in the channel-neutral shape of the template lookup.",
+                            "properties": {
+                              "blocked": {
+                                "description": "A later status event contradicts the status: a send is refused.",
+                                "type": "boolean"
+                              },
+                              "body": {
+                                "type": "string"
+                              },
+                              "category": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "string"
+                              },
+                              "extra": {
+                                "type": "object"
+                              },
+                              "gateway": {
+                                "type": "string"
+                              },
+                              "language": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "parameter_format": {
+                                "enum": [
+                                  "POSITIONAL",
+                                  "NAMED"
+                                ],
+                                "type": "string"
+                              },
+                              "parameters": {
+                                "properties": {
+                                  "body": {
+                                    "items": {
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "buttons": {
+                                    "items": {
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "carousel": {
+                                    "type": "boolean"
+                                  },
+                                  "header": {
+                                    "type": [
+                                      "object",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "provider": {
+                                "description": "Which store holds it, e.g. whatsapp_bridge or whatsapp_direct.",
+                                "type": "string"
+                              },
+                              "ref": {
+                                "description": "The store's own record id.",
+                                "type": "string"
+                              },
+                              "status": {
+                                "description": "Meta's review status, e.g. APPROVED, PENDING, REJECTED, PAUSED.",
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List a gateway's message templates (every store that holds them)",
+        "tags": [
+          "templates"
+        ],
+        "x-huf-scope": "templates:read"
+      },
+      "post": {
+        "operationId": "createGatewayTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "The template definition, the same keys as the WhatsApp template create call (template_name, category, language_code, body, header, footer, buttons, samples), or library_template_name for Meta's library.",
+                "properties": {
+                  "acknowledge_shared": {
+                    "description": "Edit or delete a template several solutions use.",
+                    "type": "boolean"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "enum": [
+                      "UTILITY",
+                      "MARKETING",
+                      "AUTHENTICATION"
+                    ],
+                    "type": "string"
+                  },
+                  "language_code": {
+                    "type": "string"
+                  },
+                  "template_name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "success": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Create a template at Meta for the gateway and record it",
+        "tags": [
+          "templates"
+        ],
+        "x-huf-scope": "templates:write"
+      }
+    },
+    "/huf/api/v1/gateways/{gateway}/templates/{name}": {
+      "get": {
+        "operationId": "getGatewayTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "A template in the channel-neutral shape of the template lookup.",
+                      "properties": {
+                        "blocked": {
+                          "description": "A later status event contradicts the status: a send is refused.",
+                          "type": "boolean"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "channel": {
+                          "type": "string"
+                        },
+                        "extra": {
+                          "type": "object"
+                        },
+                        "gateway": {
+                          "type": "string"
+                        },
+                        "language": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "parameter_format": {
+                          "enum": [
+                            "POSITIONAL",
+                            "NAMED"
+                          ],
+                          "type": "string"
+                        },
+                        "parameters": {
+                          "properties": {
+                            "body": {
+                              "items": {
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "buttons": {
+                              "items": {
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "carousel": {
+                              "type": "boolean"
+                            },
+                            "header": {
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "provider": {
+                          "description": "Which store holds it, e.g. whatsapp_bridge or whatsapp_direct.",
+                          "type": "string"
+                        },
+                        "ref": {
+                          "description": "The store's own record id.",
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "Meta's review status, e.g. APPROVED, PENDING, REJECTED, PAUSED.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "One template with what a send has to fill",
+        "tags": [
+          "templates"
+        ],
+        "x-huf-scope": "templates:read"
+      },
+      "post": {
+        "operationId": "editGatewayTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "The template definition, the same keys as the WhatsApp template create call (template_name, category, language_code, body, header, footer, buttons, samples), or library_template_name for Meta's library.",
+                "properties": {
+                  "acknowledge_shared": {
+                    "description": "Edit or delete a template several solutions use.",
+                    "type": "boolean"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "enum": [
+                      "UTILITY",
+                      "MARKETING",
+                      "AUTHENTICATION"
+                    ],
+                    "type": "string"
+                  },
+                  "language_code": {
+                    "type": "string"
+                  },
+                  "template_name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "success": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Send a changed definition of a template (full definition; it goes back to review)",
+        "tags": [
+          "templates"
+        ],
+        "x-huf-scope": "templates:write"
+      }
+    },
+    "/huf/api/v1/gateways/{gateway}/templates/{name}/delete": {
+      "post": {
+        "operationId": "deleteGatewayTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "acknowledge_shared": {
+                    "type": "boolean"
+                  },
+                  "language": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "success": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Delete one language of a template at Meta and in Huf",
+        "tags": [
+          "templates"
+        ],
+        "x-huf-scope": "templates:write"
+      }
+    },
+    "/huf/api/v1/gateways/{gateway}/templates/{name}/status": {
+      "get": {
+        "operationId": "getGatewayTemplateStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gateway",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "blocked": {
+                          "type": "boolean"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "gateway": {
+                          "type": "string"
+                        },
+                        "language": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "quality_score": {
+                          "type": "string"
+                        },
+                        "refreshed": {
+                          "type": "boolean"
+                        },
+                        "rejected_reason": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The resource was not found."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A template's review status; refresh=1 reads it from Meta first",
+        "tags": [
+          "templates"
+        ],
+        "x-huf-scope": "templates:read"
       }
     },
     "/huf/api/v1/knowledge/imports/{import_id}": {
@@ -9918,7 +11018,24 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'hosts': {'type': 'array', 'items': {'type': 'object', 'properties': {'host': {'type': 'string'}, 'managed': {'type': 'boolean', 'description': \"True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.\"}}}}}}"
+                      "properties": {
+                        "hosts": {
+                          "items": {
+                            "properties": {
+                              "host": {
+                                "type": "string"
+                              },
+                              "managed": {
+                                "description": "True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.",
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -9998,7 +11115,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/{'type': 'object', 'required': ['host'], 'properties': {'host': {'type': 'string', 'description': 'A host name or IP address with an optional port, for example `emulator.internal:8660`.'}}}"
+                "properties": {
+                  "host": {
+                    "description": "A host name or IP address with an optional port, for example `emulator.internal:8660`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "type": "object"
               }
             }
           },
@@ -10011,7 +11137,24 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'hosts': {'type': 'array', 'items': {'type': 'object', 'properties': {'host': {'type': 'string'}, 'managed': {'type': 'boolean', 'description': \"True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.\"}}}}}}"
+                      "properties": {
+                        "hosts": {
+                          "items": {
+                            "properties": {
+                              "host": {
+                                "type": "string"
+                              },
+                              "managed": {
+                                "description": "True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.",
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -10093,7 +11236,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/{'type': 'object', 'required': ['host'], 'properties': {'host': {'type': 'string', 'description': 'A host name or IP address with an optional port, for example `emulator.internal:8660`.'}}}"
+                "properties": {
+                  "host": {
+                    "description": "A host name or IP address with an optional port, for example `emulator.internal:8660`.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "type": "object"
               }
             }
           },
@@ -10106,7 +11258,24 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'hosts': {'type': 'array', 'items': {'type': 'object', 'properties': {'host': {'type': 'string'}, 'managed': {'type': 'boolean', 'description': \"True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.\"}}}}}}"
+                      "properties": {
+                        "hosts": {
+                          "items": {
+                            "properties": {
+                              "host": {
+                                "type": "string"
+                              },
+                              "managed": {
+                                "description": "True when the entry is in the site's own list (this API can remove it); false when the server configuration sets it.",
+                                "type": "boolean"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"
@@ -10191,7 +11360,21 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'time_zone': {'type': 'string', 'description': 'IANA zone of the site (System Settings); Frappe datetimes without an offset are in this zone.'}, 'utc_offset_minutes': {'type': 'integer', 'description': \"The zone's offset from UTC right now, in minutes.\"}, 'now': {'type': 'string', 'description': 'The current time, ISO 8601 UTC.'}}}"
+                      "properties": {
+                        "now": {
+                          "description": "The current time, ISO 8601 UTC.",
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "description": "IANA zone of the site (System Settings); Frappe datetimes without an offset are in this zone.",
+                          "type": "string"
+                        },
+                        "utc_offset_minutes": {
+                          "description": "The zone's offset from UTC right now, in minutes.",
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/Meta"

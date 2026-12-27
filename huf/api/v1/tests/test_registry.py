@@ -50,6 +50,8 @@ NEW_SCOPES = {
 	"channels:reset",
 	"gateways:sandbox",
 	"events:read",
+	"templates:read",
+	"templates:write",
 	"evals:run",
 	"runs:read",
 	"runs:cancel",
