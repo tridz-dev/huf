@@ -96,3 +96,11 @@ class TestEventsCorrelation(IntegrationTestCase):
 	def test_a_clear_choice_emits_nothing(self):
 		self.assertEqual(self._route("Order")["next_node_id"], "order")
 		self.assertEqual(self._list(types="flow_run.not_understood"), [])
+
+	def test_occurred_at_utc_is_the_same_instant_with_a_zone(self):
+		emit_mod.emit("config.applied", "bundle", "evt/tz", bundle="evt/tz")
+		with patch("frappe.utils.get_system_timezone", return_value="Asia/Kolkata"):
+			item = self._list(types="config.applied")[0]
+		naive = frappe.utils.get_datetime(item["occurred_at"])
+		self.assertTrue(item["occurred_at_utc"].endswith("Z"))
+		self.assertEqual(frappe.utils.get_datetime(item["occurred_at_utc"].rstrip("Z")), naive - frappe.utils.datetime.timedelta(minutes=330))

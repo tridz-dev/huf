@@ -27,6 +27,22 @@ _FIELDS = [
 ]
 
 
+def _utc(value) -> str | None:
+	"""A naive site-local datetime as ISO 8601 UTC (``Z``): Frappe stores times without an offset, in the site's zone."""
+	if not value:
+		return None
+	from datetime import UTC
+	from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+	moment = frappe.utils.get_datetime(value)
+	if moment.tzinfo is None:
+		try:
+			moment = moment.replace(tzinfo=ZoneInfo(frappe.utils.get_system_timezone()))
+		except ZoneInfoNotFoundError:
+			moment = moment.replace(tzinfo=UTC)
+	return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
 def shape(row) -> dict:
 	data = row.get("data")
 	try:
@@ -39,6 +55,7 @@ def shape(row) -> dict:
 		"id": str(row["name"]),
 		"type": row["event_type"],
 		"occurred_at": str(row["occurred_at"]) if row.get("occurred_at") else None,
+		"occurred_at_utc": _utc(row.get("occurred_at")),
 		"subject": {"kind": row.get("subject_kind"), "name": row.get("subject_name")},
 		"bundle": row.get("bundle"),
 		"gateway": row.get("gateway"),
