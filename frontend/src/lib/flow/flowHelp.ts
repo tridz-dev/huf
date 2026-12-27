@@ -113,6 +113,20 @@ const PARAMS: Record<string, ParamHelp> = {
   objects: { label: 'Objects to merge', hint: 'Objects to combine into one object, in order.', placeholder: 'Choose an object with + Use data' },
   strategy: { label: 'Conflict strategy', hint: 'last_wins (default) keeps later keys; first_wins keeps earlier keys.', placeholder: 'last_wins' },
   mappings: { label: 'Branch mappings', hint: 'Object mapping each output key to a list of candidate branch values.', placeholder: '{"reply": [{"$from": "branch_a"}, {"$from": "branch_b"}]}' },
+  operation: { label: 'What to work out', hint: 'Type one of: add, subtract, multiply, divide, modulo, min, max, abs, round, floor, ceil.', placeholder: 'add' },
+  value: { label: 'Number', hint: 'The number to work on. Use + Use data to take it from the trigger or an earlier step.', placeholder: '12.50' },
+  decimals: { label: 'Decimal places', hint: 'How many digits after the point, from 0 upwards. Leave empty for no rounding.', placeholder: '2' },
+  thousands: { label: 'Thousands separator', hint: 'Choose Yes to write 1,234 (the usual), No to write 1234.' },
+  suffix: { label: 'Write after', hint: 'Text to put after the number, for example " units". Leave empty for nothing.', placeholder: 'Nothing' },
+  date: { label: 'Date', hint: 'A date such as 2026-12-25, or a date and time such as 2026-12-25 09:30. Use + Use data to take it from an earlier step.', placeholder: '2026-12-25' },
+  weeks: { label: 'Weeks', hint: 'How many weeks to move. Use a negative number to go back.', placeholder: '1' },
+  days: { label: 'Days', hint: 'How many days to move. Use a negative number to go back.', placeholder: '3' },
+  hours: { label: 'Hours', hint: 'How many hours to move. Use a negative number to go back.', placeholder: '2' },
+  minutes: { label: 'Minutes', hint: 'How many minutes to move. Use a negative number to go back.', placeholder: '30' },
+  months: { label: 'Months', hint: 'How many whole months to move. Use a negative number to go back.', placeholder: '1' },
+  to: { label: 'End date', hint: 'The later date. If it is before the start date the answer is negative.', placeholder: '2026-12-28' },
+  unit: { label: 'Count in', hint: 'Type days (the usual), hours, minutes or seconds.', placeholder: 'days' },
+  format: { label: 'How to write it', hint: 'For example %d %b %Y gives 25 Dec 2026, %d/%m/%Y gives 25/12/2026. Leave empty for %d %b %Y.', placeholder: '%d %b %Y' },
 };
 
 /** Per-operation wording where the same field name means something different. */
@@ -124,6 +138,9 @@ const PARAM_OVERRIDES: Record<string, Partial<Record<string, ParamHelp>>> = {
   distinct: { key: { label: 'Compare field', hint: 'Rows with the same value here count as duplicates. Leave empty to compare whole rows.', placeholder: 'email' } },
   lookup: { key: { label: 'Field in each row', hint: 'The field in your rows that points to the other list.', placeholder: 'customer_id' } },
   concat: { separator: { label: 'Put between the parts', hint: 'The characters to put between the parts, for example a comma and a space. Leave empty for nothing.', placeholder: 'Nothing' } },
+  math: { values: { label: 'Numbers', hint: 'The numbers to use, in order (the first is the starting number for subtract and divide). Not needed for abs, round, floor and ceil.', placeholder: '12.50' }, value: { label: 'Number', hint: 'The one number for abs, round, floor and ceil.', placeholder: '12.50' } },
+  format_number: { prefix: { label: 'Write before', hint: 'Text to put before the number, for example "AED ". Leave empty for nothing.', placeholder: 'AED ' }, value: { label: 'Number', hint: 'The number to write. Use + Use data to take it from an earlier step.', placeholder: '1234.5' }, decimals: { label: 'Decimal places', hint: 'How many digits after the point. Leave empty for 2.', placeholder: '2' } },
+  date_diff: { from: { label: 'Start date', hint: 'The earlier date, such as 2026-12-25.', placeholder: '2026-12-25' } },
   coalesce: { values: { label: 'Values to try', hint: 'The first one that is not empty wins, so put the best choice first.', placeholder: 'A value' } },
 };
 
