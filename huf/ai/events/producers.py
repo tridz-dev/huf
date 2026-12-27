@@ -18,7 +18,7 @@ import json
 
 import frappe
 
-from huf.ai.events import send_trace
+from huf.ai.events import run_output, send_trace
 from huf.ai.events.emit import DOCTYPE, emit
 
 _FLOW_EVENT_TYPES = {
@@ -107,6 +107,8 @@ def on_flow_event(flow_run, event_type: str, data: dict | None = None) -> None:
 		body["node_type"] = data.get("node_type")
 	if data.get("error"):
 		body["error"] = str(data["error"])[:300]
+	if event_type == "flow_completed" and (output := run_output.of_run(flow_run, data.get("node_id"))):
+		body["output"] = output  # opt-in: only the keys the site allows (events/run_output.py)
 	emit(name, "flow_run", flow_run.name, data={k: v for k, v in body.items() if v is not None}, gateway=gateway, flow=flow_run.get("flow_id"), run_id=flow_run.name)
 
 
