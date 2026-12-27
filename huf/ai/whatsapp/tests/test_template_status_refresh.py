@@ -20,7 +20,7 @@ class TestPendingRefresh(LifecycleCase):
 	def _pending(self, name):
 		"""A template created through Huf (Meta answers PENDING); its review result never reaches Huf."""
 		self._need_bridge()
-		made = self._make_template(template_name=name, body="Hi {{1}}", sample_values="Ann", header_type=None, header=None,
+		made = self._make_template(template_name=name, body="Hi {{1}}, your order has shipped today", sample_values="Ann", header_type=None, header=None,
 			sample=None, footer=None, buttons=None)
 		self.assertTrue(made["success"], made)
 		frappe.cache().delete_value(status_refresh._cache_key(self.account.name, made["name"]))
