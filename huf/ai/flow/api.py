@@ -243,10 +243,7 @@ def save_flow_definition(flow_id: str, definition_json: str | dict) -> dict:
 			doc.definition_json = definition_json
 			doc.save()
 	else:
-		from huf.ai.flow.support.router_text import default_router_context
-
-		defn = default_router_context(json.loads(definition_json))  # a new flow's AI routers see the message only
-		definition_json = json.dumps(defn)
+		defn = json.loads(definition_json)
 		doc = frappe.get_doc(
 			{
 				"doctype": "Flow Definition",

@@ -76,39 +76,27 @@ class TestRouterContext(unittest.TestCase):
 		self.assertEqual(len(body), 4000)
 		self.assertTrue(json.loads(router_text.build_router_llm_prompt("p", OPTIONS, {"a": "عربي"}).split("## Workflow input\n", 1)[1]))
 
-	def test_a_new_flow_gets_message_context_on_routers_that_name_none(self):
-		defn = {"nodes": [
-			{"id": "r1", "type": "router.llm", "config": {"prompt": "p"}},
-			{"id": "r2", "type": "router.llm", "config": {"prompt": "p", "context": "full"}},
-			{"id": "c", "type": "condition", "config": {}},
-		]}
-		out = router_text.default_router_context(defn)
-		self.assertEqual([n["config"].get("context") for n in out["nodes"]], ["message", "full", None])
-		self.assertEqual(router_text.default_router_context({"nodes": {"r": {"type": "router.llm"}}})["nodes"]["r"]["config"]["context"], "message")
-		self.assertEqual(router_text.default_router_context({}), {})
 
-
-class TestSaveDefaults(unittest.TestCase):
-	def test_a_new_flow_is_saved_with_message_context_and_an_existing_one_is_left_alone(self):
+class TestSaveKeepsWhatTheAppWrote(unittest.TestCase):
+	def test_a_new_flow_is_saved_as_written_the_default_stays_full(self):
 		import frappe
 
 		from huf.ai.flow.api import save_flow_definition
+		from huf.huf.doctype.flow_definition.test_flow_definition import _valid_definition
 
 		frappe.set_user("Administrator")
 		flow_id = f"_test-router-ctx-{frappe.generate_hash(length=6)}"
-		from huf.huf.doctype.flow_definition.test_flow_definition import _valid_definition
-
 		defn = _valid_definition(flow_id)
 		defn["nodes"][0]["next"] = "r"
-		defn["nodes"].insert(1, {"id": "r", "type": "router.llm", "config": {"prompt": "p", "options": [{"label": "a", "node_id": "finish"}], "default": "finish"}})
+		router = {"id": "r", "type": "router.llm", "config": {"prompt": "p", "options": [{"label": "a", "node_id": "finish"}], "default": "finish"}}
+		chosen = {"id": "r2", "type": "router.llm", "config": {"prompt": "p", "context": "message", "options": [{"label": "a", "node_id": "finish"}], "default": "finish"}}
+		defn["nodes"][1:1] = [router, chosen]
 		try:
 			save_flow_definition(flow_id, json.dumps(defn))
-			stored = json.loads(frappe.db.get_value("Flow Definition", flow_id, "definition_json"))
-			self.assertEqual(next(n for n in stored["nodes"] if n["id"] == "r")["config"]["context"], "message")
-			legacy = json.loads(json.dumps(defn))
-			save_flow_definition(flow_id, json.dumps(legacy))  # a later save never adds it by itself
-			stored = json.loads(frappe.db.get_value("Flow Definition", flow_id, "definition_json"))
-			self.assertEqual(next(n for n in stored["nodes"] if n["id"] == "r")["config"].get("context"), None)
+			stored = {n["id"]: n for n in json.loads(frappe.db.get_value("Flow Definition", flow_id, "definition_json"))["nodes"]}
+			self.assertNotIn("context", stored["r"]["config"])  # Huf adds nothing: absent means full
+			self.assertEqual(stored["r2"]["config"]["context"], "message")  # what the app wrote is kept
+			self.assertEqual(router_text.router_context(None, {"text": "hi", "sender_id": "1"}, {}), {"input": {"text": "hi", "sender_id": "1"}, "steps": {}})
 		finally:
 			frappe.db.rollback()
 			if frappe.db.exists("Flow Definition", flow_id):

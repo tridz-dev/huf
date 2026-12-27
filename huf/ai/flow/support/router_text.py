@@ -15,7 +15,7 @@ from huf.ai.graph.executor import GraphContext
 
 
 ROUTER_CONTEXT_MODES = ("message", "full")
-DEFAULT_ROUTER_CONTEXT = "full"  # a router that names no ``context`` keeps what it always sent; new flows are saved with "message"
+DEFAULT_ROUTER_CONTEXT = "full"  # a router that names no ``context`` sends the whole run input; the calling app opts into "message"
 
 
 def router_context(mode, data: dict, steps: dict | None = None) -> dict:
@@ -29,18 +29,6 @@ def router_context(mode, data: dict, steps: dict | None = None) -> dict:
 		text = str((data or {}).get("text") or (data or {}).get("message") or "")
 		return {"message": text} if text else {}
 	return {"input": data, "steps": steps or {}}
-
-
-def default_router_context(definition: dict) -> dict:
-	"""A new flow's ``router.llm`` steps that name no ``context`` get ``message``. Returns the same dict."""
-	nodes = definition.get("nodes") if isinstance(definition, dict) else None
-	nodes = list(nodes.values()) if isinstance(nodes, dict) else (nodes or [])
-	for node in nodes:
-		if isinstance(node, dict) and node.get("type") == "router.llm":
-			config = node.setdefault("config", {})
-			if isinstance(config, dict):
-				config.setdefault("context", "message")
-	return definition
 
 
 def build_router_llm_prompt(prompt: str, options: list, context: dict) -> str:
