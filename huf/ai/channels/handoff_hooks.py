@@ -7,6 +7,7 @@ import re
 import frappe
 
 from huf.ai.channels.pipeline import Decision
+from huf.permissions import is_gateway_admin
 
 
 def _conversation_for(context: dict):
@@ -137,9 +138,10 @@ def communication_after_insert(doc, method=None) -> None:
 
 @frappe.whitelist(methods=["POST"])
 def release_conversation(conversation: str) -> list[str]:
-	"""Human side: give a handed-off conversation back to the AI. Needs write on the conversation."""
+	"""Human side: give a handed-off conversation back to the AI. Needs write on the conversation, or integrations management."""
 	doc = frappe.get_doc("Channel Conversation", conversation)
-	doc.check_permission("write")
+	if not is_gateway_admin():
+		doc.check_permission("write")
 	from huf.ai.flow.nodes.handoff import release_handoff
 
 	return release_handoff(doc.name)

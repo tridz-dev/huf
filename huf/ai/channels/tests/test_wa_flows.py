@@ -65,6 +65,37 @@ class TestWaFlows(IntegrationTestCase):
 		self.assertEqual(rows[0]["categories"], "SIGN_UP")
 		self.assertFalse(frappe.db.exists("WhatsApp Flow Cache", {"flow_id": "OLD"}))
 
+	def test_sync_keeps_a_gone_flow_that_form_answers_still_link_to(self):
+		gone = self._flow("GONE", "Old form")
+		frappe.get_doc({"doctype": "WhatsApp Flow Response", "gateway": self.gw.name, "flow": gone.name, "flow_token": "huf:GONE:x",
+			"response": "{}"}).insert(ignore_permissions=True, ignore_links=True)
+		self._flow("OLD", "Unused")
+
+		def http_get(url, params=None, headers=None):
+			return _resp({"data": [{"id": "F1", "name": "Signup", "status": "PUBLISHED", "categories": ["SIGN_UP"]}]})
+
+		rows = wa_flows.sync_flows(self.gw.name, http_get=http_get)  # used to fail: LinkExistsError on the delete
+		self.assertEqual([r["flow_id"] for r in rows], ["F1"])
+		self.assertEqual(frappe.db.get_value("WhatsApp Flow Cache", gone.name, "status"), wa_flows.GONE_STATUS)
+		self.assertFalse(frappe.db.exists("WhatsApp Flow Cache", {"flow_id": "OLD"}))
+		self.assertEqual(wa_flows.send_flow(self.gw.name, "15550001111", "Old form", "Open")["error"], "flow_not_sendable")
+
+	def test_a_timeout_a_network_failure_and_an_unreadable_answer_are_told_apart(self):
+		import requests
+
+		def timeout(url, params=None, headers=None):
+			raise requests.ReadTimeout("secret-token-text")
+
+		def down(url, params=None, headers=None):
+			raise requests.ConnectionError("secret-token-text")
+
+		for fn, wanted in ((timeout, "Meta did not answer in time."), (down, "Couldn't reach Meta.")):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				wa_flows.sync_flows(self.gw.name, http_get=fn)
+			self.assertIn(wanted, str(ctx.exception))
+			self.assertNotIn("secret-token-text", str(ctx.exception))
+		self.assertIn("(ValueError)", wa_flows._unreachable(ValueError("a local bug, not Meta")))
+
 	def test_list_requires_admin(self):
 		user = "flows-nobody@example.com"
 		if not frappe.db.exists("User", user):
@@ -184,6 +215,28 @@ class TestWaFlows(IntegrationTestCase):
 		self.assertIn("Asha Rao", seen["raw"])  # still unscrubbed when the recorder ran
 		resp = frappe.get_all("WhatsApp Flow Response", {"gateway": self.gw.name}, ["response"])
 		self.assertEqual(json.loads(resp[0].response)["full_name"], "Asha Rao")
+
+	def test_form_answers_reach_a_flow_trigger_as_data(self):
+		from huf.ai.gateway_adapters import whatsapp_hooks
+		from huf.ai.flow.gateways import gateway_payload
+
+		self._flow(name="Pickup address")
+		answers = {"flow_token": "huf:F1:abc", "building": "Tower 2", "street": "Marina Walk, Dubai", "notes": "a=b, c=d"}
+		event = self._nfm_event({"name": "flow", "response_json": json.dumps(answers)})
+		wa_flows.flow_response_hook({"gateway": self.gw.name, "event": event.name})
+		event.reload()
+		gateway = frappe.get_doc("Gateway", self.gw.name)
+		payload = gateway_payload.build_payload(event, gateway, [], whatsapp_hooks.extra_event_fields)
+		self.assertEqual(payload["form"], {"building": "Tower 2", "street": "Marina Walk, Dubai", "notes": "a=b, c=d"})
+		self.assertEqual(payload["form_name"], "Pickup address")
+		self.assertNotIn("flow_token", payload["form"])
+		self.assertNotIn("Marina", frappe.db.get_value("Gateway Event", event.name, "raw_payload"))  # still scrubbed on the event
+
+	def test_other_messages_have_no_form(self):
+		from huf.ai.gateway_adapters.trigger_extras import whatsapp_fields as wf
+
+		self.assertEqual(wf.form_extras("GWE-NONE"), {})
+		self.assertEqual(wf.form_extras(None), {})
 
 	def test_hook_is_idempotent_after_scrub(self):
 		self._flow()

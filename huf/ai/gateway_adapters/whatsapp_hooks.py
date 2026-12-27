@@ -104,6 +104,7 @@ def extra_event_fields(event, gateway, sender):
 
 	extras = wf.message_extras(wf.load_raw(event), sender)
 	extras.update(_exact_shared_fields(event, gateway))
+	extras.update(wf.form_extras(event.get("name")))
 	extras["wa_id"] = sender
 	try:
 		hours = wf.hours_since_previous(gateway.name, sender, event.get("received_at"))

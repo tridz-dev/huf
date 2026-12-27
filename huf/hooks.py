@@ -16,11 +16,11 @@ from huf.hooks_decision import huf_decision_backends
 # A STOP keyword (existing ``huf_gateway_opt_out`` notify hook) also exits the sender from every flow.
 huf_gateway_opt_out = ["huf.ai.flow.runs.member.exit_on_opt_out"]
 # Channel outbox (H-W2-15): mirror provider delivery status onto the queued flow send.
-huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status"]
+huf_gateway_delivery_status = ["huf.ai.channels.outbound.outbox.on_delivery_status", "huf.ai.events.producers.on_delivery_status"]
 
 # Template status hook: dotted paths of ``fn(template, event, payload_masked)``, called after a
 # WhatsApp template status/quality/category webhook is stored. Errors are logged, never raised.
-huf_template_status_changed = []
+huf_template_status_changed = ["huf.ai.events.producers.on_template_status"]
 
 # Each item in the list will be shown as an app in the apps page
 add_to_apps_screen = [
@@ -53,7 +53,6 @@ def _versioned(path):
 			return f"{path}?v={hashlib.sha1(f.read()).hexdigest()[:10]}"
 	except OSError:
 		return path
-
 
 app_include_css = [
 	_versioned("/assets/huf/css/huf_deskai.bundle.css"),
@@ -241,13 +240,13 @@ doc_events = {
         # sync first: it reads the roles on the saved doc, which the default grant writes behind its back
         "on_update": [
             "huf.huf.doctype.huf_user_role.huf_user_role.sync_from_frappe_user",
-            "huf.huf.doctype.huf_user_role.huf_user_role.grant_default_huf_roles",
+            "huf.huf.doctype.huf_user_role.huf_user_role.grant_default_huf_roles", "huf.ai.service_access.capability_cache.bust_user",
             # an owner who is disabled or loses a role must stop triggering document-event flows now
             "huf.ai.flow.triggers.clear_trigger_cache",
         ],
-        "on_trash": "huf.ai.flow.triggers.clear_trigger_cache",
+        "on_trash": ["huf.ai.flow.triggers.clear_trigger_cache", "huf.ai.service_access.capability_cache.bust_user"],
     },
-    "Has Role": {"after_insert": "huf.ai.flow.triggers.clear_trigger_cache", "on_trash": "huf.ai.flow.triggers.clear_trigger_cache"},
+    "Has Role": {"after_insert": ["huf.ai.flow.triggers.clear_trigger_cache", "huf.ai.service_access.capability_cache.bust_has_role_user"], "on_trash": ["huf.ai.flow.triggers.clear_trigger_cache", "huf.ai.service_access.capability_cache.bust_has_role_user"]},
     "Telegram Admin Binding": {
         "on_update": "huf.ai.telegram_web_access_enforce.on_binding_update",
         "on_trash": "huf.ai.telegram_web_access_enforce.on_binding_trash",
@@ -381,6 +380,7 @@ scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_lo
 scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
 scheduler_events["all"].append("huf.ai.deskai.action_claims.expire_pending")  # Pending approvals past expiry -> Expired
 scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
+scheduler_events["daily"].append("huf.ai.events.retention.purge_expired")  # Huf Event outbox, 30 days by default
 scheduler_events["daily"].append("huf.ai.agent.chat_guards.lifecycle.auto_archive_inactive_conversations")  # Agent.auto_archive_after_days
 
 # Testing

@@ -13,6 +13,8 @@ import frappe
 from frappe import _
 
 from huf.ai.channels import conversation as conv
+from huf.ai.events import producers as events
+from huf.ai.whatsapp.management import idempotent_send
 
 REPLY_CAPABILITY = "channels.reply"
 
@@ -116,6 +118,7 @@ def deliver_reply(conversation, text=None, template=None, params=None, attachmen
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent_send
 def send_reply(conversation: str, text: str | None = None, template: str | None = None, params: Any = None, attachments: Any = None) -> dict[str, Any]:
 	"""Send a human reply. Inside 24h of the customer's last message: free text. Outside: ``needs_template``
 	unless ``template`` is given."""
@@ -154,6 +157,7 @@ def return_to_ai(conversation: str) -> dict[str, Any]:
 	if doc.status != "handed_off":
 		return _result("error", error="not_handed_off")
 	doc.db_set("status", "ai")
+	events.handoff_returned(doc)
 	return _result("ok", conversation_status="ai")
 
 

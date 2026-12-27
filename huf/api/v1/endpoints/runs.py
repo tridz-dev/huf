@@ -10,6 +10,7 @@ import json
 
 import frappe
 
+from huf.api import idempotency
 from huf.api.v1.context import RequestContext
 from huf.api.v1.errors import ConflictError, NotFoundError, ValidationError
 from huf.api.v1.scopes import require_agent_allowed, require_scope
@@ -307,33 +308,24 @@ def handle_resume_run(context: RequestContext, run_id: str) -> dict:
 	raise NotFoundError(f"Run '{run_id}' was not found.")
 
 
-IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
-
-
-def _idempotency_header() -> str | None:
-	try:
-		value = frappe.request.headers.get("Idempotency-Key") if frappe.request else None
-	except Exception:
-		return None
-	value = (value or "").strip()
-	return value[:200] or None
-
-
 def _with_idempotency(context: RequestContext, run_id: str, payload, fn) -> dict:
 	"""Replay the stored result when the same caller repeats an `Idempotency-Key` on a run (24h).
 
-	Keys are scoped by user and run id; no header means no behaviour change.
+	The key is scoped by user, credential and run id. The same key with a different body is a 409
+	(`idempotency_conflict`). No header means no behaviour change. See `huf.api.idempotency`.
 	"""
-	key = _idempotency_header()
+	key = idempotency.read_key()
 	if not key:
 		return fn()
-	cache_key = f"huf_v1_resume_idem:{context.user}:{run_id}:{key}"
-	cached = frappe.cache.get_value(cache_key)
-	if cached is not None:
-		return {**cached, "idempotent_replay": True}
-	result = fn()
-	frappe.cache.set_value(cache_key, result, expires_in_sec=IDEMPOTENCY_TTL_SECONDS)
-	return result
+	return idempotency.run_idempotent(
+		user=context.user,
+		credential=context.credential_id or "",
+		route=f"runs.resume:{run_id}",
+		key=key,
+		body=dict(payload or {}),
+		fn=fn,
+		replay_header=True,
+	)
 
 
 def handle_get_run(context: RequestContext, run_id: str) -> dict:

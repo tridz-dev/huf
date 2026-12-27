@@ -75,7 +75,7 @@ class TestParsing:
 
 class TestValidation:
 	def test_kinds(self):
-		assert supported_kinds() == ["Skill", "McpServer", "KnowledgeSource", "Agent"]
+		assert supported_kinds()[:5] == ["Skill", "McpServer", "KnowledgeSource", "Agent", "WhatsAppGateway"]  # feature kinds follow, in dependency order
 
 	def test_unknown_kind(self):
 		with pytest.raises(ValidationError, match="unsupported kind"):

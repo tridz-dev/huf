@@ -54,11 +54,12 @@ Huf never imports `frappe_whatsapp` at module load. The bridge checks for the Do
 | Template list, create, delete and status sync | No (`bridge_unavailable`) | Yes |
 | Message and conversation listing in the management API | No (`bridge_unavailable`) | Yes |
 | Outbound media (image, document, audio, video) inside the 24h window | Yes, by link or Meta media id | Yes, by link only |
+| Send a WhatsApp Flow form with the `whatsapp` tool's `send_flow` action (flow node or agent) | Yes, via Graph API | Yes |
 | Rich templates: header, footer, buttons | No (`bridge_unavailable`) | Yes (see section 4.4) |
 | Template send with header and button parameters | Yes, via Graph API | Yes (see section 4.4) |
 | Inbound media download | Yes, best-effort in the background job (see section 7) | Yes, best-effort in the background job (see section 7) |
 
-Note: the management API and the agent tool's `list_templates` and `create_template` actions need `frappe_whatsapp`. The agent tool's `send_message`, `send_media` and `send_template` do not. Without `frappe_whatsapp`, they call the Graph API directly.
+Note: the management API and the agent tool's `list_templates` and `create_template` actions need `frappe_whatsapp`. The agent tool's `send_message`, `send_media`, `send_template` and `send_flow` do not. The management REST sends (`send_template_message`, `send_interactive_message`) and the `send_wa_flow` agent tool still need the bridge; from a flow, use the `whatsapp` tool, which works in both modes. Without `frappe_whatsapp`, they call the Graph API directly.
 
 ---
 
@@ -151,11 +152,12 @@ Create a **Gateway**:
 | Fallback template (`fallback_template`) | Optional. Name of an approved template with no variables. Used when a reply is due and the 24h window is closed |
 | Fallback template language (`fallback_template_language`) | Language code of that template. Defaults to `en_US` |
 | Run as user (`execution_user`) | Least-privileged Huf user. Never `Administrator` |
-| Direct-message policy (`direct_policy`) | `Allow list` (default), `Pairing`, `Open` or `Disabled` |
+| Direct-message policy (`direct_policy`) | `Allow list` (default), `Pairing`, `Open` or `Disabled`. `Open` needs the two settings in "Open number" below |
 | Enabled (`is_enabled`) | Checked |
 
 Admission:
 
+- **Open number.** `Open` admits anyone who messages the number, so it is opt-in and saving is refused unless the Gateway has **Anyone may message this number** (`open_direct_ack`) ticked and **Inbound messages per sender** (`inbound_sender_limit`, default 20 per 10 minutes) above 0. A stranger's STOP is honoured and recorded (the number is never messaged again until they send START), a template can still be sent only to contacts who did not opt out, and every reply still costs you, so point an open number at a flow or agent that answers with a bounded cost. Other providers still refuse `Open` (except Slack and Teams, where the identity link is the authorization).
 - With `Allow list`, a direct message is denied unless an approved **Gateway Access Entry** matches the sender. The sender's `external_id` is stored digits-only (see section 8).
 - With `Pairing`, an unknown sender creates a pending pairing request and gets a reply with their pairing code (`pairing_reply_enabled`, on by default, capped by `pairing_reply_daily_limit`). The triggering message is not executed. If replies were off when the request was created, the code is sent with the sender's next message once they are turned on. Approving the request sends the sender a welcome message.
 
@@ -444,6 +446,16 @@ When the background job processes an event with an image, document, audio, video
 
 ### Fake Graph API
 
-`huf/testing/fake_graph_server.py` is a real local HTTP server that implements the Graph endpoints Huf and `frappe_whatsapp` call (messages, message_templates, resumable sample upload, media lookup and download) and strictly validates request bodies against Meta's documented schema, including template review state and parameter counts. `test_whatsapp_fake_graph.py` points the WhatsApp Account `url` and an Integration Settings `graph_api_url` credential at it, so real `requests` calls are made. The `graph_api_url` credential and the `frappe.flags.whatsapp_test_media_hosts` media-host allowance are only honoured while `frappe.flags.in_test` is set; production always uses `graph.facebook.com` and the fixed media host allowlist. A schema violation recorded by the fake fails the test.
+`huf/testing/fake_graph_server.py` is a real local HTTP server that implements the Graph endpoints Huf and `frappe_whatsapp` call (messages, message_templates, resumable sample upload, media lookup and download) and strictly validates request bodies against Meta's documented schema, including template review state and parameter counts. `test_whatsapp_fake_graph.py` points the WhatsApp Account `url` and an Integration Settings `graph_api_url` credential at it, so real `requests` calls are made. The `graph_api_url` credential and the `frappe.flags.whatsapp_test_media_hosts` media-host allowance are only honoured while `frappe.flags.in_test` is set, with one explicit exception: a sandbox emulator host listed in the site-config key `whatsapp_sandbox_graph_hosts` (see below). Otherwise production always uses `graph.facebook.com` and the fixed media host allowlist. A schema violation recorded by the fake fails the test.
+
+#### Sandbox Graph host (site config)
+
+To point a sandbox gateway at a Graph emulator outside tests, an operator lists the emulator's `host` or `host:port` in `site_config.json`:
+
+```json
+{"whatsapp_sandbox_graph_hosts": ["emulator.internal:8080"]}
+```
+
+A string with comma-separated entries also works. A System Manager can also manage the list over the API (`GET`/`POST /huf/api/v1/sandbox/graph-hosts`, `POST /huf/api/v1/sandbox/graph-hosts/remove`, scope `gateways:sandbox`; link-local addresses are refused): it edits the same key, and the file is read again whenever it changes, so no restart is needed. The Integration Settings `graph_api_url` credential is then honoured for sends, media, token check, credential sync and catalog calls only when it is an `http(s)` URL without embedded credentials whose host (and port) is on that list; media downloads from a listed host pass the media-host check. Any other value is ignored and `graph.facebook.com` is used, so an access token is never sent to an unlisted host. The key is empty by default and can only be set by whoever edits site config or by a System Manager, not by a gateway admin. Use a sandbox token on such gateways; never reuse a live access token.
 
 Remaining limits of the fake and of the feature: live Meta has not been exercised; the fake does not model Meta's own review decisions, rate limits or the 24h window; template edits after creation, `VIDEO` headers and non-text inbound opening the window are not supported.

@@ -1,25 +1,34 @@
 """Plan/apply engine for declarative config.
 
-`plan` computes create/update/noop per manifest without writing. `apply`
-plans, then writes each resource inside its own savepoint using the
-caller's permissions. With `atomic`, any failure rolls back the whole batch.
-The `Huf Config Resource` ledger records the content hash of what was applied.
+`plan` computes create/update/noop (and, with `prune`, delete) per manifest without writing, and returns a
+`plan_id`. `apply` plans, then writes each resource inside its own savepoint, checking the caller's permission
+through the kind's applier (no `ignore_permissions` on the resource). With `atomic`, any failure rolls back
+the whole batch.
+
+Order: local writes first (dependencies before dependents), then items that reach a third party
+(`Applier.external`), then prune deletes in reverse order. An external item runs only if every local item
+succeeded. A request may name a `bundle`; the `Huf Config Resource` ledger records it, `prune` removes what the
+bundle no longer lists, and every apply that changes something writes a `Huf Config Revision`.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import frappe
 
-from huf.api.v1.config import differ
+from huf.ai.events import producers as events
+from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
+from huf.api.v1.config.errors import BundleBusyError, PlanStaleError, RevisionConflictError
+from huf.api.v1.config.options import PlanOptions
 from huf.api.v1.errors import ValidationError
 
-LEDGER = "Huf Config Resource"
-
-
-def record_name(kind: str, name: str) -> str:
-	return f"{kind}-{name}"
+LEDGER = ledger.LEDGER
+record_name = ledger.record_name
+WRITE_ACTIONS = ("create", "update", "delete", "unlink")
+BUNDLE_LOCK_SECONDS = 300
 
 
 def validate_manifests(manifests) -> None:
@@ -34,7 +43,10 @@ def validate_manifests(manifests) -> None:
 
 
 def _ordered(manifests):
-	return sorted(manifests, key=lambda m: (APPLY_ORDER.index(m.kind), m.index))
+	"""Local kinds in dependency order, then external ones."""
+	return sorted(
+		manifests, key=lambda m: (bool(get_applier(m.kind).external), APPLY_ORDER.index(m.kind), m.index)
+	)
 
 
 def _error(exc: Exception) -> dict:
@@ -42,6 +54,8 @@ def _error(exc: Exception) -> dict:
 		return {"code": "authorization_failed", "message": "Not permitted."}
 	if isinstance(exc, frappe.DuplicateEntryError):
 		return {"code": "conflict", "message": "A record with this name already exists."}
+	if isinstance(exc, ValidationError) and exc.code != ValidationError.code:
+		return {"code": exc.code, "message": str(exc)}  # a coded refusal such as secret_ref_expired
 	if isinstance(exc, (frappe.ValidationError, ValidationError)):
 		text = frappe.utils.strip_html(str(exc)).strip() or "The request was invalid."
 		return {"code": "validation_error", "message": text}
@@ -63,24 +77,36 @@ def _plan_item(m, manifest_keys: set) -> dict:
 		"action": "noop",
 		"changes": [],
 	}
+	if applier.external:
+		item["external"] = True
 	try:
 		for ref_kind, ref_doctype, ref_name in applier.references(m):
 			if (ref_kind, ref_name) not in manifest_keys and not frappe.db.exists(ref_doctype, ref_name):
 				raise ValidationError(f"Referenced {ref_doctype} '{ref_name}' does not exist.")
 		applier.prepare(m)
-		if frappe.db.exists(applier.doctype, m.name):
-			if not frappe.has_permission(applier.doctype, "read", doc=m.name):
+		found = applier.issues(m, manifest_keys)
+		if found:
+			item["issues"] = found
+			problems = [i for i in found if i.get("severity") == "error"]
+			if problems:
+				raise ValidationError(
+					"; ".join(i["message"] for i in problems[:3]) + (f" (and {len(problems) - 3} more)" if len(problems) > 3 else "")
+				)
+		docname = applier.locate(m.name)
+		if docname:
+			item["docname"] = docname
+			live = frappe.get_doc(applier.doctype, docname)
+			if not applier.check_permission("read", m, live):
 				raise frappe.PermissionError
-			live = frappe.get_doc(applier.doctype, m.name)
+			item["live_modified"] = str(live.get("modified") or "")
 			changes = applier.diff(live, m)
-			stored = frappe.db.get_value(LEDGER, record_name(m.kind, m.name), "content_hash")
-			changes += applier.extra_changes(live, m, stored, new_hash)
+			changes += applier.extra_changes(live, m, ledger.stored_hash(m.kind, m.name), new_hash)
 			if changes:
-				if not frappe.has_permission(applier.doctype, "write", doc=live):
+				if not applier.check_permission("write", m, live):
 					raise frappe.PermissionError
 				item.update(action="update", changes=changes)
 		else:
-			if not frappe.has_permission(applier.doctype, "create"):
+			if not applier.check_permission("create", m):
 				raise frappe.PermissionError
 			item.update(action="create", changes=applier.create_changes(m))
 	except Exception as exc:
@@ -88,40 +114,154 @@ def _plan_item(m, manifest_keys: set) -> dict:
 	return item
 
 
-def _summary(items: list[dict]) -> dict:
+def _prune_items(opts: PlanOptions, manifest_keys: set) -> list[dict]:
+	"""Resources the ledger holds under the bundle that the request no longer lists."""
+	rows = [r for r in ledger.in_bundle(opts.bundle) if (r["kind"], r["resource_name"]) not in manifest_keys]
+	rows.sort(key=lambda r: (-(APPLY_ORDER.index(r["kind"]) if r["kind"] in APPLY_ORDER else -1), r["resource_name"]))
+	items = []
+	for row in rows:
+		applier = get_applier(row["kind"])
+		item = {
+			"kind": row["kind"],
+			"name": row["resource_name"],
+			"doctype": row["doctype_name"],
+			"docname": row["docname"],
+			"hash": None,
+			"action": "delete",
+			"changes": [],
+			"reason": "recorded under this bundle and absent from the request",
+		}
+		if applier is None:
+			item.update(action="error", error={"code": "validation_error",
+				"message": f"Kind '{row['kind']}' is no longer supported and cannot be pruned."})
+		elif applier.external and not opts.prune_external:
+			item.update(action="unlink", external=True,
+				reason="external resource: stops being managed, not deleted (send prune_external to delete it)")
+		else:
+			if applier.external:
+				item["external"] = True
+			try:
+				if frappe.db.exists(applier.doctype, row["docname"]):
+					live = frappe.get_doc(applier.doctype, row["docname"])
+					item["live_modified"] = str(live.get("modified") or "")
+					if not applier.check_permission("delete", None, live):
+						raise frappe.PermissionError
+				else:
+					item["reason"] = "already gone; only the ledger entry is removed"
+			except Exception as exc:
+				item.update(action="error", error=_error(exc))
+		items.append(item)
+	return items
+
+
+def _summary(items: list[dict], prune: bool) -> dict:
 	counts = {"create": 0, "update": 0, "noop": 0, "error": 0}
+	if prune:
+		counts["delete"] = 0
 	for item in items:
 		counts[item["action"]] = counts.get(item["action"], 0) + 1
 	return counts
 
 
-def plan(manifests) -> dict:
+def plan(manifests, opts: PlanOptions | None = None, *, save: bool = True) -> dict:
+	"""Diff the manifests against live state. Writes nothing to the database; keeps the request for `plan_id`."""
+	opts = opts or PlanOptions()
 	validate_manifests(manifests)
 	keys = {m.key for m in manifests}
 	items = [_plan_item(m, keys) for m in _ordered(manifests)]
-	summary = _summary(items)
-	return {"dry_run": True, "ok": summary["error"] == 0, "summary": summary, "items": items}
-
-
-def _ledger_upsert(m, applier, new_hash: str) -> None:
-	name = record_name(m.kind, m.name)
-	values = {
-		"content_hash": new_hash,
-		"doctype_name": applier.doctype,
-		"docname": m.name,
-		"applied_by": frappe.session.user,
-		"applied_at": frappe.utils.now_datetime(),
+	if opts.prune:
+		items += _prune_items(opts, keys)
+	summary = _summary(items, opts.prune)
+	revision = revisions.current_number(opts.bundle)
+	plan_id = saved_plans.fingerprint(manifests, opts, revision, items)
+	if save:
+		saved_plans.save(plan_id, manifests, opts)
+	return {
+		"plan_id": plan_id,
+		"dry_run": True,
+		"ok": summary["error"] == 0,
+		"bundle": opts.bundle,
+		"revision": revision,
+		"summary": summary,
+		"items": items,
 	}
-	if frappe.db.exists(LEDGER, name):
-		doc = frappe.get_doc(LEDGER, name)
-		doc.update(values)
-		doc.save()
+
+
+@contextmanager
+def _bundle_lock(bundle: str | None):
+	"""Serialize applies on one bundle so revision numbers and prune sets cannot interleave."""
+	if not bundle:
+		yield
+		return
+	lock = frappe.cache.lock(f"huf_cfg_bundle:{bundle}", timeout=BUNDLE_LOCK_SECONDS, blocking_timeout=10)
+	if not lock.acquire():
+		raise BundleBusyError()
+	try:
+		yield
+	finally:
+		try:
+			lock.release()
+		except Exception:
+			pass  # expired or already released
+
+
+def _rollback_to(savepoint: str) -> bool:
+	"""Roll back to `savepoint`; False when it no longer exists (a DDL statement committed the transaction)."""
+	try:
+		frappe.db.rollback(save_point=savepoint)
+		return True
+	except Exception as exc:
+		if "SAVEPOINT" in str(exc).upper():
+			return False
+		raise
+
+
+def _run_item(item: dict, by_key: dict, opts: PlanOptions) -> None:
+	"""Write one planned item. Raises on failure; the caller rolls back to its savepoint."""
+	applier = get_applier(item["kind"])
+	action = item["action"]
+	if action == "delete":
+		if frappe.db.exists(applier.doctype, item["docname"]):
+			applier.delete(item["docname"])
+		ledger.remove(item["kind"], item["name"])
+		return
+	if action == "unlink":
+		applier.unlink(item["docname"])
+		ledger.remove(item["kind"], item["name"])
+		return
+	m = by_key[(item["kind"], item["name"])]
+	if action == "create":
+		outcome = applier.create(m)
 	else:
-		frappe.get_doc({"doctype": LEDGER, "kind": m.kind, "resource_name": m.name, **values}).insert()
+		outcome = applier.update(frappe.get_doc(applier.doctype, item["docname"]), m)
+	item["docname"] = applier.docname_of(outcome, m)
+	ledger.upsert(m, applier.doctype, item["hash"], opts.bundle, applier.secret_fingerprint(m), item["docname"])
+	if isinstance(outcome, dict) and outcome.get("operation_id"):
+		item["status"] = "submitted"
+		item["operation_id"] = outcome["operation_id"]
+		events.operation_submitted(item["kind"], item["docname"], outcome["operation_id"], opts.bundle)
 
 
-def apply(manifests, atomic: bool = False, dry_run: bool = False) -> dict:
-	result = plan(manifests)
+def apply(
+	manifests, atomic: bool = False, dry_run: bool = False, opts: PlanOptions | None = None,
+	*, expect_plan_id: str | None = None,
+) -> dict:
+	opts = opts or PlanOptions()
+	if dry_run:
+		return _apply(manifests, atomic, True, opts, expect_plan_id)
+	with _bundle_lock(opts.bundle):
+		return _apply(manifests, atomic, False, opts, expect_plan_id)
+
+
+def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_plan_id: str | None) -> dict:
+	result = plan(manifests, opts, save=False)
+	if expect_plan_id and result["plan_id"] != expect_plan_id:
+		raise PlanStaleError()
+	if opts.expected_revision is not None and opts.expected_revision != result["revision"]:
+		raise RevisionConflictError(
+			f"Bundle '{opts.bundle}' is at revision {result['revision']}, not {opts.expected_revision}.",
+			details={"revision": result["revision"]},
+		)
 	if dry_run:
 		return {**result, "applied": False, "atomic": atomic}
 	result["dry_run"] = False
@@ -130,42 +270,59 @@ def apply(manifests, atomic: bool = False, dry_run: bool = False) -> dict:
 
 	if atomic and not result["ok"]:
 		for item in items:
-			if item["action"] in ("create", "update"):
+			if item["action"] in WRITE_ACTIONS:
 				item["status"] = "skipped"
 		return {**result, "applied": False, "atomic": True}
 
 	if atomic:
 		frappe.db.savepoint("huf_cfg_all")
-	failed = False
+	failed, floor = False, 0  # `floor`: the first item an atomic rollback can still undo (after the last committing kind)
 	for i, item in enumerate(items):
-		if item["action"] not in ("create", "update"):
+		if item["action"] not in WRITE_ACTIONS:
 			item["status"] = "failed" if item["action"] == "error" else "unchanged"
+			if item["action"] == "noop" and opts.bundle and not failed:
+				m = by_key[(item["kind"], item["name"])]
+				ledger.adopt(m, item["doctype"], item["hash"], opts.bundle, item["docname"])
 			continue
-		if failed and atomic:
+		if failed and (atomic or item.get("external") or item["action"] in ("delete", "unlink")):
 			item["status"] = "skipped"
 			continue
-		m = by_key[(item["kind"], item["name"])]
-		applier = get_applier(m.kind)
 		sp = f"huf_cfg_{i}"
 		frappe.db.savepoint(sp)
 		try:
-			if item["action"] == "create":
-				applier.create(m)
-			else:
-				applier.update(frappe.get_doc(applier.doctype, m.name), m)
-			_ledger_upsert(m, applier, item["hash"])
-			item["status"] = "applied"
+			_run_item(item, by_key, opts)
+			item.setdefault("status", "applied")
+			if get_applier(item["kind"]).commits and item["action"] in ("create", "update", "delete"):
+				floor = i + 1  # the commit made everything so far permanent and dropped the savepoints
+				if atomic:
+					frappe.db.savepoint("huf_cfg_all")
 		except Exception as exc:
-			frappe.db.rollback(save_point=sp)
+			if get_applier(item["kind"]).commits:
+				floor = i + 1  # a failed DDL item may already have committed what came before it
+			_rollback_to(sp)
 			item.update(status="failed", error=_error(exc))
 			failed = True
 	if atomic and failed:
-		frappe.db.rollback(save_point="huf_cfg_all")
-		for item in items:
-			if item.get("status") == "applied":
+		if not _rollback_to("huf_cfg_all"):
+			floor = len(items)  # nothing left to undo
+		for i, item in enumerate(items):
+			if item.get("status") in ("applied", "submitted") and i >= floor:
 				item["status"] = "rolled_back"
+		atomic_report.mark_external_kept(items, floor, result)
+		if floor:
+			result["atomic_partial"] = (
+				"A DataTable change commits the transaction, so items applied before it were kept. "
+				"Items after it were rolled back."
+			)
 	applied = not failed and result["summary"]["error"] == 0
 	result["ok"] = applied
+	result["revision_created"] = False
+	if applied and opts.bundle:
+		changed = any(i["action"] in WRITE_ACTIONS for i in items)
+		if revisions.should_write(opts.bundle, changed, opts.source_ref):
+			written = revisions.write(opts.bundle, manifests, result["summary"], opts.source_ref, result["plan_id"])
+			result.update(revision=written["revision"], revision_created=True)
+			events.config_applied(opts.bundle, written["revision"], result["summary"], opts.source_ref, result["plan_id"])
 	return {**result, "applied": applied, "atomic": atomic}
 
 

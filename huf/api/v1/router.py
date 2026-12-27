@@ -198,7 +198,7 @@ class ApiV1Router(BaseRenderer):
 	def _render_success(self, data: dict, request_id: str):
 		body = success_response(data, request_id)
 		headers = {"Content-Type": "application/json; charset=utf-8", **version_headers(), **take_response_headers()}
-		return self.build_response(json.dumps(body), headers=headers)
+		return self.build_response(json.dumps(body, default=str), headers=headers)  # database dates and decimals as text
 
 	def _render_raw(self, document: dict):
 		"""Render `document` as-is (no envelope), e.g. the OpenAPI spec."""

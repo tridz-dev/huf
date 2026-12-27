@@ -59,6 +59,22 @@ class TestRules(unittest.TestCase):
 		with self.assertRaises(flow_state.FlowStateError):
 			flow_state.encode_value("x" * (flow_state.MAX_VALUE_BYTES + 1))
 
+	def test_a_database_row_can_be_saved(self):
+		"""``list_table_rows`` and ``doc.get`` return datetimes, dates and decimals: they are stored as ISO text and numbers."""
+		from datetime import date, datetime, time, timedelta
+		from decimal import Decimal
+
+		row = {"name": "BK-1", "slot": datetime(2026, 12, 25, 10, 30), "day": date(2026, 12, 25), "at": time(9, 5), "total": Decimal("86.50"),
+			"qty": Decimal("3"), "wait": timedelta(minutes=2)}
+		self.assertEqual(
+			json.loads(flow_state.encode_value({"rows": [row]})),
+			{"rows": [{"name": "BK-1", "slot": "2026-12-25T10:30:00", "day": "2026-12-25", "at": "09:05:00", "total": 86.5, "qty": 3, "wait": 120.0}]},
+		)
+		with self.assertRaises(flow_state.FlowStateError):
+			flow_state.encode_value({"blob": b"x"})
+		with self.assertRaises(flow_state.FlowStateError):
+			flow_state.encode_value({"obj": object()})
+
 	def test_ttl(self):
 		self.assertEqual(flow_state.normalize_ttl(60), 60)
 		for bad in (-1, "5", True, 1.5):

@@ -207,7 +207,7 @@ def exec_llm_extract(flow_run, node: dict, config: dict, settings: dict) -> dict
 	if raw_text is None:
 		raw_text = ""
 	elif not isinstance(raw_text, str):
-		raw_text = json.dumps(raw_text, default=str) if isinstance(raw_text, (dict, list)) else str(raw_text)
+		raw_text = json.dumps(raw_text, default=str, ensure_ascii=False) if isinstance(raw_text, (dict, list)) else str(raw_text)
 	if not raw_text.strip():
 		return _failed("The input text to extract from is empty.", "empty_input")
 	if len(raw_text) > MAX_EXTRACT_TEXT_CHARS:

@@ -52,6 +52,7 @@ from frappe import _
 from frappe.realtime import get_doc_room, get_user_room
 from frappe.utils import now_datetime
 
+from huf.ai.events import producers as events
 from huf.ai.flow import state as flow_state  # noqa: F401  tests patch engine.flow_state
 from huf.ai.flow.app_scope.access import flow_access
 from huf.ai.flow.catalog import node_registry
@@ -106,6 +107,7 @@ from huf.ai.flow.support.redact import pinned_json
 from huf.ai.flow.support.router_text import (
 	_router_completion,
 	build_router_llm_prompt,
+	router_context,
 	choose_option,
 	render_text_refs,
 	resolve_router_model,
@@ -687,6 +689,8 @@ def create_flow_run(
 		"conversation": conversation.name if conversation else None,
 		"started_at": now_datetime(),
 	}
+	if gateway_event:
+		fields["gateway_event"] = gateway_event  # the run names its event: the sandbox clock and the event feed find a chat run through it
 	if _has_pin_columns():
 		fields["pinned_fingerprint"] = version.fingerprint
 		fields["pinned_definition"] = pinned_json(version)
@@ -1629,6 +1633,7 @@ def _bound_gateway(flow_run, run_id: str = ""):
 
 	gateway = ""
 	contact = ""
+	bound_event = ""
 	try:
 		payload = flow_run.get("trigger_payload")
 		payload = json.loads(payload) if isinstance(payload, str) else (payload or {})
@@ -1639,9 +1644,10 @@ def _bound_gateway(flow_run, run_id: str = ""):
 				row = {}
 			gateway = row.get("gateway") or ""
 			contact = row.get("sender_id") or ""
+			bound_event = event if row else ""
 	except Exception:
-		gateway, contact = "", ""
-	return trusted_gateway(gateway, run_id=run_id, contact=contact)
+		gateway, contact, bound_event = "", "", ""
+	return trusted_gateway(gateway, run_id=run_id, contact=contact, event=bound_event)
 
 
 def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
@@ -1678,7 +1684,7 @@ def _exec_tool_call(flow_run, node: dict, config: dict, settings: dict) -> dict:
 		flow_run=flow_run,
 		node=node,
 		run_kind="tool",
-		prompt=f"Tool: {tool_name}\nArgs: {json.dumps(args, default=str)}",
+		prompt=f"Tool: {tool_name}\nArgs: {json.dumps(args, default=str, ensure_ascii=False)}",
 	)
 
 	from huf.ai.mcp_client import find_unique_mcp_server_for_tool
@@ -2313,6 +2319,8 @@ def _publish_flow_event(flow_run, event_type: str, data: dict):
 	needs read permission on the run, and to the person who started the run while they may still view its flow
 	(app editors never read run documents, but follow their own runs on the canvas). Error text is masked.
 	"""
+	with contextlib.suppress(Exception):  # the thin event outbox (GET /events); its failure must not cost the UI the event
+		events.on_flow_event(flow_run, event_type, data)
 	try:
 		message = {"flow_run_id": flow_run.name, "flow_id": flow_run.flow_id, **data}
 		if message.get("error"):

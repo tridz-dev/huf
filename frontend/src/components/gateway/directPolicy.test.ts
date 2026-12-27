@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultDirectPolicy, directPolicyOptions, isIdentityProvider } from './directPolicy';
+import { canOpenToPublic, defaultDirectPolicy, directPolicyOptions, isIdentityProvider } from './directPolicy';
 
 describe('directPolicy', () => {
   it('offers Open only for Slack and Microsoft Teams', () => {
@@ -21,5 +21,11 @@ describe('directPolicy', () => {
     expect(defaultDirectPolicy('Microsoft Teams')).toBe('Open');
     expect(defaultDirectPolicy('WhatsApp')).toBe('Pairing');
     expect(isIdentityProvider('Slack')).toBe(true);
+  });
+
+  it('lets only WhatsApp be opened to the public on purpose, never by default', () => {
+    expect(canOpenToPublic(' WhatsApp ')).toBe(true);
+    expect(canOpenToPublic('Telegram')).toBe(false);
+    expect(directPolicyOptions('WhatsApp')).not.toContain('Open');
   });
 });

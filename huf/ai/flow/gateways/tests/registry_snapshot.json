@@ -1498,6 +1498,24 @@
         },
         {
           "advanced": false,
+          "customer_provided": true,
+          "label": "Form answers",
+          "path": "input.form",
+          "sample": null,
+          "sensitive": true,
+          "type": "record"
+        },
+        {
+          "advanced": false,
+          "customer_provided": false,
+          "label": "Form name",
+          "path": "input.form_name",
+          "sample": "",
+          "sensitive": false,
+          "type": "text"
+        },
+        {
+          "advanced": false,
           "customer_provided": false,
           "label": "Ad details",
           "path": "input.referral",
@@ -1579,6 +1597,8 @@
         "contacts": [],
         "conversation_id": "15550001111",
         "display_name": "Asha",
+        "form": null,
+        "form_name": "",
         "forwarded": false,
         "gateway": "Support",
         "gateway_event": "GWE-0001",

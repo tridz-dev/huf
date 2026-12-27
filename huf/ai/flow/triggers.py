@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import frappe
 
+from huf.ai.flow.catalog.data_tables import is_data_table_doctype
 from huf.ai.flow.catalog.links import LINK_KEY, linked_values
 from huf.ai.flow.support.pii import log_flow_error
 from huf.ai.flow.catalog.trigger_cron import cron_is_due, latest_due_minute  # noqa: F401
@@ -145,7 +146,7 @@ def build_doc_event_index(rows) -> dict:
 
 
 def is_recursion_skipped(doctype: str, module: str | None = None) -> bool:
-	return doctype in RECURSION_SKIP_DOCTYPES or module == HUF_MODULE
+	return doctype in RECURSION_SKIP_DOCTYPES or (module == HUF_MODULE and not is_data_table_doctype(doctype))
 
 
 # ---------------------------------------------------------------------------
@@ -469,8 +470,7 @@ def run_doc_event_flows(doc, method=None, *args, **kwargs):
 	if is_recursion_skipped(doctype, frappe.get_meta(doctype).module):
 		return
 
-	from huf.ai.flow.publish_guard import SENSITIVE_CAPABILITY
-	from huf.permissions import has_capability
+	from huf.ai.flow.publish_guard import owner_may_fire_doc_event
 
 	for entry in by_event[method]:
 		owner = entry["owner"]
@@ -479,7 +479,7 @@ def run_doc_event_flows(doc, method=None, *args, **kwargs):
 				continue
 			# A document-event flow reads documents on the owner's behalf: it only fires while the owner
 			# may still publish such flows.
-			if not has_capability(owner, SENSITIVE_CAPABILITY):
+			if not owner_may_fire_doc_event(owner, doctype):
 				continue
 			if not frappe.has_permission(doctype, "read", doc=doc, user=owner):
 				continue

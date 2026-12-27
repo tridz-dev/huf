@@ -2,7 +2,7 @@
 
 **Generated file — do not hand-edit.** Regenerate with `python3 docs/reference/generate_doctypes.py`. Source of truth is `huf/huf/doctype/*/*.json`; if this file and the schema ever disagree, the schema wins and this file is stale — regenerate it.
 
-155 DocTypes as of this generation.
+157 DocTypes as of this generation.
 
 ## Agent
 
@@ -1783,6 +1783,7 @@
 | `call_closing_audio` | Attach |  | Closing audio (optional) |
 | `call_max_seconds` | Int |  | Maximum call length (seconds) |
 | `direct_policy` | Select -> Disabled, Pairing, Allow list, Open |  | Direct messages are denied unless an approved Gateway Access Entry matches. Pairing creates a pending request but never executes the triggering message. |
+| `open_direct_ack` | Check |  | Required to open a WhatsApp number to the public. Anyone who messages the number starts a conversation and its replies cost you. Keep the per-sender limit on; people can still opt out with STOP. |
 | `room_policy` | Select -> Disabled, Allow list, Open |  | Rooms/channels are denied unless an approved room access entry matches. |
 | `room_sender_policy` | Select -> Allow list, Open |  | Applies after room admission. Direct-message pairing never grants room access. |
 | `mention_required` | Check |  | Require mention in rooms |
@@ -2101,6 +2102,43 @@
 | `sync_status` | Select -> (blank), Active, Invalid, Missing |  | Sync Status |
 | `sync_error` | Small Text |  | Sync Error |
 
+## Huf Config Resource
+
+- **Module**: Huf
+- **Schema**: `huf/huf/doctype/huf_config_resource/huf_config_resource.json`
+- **Naming**: format:{kind}-{resource_name}
+
+| Fieldname | Type | Required | Description |
+|---|---|---|---|
+| `kind` | Data | required | Kind |
+| `bundle` | Data |  | The bundle that last applied this resource. |
+| `resource_name` | Data | required | Resource Name |
+| `doctype_name` | Data |  | DocType |
+| `docname` | Data |  | Document |
+| `content_hash` | Data |  | Content Hash |
+| `secret_hash` | Data |  | Fingerprint of the secret reference last delivered to the resource. Never the secret. |
+| `applied_by` | Link -> User |  | Applied By |
+| `applied_at` | Datetime |  | Applied At |
+
+## Huf Config Revision
+
+- **Module**: Huf
+- **Schema**: `huf/huf/doctype/huf_config_revision/huf_config_revision.json`
+- **Naming**: hash
+
+| Fieldname | Type | Required | Description |
+|---|---|---|---|
+| `bundle` | Data | required | Bundle |
+| `revision` | Int | required | Revision |
+| `source_ref` | Data |  | Where the manifests came from, for example a Git commit or a spec version. |
+| `applied_by` | Link -> User |  | Applied By |
+| `applied_at` | Datetime |  | Applied At |
+| `plan_id` | Data |  | Plan |
+| `manifests_hash` | Data |  | Manifests Hash |
+| `resource_count` | Int |  | Resources |
+| `summary` | Code |  | Summary |
+| `manifests` | Code |  | Manifests |
+
 ## Huf Data Table
 
 - **Module**: Huf
@@ -2152,6 +2190,27 @@
 | `resolved` | Check |  | Resolved |
 | `resolved_by` | Link -> User |  | Resolved By |
 | `resolved_on` | Datetime |  | Resolved On |
+
+## Huf Event
+
+- **Module**: Huf
+- **Schema**: `huf/huf/doctype/huf_event/huf_event.json`
+- **Naming**: autoincrement
+
+| Fieldname | Type | Required | Description |
+|---|---|---|---|
+| `event_type` | Data | required | Event Type |
+| `occurred_at` | Datetime | required | Occurred At |
+| `subject_kind` | Data |  | Subject Kind |
+| `subject_name` | Data |  | Subject |
+| `gateway` | Data |  | Gateway the event belongs to, when it has one. Not a link, so deleting a gateway never waits on its events. |
+| `flow` | Data |  | Flow |
+| `bundle` | Data |  | Bundle |
+| `actor` | Data |  | Actor |
+| `run_id` | Data |  | Run |
+| `operation_id` | Data |  | Operation |
+| `dedupe_key` | Data |  | Hash of type, subject and transition. One event per transition: a repeat is dropped. |
+| `data` | Code |  | Thin and redacted: ids and states, never message bodies. |
 
 ## HUF Project
 
@@ -3221,6 +3280,7 @@
 |---|---|---|---|
 | `gateway` | Link -> Gateway | required | Gateway |
 | `conversation` | Link -> Channel Conversation |  | Conversation |
+| `gateway_event` | Data |  | Gateway Event |
 | `flow` | Link -> WhatsApp Flow Cache |  | Flow |
 | `flow_token` | Data |  | Flow token |
 | `received_at` | Datetime |  | Received at |
@@ -3281,6 +3341,7 @@
 | `expires_at` | Datetime |  | Expires at |
 | `result` | Long Text |  | Original tool result |
 | `solution` | Link -> Solution |  | Solution |
+| `request_hash` | Data |  | sha256 of the request body of a REST send; the same key with a different body is refused. |
 
 ## WhatsApp Status Pending
 

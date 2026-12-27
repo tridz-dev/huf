@@ -11,6 +11,8 @@ import copy
 import json
 from pathlib import Path
 
+from huf.api.v1.openapi_config import CONFIG_SCHEMAS
+from huf.api.v1.events.schemas import EVENT_SCHEMAS
 from huf.api.v1.registry import API_PREFIX, ROUTES, Route
 from huf.api.v1.scopes import ALLOWED_SCOPES
 
@@ -282,38 +284,6 @@ SCHEMAS: dict[str, dict] = {
 		"properties": {"query": {"type": "string"}, "top_k": {"type": "integer"}},
 	},
 	"KnowledgeSearchResult": {"type": "object", "additionalProperties": True},
-	"ConfigManifestRequest": {
-		"type": "object",
-		"description": "Provide one of manifests (list), manifest (object) or yaml (string).",
-		"properties": {
-			"manifests": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-			"manifest": {"type": "object", "additionalProperties": True},
-			"yaml": {"type": "string"},
-			"dry_run": {"type": "boolean"},
-			"atomic": {"type": "boolean"},
-		},
-	},
-	"ConfigPlan": {
-		"type": "object",
-		"properties": {
-			"ok": {"type": "boolean"},
-			"dry_run": {"type": "boolean"},
-			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
-			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-		},
-		"additionalProperties": True,
-	},
-	"ConfigApplyResult": {
-		"type": "object",
-		"properties": {
-			"ok": {"type": "boolean"},
-			"applied": {"type": "boolean"},
-			"atomic": {"type": "boolean"},
-			"summary": {"type": "object", "additionalProperties": {"type": "integer"}},
-			"items": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
-		},
-		"additionalProperties": True,
-	},
 	"McpRequest": {
 		"type": "object",
 		"required": ["jsonrpc", "method"],
@@ -368,6 +338,8 @@ SCHEMAS: dict[str, dict] = {
 }
 
 SCHEMAS.update(_decision_schemas())
+SCHEMAS.update(CONFIG_SCHEMAS)
+SCHEMAS.update(EVENT_SCHEMAS)
 SCHEMAS.update(
 	{
 		"DecisionCallList": _list_of("DecisionCall"),
@@ -393,6 +365,7 @@ _ERROR_RESPONSES = {
 }
 
 
+_IDEMPOTENT_PATHS = ("/decisions/run", "/config/apply", "/runs/{run_id}/resume")
 _DECISION_ERROR_RESPONSES = {
 	"409": "idempotency_conflict: the Idempotency-Key was used with a different request.",
 	"413": "payload_too_large: the body is over 1 MiB.",
@@ -430,7 +403,7 @@ def _operation(route: Route) -> dict:
 	if route.streaming_variant:
 		ok_content["text/event-stream"] = {"schema": {"type": "string"}}
 	responses = {"200": {"description": "Success.", "content": ok_content}}
-	if route.path == "/decisions/run":
+	if route.path in _IDEMPOTENT_PATHS:  # routes that honour Idempotency-Key (huf.api.idempotency)
 		responses["200"]["headers"] = {
 			"Idempotent-Replayed": {
 				"description": "`true` when the response replays an earlier request with the same Idempotency-Key.",
@@ -447,12 +420,11 @@ def _operation(route: Route) -> dict:
 			"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
 		}
 
-	if "decisions" in route.tags:
-		for status, description in _DECISION_ERROR_RESPONSES.items():
-			responses[status] = {
-				"description": description,
-				"content": {"application/json": {"schema": _ref("ErrorEnvelope")}},
-			}
+	extra = dict(_DECISION_ERROR_RESPONSES) if "decisions" in route.tags else {}
+	if route.path in _IDEMPOTENT_PATHS:
+		extra["409"] = _DECISION_ERROR_RESPONSES["409"]
+	for status, description in extra.items():
+		responses[status] = {"description": description, "content": {"application/json": {"schema": _ref("ErrorEnvelope")}}}
 
 	op = {
 		"operationId": route.operation_id,
@@ -477,7 +449,7 @@ def get_openapi_spec() -> dict:
 	"""Return the OpenAPI 3.1 document generated from the route registry."""
 	paths: dict[str, dict] = {}
 	for route in ROUTES:
-		paths.setdefault(f"{API_PREFIX}{route.path}", {})[route.method.lower()] = _operation(route)
+		paths.setdefault(f"{API_PREFIX}{route.openapi_path}", {})[route.method.lower()] = _operation(route)
 
 	return {
 		"openapi": OPENAPI_VERSION,

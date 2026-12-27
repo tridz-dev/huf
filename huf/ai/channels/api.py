@@ -7,6 +7,7 @@ from typing import Any
 import frappe
 from frappe import _
 
+from huf.ai.channels.sent_copy import log as sent_log
 from huf.ai.channels.conversation import is_within_24h
 
 _MAX_LIMIT = 100
@@ -69,9 +70,22 @@ def list_conversations(gateway: str, status: str | None = None, search: str | No
 	return {"success": True, "items": rows, "has_more": has_more}
 
 
+def _run_responses(runs: list[str]) -> dict[str, str]:
+	"""The agent's answer of each run (what its reply said when no sent copy was kept)."""
+	runs = list(dict.fromkeys(runs))
+	if not runs:
+		return {}
+	rows = frappe.get_all("Agent Run", filters={"name": ["in", runs]}, fields=["name", "response"], limit_page_length=len(runs))
+	return {r["name"]: (r["response"] or "")[:4096] for r in rows}
+
+
 @frappe.whitelist()
 def get_conversation(name: str) -> dict[str, Any]:
-	"""One conversation with its messages (from Gateway Events) and agent tool calls, oldest first."""
+	"""One conversation with its messages and agent tool calls, oldest first.
+
+	Inbound messages come from Gateway Events. An outbound message carries its text from the sent copy a sandbox gateway keeps
+	(``channels/sent_copy/log.py``; flow and tool sends too), else, for an agent reply, the run's answer; a live gateway's flow or
+	tool send has no copy and is not listed."""
 	_require_manage()
 	if not name or not frappe.db.exists("Channel Conversation", name):
 		return {"success": False, "error": "not_found"}
@@ -89,6 +103,8 @@ def get_conversation(name: str) -> dict[str, Any]:
 	)
 	messages: list[dict[str, Any]] = []
 	runs: list[str] = []
+	sent = {row["provider_message_id"]: row for row in sent_log.for_conversation(name)}
+	run_text = _run_responses([e["agent_run"] for e in events if e["reply_message_id"] and e["agent_run"]])
 	for e in events:
 		messages.append(
 			{
@@ -101,7 +117,8 @@ def get_conversation(name: str) -> dict[str, Any]:
 		if e["reply_message_id"]:
 			messages.append(
 				{
-					"direction": "out", "event": e["name"], "message_id": e["reply_message_id"], "text": "",
+					"direction": "out", "event": e["name"], "message_id": e["reply_message_id"],
+					"text": (sent.pop(e["reply_message_id"], None) or {}).get("text") or run_text.get(e["agent_run"], ""),
 					"status": e["reply_status"] or "", "error": e["delivery_error"] or None,
 					"creation": e["creation"], "agent": e["target_agent"], "agent_run": e["agent_run"],
 					"sent_by": "agent",
@@ -109,6 +126,15 @@ def get_conversation(name: str) -> dict[str, Any]:
 			)
 		if e["agent_run"] and e["agent_run"] not in runs:
 			runs.append(e["agent_run"])
+	for row in sent.values():  # sent by a flow step or a tool, not as the reply to one event
+		messages.append(
+			{
+				"direction": "out", "event": None, "message_id": row["provider_message_id"], "text": row["text"] or "", "status": "",
+				"error": None, "creation": row["creation"], "agent": None, "agent_run": None,
+				"sent_by": "flow" if row["run_id"] else "agent", "flow_run": row["run_id"] or None, "node_id": row["node_id"] or None,
+			}
+		)
+	messages.sort(key=lambda m: str(m["creation"]))
 	tool_calls = []
 	if runs:
 		tool_calls = frappe.get_all(

@@ -4,6 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from huf.ai.service_access.capability_cache import bust_all
 from huf.permissions import CAPABILITIES, _bust_cache
 from huf.huf.doctype.huf_data_table.permissions import sync_data_table_permissions
 
@@ -31,6 +32,7 @@ class HufRole(Document):
 	# ------------------------------------------------------------------
 
 	def on_trash(self):
+		bust_all()
 		if self.is_system_role:
 			frappe.throw(
 				_("'{0}' is a system role and cannot be deleted.").format(self.role_name),
@@ -45,6 +47,7 @@ class HufRole(Document):
 
 	def on_update(self):
 		self._bust_users_cache()
+		bust_all()  # holders of the native Frappe role have no Huf User Role row
 		self._sync_data_table_permissions()
 
 	def _sync_data_table_permissions(self):

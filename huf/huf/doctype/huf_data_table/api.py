@@ -199,7 +199,7 @@ def create_data_table(
 		"permissions",
 		[_table_permission_row(role) for role in _import_permitted_roles()],
 	)
-	dt.insert()
+	dt.insert(ignore_permissions=True)  # the data.tables.manage gate above is the check; DocType write needs System Manager
 
 	data_field_count = len([f for f in validated_fields if f["fieldtype"] not in LAYOUT_FIELD_TYPES])
 
@@ -260,7 +260,7 @@ def update_data_table(
 		for field_data in validated_fields:
 			dt.append("fields", field_data)
 		dt.search_fields = get_search_fields(validated_fields)
-		dt.save()
+		dt.save(ignore_permissions=True)
 
 		registry.field_count = len([f for f in validated_fields if f["fieldtype"] not in LAYOUT_FIELD_TYPES])
 
@@ -271,7 +271,7 @@ def update_data_table(
 	if icon is not None:
 		registry.icon = icon
 
-	registry.save()
+	registry.save(ignore_permissions=True)
 	if fields is not None:
 		from .rows import resync_table_tools
 
@@ -301,9 +301,9 @@ def delete_data_table(name: str) -> dict:
 
 	remove_table_tools(doctype_name)
 	if frappe.db.exists("DocType", doctype_name):
-		frappe.delete_doc("DocType", doctype_name, force=True)
+		frappe.delete_doc("DocType", doctype_name, force=True, ignore_permissions=True)
 
-	frappe.delete_doc("Huf Data Table", name)
+	frappe.delete_doc("Huf Data Table", name, ignore_permissions=True)
 
 	return {"success": True, "data": {"deleted_records": record_count}}
 
@@ -322,12 +322,19 @@ def get_table_record_counts(names: str | list[str]) -> dict:
 		names = json.loads(names)
 
 	counts = {}
+	unknown = []
 	for name in names:
+		# The registry name, or the generated DocType name (``HF ...``) a caller already holds.
+		registry_name = name if frappe.db.exists("Huf Data Table", name) else frappe.db.get_value("Huf Data Table", {"doctype_name": name}, "name")
+		if not registry_name:
+			unknown.append(str(name))
+			continue
 		try:
-			registry = frappe.get_doc("Huf Data Table", name)
-			counts[name] = frappe.db.count(registry.doctype_name)
-		except (frappe.DoesNotExistError, frappe.DataError):
+			counts[name] = frappe.db.count(frappe.db.get_value("Huf Data Table", registry_name, "doctype_name"))
+		except frappe.DataError:
 			counts[name] = 0
+	if unknown:
+		frappe.throw(_("Unknown data table: {0}").format(", ".join(unknown)), frappe.DoesNotExistError)
 
 	return counts
 

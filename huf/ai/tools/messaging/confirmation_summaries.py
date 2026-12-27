@@ -14,7 +14,7 @@ from frappe.utils import cint
 _SAMPLE_LEN = 200
 _WA_SEND_ACTIONS = {
 	"send_message", "send_media", "send_image", "send_video", "send_audio", "send_document", "send_sticker",
-	"send_location", "send_contact", "send_reaction", "send_buttons", "send_list", "send_cta_url", "send_template",
+	"send_location", "send_contact", "send_reaction", "send_buttons", "send_list", "send_cta_url", "send_template", "send_flow",
 }
 
 

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import frappe
 
-from huf.ai.channels.outbound import guard, guard_steps, recipient_binder, token_binder
+from huf.ai.channels.outbound import guard, guard_steps, param_binder, recipient_binder, token_binder
 from huf.ai.flow.nodes import split as split_node
 from huf.ai.flow.runs import member as flow_member
 from huf.ai.flow.runs import park
@@ -34,12 +34,13 @@ from huf.ai.flow.support import step_keys
 from huf.ai.flow.testrun import gate as test_gate
 
 CONFIG_KEYS = frozenset(
-	{"gateway", "recipient", "template", "text", "variables", "category", "header", "language"}
+	{"gateway", "recipient", "template", "text", "variables", "parameters", "category", "header", "language"}
 )
 CATEGORIES = ("marketing", "service")
 #: Output statuses of a decided send: the engine never runs such a send again (G2).
 FINAL_STATUSES = frozenset({"blocked", "queued", "sent", "previewed"})
 WINDOW_DEFER_EXHAUSTED = "window_defer_exhausted"
+MAX_PARAMETERS = 20
 
 
 def _failed(message: str) -> dict:
@@ -70,6 +71,9 @@ def config_problem(config: dict) -> str | None:
 		isinstance(variables, list) and all(isinstance(v, str) and v for v in variables)
 	):
 		return "Variables must be a list of token names."
+	parameters = config.get("parameters")
+	if parameters is not None and not (isinstance(parameters, list) and config.get("template") and len(parameters) <= MAX_PARAMETERS):
+		return "Parameters must be a list of at most %d values, and need a template." % MAX_PARAMETERS
 	return None
 
 
@@ -112,6 +116,8 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 	if template is not None:
 		template = ctx.resolve(template)
 	token_names = list(config.get("variables") or [])
+	parameters = list(config.get("parameters") or [])  # values from this run; resolved again at delivery, never provider tokens
+	slot_names = token_names + param_binder.names_for(len(parameters))
 	member_key = getattr(flow_run, "member_key", None)
 	node_id = node.get("id") or ""
 	refs = {
@@ -140,6 +146,12 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 		except token_binder.TokenUnbound:
 			return blocked(token_binder.TOKEN_UNBOUND)
 
+	if parameters:  # can every value be read now; they are read again at delivery
+		try:
+			param_binder.resolve(parameters, ctx.resolve)
+		except param_binder.ParamUnbound:
+			return blocked(param_binder.ParamUnbound.code)
+
 	live = is_live(flow_run)
 	request = {
 		"member_key": member_key,
@@ -148,7 +160,7 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 		"category": config["category"],
 		"recipient": recipient,
 		"template": template,
-		"token_names": token_names,
+		"token_names": slot_names,
 		**refs,
 		"step_key": key,
 		"live": live,
@@ -184,7 +196,8 @@ def exec_send_message(flow_run, node: dict, config: dict, settings: dict):
 			"language": config.get("language") or None,
 			"recipient_ref": config["recipient"],
 			"text_ref": config.get("text") or None,
-			"token_names": token_names,
+			"token_names": slot_names,
+			"param_refs": parameters,
 			"header": config.get("header"),
 		}
 	)

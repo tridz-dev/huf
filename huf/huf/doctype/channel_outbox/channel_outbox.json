@@ -4,7 +4,7 @@
  "creation": "2026-11-27 00:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "field_order": ["step_key", "status", "run_id", "node_id", "member_key", "gateway", "channel", "category", "template", "language", "recipient_ref", "text_ref", "token_names", "header", "attempts", "next_attempt_at", "error_class", "error_code", "provider_message_id", "delivery_status"],
+ "field_order": ["step_key", "status", "run_id", "node_id", "member_key", "gateway", "channel", "category", "template", "language", "recipient_ref", "text_ref", "token_names", "param_refs", "header", "attempts", "next_attempt_at", "error_class", "error_code", "provider_message_id", "delivery_status"],
  "fields": [
   {"fieldname":"step_key","fieldtype":"Data","label":"Step key","length":64,"reqd":1,"read_only":1,"unique":1},
   {"fieldname":"status","fieldtype":"Select","in_list_view":1,"label":"Status","options":"Queued\nSending\nRetrying\nSent\nFailed\nBlocked","default":"Queued","read_only":1,"search_index":1},
@@ -19,6 +19,7 @@
   {"fieldname":"recipient_ref","fieldtype":"Data","label":"Recipient reference","length":255,"read_only":1},
   {"fieldname":"text_ref","fieldtype":"Small Text","label":"Text reference","read_only":1},
   {"fieldname":"token_names","fieldtype":"JSON","label":"Token names","read_only":1},
+  {"fieldname":"param_refs","fieldtype":"JSON","label":"Parameter references","read_only":1,"description":"References to the template values read from the run at delivery (send.message parameters)."},
   {"fieldname":"header","fieldtype":"JSON","label":"Header","read_only":1},
   {"fieldname":"attempts","fieldtype":"Int","label":"Attempts","default":"0","read_only":1},
   {"fieldname":"next_attempt_at","fieldtype":"Datetime","label":"Next attempt at","read_only":1,"search_index":1},

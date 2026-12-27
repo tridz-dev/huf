@@ -1,5 +1,7 @@
 """Skill applier (`kind: Skill`)."""
 
+from dataclasses import replace
+
 from huf.api.v1.config.appliers.base import Applier
 from huf.api.v1.config.schemas import FieldSpec
 
@@ -24,7 +26,5 @@ class SkillApplier(Applier):
 
 	def create(self, manifest):
 		if "title" not in manifest.spec:
-			manifest = type(manifest)(
-				manifest.kind, manifest.name, {**manifest.spec, "title": manifest.name}, manifest.index
-			)
+			manifest = replace(manifest, spec={**manifest.spec, "title": manifest.name})
 		return super().create(manifest)

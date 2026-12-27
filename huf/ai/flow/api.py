@@ -216,11 +216,13 @@ def get_flow_definition(flow_id: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 def save_flow_definition(flow_id: str, definition_json: str | dict) -> dict:
 	"""
-	Save/update a flow definition. A draft may be unfinished; a live flow must be finished. Bumps version.
+	Save/update a flow definition. A draft may be unfinished; a live flow must be finished. Bumps version, unless the
+	graph is the one already stored (then nothing is written and the version stays).
 
 	Returns: dict with the version number and how many things are left to finish.
 	"""
 	from huf.ai.flow.app_scope.api_guards import guard_flow, is_app_flow
+	from huf.ai.flow.catalog.definition_same import same_definition
 	guard_flow(flow_id, "edit")
 	from huf.ai.flow.app_scope.access import is_privileged
 	from huf.ai.flow.app_scope.drafts import save_app_draft
@@ -237,7 +239,7 @@ def save_flow_definition(flow_id: str, definition_json: str | dict) -> dict:
 		if is_app_flow(flow_id) and not is_privileged():
 			# definition_json is permlevel 1: a plain save would silently keep the stored graph
 			save_app_draft(doc, definition_json)
-		else:
+		elif not same_definition(doc.definition_json, definition_json):
 			doc.definition_json = definition_json
 			doc.save()
 	else:
@@ -275,19 +277,22 @@ def get_trigger_doctypes() -> list[dict]:
 
 	from frappe.permissions import get_doctypes_with_read
 
+	from huf.ai.flow.catalog.data_tables import trigger_doctype_rows
 	from huf.ai.flow.support.doctype_catalog import build_catalog
 	from huf.ai.flow.triggers import HUF_MODULE, RECURSION_SKIP_DOCTYPES
 
 	readable = [d for d in get_doctypes_with_read() if d not in RECURSION_SKIP_DOCTYPES]
 	if not readable:
 		return []
+	filters = {"istable": 0, "issingle": 0}
 	rows = frappe.get_all(
 		"DocType",
-		filters={"name": ("in", readable), "istable": 0, "issingle": 0, "module": ("!=", HUF_MODULE)},
+		filters={"name": ("in", readable), **filters, "module": ("!=", HUF_MODULE)},
 		fields=["name", "module", "custom"],
 		limit_page_length=0,
 		ignore_permissions=True,
 	)
+	rows += trigger_doctype_rows(readable, filters)  # Data Tables: Huf-module DocTypes that hold user records
 	return build_catalog(rows)
 
 

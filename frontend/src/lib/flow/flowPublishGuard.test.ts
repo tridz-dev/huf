@@ -27,6 +27,13 @@ describe('flowPublishGuard', () => {
     expect(reason).toContain('Ask an admin');
   });
 
+  it('lets a chat-only publisher publish a chat trigger but not a Data trigger', () => {
+    const chat = node({ triggerConfig: { type: 'whatsapp', gateway: 'g' } });
+    expect(publishBlockedReason([chat], false, true)).toBeNull();
+    expect(publishBlockedReason([chat, dataTrigger], false, true)).toContain('a Data trigger');
+    expect(publishBlockedReason([chat], false, false)).toContain('chat-message');
+  });
+
   it('does not block a user who has the permission', () => {
     expect(publishBlockedReason([dataTrigger, httpStep], true)).toBeNull();
   });

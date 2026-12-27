@@ -54,6 +54,7 @@ CAPABILITIES: dict[str, str] = {
 	"flows.create": "Create Flows",
 	"flows.manage": "Manage Flows",
 	"flows.publish_sensitive": "Publish Flows With Document Triggers Or Web Requests",
+	"flows.publish_chat": "Publish Flows Started From Chat Messages", "flows.publish_records": "Publish Flows Started By Data Table Rows",
 	"flows.execute_code": "Add And Publish Flows That Run Code",
 	# --- System ---
 	"system.providers.manage": "Manage AI Providers",
@@ -92,6 +93,8 @@ CAPABILITIES: dict[str, str] = {
 	# --- WhatsApp ---
 	"whatsapp.templates.manage": "Create And Edit WhatsApp Templates",
 	"whatsapp.broadcasts.manage": "Create And Schedule WhatsApp Broadcasts",
+	"whatsapp.flows.manage": "Manage WhatsApp Flows",
+	"whatsapp.commerce.manage": "Manage WhatsApp Commerce Payments And Templates",
 	# --- Subscription CLI Runtimes ---
 	"subscription_runtime.manage": "Manage Subscription Runtimes",
 	"subscription_runtime.use": "Use Subscription Runtimes",
@@ -111,8 +114,10 @@ CAPABILITIES: dict[str, str] = {
 
 # Capabilities an installed app may grant to one of its own Frappe roles through the ``huf_role_capabilities`` hook
 # ({"<Frappe Role>": ["<capability>", ...]}). Only these narrow WhatsApp authoring capabilities can be granted this way:
-# an app never hands out admin, agent, flow or code capabilities, and sends still pass every pre-send hook.
-APP_GRANTABLE_CAPABILITIES: frozenset[str] = frozenset({"whatsapp.templates.manage", "whatsapp.broadcasts.manage"})
+# an app never hands out admin, agent, workflow-builder or code capabilities, and sends still pass every pre-send hook.
+APP_GRANTABLE_CAPABILITIES: frozenset[str] = frozenset(
+	{"whatsapp.templates.manage", "whatsapp.broadcasts.manage", "whatsapp.flows.manage", "whatsapp.commerce.manage"}
+)
 
 # Capabilities granted to each default Huf Role.
 # Used during installation to seed Huf Role Permission child rows.

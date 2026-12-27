@@ -9,6 +9,7 @@ leveraging frappe_whatsapp for document persistence and message tracking.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 from collections.abc import Callable, Mapping
@@ -21,6 +22,7 @@ from huf.ai.whatsapp.support import sender_identity as identity_mod
 from huf.ai.whatsapp import outbound_policy as policy
 from huf.ai.whatsapp import pre_send
 from huf.ai.whatsapp.pre_send import via_bridge as _via_bridge
+from huf.ai.whatsapp.templates_direct.library import library_param_errors
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 from huf.ai.gateway_adapters import whatsapp_calls as wc
 from huf.ai.gateway_adapters import whatsapp_errors as we
@@ -57,19 +59,16 @@ _ACCOUNT_EVENT_FIELDS = frozenset({"account_update", "user_preferences", "phone_
 
 def _log_ignored(reason: str) -> None:
 	"""Log a dropped webhook change (reason only: never payload content, never a phone number)."""
-	try:
+	with contextlib.suppress(Exception):
 		frappe.logger("huf.whatsapp").info(f"WhatsApp webhook change ignored: {reason}")
-	except Exception:
-		pass
 
 
 def _log_info(line: str) -> None:
-	try:
+	with contextlib.suppress(Exception):
 		frappe.logger("huf.whatsapp").info(line)
-	except Exception:
-		pass
 
 
+from huf.ai.gateway_adapters.whatsapp_parts import send_ref, sent_copy
 from huf.ai.gateway_adapters.whatsapp_parts.send_errors import (  # noqa: F401
 	WhatsAppFallbackUnavailable,
 	WhatsAppPartsError,
@@ -160,7 +159,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		self._access_token = str(credentials["access_token"]).strip()
 		self._verify_token = str(credentials["webhook_verify_token"]).strip()
 		self._app_secret = str(credentials.get("app_secret") or "").strip()
-		# graph_api_url is honoured only under frappe.flags.in_test (see bridge.graph_base_url);
+		# graph_api_url is honoured only under frappe.flags.in_test or for a site-config sandbox host (see bridge.graph_base_url);
 		# graph_api_version (e.g. "v25.0") optionally pins a Graph version for this gateway.
 		version = str(credentials.get("graph_api_version") or "").strip() or bridge.GRAPH_DEFAULT_VERSION
 		self._graph_url = f"{bridge.graph_base_url(str(credentials.get('graph_api_url') or ''))}/{version}"
@@ -183,6 +182,11 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		self._run_id = str(ctx.get("run_id") or "").strip()
 		self._solution = str(ctx.get("solution") or "").strip()
 		self._preview_url = str(ctx.get("preview_url") or "").strip().lower() == "on"
+
+	def is_sandbox(self) -> bool:
+		from huf.ai.gateway_adapters.whatsapp_parts.sandbox_graph import is_sandbox_graph_url
+
+		return is_sandbox_graph_url(self._graph_url)
 
 	# ------------------------------------------------------------------ ingress
 	def verify_url(self, request: GatewayInboundRequest) -> str:
@@ -756,6 +760,8 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		else:
 			params = [p if isinstance(p, dict) else str(p) for p in (body_params or [])]
 		header_arg: Any = header_params if isinstance(header_params, dict) else list(header_params or [])
+		if (problems := library_param_errors(self._gateway_name, template_name, language_code, params)):
+			raise bridge.BridgeError(send_error(problems))  # a library template's parameter types, before any Graph call
 		self._guard(to)
 		if self._bridge_mode():
 			usage: dict[str, Any] = {}
@@ -802,6 +808,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 			"Authorization": f"Bearer {self._access_token}",
 			"Content-Type": "application/json",
 		}
+		data = send_ref.apply(data)
 		try:
 			response = self._http_post(url, json=data, headers=headers, timeout=15)
 		except Exception as exc:
@@ -819,6 +826,7 @@ class WhatsAppGatewayAdapter(GatewayAdapter):
 		body = response.json() if hasattr(response, "json") else response
 		if not isinstance(body, Mapping) or not body.get("messages"):
 			raise WhatsAppSendError(f"WhatsApp API rejected outbound message: {body}", we.classify(body))
+		sent_copy.keep(self._gateway_name, self._graph_url, data, body["messages"][0]["id"])
 		return OutboundDelivery(provider_message_id=str(body["messages"][0]["id"]), provider_response=dict(body))
 
 	@staticmethod

@@ -47,6 +47,9 @@ LEGACY_ALLOWED_SCOPES = {
 }
 
 NEW_SCOPES = {
+	"channels:reset",
+	"gateways:sandbox",
+	"events:read",
 	"evals:run",
 	"runs:read",
 	"runs:cancel",
@@ -120,8 +123,9 @@ def test_every_route_declares_a_response_schema():
 def test_scope_exemptions_are_only_identity_and_session_only_device_approval():
 	# /me needs no scope; the device-approval routes are exempt because the
 	# handlers reject every non-session credential (an API key can never mint a key).
+	# /site/time returns only the site's time zone, its UTC offset and the clock (no records, nothing per user).
 	exempt = {r.path for r in registry.ROUTES if r.scope_exempt}
-	assert exempt == {"/me", "/auth/device/lookup", "/auth/device/approve"}
+	assert exempt == {"/me", "/auth/device/lookup", "/auth/device/approve", "/site/time"}
 
 
 def test_path_params_bind_by_name():

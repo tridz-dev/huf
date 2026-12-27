@@ -15,12 +15,10 @@ are POST-only.
 
 from __future__ import annotations
 
-import base64
 import functools
 import json
 import mimetypes
 import re
-from datetime import timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -36,6 +34,18 @@ from huf.ai.gateway_adapters import whatsapp_templates as wt
 from huf.ai.gateway_adapters.whatsapp_bridge import BridgeError
 from huf.ai.whatsapp import pre_send
 from huf.ai.whatsapp.setup import setup_stage
+from huf.ai.whatsapp.send_keys import idempotent_send
+from huf.ai.whatsapp.support.message_log_helpers import (
+	LogError as _LogError,
+	date_bounds as _date_bounds,
+	decode_cursor as _decode_cursor,
+	encode_cursor as _encode_cursor,
+	iso as _iso,
+	like as _like,
+	log_limit as _log_limit,
+	preview as _preview,
+)
+from huf.api.idempotency import idempotent
 
 ADMIN_ROLES = ("System Manager", "Huf Admin")
 WHATSAPP_PROVIDER = "WhatsApp"
@@ -74,6 +84,12 @@ def _require_admin() -> None:
 	roles = set(frappe.get_roles() or [])
 	if not roles.intersection(ADMIN_ROLES):
 		raise frappe.PermissionError(_("System Manager or Huf Admin role required"))
+
+
+def _require_integrations_manage() -> None:
+	"""An admin role or the ``system.integrations.manage`` capability (a service user needs no System Manager role)."""
+	if not _can_manage_integrations():
+		raise frappe.PermissionError(_("Not permitted to manage integrations"))
 
 
 def _is_admin() -> bool:
@@ -291,6 +307,7 @@ _GATEWAY_FIELDS = [
 	"fallback_template",
 	"fallback_template_language",
 	"direct_policy",
+	"open_direct_ack",
 	"room_policy",
 	"room_sender_policy",
 	"mention_required",
@@ -344,7 +361,7 @@ def get_setup_status(gateway_name: str | None = None) -> dict[str, Any]:
 	holds only that gateway's own linked account. Without: ``{success, connector_available,
 	gateways: [{name, health, enabled, setup_stage}]}`` and nothing else.
 	"""
-	_require_admin()
+	_require_integrations_manage()
 	available = bridge.is_available()
 
 	if not gateway_name:
@@ -465,6 +482,7 @@ def list_templates(
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent()
 @_bridge_guard
 def create_template(
 	account: str | None = None, payload: Any = None, gateway_name: str | None = None
@@ -620,8 +638,8 @@ def declare_template_usage(
 @frappe.whitelist(methods=["POST"])
 @_bridge_guard
 def delete_template(name: str | None = None, acknowledge_shared: Any = 0) -> dict[str, Any]:
-	"""Admin: delete a WhatsApp Template by document name (refused with ``shared_template`` when shared, unless acknowledged)."""
-	_require_admin()
+	"""Integrations managers: delete a WhatsApp Template by document name (refused with ``shared_template`` when shared, unless acknowledged)."""
+	_require_integrations_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	if not name or not str(name).strip():
@@ -671,8 +689,8 @@ def get_template_analytics(gateway_name: str | None = None, account: str | None 
 @frappe.whitelist(methods=["POST"])
 @_bridge_guard
 def sync_templates(account: str | None = None, gateway_name: str | None = None) -> dict[str, Any]:
-	"""Admin: sync templates for one WhatsApp Account from Meta: import ones missing in Huf, refresh status/category of existing."""
-	_require_admin()
+	"""Integrations managers: sync templates for one WhatsApp Account from Meta: import ones missing in Huf, refresh status/category of existing."""
+	_require_integrations_manage()
 	if not bridge.is_available():
 		return {"success": False, "error": "bridge_unavailable"}
 	derived = _account_from(gateway_name, account)
@@ -686,6 +704,7 @@ def sync_templates(account: str | None = None, gateway_name: str | None = None) 
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_template_message(
 	to: str | None = None,
@@ -747,6 +766,7 @@ def send_template_message(
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_text_message(gateway_name: str | None = None, to: str | None = None, text: str | None = None) -> dict[str, Any]:
 	"""Send a free-form text, only while the 24h customer-service window is open."""
@@ -870,6 +890,7 @@ def _read_uploaded_file(file_url: str) -> tuple[bytes, str, str] | dict[str, Any
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_media_message(
 	gateway_name: str | None = None,
@@ -1055,6 +1076,7 @@ def send_reaction_message(
 
 @frappe.whitelist(methods=["POST"])
 @rate_limit(limit=60, seconds=60)
+@idempotent_send
 @_bridge_guard
 def send_interactive_message(
 	gateway_name: str | None = None,
@@ -1140,76 +1162,8 @@ def list_conversations(
 
 # --- Message log -------------------------------------------------------------
 
-_LOG_DEFAULT_LIMIT = 50
-_LOG_MAX_LIMIT = 100
-_LOG_PREVIEW_CHARS = 300
 _LOG_FILTER_LIMIT = 100
 _DIRECTIONS = ("in", "out")
-_TAG_RE = re.compile(r"<[^>]+>")
-
-
-class _LogError(Exception):
-	def __init__(self, payload: dict[str, Any]):
-		super().__init__(payload.get("error"))
-		self.payload = payload
-
-
-def _log_limit(limit: Any) -> int:
-	try:
-		value = int(limit)
-	except (TypeError, ValueError):
-		value = _LOG_DEFAULT_LIMIT
-	return max(1, min(value, _LOG_MAX_LIMIT))
-
-
-def _encode_cursor(creation: Any, name: str) -> str:
-	raw = json.dumps({"c": _iso(creation), "n": name}, separators=(",", ":"))
-	return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
-
-
-def _decode_cursor(cursor: str | None) -> tuple[Any, str] | None:
-	if not cursor:
-		return None
-	try:
-		padded = str(cursor) + "=" * (-len(str(cursor)) % 4)
-		data = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
-		return frappe.utils.get_datetime(data["c"]), str(data["n"])
-	except Exception:
-		raise _LogError(_error("invalid_cursor", "The cursor is not valid.")) from None
-
-
-def _iso(value: Any) -> str | None:
-	if not value:
-		return None
-	try:
-		return frappe.utils.get_datetime(value).isoformat()
-	except Exception:
-		return str(value)
-
-
-def _preview(text: Any) -> str:
-	plain = _TAG_RE.sub("", str(text or "")).strip()
-	return plain[:_LOG_PREVIEW_CHARS]
-
-
-def _date_bounds(date_from: Any, date_to: Any) -> tuple[Any, Any]:
-	"""(inclusive start, exclusive end); a date-only ``date_to`` includes that whole day."""
-	try:
-		start = frappe.utils.get_datetime(date_from) if date_from else None
-		end = None
-		if date_to:
-			end = frappe.utils.get_datetime(date_to)
-			if len(str(date_to).strip()) <= 10:
-				end = end + timedelta(days=1)
-			else:
-				end = end + timedelta(microseconds=1)
-	except Exception:
-		raise _LogError(_error("invalid_date", "date_from/date_to must be ISO dates or datetimes.")) from None
-	return start, end
-
-
-def _like(value: str) -> str:
-	return "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 def _log_gateway(gateway_name: str | None) -> dict[str, Any]:
@@ -1703,8 +1657,8 @@ def can_launch_whatsapp_app(user: str | None = None, app: dict | None = None, **
 
 @frappe.whitelist(methods=["POST"])
 def check_token(gateway_name: str | None = None, force: Any = None) -> dict[str, Any]:
-	"""Is this gateway's Meta access token still good? Admin only; 1 call/10 s per gateway, cached 10 min."""
-	_require_admin()
+	"""Is this gateway's Meta access token still good? Integrations managers only; 1 call/10 s per gateway, cached 10 min."""
+	_require_integrations_manage()
 	from huf.ai.whatsapp.setup import token_check
 
 	return token_check.check_token_for_gateway(

@@ -50,11 +50,25 @@ class TestReleaseConversation(IntegrationTestCase):
 		doc.check_permission.side_effect = frappe.PermissionError
 		with (
 			patch("frappe.get_doc", return_value=doc),
+			patch.object(handoff_hooks, "is_gateway_admin", return_value=False),
 			patch("huf.ai.flow.nodes.handoff.release_handoff") as rel,
 		):
 			self.assertRaises(frappe.PermissionError, handoff_hooks.release_conversation, "CONV-1")
 		doc.check_permission.assert_called_once_with("write")
 		rel.assert_not_called()
+
+	def test_gateway_admin_releases_without_document_write(self):
+		doc = MagicMock(name="conv")
+		doc.name = "CONV-1"
+		doc.check_permission.side_effect = frappe.PermissionError
+		with (
+			patch("frappe.get_doc", return_value=doc),
+			patch.object(handoff_hooks, "is_gateway_admin", return_value=True),
+			patch("huf.ai.flow.nodes.handoff.release_handoff", return_value=["RUN-1"]) as rel,
+		):
+			self.assertEqual(handoff_hooks.release_conversation("CONV-1"), ["RUN-1"])
+		doc.check_permission.assert_not_called()
+		rel.assert_called_once_with("CONV-1")
 
 	def test_permitted_release_calls_release_handoff(self):
 		doc = MagicMock()

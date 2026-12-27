@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { PermissionsContext } from '@/contexts/PermissionsContext';
-import { PUBLISH_SENSITIVE_CAPABILITY } from '@/lib/flow/flowPublishGuard';
+import { PUBLISH_CHAT_CAPABILITY, PUBLISH_SENSITIVE_CAPABILITY } from '@/lib/flow/flowPublishGuard';
 import { EXECUTE_CODE_CAPABILITY } from '@/lib/flow-graph/codeFlow';
 
 export const FLOW_READ_ONLY_REASON = 'You have view-only access to flows. Ask an admin for permission to change or run them.';
@@ -18,6 +18,8 @@ export interface FlowPermissions {
   canManage: boolean;
   /** Publish a flow that has a Data trigger or a web request step. */
   canPublishSensitive: boolean;
+  /** Publish a flow whose only sensitive step is a chat-message trigger (flows.publish_chat). */
+  canPublishChat: boolean;
   /** Add, edit and publish Execute code steps (flows.execute_code). */
   canExecuteCode: boolean;
   /** Plain explanation shown on disabled controls, or null when nothing is disabled. */
@@ -32,16 +34,18 @@ export interface FlowPermissions {
  */
 export function useFlowPermissions(): FlowPermissions {
   const ctx = useContext(PermissionsContext);
-  if (!ctx || ctx.isLoading) return { canCreate: true, canManage: true, canPublishSensitive: true, canExecuteCode: true, readOnlyReason: null, roleNotApplied: false };
+  if (!ctx || ctx.isLoading) return { canCreate: true, canManage: true, canPublishSensitive: true, canPublishChat: true, canExecuteCode: true, readOnlyReason: null, roleNotApplied: false };
   const canCreate = ctx.hasCapability('flows.create');
   const canManage = ctx.hasCapability('flows.manage');
   const canPublishSensitive = ctx.hasCapability(PUBLISH_SENSITIVE_CAPABILITY);
+  const canPublishChat = canPublishSensitive || ctx.hasCapability(PUBLISH_CHAT_CAPABILITY);
   const canExecuteCode = ctx.hasCapability(EXECUTE_CODE_CAPABILITY);
   const roleNotApplied = !canManage && ctx.withheldCapabilities.some((c) => c === 'flows.manage' || c === 'flows.create');
   return {
     canCreate,
     canManage,
     canPublishSensitive,
+    canPublishChat,
     canExecuteCode,
     readOnlyReason: canManage && canCreate ? null : roleNotApplied ? FLOW_ROLE_NOT_APPLIED_REASON : FLOW_READ_ONLY_REASON,
     roleNotApplied,

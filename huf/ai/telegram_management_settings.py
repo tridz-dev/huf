@@ -232,7 +232,9 @@ def _plain(exc: Exception) -> str:
 
 
 def _execution_roles() -> list[str]:
-	return list(frappe.get_hooks("huf_gateway_execution_roles") or ["Huf Gateway User"])
+	from huf.ai.service_access.execution_roles import execution_roles
+
+	return execution_roles()
 
 
 @frappe.whitelist()

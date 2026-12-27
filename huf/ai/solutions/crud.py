@@ -16,6 +16,7 @@ import frappe
 from huf.ai.solutions import intents, template_usage
 from huf.ai.solutions.read_models import _error, _summary_for, list_entry_points
 from huf.ai.whatsapp.management import _can_manage_integrations, _gateway_write_allowed
+from huf.api.idempotency import idempotent
 
 PRIORITY = {"Keyword": 1, "Ad or link tag": 2, "Catch-all": 8, "Triage": 9}
 _MULTI = ("Keyword", "Ad or link tag")
@@ -210,6 +211,7 @@ def _entry_for(solution: str, name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent()
 @_api
 def create_solution(payload):
 	p = _obj(payload, "payload")
@@ -254,6 +256,11 @@ def create_solution(payload):
 		).insert(ignore_permissions=True)
 	_declare_templates(gateway, sol.name, templates, p.get("draft_template"))
 	return _summary_for(sol.name)
+
+
+create_solution_unkeyed = create_solution.__wrapped__
+"""``create_solution`` without the ``Idempotency-Key`` layer, for callers that already run under their own key
+(the config engine applies many solutions under one request key)."""
 
 
 @frappe.whitelist(methods=["POST"])

@@ -7,7 +7,7 @@ an import cycle.
 
 
 def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict:
-	"""Execute router.llm node (config: ``prompt``, ``options[{label,node_id}]``, ``default``, ``model``).
+	"""Execute router.llm node (config: ``prompt``, ``options[{label,node_id}]``, ``default``, ``model``, ``context``).
 
 	The model picks an option by label; no match, an unusable reply, or any failure routes to
 	``default`` (required, so routing is total). ``model`` is an optional AI Model name; absent means
@@ -35,7 +35,7 @@ def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict
 			engine.build_router_llm_prompt(
 				engine.render_text_refs(config.get("prompt") or "", ctx),
 				options,
-				{"input": ctx.as_dict(), "steps": ctx.node_outputs},
+				engine.router_context(config.get("context"), ctx.as_dict(), ctx.node_outputs),
 			),
 			provider,
 			model,
@@ -52,6 +52,7 @@ def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict
 		node_id, label = chosen["node_id"], chosen.get("label")
 	else:
 		node_id, label = default, "default"
+		_emit_unclear(flow_run, node, default, reason)
 	return {
 		"status": "success",
 		"next_node_id": node_id,
@@ -93,3 +94,14 @@ def _router_llm_ai_block(run_ctx) -> dict | None:
 			"error": "AI features could not be checked, so this step did not run.",
 		}
 	return None
+
+
+def _emit_unclear(flow_run, node: dict, default: str, reason: str) -> None:
+	"""Tell the event outbox that the router took its default path (a reason code, never the message). Never raises."""
+	try:
+		from huf.ai.events import producers
+
+		code = "no_answer" if reason.startswith("The AI did not") else "no_match" if reason.startswith("The answer") else "error"
+		producers.on_router_unclear(flow_run, node.get("id"), code, default)
+	except Exception:  # noqa: BLE001 - an event must never change the route
+		pass

@@ -19,7 +19,9 @@ from frappe import _
 from frappe.utils import now_datetime
 
 STASH_TTL_MINUTES = 30
-STASH_RATE_LIMIT_PER_HOUR = 20
+STASH_RATE_LIMIT_PER_HOUR = 20  # default; site config can raise it (see ``stash_rate_limit``)
+RATE_LIMIT_CONF = "huf_secret_stash_rate_limit_per_hour"  # site config: int, every user
+USER_RATE_LIMITS_CONF = "huf_secret_stash_user_rate_limits"  # site config: {"user@example.com": int}
 MASK = "***REDACTED***"
 
 # ---------------------------------------------------------------------------
@@ -44,10 +46,23 @@ def in_agent_tool_call() -> bool:
 # ---------------------------------------------------------------------------
 # Stash
 # ---------------------------------------------------------------------------
+def stash_rate_limit(user: str) -> int:
+	"""Stashes per hour ``user`` may create: a per-user site-config entry, else the site-wide value, else 20.
+
+	An integration user that creates one stash per managed channel needs more than a person does, so the
+	operator raises it in site config instead of the code carrying a special case.
+	"""
+	per_user = frappe.conf.get(USER_RATE_LIMITS_CONF)
+	for value in ((per_user or {}).get(user) if isinstance(per_user, dict) else None, frappe.conf.get(RATE_LIMIT_CONF)):
+		if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+			return value
+	return STASH_RATE_LIMIT_PER_HOUR
+
+
 def _rate_limit(user: str) -> None:
 	since = now_datetime() - timedelta(hours=1)
 	count = frappe.db.count("Huf Secret Stash", {"owner": user, "creation": [">", since]})
-	if count >= STASH_RATE_LIMIT_PER_HOUR:
+	if count >= stash_rate_limit(user):
 		frappe.throw(_("Too many secret stashes; try again later."), frappe.TooManyRequestsError)
 
 
@@ -82,8 +97,30 @@ def stash_secret(values, purpose: str, gateway: str | None = None) -> dict[str, 
 			"secret_fields": [{"field_id": str(k), "value": str(v)} for k, v in values.items()],
 		}
 	)
-	doc.insert()
+	doc.insert(ignore_permissions=True)  # the capability check above is the gate: a service role has no DocType permission
 	return {"credentials_ref": doc.name, "fields": [str(k) for k in values]}
+
+
+def inspect_stash(ref: str, user: str | None = None) -> dict[str, Any]:
+	"""Say whether ``ref`` could be consumed by ``user`` now, without consuming it or reading any value.
+
+	Returns ``{"state": "ok" | "unknown" | "forbidden" | "consumed" | "expired", "fields": [...]}``; ``fields``
+	are the names the stash holds (never the values).
+	"""
+	user = user or frappe.session.user
+	if not ref or not frappe.db.exists("Huf Secret Stash", ref):
+		return {"state": "unknown", "fields": []}
+	row = frappe.db.get_value(
+		"Huf Secret Stash", ref, ["owner", "consumed", "expires_at", "field_names"], as_dict=True
+	)
+	fields = [f.strip() for f in (row.field_names or "").split(",") if f.strip()]
+	if row.owner != user:
+		return {"state": "forbidden", "fields": []}
+	if row.consumed:
+		return {"state": "consumed", "fields": fields}
+	if row.expires_at and frappe.utils.get_datetime(row.expires_at) < now_datetime():
+		return {"state": "expired", "fields": fields}
+	return {"state": "ok", "fields": fields}
 
 
 def resolve_and_consume(ref: str, user: str | None = None) -> dict[str, str]:

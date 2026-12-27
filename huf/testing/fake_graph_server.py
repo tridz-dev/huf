@@ -38,6 +38,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from huf.testing.graph_fakes import flows as fake_graph_flows
+
 TOKEN = "fake-graph-access-token"
 APP_SECRET = "fake-graph-app-secret"
 GRAPH_VERSION = "v21.0"
@@ -143,6 +145,7 @@ class FakeGraphServer:
 		self.violations: list[str] = []
 		self.sent: list[dict] = []  # accepted /messages bodies, in order
 		self.templates: dict[tuple[str, str], dict] = {}
+		self.flows: dict[str, dict] = {}  # WhatsApp Flows (forms), see fake_graph_flows
 		self.media: dict[str, dict] = {}
 		self.files: dict[str, tuple[str, bytes]] = {}
 		self._uploads: dict[str, dict] = {}
@@ -360,6 +363,8 @@ class FakeGraphServer:
 			return self._post_message(rec)
 		if node == self.phone_id and rest == ["media"] and method == "POST":
 			return self._post_media(rec)
+		if (flow_reply := fake_graph_flows.route(self, rec, node, rest, method)) is not None:  # WhatsApp Flows (forms)
+			return flow_reply
 		if node == self.waba_id and rest == ["message_templates"]:
 			if method == "POST":
 				return self._post_template(rec)
@@ -447,7 +452,10 @@ class FakeGraphServer:
 		if "context" in body:
 			ctx = body["context"]
 			_need(isinstance(ctx, dict) and _is_str(ctx.get("message_id")), "context.message_id must be a string")
-		known = {"messaging_product", "to", "recipient_type", "type", "context", mtype}
+		if "biz_opaque_callback_data" in body:  # Meta allows it on every message type: a string of at most 256 characters
+			opaque = body["biz_opaque_callback_data"]
+			_need(isinstance(opaque, str) and 0 < len(opaque) <= 256, "biz_opaque_callback_data must be a string of at most 256 characters")
+		known = {"messaging_product", "to", "recipient_type", "type", "context", "biz_opaque_callback_data", mtype}
 		extra = set(body) - known
 		_need(not extra, f"Unexpected field(s) {sorted(extra)} for message type {mtype}")
 		_need(mtype in body, f"'{mtype}' object is required for message type {mtype}")
@@ -1045,7 +1053,7 @@ class FakeGraphServer:
 					"id": t["id"], "name": name, "language": lang, "status": t["status"],
 					"category": t["category"], "components": json.loads(json.dumps(t["components"])),
 				}
-				for opt in ("rejected_reason", "quality_score", "previous_category", "correct_category", "message_send_ttl_seconds", "parameter_format"):
+				for opt in ("rejected_reason", "quality_score", "previous_category", "correct_category", "message_send_ttl_seconds", "parameter_format", "library_template_name"):
 					if t.get(opt) is not None:
 						row[opt] = t[opt]
 				data.append(row)

@@ -151,7 +151,7 @@ def upsert_account(creds: dict[str, str], phone: dict[str, Any]) -> str | None:
 		"phone_id": phone_id,
 		"business_id": creds.get("business_account_id") or "",
 		"app_id": creds.get("app_id") or "",
-		"url": bridge.GRAPH_HOST,
+		"url": bridge.graph_base_url(creds.get("graph_api_url") or ""),  # a sandbox host only when the site allows it
 		"version": creds.get("graph_api_version") or bridge.GRAPH_DEFAULT_VERSION,
 		"status": "Active",
 	}

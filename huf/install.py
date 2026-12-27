@@ -714,6 +714,10 @@ def create_huf_roles():
 			if changed:
 				doc.save(ignore_permissions=True)
 
+	from huf.ai.service_access.service_users import ensure_service_role
+
+	ensure_service_role()
+
 	# 4. Ensure Administrator has the Huf Admin role.
 	if not frappe.db.exists("Huf User Role", {"user": "Administrator"}):
 		frappe.get_doc({

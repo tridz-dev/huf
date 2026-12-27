@@ -6,7 +6,7 @@ from frappe.model.document import Document
 
 from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
 from huf.ai.gateway_adapters.registered import get_adapter_class
-from huf.ai.gateways.identity_policy import is_identity_required
+from huf.ai.gateways.identity_policy import open_direct_problem
 
 
 class Gateway(Document):
@@ -38,8 +38,10 @@ class Gateway(Document):
             from huf.ai.flow.gateways.route_warning import warn_if_flow_not_live
 
             warn_if_flow_not_live(self.default_flow)  # Q11: warn, never refuse
-        if self.direct_policy == "Open" and not is_identity_required(self.provider):
-            frappe.throw(_("Public direct-message gateways are not available in this release."))
+        if self.direct_policy == "Open":
+            problem = open_direct_problem(self.provider, self.get("open_direct_ack"), self.get("inbound_sender_limit"))
+            if problem:
+                frappe.throw(_(problem))
 
         # Every provider gets the same "linked Integration Settings must match
         # this provider's service" check now, via the one canonical
@@ -347,10 +349,12 @@ class Gateway(Document):
     def _validate_execution_user_role(self):
         """Ensure execution_user is in an allowed role.
 
-        Allowed roles (configurable via frappe.conf, defaults to "Huf Gateway User").
+        Allowed roles: Huf Gateway User, Channel Builder Service and any role in the ``huf_gateway_execution_roles`` hook.
         """
         user_doc = frappe.get_doc("User", self.execution_user)
-        allowed_roles = frappe.get_hooks("huf_gateway_execution_roles") or ["Huf Gateway User"]
+        from huf.ai.service_access.execution_roles import execution_roles
+
+        allowed_roles = execution_roles()
 
         user_roles = set(role.role for role in user_doc.get("roles", []))
         if not user_roles.intersection(set(allowed_roles)):
@@ -365,7 +369,7 @@ class Gateway(Document):
         if not has_capability(self.execution_user, "agent.use"):
             frappe.throw(
                 _(
-                    "Execution user {0} lacks the agent.use capability; give the user the Huf Gateway User role."
+                    "Execution user {0} lacks the agent.use capability; give the user the Huf Gateway User role or the Channel Builder Service role."
                 ).format(self.execution_user)
             )
 

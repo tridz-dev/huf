@@ -76,6 +76,26 @@ So Frappe's own DocType-level read/write matrix stays consistent with the Huf ro
 - **`check_app_permission()`** (`huf/permissions.py:262-279`): the Frappe `add_to_apps_screen` hook controlling whether the Huf tile even appears on the Frappe Apps page — true for Administrator, System Manager, or anyone with an active `Huf User Role`.
 - **`get_me()`** (`huf/permissions.py:287-312`): whitelisted `GET /api/method/huf.permissions.get_me`, called once by the React app on load. Returns `{user, full_name, huf_role, capabilities}`; the frontend's `getMe()` wrapper is `frontend/src/services/permissionsApi.ts:37-46` and drives module visibility, falling back to an all-empty response on error so the UI doesn't crash. `AgentExecutionApproval.has_permission()` (`huf/huf/doctype/agent_execution_approval/agent_execution_approval.py:8-30`) is a good example of a DocType-level permission hook built directly on `has_capability` rather than static role permissions: System Manager always passes, and create/write/delete require `execution.approve` or `ssh.approve` depending on `execution_kind`.
 
+### Gateway, WhatsApp Flow and commerce gates
+
+Several gateway and WhatsApp endpoints were limited to the System Manager or Huf Admin role, which forced integration users to be System Managers. They now accept a capability instead, through `require_gateway_admin_or` (`huf/ai/api_support.py`) and `is_gateway_admin` (`huf/permissions.py`). An admin always passes; otherwise the caller needs one of:
+
+| Endpoints | Capability |
+|---|---|
+| WhatsApp Flows: `list_wa_flows`, `create_wa_flow`, `publish_wa_flow`, `upload_wa_flow_json`, `get_wa_flow_validation` | `system.integrations.manage` or `whatsapp.flows.manage` |
+| Commerce: `create_order_payment_link`, `submit_templates_pack` | `system.integrations.manage` or `whatsapp.commerce.manage` |
+| `get_setup_status`, `check_token`, `sync_templates`, `delete_template`, gateway bindings, `release_conversation` | `system.integrations.manage` |
+
+`whatsapp.flows.manage` and `whatsapp.commerce.manage` can also be granted to an app's own role through the `huf_role_capabilities` hook (`APP_GRANTABLE_CAPABILITIES`). Publishing a WhatsApp Flow is permanent at Meta, so grant `whatsapp.flows.manage` only to roles that should be able to do that.
+
+### Service users and the Channel Builder Service role
+
+An integration, such as a channel builder, should not run as a System Manager. `Channel Builder Service` is a seeded Huf Role (`huf/ai/service_access/service_users.py`, created idempotently by `create_huf_roles()`) that holds only what such a service needs: `system.integrations.manage`, the WhatsApp template, Flow and broadcast capabilities, `channels.reply`, flow, agent and data-table authoring. It has no user, role or developer-key management and no code or SSH execution.
+
+`huf.ai.permissions_api.create_service_user(name, huf_role, scopes)` creates the user, assigns the Huf Role and issues one API key in a single call. It needs `users.manage`, and the caller must hold every capability of the role it assigns. The key is returned once as `api_key` and only its hash is stored. `scopes` default to `config:apply`, `gateways:read`, `flows:read`, `runs:read`, `events:read` and `channels:reply`; a key can only narrow what the role allows. `events:read` is reserved for the upcoming events endpoint.
+
+**Runner identity.** A gateway's `execution_user` must hold one of the roles in `huf/ai/service_access/execution_roles.py`: `Huf Gateway User`, `Channel Builder Service`, or any role in the `huf_gateway_execution_roles` hook. So one service user created with the preset can both build a channel and run its gateways (it holds `agent.use`, `channels.reply` and the flow capabilities); no second runner user and no System Manager is needed. Every user of the preset also holds the plain `Huf Gateway User` Frappe role (`ensure_runner_role`, run by `create_service_user` and by migrate): its DocPerms on `Agent Run` and `Agent Conversation` (create, read and write your own) are what the flow engine needs to log a tool step, which the preset has no DocPerm for. The role's capabilities are the union over every Huf role the user holds, so adding the `Huf Gateway User` Frappe role to a service user also works.
+
 ## 2. Execution Profiles (tool sandbox policy — not RBAC)
 
 Execution Profile is a **different subsystem** from the RBAC layer above: it doesn't gate dashboard/API access by user, it gates what a sandboxed **tool call** (the Code Execution tool, the SSH Execution tool) is allowed to do at runtime, and whether that specific call needs a human approval step before it runs. The old AGENTS.md conflated this with RBAC in places; treat them as separate.

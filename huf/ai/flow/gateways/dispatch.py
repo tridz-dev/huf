@@ -12,7 +12,7 @@ import json
 from huf.ai.flow.gateways.transcript import transcript_for_attachments, trigger_wants_transcript
 from huf.ai.flow.gateways.gateway_triggers import GATEWAY_NODE_TYPES, matches, over_rate_cap, param_map
 
-SENSITIVE_CAPABILITY = "flows.publish_sensitive"
+CHAT_CAPABILITIES = ("flows.publish_chat", "flows.publish_sensitive")
 NOTE_NOT_LIVE = "Skipped: flow is not live"
 NOTE_OWNER = "Skipped: the flow's owner can no longer run it from this channel"
 NOTE_NO_MATCH = "Skipped: did not match the flow's filters"
@@ -77,9 +77,11 @@ def owner_problem(owner: str, gateway_name: str) -> str | None:
 
 	if not owner or not frappe.db.get_value("User", owner, "enabled"):
 		return "owner is disabled"
-	if not has_capability(owner, SENSITIVE_CAPABILITY):
+	if not any(has_capability(owner, cap) for cap in CHAT_CAPABILITIES):
 		return "owner lost the publish capability"
-	if not frappe.has_permission("Gateway", "write", doc=gateway_name, user=owner):
+	from huf.ai.flow.gateways.authority import may_write_gateway
+
+	if not may_write_gateway(gateway_name, owner):
 		return "owner cannot write to the gateway"
 	return None
 

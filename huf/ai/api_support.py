@@ -125,3 +125,19 @@ def require_permission(check: bool | Callable[[], Any], message: str = "Not perm
 	allowed = check() if callable(check) else check
 	if not allowed:
 		raise frappe.PermissionError(_(message))
+
+
+def require_gateway_admin_or(capability: str | None = None, message: str = "Not permitted") -> None:
+	"""Raise PermissionError unless the caller is a gateway admin or holds ``capability``.
+
+	Gateway admins are Administrator, System Manager, Huf Admin and holders of ``system.integrations.manage``
+	(``huf.permissions.is_gateway_admin``). Used by the WhatsApp Flow, commerce, template sync and setup
+	endpoints, so a service user needs a capability rather than the System Manager role.
+	"""
+	from huf.permissions import has_capability, is_gateway_admin
+
+	if is_gateway_admin():
+		return
+	if capability and frappe.session.user != "Administrator" and has_capability(frappe.session.user, capability):
+		return
+	raise frappe.PermissionError(_(message))

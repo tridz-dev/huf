@@ -68,6 +68,7 @@ from huf.ai.whatsapp import pre_send, send_file as send_file
 from huf.ai.whatsapp.parts.carousel_args import _carousel_list
 from huf.ai.whatsapp.parts.tool_args import _body_values, _json_list
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge, whatsapp_messages as wm, whatsapp_templates as wt
+from huf.ai.gateway_adapters.whatsapp_parts import send_ref
 from huf.ai.gateway_adapters.whatsapp_template_parts import limited_offer as lto_parts
 from huf.ai.tools.whatsapp_messages import list_messages as _list_messages
 
@@ -117,13 +118,14 @@ _GATEWAY_FLAG_FIELDS = {
 _BOUND_KWARGS = ("gateway_name", "whatsapp_account")
 _SEND_ACTIONS = {
 	"send_message", "send_media", "send_voice_note", "send_location", "send_contact", "send_reaction",
-	"send_template", "create_template", *_MEDIA_ACTIONS, *_INTERACTIVE_ACTIONS, "send_products",
+	"send_template", "create_template", *_MEDIA_ACTIONS, *_INTERACTIVE_ACTIONS, "send_products", "send_flow",
 }
 
 
 _trusted_gateway: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_gateway", default="")
 _trusted_contact: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_contact", default="")
 _trusted_run: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_run", default="")
+_trusted_event: contextvars.ContextVar = contextvars.ContextVar("huf_whatsapp_trusted_event", default="")
 
 
 def _effective_run_id() -> Optional[str]:
@@ -132,19 +134,22 @@ def _effective_run_id() -> Optional[str]:
 
 
 @contextmanager
-def trusted_gateway(gateway_name: str, run_id: str = "", contact: str = ""):
+def trusted_gateway(gateway_name: str, run_id: str = "", contact: str = "", event: str = ""):
 	"""Bind the gateway for a TRUSTED, deterministic caller (the Flow engine's tool.call node).
 
 	Only server code can enter this block; tool arguments never can. The gateway comes from the flow
 	run's own gateway event, or from an admin-configured node field, never from the model. The caller
-	still gets recipient scope and send caps, keyed to ``run_id`` (the flow's tool-node run).
+	still gets recipient scope and send caps, keyed to ``run_id`` (the flow's tool-node run). ``event`` is the run's own
+	Gateway Event; ``send_flow`` signs the form's token with it.
 	"""
 	token = _trusted_gateway.set(str(gateway_name or "").strip())
 	run_token = _trusted_run.set(str(run_id or "").strip())
 	contact_token = _trusted_contact.set(str(contact or "").strip())
+	event_token = _trusted_event.set(str(event or "").strip())
 	try:
 		yield
 	finally:
+		_trusted_event.reset(event_token)
 		_trusted_contact.reset(contact_token)
 		_trusted_run.reset(run_token)
 		_trusted_gateway.reset(token)
@@ -203,7 +208,7 @@ def _gateway_integration_values(gateway_name: str) -> dict[str, str]:
 
 
 def _graph_root(gateway_name: str = "") -> str:
-	"""Versioned Graph root; the optional ``graph_api_url`` credential of the gateway only counts under tests."""
+	"""Versioned Graph root; the optional ``graph_api_url`` credential only counts under tests or for a sandbox host."""
 	override = _gateway_integration_values(gateway_name).get("graph_api_url", "") if gateway_name else ""
 	return f"{bridge.graph_base_url(override)}/{bridge.GRAPH_DEFAULT_VERSION}"
 
@@ -387,7 +392,7 @@ def _capped_dispatch(action: str, kwargs: dict, gateway_name: str, run_id: Optio
 	refusal = send_scope.check_caps(gateway_name, run_id, **({"solution": solution} if solution else {}))
 	if refusal:
 		return refusal
-	raw = _dispatch(action, kwargs)
+	raw = send_ref.run_in_step(_dispatch, gateway_name, action, kwargs)
 	if action.startswith("send_") and action != "send_reaction":
 		try:
 			if json.loads(raw).get("success"):
@@ -420,6 +425,10 @@ def _dispatch(action: str, kwargs: dict) -> str:
 		return commerce_messages.deliver(kwargs, _deliver_typed)
 	elif action == "send_template":
 		return _send_template(kwargs)
+	elif action == "send_flow":
+		from huf.ai.whatsapp.parts import flow_send
+
+		return flow_send.deliver(kwargs, _recipient(kwargs), _trusted_event.get(), _deliver_typed)
 	elif action == "list_messages":
 		return _list_messages(kwargs)
 	elif action == "get_account_info":
@@ -434,7 +443,7 @@ def _dispatch(action: str, kwargs: dict) -> str:
 		return _error(
 			f"Unknown action '{action}'. Supported actions: send_message, send_media, send_image, send_video, "
 			"send_audio, send_voice_note, send_document, send_sticker, send_location, send_contact, send_reaction, send_buttons, "
-			"send_list, send_cta_url, send_template, list_messages, get_account_info, list_templates, "
+			"send_list, send_cta_url, send_flow, send_template, list_messages, get_account_info, list_templates, "
 			"create_template, get_template_status"
 		)
 
@@ -534,7 +543,7 @@ def _send_message(kwargs: dict) -> str:
 	if blocked := _pre_send_refusal(kwargs, recipient, "text", "text"):
 		return blocked
 	try:
-		res = requests.post(url, json=payload, headers=headers, timeout=15)
+		res = requests.post(url, json=send_ref.apply(payload), headers=headers, timeout=15)
 		data = res.json()
 		if res.status_code != 200 or "error" in data:
 			return _error(
@@ -644,7 +653,7 @@ def _deliver_typed(kwargs: dict, recipient: str, built: tuple, bridge_call: Any,
 	try:
 		res = requests.post(
 			f"{_graph_root(kwargs['gateway_name'])}/{phone_number_id}/messages",
-			json=payload,
+			json=send_ref.apply(payload),
 			headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
 			timeout=15,
 		)
@@ -945,7 +954,7 @@ def _send_template(kwargs: dict) -> str:
 	if blocked := _pre_send_refusal(kwargs, recipient, "template", "template"):
 		return blocked
 	try:
-		res = requests.post(url, json=payload, headers=headers, timeout=15)
+		res = requests.post(url, json=send_ref.apply(payload), headers=headers, timeout=15)
 		data = res.json()
 		if res.status_code != 200 or "error" in data:
 			return _error(
