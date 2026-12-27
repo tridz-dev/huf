@@ -48,6 +48,13 @@ class TestEventsCorrelation(IntegrationTestCase):
 		self.assertNotIn("conversation", item["data"])
 		self.assertNotIn("hello", json.dumps(item))  # ids only, never the message
 
+	def test_a_chat_run_names_its_gateway_event_in_the_trigger_payload(self):
+		run = _run(gateway_event=None, trigger_payload=json.dumps({"gateway": "evt-gw-c", "gateway_event": "GE-9", "text": "hello there"}))
+		with patch.object(frappe.db, "get_value", return_value="CONV-5"):
+			self.assertEqual(producers._run_refs(run), {"gateway_event": "GE-9", "conversation": "CONV-5"})
+		self.assertEqual(producers._run_refs(_run(gateway_event=None, trigger_payload="not json")), {})
+		self.assertEqual(producers._run_refs(_run(gateway_event=None, trigger_payload={"gateway_event": "GE-2"}))["gateway_event"], "GE-2")
+
 	def test_a_run_without_a_gateway_event_has_no_extra_ids(self):
 		producers.on_flow_event(_run(gateway_event=None), "flow_completed", {"node_id": "end"})
 		item = self._list(types="flow_run.completed")[0]

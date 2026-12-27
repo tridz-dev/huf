@@ -81,15 +81,20 @@ def _finish_operation(template: str, status: str, data: dict) -> None:
 	)
 
 
-def _run_gateway(flow_run) -> str | None:
-	"""The gateway a run came from: its trigger payload names it (a chat trigger), else its Gateway Event does."""
+def _payload_of(flow_run) -> dict:
 	payload = flow_run.get("trigger_payload")
 	if isinstance(payload, str):
 		try:
 			payload = json.loads(payload)
 		except ValueError:
 			payload = None
-	if isinstance(payload, dict) and payload.get("gateway"):
+	return payload if isinstance(payload, dict) else {}
+
+
+def _run_gateway(flow_run) -> str | None:
+	"""The gateway a run came from: its trigger payload names it (a chat trigger), else its Gateway Event does."""
+	payload = _payload_of(flow_run)
+	if payload.get("gateway"):
 		return str(payload["gateway"])
 	if flow_run.get("gateway_event"):
 		return frappe.db.get_value("Gateway Event", flow_run.gateway_event, "gateway")
@@ -98,7 +103,7 @@ def _run_gateway(flow_run) -> str | None:
 
 def _run_refs(flow_run) -> dict:
 	"""Ids that tie a run to its customer's conversation (never the sender or a message): ``gateway_event`` and ``conversation``."""
-	event = flow_run.get("gateway_event")
+	event = flow_run.get("gateway_event") or _payload_of(flow_run).get("gateway_event")  # a chat run names it in its trigger payload
 	if not event:
 		return {}
 	refs = {"gateway_event": str(event)}

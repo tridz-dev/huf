@@ -689,6 +689,8 @@ def create_flow_run(
 		"conversation": conversation.name if conversation else None,
 		"started_at": now_datetime(),
 	}
+	if gateway_event:
+		fields["gateway_event"] = gateway_event  # the run names its event: the sandbox clock and the event feed find a chat run through it
 	if _has_pin_columns():
 		fields["pinned_fingerprint"] = version.fingerprint
 		fields["pinned_definition"] = pinned_json(version)
