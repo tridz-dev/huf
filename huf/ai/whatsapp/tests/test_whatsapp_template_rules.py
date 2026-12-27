@@ -88,8 +88,8 @@ CASES = [
 	# buttons
 	("qr 10 ok", _spec(buttons=_qr(10)), None),
 	("buttons 11", _spec(buttons=_qr(11)), ("buttons", "too_many_buttons")),
-	("btn text 25 ok", _spec(buttons=[{"type": "QUICK_REPLY", "text": "t" * 25}]), None),
-	("btn text 26", _spec(buttons=[{"type": "QUICK_REPLY", "text": "t" * 26}]), ("buttons[0].text", "too_long")),
+	("btn text 40 ok", _spec(buttons=[{"type": "QUICK_REPLY", "text": "t" * 40}]), None),
+	("btn text 41", _spec(buttons=[{"type": "QUICK_REPLY", "text": "t" * 41}]), ("buttons[0].text", "too_long")),
 	("url 2 ok", _spec(buttons=_urls(2)), None),
 	("url 3", _spec(buttons=_urls(3)), ("buttons", "too_many_url_buttons")),
 	("phone 2", _spec(buttons=[{"type": "PHONE_NUMBER", "text": "c", "phone_number": "+15550001234"}] * 2), ("buttons", "too_many_phone_buttons")),

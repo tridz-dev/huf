@@ -28,7 +28,8 @@ def fingerprint(manifests, opts: PlanOptions, revision: int, items: list[dict]) 
 	]
 	payload = {
 		"manifests": sorted((m.to_raw() for m in manifests), key=lambda r: (r["kind"], r["metadata"]["name"])),
-		"options": {k: v for k, v in opts.to_dict().items() if k != "full_check"},  # same plan with or without it
+		# same plan with or without full_check; takeover counts only when sent (older plan ids stay valid)
+		"options": {k: v for k, v in opts.to_dict().items() if k != "full_check" and (k != "takeover" or v)},
 		"revision": revision,
 		"state": state,
 	}
@@ -55,4 +56,5 @@ def load(plan_id) -> tuple[list, PlanOptions]:
 	if not stored:
 		raise PlanNotFoundError()
 	manifests = [schemas.parse_manifest(raw, i) for i, raw in enumerate(stored["manifests"])]
-	return manifests, PlanOptions(**stored["options"])
+	known = PlanOptions.__dataclass_fields__
+	return manifests, PlanOptions(**{k: v for k, v in stored["options"].items() if k in known})

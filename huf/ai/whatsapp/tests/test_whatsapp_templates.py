@@ -54,7 +54,7 @@ class TestTemplateSpec(unittest.TestCase):
 		self.assertIn(("body", "too_long"), _codes(errors))
 		_, errors = wt.validate_template_spec(self.base(header="h" * 61, footer="f" * 61))
 		self.assertTrue({("header", "too_long"), ("footer", "too_long")} <= _codes(errors))
-		_, errors = wt.validate_template_spec(self.base(buttons=[{"type": "QUICK_REPLY", "text": "t" * 26}]))
+		_, errors = wt.validate_template_spec(self.base(buttons=[{"type": "QUICK_REPLY", "text": "t" * 41}]))
 		self.assertIn(("buttons[0].text", "too_long"), _codes(errors))
 
 	def test_header_variable_needs_single_sample(self):

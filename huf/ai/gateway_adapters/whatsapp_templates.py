@@ -26,8 +26,9 @@ from huf.ai.gateway_adapters import whatsapp_messages as wm
 BODY_MAX = 1024
 HEADER_TEXT_MAX = 60
 FOOTER_MAX = 60  # verified: .../components/
-# verified: .../components/ (button label 25, phone 20, URL 2000, copy-code example 20, 10 buttons total)
-BUTTON_TEXT_MAX = 25
+# verified: .../components/ (phone 20, URL 2000, copy-code example 20, 10 buttons total)
+# button label 40 (quick reply, URL, phone, copy-code button): Meta's components and copy-code authentication pages, checked 2026-12-27 (Q-13)
+BUTTON_TEXT_MAX = 40
 URL_MAX = 2000
 PHONE_MAX = 20
 COPY_CODE_EXAMPLE_MAX = 20

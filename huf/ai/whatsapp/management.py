@@ -758,10 +758,24 @@ def send_template_message(
 	account_name = _resolve_account_name(_gateway_whatsapp_account(gateway_name))
 	if isinstance(account_name, dict):
 		return account_name
-	return bridge.send_template(
-		account_name, phone, template_name, body, header, button_params=buttons, language_code=language_code or None,
-		gateway_name=gateway_name, carousel_params=carousel, limited_time_offer=lto,
-	)
+	with _template_send_scope():
+		return bridge.send_template(
+			account_name, phone, template_name, body, header, button_params=buttons, language_code=language_code or None,
+			gateway_name=gateway_name, carousel_params=carousel, limited_time_offer=lto,
+		)
+
+
+def _template_send_scope():
+	"""``channels.send_templates`` (Q-55): with write authority on the gateway (checked first), a user without WhatsApp
+	Message create, such as a service user sending a rule's reminder, may send an approved template. Pre-send hooks, the
+	template checks and Meta's own rules still apply; nothing else is opened."""
+	from contextlib import nullcontext
+
+	from huf.permissions import has_capability
+
+	if frappe.has_permission("WhatsApp Message", "create") or not has_capability(frappe.session.user, "channels.send_templates"):
+		return nullcontext()
+	return bridge.run_bound_send()
 
 
 @frappe.whitelist(methods=["POST"])

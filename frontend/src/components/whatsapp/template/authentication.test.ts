@@ -44,7 +44,7 @@ describe('authentication drafts', () => {
     expect(validateDraft(auth({ codeExpiryMinutes: 0 })).codeExpiryMinutes).toBeTruthy();
     expect(validateDraft(auth({ codeExpiryMinutes: 91 })).codeExpiryMinutes).toBeTruthy();
     expect(validateDraft(auth({ codeExpiryMinutes: 1.5 })).codeExpiryMinutes).toBeTruthy();
-    expect(validateDraft(auth({ otpButtonText: 'x'.repeat(26) })).otpButtonText).toBeTruthy();
+    expect(validateDraft(auth({ otpButtonText: 'x'.repeat(41) })).otpButtonText).toBeTruthy();
     expect(validateDraft(auth({ name: '' })).name).toBeTruthy();
   });
 

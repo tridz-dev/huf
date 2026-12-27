@@ -242,6 +242,10 @@
             "description": "Where the manifests came from, such as a Git commit. Stored on the revision.",
             "type": "string"
           },
+          "takeover": {
+            "description": "Move resources that another bundle owns into this bundle. Without it such an item is an owned_by_other_bundle error.",
+            "type": "boolean"
+          },
           "yaml": {
             "type": "string"
           }

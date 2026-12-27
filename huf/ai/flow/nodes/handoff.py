@@ -2,7 +2,8 @@
 
 Config: ``conversation`` (Channel Conversation name, value or reference) or ``gateway`` + ``recipient`` (the
 open conversation of that contact; ``"$member"`` is the run's member, resolved by the recipient binder and not
-stored), ``reason`` (a registered reason code, stored on the run), optional
+stored). With neither, a run started by a gateway message hands over that message's conversation (its Gateway
+Event's ``channel_conversation``, when it is not closed). ``reason`` (a registered reason code, stored on the run), optional
 ``target``, ``summary``, ``priority``, ``message`` (passed to :func:`huf.ai.channels.handoff.handoff_conversation`),
 and ``timeout_ms`` + ``timeout_next`` (leave by that edge when nobody releases the conversation in time).
 
@@ -60,6 +61,8 @@ def _find_conversation(ctx, config: dict, flow_run, node: dict) -> str | None:
 		return str(name) if frappe.db.exists("Channel Conversation", str(name)) else None
 	gateway = ctx.resolve(config.get("gateway")) if config.get("gateway") else None
 	recipient = config.get("recipient")
+	if not config.get("conversation") and not config.get("gateway") and not recipient:
+		return run_conversation(flow_run)
 	if not gateway or not recipient:
 		return None
 	if recipient_binder.is_member_ref(recipient):  # the number is used for the lookup only (G4)
@@ -70,6 +73,17 @@ def _find_conversation(ctx, config: dict, flow_run, node: dict) -> str | None:
 	else:
 		recipient = ctx.resolve(recipient)
 	return open_conversation(str(gateway), str(recipient)) if recipient else None
+
+
+def run_conversation(flow_run) -> str | None:
+	"""The not-closed Channel Conversation of the gateway message that started ``flow_run``, or None."""
+	event = getattr(flow_run, "gateway_event", None)
+	if not event:
+		return None
+	name = frappe.db.get_value("Gateway Event", event, "channel_conversation")
+	if not name or frappe.db.get_value("Channel Conversation", name, "status") in (None, "closed"):
+		return None
+	return name
 
 
 def contact_forms(contact: str) -> list[str]:

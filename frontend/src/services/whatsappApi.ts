@@ -174,7 +174,7 @@ export interface TemplateDraft {
   creation?: string | null;
 }
 
-export const TEMPLATE_LIMITS = { body: 1024, header: 60, footer: 60, button: 25, quickReplies: 3, cta: 2 } as const;
+export const TEMPLATE_LIMITS = { body: 1024, header: 60, footer: 60, button: 40, quickReplies: 3, cta: 2 } as const;
 export const HEADER_TYPES = ['TEXT', 'IMAGE', 'DOCUMENT'] as const;
 export type HeaderType = (typeof HEADER_TYPES)[number];
 export const MEDIA_KINDS = ['image', 'document', 'audio', 'video'] as const;

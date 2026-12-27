@@ -27,6 +27,7 @@ SERVICE_ROLE_CAPABILITIES = [
 	"whatsapp.flows.manage",
 	"whatsapp.broadcasts.manage",
 	"channels.reply",
+	"channels.send_templates",
 	"flows.use",
 	"flows.create",
 	"flows.manage",
