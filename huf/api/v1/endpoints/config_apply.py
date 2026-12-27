@@ -3,8 +3,8 @@
 Both require the `config:apply` credential scope; every write additionally
 runs under the caller's own Frappe permissions (no `ignore_permissions`).
 
-Besides the manifests, a request may carry `bundle`, `prune`, `prune_external`, `source_ref` and
-`expected_revision` (see `huf.api.v1.config.options`). `plan` returns a `plan_id`; `apply` takes either
+Besides the manifests, a request may carry `bundle`, `prune`, `prune_external`, `source_ref`,
+`expected_revision` and `takeover` (see `huf.api.v1.config.options`). `plan` returns a `plan_id`; `apply` takes either
 manifests or a `plan_id` from an earlier plan.
 """
 
@@ -31,7 +31,7 @@ def _apply_saved(form, atomic: bool, dry_run: bool) -> dict:
 	"""Apply exactly the plan the caller reviewed; `409 plan_stale` if live state moved since."""
 	plan_id = form.get("plan_id") or form.get("planId")
 	extra = [k for k in ("manifests", "manifest", "yaml", "bundle", "prune", "prune_external", "pruneExternal",
-		"source_ref", "sourceRef", "expected_revision", "expectedRevision") if form.get(k) is not None]
+		"source_ref", "sourceRef", "expected_revision", "expectedRevision", "takeover", "takeOver") if form.get(k) is not None]
 	if extra:
 		raise ValidationError(f"A plan_id replaces the request body; do not also send: {', '.join(extra)}.")
 	manifests, opts = saved_plans.load(plan_id)
