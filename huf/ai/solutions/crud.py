@@ -155,8 +155,12 @@ def _binding_fields(sol, entry: dict) -> dict:
 	return f
 
 
+def _account(gateway: str) -> str:
+	return frappe.db.get_value("Gateway", gateway, "whatsapp_account") or ""
+
+
 def _declare_templates(gateway: str, solution: str, templates: list, draft: Any) -> None:
-	account = template_usage.usage_account(gateway)
+	account = _account(gateway) or template_usage.usage_account(gateway)
 	if templates and not account:
 		raise _Err("invalid_payload", "Templates need a WhatsApp gateway.")
 	for tpl in templates:

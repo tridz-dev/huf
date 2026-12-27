@@ -70,6 +70,7 @@ def _send_template_direct(gateway_name: str, handle: str, template: str, params:
 	from huf.ai.gateway_webhook import get_gateway_adapter
 	from huf.ai.whatsapp import outbound_policy as policy
 
+	policy.check_recipient(gateway_name, handle)  # the same refusal order as the bridge: recipient, then template
 	try:
 		found = lookup.find_template(gateway_name, template)
 	except lookup.TemplateAmbiguous as exc:

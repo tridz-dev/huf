@@ -26,7 +26,7 @@ def required_buttons(gateway: str | None, template: str | None) -> list[dict]:
 	loaded = guard_steps._load_template(gateway, template)
 	if not loaded:
 		return []
-	return [b for b in loaded[1]["buttons"] if b.get("required")]
+	return [b for b in loaded["parameters"]["buttons"] if b.get("required")]
 
 
 def split(token_names: list[str], buttons: list[dict], values: dict) -> tuple[list[str], list[dict]]:

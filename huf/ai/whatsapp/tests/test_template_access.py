@@ -153,7 +153,7 @@ class TestBridgeTemplates(IntegrationTestCase):
 		frappe.get_doc({"doctype": "Gateway", "name": self.BGW, "gateway_name": self.BGW, "provider": "WhatsApp",
 			"whatsapp_account": self.ACC}).db_insert()
 		for account, lang in ((self.ACC, "en"), ("ta-other-acc", "fr")):
-			frappe.get_doc({"doctype": "WhatsApp Templates", "name": f"ta_hello-{lang}", "template_name": "ta_hello",
+			frappe.get_doc({"doctype": "WhatsApp Templates", "name": f"ta_hello-{lang}", "template_name": f"ta_hello_{lang}",
 				"actual_name": "ta_hello", "language_code": lang, "category": "MARKETING", "template": "Hello {{1}}",
 				"status": "APPROVED", "whatsapp_account": account}).db_insert()
 
