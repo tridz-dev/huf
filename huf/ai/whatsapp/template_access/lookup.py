@@ -78,7 +78,10 @@ def _bridge_find(gateway: str, account: str, name: str, language: str | None) ->
 		docname = bridge._template_docname(account, name, language)
 	except bridge.BridgeError as exc:
 		raise TemplateAmbiguous(name, (exc.payload or {}).get("languages")) from exc
-	return _bridge_item(gateway, account, docname)
+	item = _bridge_item(gateway, account, docname)
+	if item and language and item["language"] != language:
+		return None  # the bridge falls back to another language; a lookup that names one does not
+	return item
 
 
 def _bridge_rows(account: str, status: str | None, name: str | None) -> list[dict[str, Any]]:
