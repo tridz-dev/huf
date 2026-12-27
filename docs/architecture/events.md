@@ -17,7 +17,7 @@ was kept. A `transition_key` makes an event once per transition: a provider that
 |---|---|---|
 | `message.status_changed` | a sent message is sent, delivered, read or failed (once per status); for a message sent by a flow step the event also carries `flow`, `correlation.run_id` and `data.node_id` (remembered for 14 days in the cache, `events/send_trace.py`) | the `huf_gateway_delivery_status` hook |
 | `whatsapp_template.status_changed` | Meta reviews a template, or its quality or category changes | the `huf_template_status_changed` hook |
-| `flow_run.step_entered`, `.waiting`, `.completed`, `.failed` | a flow run reaches a step, pauses, finishes or fails | the flow engine's realtime publisher |
+| `flow_run.step_entered`, `.waiting`, `.completed`, `.failed` | a flow run reaches a step, pauses, finishes or fails; `.completed` also carries `data.output`, the End step's object value reduced to the top-level keys listed in the site config `huf_events_run_output_keys` (absent: no output) | the flow engine's realtime publisher |
 | `conversation.handoff_started`, `.handoff_returned` | a conversation goes to a person, or back to the AI | `handoff_conversation`, `return_to_ai` |
 | `config.applied` | a config apply wrote a new bundle revision | the config engine |
 | `operation.submitted`, `.completed`, `.failed` | an external config item (a template sent to Meta) is submitted, then approved or refused | the config engine, then the template status hook |
