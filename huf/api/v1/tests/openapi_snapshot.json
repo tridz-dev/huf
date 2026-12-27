@@ -10181,6 +10181,90 @@
         "x-huf-scope": "gateways:sandbox"
       }
     },
+    "/huf/api/v1/site/time": {
+      "get": {
+        "operationId": "getSiteTime",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/{'type': 'object', 'properties': {'time_zone': {'type': 'string', 'description': 'IANA zone of the site (System Settings); Frappe datetimes without an offset are in this zone.'}, 'utc_offset_minutes': {'type': 'integer', 'description': \"The zone's offset from UTC right now, in minutes.\"}, 'now': {'type': 'string', 'description': 'The current time, ISO 8601 UTC.'}}}"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request was invalid (validation_error), including a body that is not valid JSON."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The credential lacks the required scope or agent access."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see the Retry-After header."
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The site's time zone and offset: Huf and Frappe return datetimes without an offset, in this zone",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/huf/api/v1/skills": {
       "get": {
         "operationId": "listSkills",
