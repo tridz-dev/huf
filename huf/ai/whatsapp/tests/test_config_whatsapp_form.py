@@ -106,6 +106,14 @@ class TestWhatsAppFormKind(FakeGraphCase):
 		self.assertLessEqual({"form.layout_type", "form.label_too_long", "form.terminal_footer"}, codes)
 		self.assertEqual(len(self.server.requests), before)
 
+	def test_a_form_with_its_footer_inside_the_form_plans_and_applies(self):
+		"""Meta's own examples (and every WhatFlow form) put the inputs and the Footer inside a ``Form`` (Q-30)."""
+		nested = copy.deepcopy(DEFINITION)
+		nested["screens"][0]["layout"]["children"] = [{"type": "Form", "name": "form", "children": nested["screens"][0]["layout"]["children"]}]
+		item = self._plan(_manifest(self.gw, definition=nested))["items"][0]
+		self.assertEqual((item["action"], item.get("issues") or []), ("create", []))
+		self.assertTrue(self._apply(_manifest(self.gw, definition=nested))["applied"])
+
 	def test_create_upload_and_publish_then_reapply_is_a_noop(self):
 		res = self._apply(_manifest(self.gw, publish=True))
 		self.assertTrue(res["applied"], res)
