@@ -77,6 +77,7 @@ def _fx_env(self):
 	db = Db(existing={("Gateway", "gw"), ("Agent", "Support"), ("Flow Definition", "Flow1")})
 	monkeypatch.setattr(frappe, "db", db, raising=False)
 	monkeypatch.setattr(frappe, "get_roles", lambda: ["System Manager"])
+	monkeypatch.setattr(ba, "is_gateway_admin", lambda *a, **k: False)  # roles above decide, not the runner's session
 	monkeypatch.setattr(frappe, "has_permission", lambda *a, **k: False)
 	gw = SimpleNamespace(name="gw", provider="Slack", execution_user=None, integration_settings="IS")
 	monkeypatch.setattr(frappe, "get_doc", MagicMock(return_value=gw))
