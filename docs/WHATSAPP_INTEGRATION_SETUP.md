@@ -350,7 +350,7 @@ Template name rules: lowercase letters, digits and underscores only (`^[a-z0-9_]
 | `footer` | `footer` | Up to 60 characters, no variables |
 | `buttons` | `buttons` rows | List of `{type, text, ...}`: `QUICK_REPLY`; `URL` with `url` (a trailing `{{1}}` makes it dynamic and needs an `example` full URL); `PHONE_NUMBER` with `phone_number`. Mapped to `Quick Reply`, `Visit Website` (`url_type` Static or Dynamic, `example_url`) and `Call Phone` |
 
-Limits enforced before anything is sent to Meta: button text 25 characters, at most 3 quick replies or 2 call-to-action buttons (URL plus phone) with at most one phone button, and quick replies and call-to-action buttons each grouped together. A bad request returns one structured error listing every problem:
+Limits enforced before anything is sent to Meta: button text 40 characters, at most 3 quick replies or 2 call-to-action buttons (URL plus phone) with at most one phone button, and quick replies and call-to-action buttons each grouped together. A bad request returns one structured error listing every problem:
 
 ```json
 {"success": false, "error": "validation_failed", "message": "...",

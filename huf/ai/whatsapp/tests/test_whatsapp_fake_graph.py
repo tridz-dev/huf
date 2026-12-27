@@ -762,7 +762,7 @@ class TestBridgeMode(FakeGraphCase):
 			self.assertIn(code, [e["code"] for e in res["errors"]], (code, res))
 		long_header = self._make_template(header="h" * 61)
 		self.assertIn("too_long", [e["code"] for e in long_header["errors"]])
-		long_button = self._make_template(buttons=[{"type": "QUICK_REPLY", "text": "x" * 26}])
+		long_button = self._make_template(buttons=[{"type": "QUICK_REPLY", "text": "x" * 41}])
 		self.assertEqual(long_button["errors"][0]["field"], "buttons[0].text")
 		long_body = self._make_template(body="x" * 1025, sample_values="")
 		self.assertEqual(long_body["errors"][0]["code"], "too_long")
@@ -1510,7 +1510,7 @@ class TestFakeGraphServerEnforcesSchema(unittest.TestCase):
 			self._template(components=[{"type": "BODY", "text": "Hi"}, {"type": "FOOTER", "text": "f" * 61}]),
 			self._template(components=[{"type": "BODY", "text": "Hi"}, {"type": "HEADER", "format": "TEXT", "text": "{{1}} {{2}}"}]),
 			self._template(components=[{"type": "BODY", "text": "Hi"}, {"type": "HEADER", "format": "IMAGE", "example": {"header_handle": ["not-issued"]}}]),
-			self._template(components=[{"type": "BODY", "text": "Hi"}, {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": "t" * 26}]}]),
+			self._template(components=[{"type": "BODY", "text": "Hi"}, {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": "t" * 41}]}]),
 			self._template(components=[{"type": "BODY", "text": "Hi"}, {"type": "BUTTONS", "buttons": [{"type": "URL", "text": "u", "url": "https://a.example/{{1}}/x", "example": ["https://a.example/1/x"]}]}]),
 			self._template(components=[{"type": "BODY", "text": "Hi"}]),  # valid, but chk_tpl/en_US already exists
 		]

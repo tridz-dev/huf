@@ -10,7 +10,7 @@ export const WIZARD_LIMITS = {
   headerText: 60,
   body: 1024,
   footer: 60,
-  buttonText: 25,
+  buttonText: 40,
   buttonsTotal: 10,
   urlButtons: 2,
   phoneButtons: 1,

@@ -81,7 +81,7 @@ describe('whatsappApi helpers', () => {
       const q = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'QUICK_REPLY' as const, text: `q${i}` }));
       expect(validateTemplateForm({ ...base, buttons: q(3) })).toBeNull();
       expect(validateTemplateForm({ ...base, buttons: q(4) })).toMatch(/quick-reply/);
-      expect(validateTemplateForm({ ...base, buttons: [{ type: 'QUICK_REPLY', text: 'x'.repeat(26) }] })).toMatch(/25/);
+      expect(validateTemplateForm({ ...base, buttons: [{ type: 'QUICK_REPLY', text: 'x'.repeat(41) }] })).toMatch(/40/);
       const urls = [1, 2, 3].map((i) => ({ type: 'URL' as const, text: `u${i}`, url: `https://x${i}.example` }));
       expect(validateTemplateForm({ ...base, buttons: urls })).toMatch(/link or phone/);
       expect(

@@ -959,7 +959,7 @@ class FakeGraphServer:
 				_need(_is_str(b.get("example"), max_len=20) and set(b) <= {"type", "example"},
 					f"{bf} needs an example code (max 20 characters) and no text")
 				continue
-			_need(_is_str(b.get("text"), max_len=25), f"{bf}.text is required (max 25 characters)")
+			_need(_is_str(b.get("text"), max_len=40), f"{bf}.text is required (max 40 characters)")
 			if btype == "FLOW":
 				_need(_is_str(b.get("flow_id")) or _is_str(b.get("flow_name")), f"{bf} needs a flow_id")
 				_need(set(b) <= {"type", "text", "flow_id", "flow_name", "flow_json", "flow_action", "navigate_screen"}, f"Unexpected field in {bf}")
