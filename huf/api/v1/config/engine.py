@@ -18,6 +18,7 @@ from contextlib import contextmanager
 import frappe
 
 from huf.ai.events import producers as events
+from huf.ai.gateway_parts import setup_hold
 from huf.api.v1.config import atomic_report, differ, ledger, revisions, saved_plans
 from huf.api.v1.config.appliers import APPLY_ORDER, get_applier, supported_kinds
 from huf.api.v1.config.appliers.base import REF_DOCTYPES
@@ -249,8 +250,18 @@ def apply(
 	opts = opts or PlanOptions()
 	if dry_run:
 		return _apply(manifests, atomic, True, opts, expect_plan_id)
-	with _bundle_lock(opts.bundle):
+	with _bundle_lock(opts.bundle), setup_hold.holding(_new_inbound_names(manifests)):
 		return _apply(manifests, atomic, False, opts, expect_plan_id)
+
+
+def _new_inbound_names(manifests) -> list[str]:
+	"""Names of resources this apply creates whose kind takes inbound traffic (held while the apply runs)."""
+	names = []
+	for m in manifests:
+		applier = get_applier(m.kind)
+		if applier is not None and applier.holds_inbound and applier.locate(m.name) is None:
+			names.append(m.name)
+	return names
 
 
 def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_plan_id: str | None) -> dict:

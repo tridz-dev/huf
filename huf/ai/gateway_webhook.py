@@ -20,6 +20,7 @@ from frappe.rate_limiter import rate_limit
 from huf.ai.gateway_adapters import provider_hooks
 from huf.ai.gateway_adapters.provider_ids import provider_to_service_id
 from huf.ai.gateway_adapters.registered import get_adapter_class
+from huf.ai.gateway_parts import setup_hold
 from huf.ai.gateway_core.webhook_helpers import adapter_unavailable_response, reply_status_values, untracked_status_hook
 from huf.ai.whatsapp.broadcast import status as broadcast_status
 from huf.ai.whatsapp.gateway_hooks import fire_hook, record_template_store
@@ -847,6 +848,9 @@ def handle_gateway_webhook() -> dict | None:
 	# form_dict key would be empty; key the buckets on the query-string name.
 	frappe.form_dict["gateway_name"] = gateway_name
 
+	held = setup_hold.held_response(gateway_name)  # a gateway a config apply is still creating: 503 so the sender retries
+	if held is not None:
+		return held
 	try:
 		gateway = frappe.get_doc("Gateway", gateway_name)
 	except frappe.DoesNotExistError:

@@ -32,6 +32,9 @@ class Applier:
 	# True for kinds whose write commits the transaction (MariaDB DDL: a table is created or altered). Savepoints taken before
 	# it are gone afterwards, so an atomic apply can only roll back what was written after the last such item.
 	commits: bool = False
+	# True for kinds that receive inbound webhooks (a gateway). While an apply creates one, its webhook answers 503 +
+	# Retry-After so a message sent before the rest of the bundle exists is redelivered, not lost.
+	holds_inbound: bool = False
 
 	# --- permissions --------------------------------------------------------
 
