@@ -14,6 +14,7 @@ from typing import Any
 import frappe
 
 from huf.ai.channels.templates.lookup import TemplateAmbiguous
+from huf.ai.whatsapp.template_access import status_refresh
 
 BRIDGE, DIRECT = "whatsapp_bridge", "whatsapp_direct"
 BLOCKING_EVENTS = frozenset({"FLAGGED"})
@@ -59,7 +60,7 @@ def _bridge_item(gateway: str, account: str, docname: str) -> dict[str, Any] | N
 	tpl, header = req["tpl"], req.get("header")
 	if header and header.get("type") == "IMAGE":
 		header = {**header, "default_link": tpl.get("sample") or None}
-	status = str(tpl.get("status") or "").upper()
+	status = str(status_refresh.refresh_pending(account, docname, tpl.get("status")) or "").upper()
 	return {
 		"provider": BRIDGE, "channel": "whatsapp", "gateway": gateway, "ref": docname,
 		"name": tpl.get("actual_name") or tpl.get("template_name") or docname, "language": tpl.get("language_code") or "",
