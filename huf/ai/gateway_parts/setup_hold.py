@@ -34,7 +34,8 @@ def release(names) -> None:
 
 
 def is_held(gateway_name: str) -> bool:
-	return bool(gateway_name) and bool(frappe.cache.get_value(_key(gateway_name)))
+	# Exactly the marker `hold` writes: a stand-in cache that answers any truthy object must not hold every gateway.
+	return bool(gateway_name) and frappe.cache.get_value(_key(gateway_name)) == 1
 
 
 @contextmanager
