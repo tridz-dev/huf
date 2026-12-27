@@ -216,11 +216,13 @@ def get_flow_definition(flow_id: str) -> dict:
 @frappe.whitelist(methods=["POST"])
 def save_flow_definition(flow_id: str, definition_json: str | dict) -> dict:
 	"""
-	Save/update a flow definition. A draft may be unfinished; a live flow must be finished. Bumps version.
+	Save/update a flow definition. A draft may be unfinished; a live flow must be finished. Bumps version, unless the
+	graph is the one already stored (then nothing is written and the version stays).
 
 	Returns: dict with the version number and how many things are left to finish.
 	"""
 	from huf.ai.flow.app_scope.api_guards import guard_flow, is_app_flow
+	from huf.ai.flow.catalog.definition_same import same_definition
 	guard_flow(flow_id, "edit")
 	from huf.ai.flow.app_scope.access import is_privileged
 	from huf.ai.flow.app_scope.drafts import save_app_draft
@@ -237,7 +239,7 @@ def save_flow_definition(flow_id: str, definition_json: str | dict) -> dict:
 		if is_app_flow(flow_id) and not is_privileged():
 			# definition_json is permlevel 1: a plain save would silently keep the stored graph
 			save_app_draft(doc, definition_json)
-		else:
+		elif not same_definition(doc.definition_json, definition_json):
 			doc.definition_json = definition_json
 			doc.save()
 	else:
