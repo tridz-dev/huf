@@ -145,17 +145,22 @@ class TestBuilderCapability(IntegrationTestCase):
 			reference_doctype="ToDo",
 		)
 
+	# The row tools also open by data capability (Q-45, test_table_row_tool_access); here the user has none.
+	def _assert_row_denied(self, func, **kwargs):
+		with patch("huf.huf.doctype.huf_data_table.tool_access.has_capability", return_value=False):
+			self._assert_denied(func, **kwargs)
+
 	def test_list_table_rows_denied(self):
-		self._assert_denied(builder.list_table_rows, table_name="X")
+		self._assert_row_denied(builder.list_table_rows, table_name="X")
 
 	def test_add_table_row_denied(self):
-		self._assert_denied(builder.add_table_row, table_name="X", data={"a": 1})
+		self._assert_row_denied(builder.add_table_row, table_name="X", data={"a": 1})
 
 	def test_update_table_row_denied(self):
-		self._assert_denied(builder.update_table_row, table_name="X", row_name="1", data={"a": 1})
+		self._assert_row_denied(builder.update_table_row, table_name="X", row_name="1", data={"a": 1})
 
 	def test_delete_table_row_denied(self):
-		self._assert_denied(builder.delete_table_row, table_name="X", row_name="1")
+		self._assert_row_denied(builder.delete_table_row, table_name="X", row_name="1")
 
 	def test_huf_manager_allowed(self):
 		"""Huf Manager passes the capability gate (fails later on missing fixtures)."""
