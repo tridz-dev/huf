@@ -9,7 +9,7 @@ import frappe
 from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 from huf.ai.gateway_adapters import whatsapp_templates as wt
 from huf.ai.gateway_adapters.whatsapp_parts import header_upload
-from huf.ai.whatsapp.templates_direct import client, store
+from huf.ai.whatsapp.templates_direct import client, library, store
 
 
 def _require_manager() -> None:
@@ -38,6 +38,8 @@ def create(gateway: str, payload: dict[str, Any], http_post: Callable[..., Any] 
 	_require_manager()
 	if (bad := _gateway_ok(gateway)):
 		return bad
+	if "library_template_name" in payload:
+		return create_from_library(gateway, payload, http_post, http_get)
 	checked = bridge.validate_create_payload(payload)
 	if checked.get("error"):
 		return checked["error"]
@@ -66,6 +68,70 @@ def create(gateway: str, payload: dict[str, Any], http_post: Callable[..., Any] 
 				"category": str(data.get("category") or category).upper(), "components": meta["components"]},
 			created_via="Huf",
 		)
+	except Exception as exc:
+		result.update(recorded=False, record_error=bridge._redact(exc))
+	return result
+
+
+def browse_library(gateway: str, filters: dict[str, Any] | None = None, http_get: Callable[..., Any] | None = None) -> dict[str, Any]:
+	"""Read-only: Meta's template library through the gateway's credential (``search, topic, usecase, industry, language, name``).
+
+	Returns ``{success, templates, paging}`` with each entry as Meta describes it. Nothing is stored or created.
+	"""
+	_require_manager()
+	if (bad := _gateway_ok(gateway)):
+		return bad
+	try:
+		data = client.get_library(client.account(gateway), filters or {}, http_get)
+	except client.DirectError as exc:
+		return exc.payload
+	return {"success": True, "gateway": gateway, "templates": data.get("data") or [], "paging": data.get("paging") or {}}
+
+
+def create_from_library(gateway: str, payload: dict[str, Any], http_post: Callable[..., Any] | None = None,
+		http_get: Callable[..., Any] | None = None) -> dict[str, Any]:
+	"""Create a template from Meta's library: ``library_template_name`` plus optional body and button inputs.
+
+	Checks the inputs and the library entry's button count before any create, sends no ``components``, then reads
+	the template back to record the components Meta produced and the entry's parameter types (used by the
+	send-time check in ``library.check_parameters``). Mechanism only: the caller decides when a library
+	template is the right one.
+	"""
+	_require_manager()
+	if (bad := _gateway_ok(gateway)):
+		return bad
+	body, errors = library.validate_library_payload(payload)
+	if errors:
+		return wt.validation_error(errors)
+	name, code = body["name"], body["language"]
+	if store.find(gateway, name, code):
+		return bridge._err("create_failed", message=f"The template {name} ({code}) already exists for this gateway.")
+	try:
+		acct = client.account(gateway)
+		entries = client.get_library(acct, {"name": body["library_template_name"], "language": code}, http_get).get("data") or []
+		entry = next((e for e in entries if isinstance(e, dict) and e.get("name") == body["library_template_name"]), None)
+		if entry is None:
+			return bridge._err("library_template_not_found", message=f"Meta's library has no template {body['library_template_name']} in {code}.")
+		if (problem := library.button_count_problem(entry, body.get("library_template_button_inputs") or [])):
+			return wt.validation_error([problem])
+		data = client.post_template(acct, body, http_post)
+		made = {}
+		try:  # the components Meta produced; a failed read-back does not undo the create
+			made = next((t for t in client.get_templates(acct, name, http_get) if t.get("language") == code), {})
+		except client.DirectError:
+			pass
+	except client.DirectError as exc:
+		return exc.payload
+	status = str(made.get("status") or data.get("status") or "PENDING").upper()
+	result: dict[str, Any] = {"success": True, "gateway": gateway, "name": name, "language": code, "status": status,
+		"id": str(data["id"]), "library_template_name": body["library_template_name"]}
+	try:
+		result["record"], _ = store.upsert(gateway, {
+			"id": data["id"], "name": name, "language": code, "status": status,
+			"category": str(made.get("category") or data.get("category") or "UTILITY").upper(),
+			"components": made.get("components"), "library_template_name": body["library_template_name"],
+			"library_params": entry.get("body_param_types") or [],
+		}, created_via="Huf")
 	except Exception as exc:
 		result.update(recorded=False, record_error=bridge._redact(exc))
 	return result

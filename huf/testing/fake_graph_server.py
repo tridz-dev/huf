@@ -1053,7 +1053,7 @@ class FakeGraphServer:
 					"id": t["id"], "name": name, "language": lang, "status": t["status"],
 					"category": t["category"], "components": json.loads(json.dumps(t["components"])),
 				}
-				for opt in ("rejected_reason", "quality_score", "previous_category", "correct_category", "message_send_ttl_seconds", "parameter_format"):
+				for opt in ("rejected_reason", "quality_score", "previous_category", "correct_category", "message_send_ttl_seconds", "parameter_format", "library_template_name"):
 					if t.get(opt) is not None:
 						row[opt] = t[opt]
 				data.append(row)

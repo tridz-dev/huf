@@ -97,3 +97,15 @@ def get_templates(acct: dict[str, Any], name: str | None = None, http_get: Calla
 			break  # never follow a paging link to a host the credential may not be sent to
 		url, params = nxt, None
 	return out
+
+
+def get_library(acct: dict[str, Any], filters: dict[str, Any], http_get: Callable[..., Any] | None = None) -> dict[str, Any]:
+	"""``GET /message_template_library`` (read-only; not scoped to the WABA). Returns Meta's ``{data, paging}``."""
+	from huf.ai.whatsapp.templates_direct.library import LIBRARY_FILTERS
+
+	params = {k: str(v) for k, v in (filters or {}).items() if k in LIBRARY_FILTERS + ("limit", "after") and v not in (None, "")}
+	try:
+		resp = (http_get or _default_get)(f"{acct['url']}/{acct['version']}/message_template_library", params=params, headers=_headers(acct))
+	except Exception as exc:
+		raise DirectError(bridge._graph_err("library_failed", exc)) from None
+	return _json(resp, "library_failed")
