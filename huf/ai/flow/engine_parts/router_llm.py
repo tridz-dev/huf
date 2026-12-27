@@ -52,6 +52,7 @@ def _exec_router_llm(flow_run, node: dict, config: dict, settings: dict) -> dict
 		node_id, label = chosen["node_id"], chosen.get("label")
 	else:
 		node_id, label = default, "default"
+		_emit_unclear(flow_run, node, default, reason)
 	return {
 		"status": "success",
 		"next_node_id": node_id,
@@ -93,3 +94,14 @@ def _router_llm_ai_block(run_ctx) -> dict | None:
 			"error": "AI features could not be checked, so this step did not run.",
 		}
 	return None
+
+
+def _emit_unclear(flow_run, node: dict, default: str, reason: str) -> None:
+	"""Tell the event outbox that the router took its default path (a reason code, never the message). Never raises."""
+	try:
+		from huf.ai.events import producers
+
+		code = "no_answer" if reason.startswith("The AI did not") else "no_match" if reason.startswith("The answer") else "error"
+		producers.on_router_unclear(flow_run, node.get("id"), code, default)
+	except Exception:  # noqa: BLE001 - an event must never change the route
+		pass

@@ -26,10 +26,17 @@ class Viewer:
 		self._flows_ok = None
 		self._cache: dict[tuple, bool] = {}
 
+	def _may_read(self, doctype: str, name) -> bool:
+		"""A subject that no longer exists (a deleted flow or gateway) cannot be read: its events are skipped, not an error."""
+		try:
+			return bool(frappe.has_permission(doctype, "read", doc=name, user=self.user))
+		except frappe.DoesNotExistError:
+			return False
+
 	def _gateway(self, name) -> bool:
 		key = ("gateway", name)
 		if key not in self._cache:
-			self._cache[key] = bool(name) and bool(frappe.has_permission("Gateway", "read", doc=name, user=self.user))
+			self._cache[key] = bool(name) and self._may_read("Gateway", name)
 		return self._cache[key]
 
 	def _flow(self, name) -> bool:
@@ -39,7 +46,7 @@ class Viewer:
 				from huf.permissions import has_capability
 
 				self._flows_ok = has_capability(self.user, "flows.use")
-			ok = bool(name) and (self._flows_ok or bool(frappe.has_permission("Flow Definition", "read", doc=name, user=self.user)))
+			ok = bool(name) and (self._flows_ok or self._may_read("Flow Definition", name))
 			self._cache[key] = bool(ok)
 		return self._cache[key]
 

@@ -18,9 +18,12 @@ was kept. A `transition_key` makes an event once per transition: a provider that
 | `message.status_changed` | a sent message is sent, delivered, read or failed (once per status); for a message sent by a flow step the event also carries `flow`, `correlation.run_id` and `data.node_id` (remembered for 14 days in the cache, `events/send_trace.py`) | the `huf_gateway_delivery_status` hook |
 | `whatsapp_template.status_changed` | Meta reviews a template, or its quality or category changes | the `huf_template_status_changed` hook |
 | `flow_run.step_entered`, `.waiting`, `.completed`, `.failed` | a flow run reaches a step, pauses, finishes or fails; `.completed` also carries `data.output`, the End step's object value reduced to the top-level keys listed in the site config `huf_events_run_output_keys` (absent: no output) | the flow engine's realtime publisher |
+| `flow_run.not_understood` | a `router.llm` step could not choose a path and took its default (`data`: `flow`, `node_id`, `reason` = `no_answer`, `no_match` or `error`, `default`; never the message) | the `router.llm` step |
 | `conversation.handoff_started`, `.handoff_returned` | a conversation goes to a person, or back to the AI | `handoff_conversation`, `return_to_ai` |
 | `config.applied` | a config apply wrote a new bundle revision | the config engine |
 | `operation.submitted`, `.completed`, `.failed` | an external config item (a template sent to Meta) is submitted, then approved or refused | the config engine, then the template status hook |
+
+A `flow_run.*` event started by a chat message also carries `correlation.gateway_event` and `correlation.conversation` (ids of the Gateway Event and the Channel Conversation; no sender, no text), so a consumer can count people without reading the run, its event and the conversation.
 
 `operation.completed` / `.failed` carry the `operation_id` the apply returned for the item (`status: submitted`), found from the
 `operation.submitted` event of the same subject, so a client waits on one id.
@@ -46,7 +49,7 @@ against it.
 
 Integration managers and admins see every event. Anyone else sees `message.*`, `conversation.*` events only for gateways they may
 read, `flow_run.*` events only for flows they may read (or with `flows.use`), and never template or config events. The cursor moves
-past events the caller may not see.
+past events the caller may not see, and past events whose flow or gateway has since been deleted.
 
 ## Retention
 

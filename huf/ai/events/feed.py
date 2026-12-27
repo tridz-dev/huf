@@ -33,6 +33,8 @@ def shape(row) -> dict:
 		data = json.loads(data) if isinstance(data, str) and data else (data or {})
 	except ValueError:
 		data = {}
+	# ids that tie the event to a customer's conversation sit under ``correlation``, not in the payload
+	refs = {k: data.pop(k) for k in ("conversation", "gateway_event") if isinstance(data, dict) and k in data}
 	return {
 		"id": str(row["name"]),
 		"type": row["event_type"],
@@ -41,7 +43,7 @@ def shape(row) -> dict:
 		"bundle": row.get("bundle"),
 		"gateway": row.get("gateway"),
 		"flow": row.get("flow"),
-		"correlation": {"run_id": row.get("run_id"), "operation_id": row.get("operation_id")},
+		"correlation": {"run_id": row.get("run_id"), "operation_id": row.get("operation_id"), **refs},
 		"data": data,
 	}
 

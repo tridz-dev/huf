@@ -7,6 +7,7 @@
 * ``on_template_status``: the ``huf_template_status_changed`` hook -> ``whatsapp_template.status_changed``, and finishes the
   operation a config apply submitted for that template
 * ``on_flow_event``: the flow engine's realtime publisher -> ``flow_run.*``
+* ``on_router_unclear``: a ``router.llm`` step that took its default path -> ``flow_run.not_understood``
 * ``handoff_started`` / ``handoff_returned``: the conversation handoff and return
 * ``config_applied``, ``operation_submitted``: the config engine
 """
@@ -95,13 +96,34 @@ def _run_gateway(flow_run) -> str | None:
 	return None
 
 
+def _run_refs(flow_run) -> dict:
+	"""Ids that tie a run to its customer's conversation (never the sender or a message): ``gateway_event`` and ``conversation``."""
+	event = flow_run.get("gateway_event")
+	if not event:
+		return {}
+	refs = {"gateway_event": str(event)}
+	conversation = frappe.db.get_value("Gateway Event", event, "channel_conversation")
+	if conversation:
+		refs["conversation"] = str(conversation)
+	return refs
+
+
+def on_router_unclear(flow_run, node_id: str | None, reason: str, default: str | None = None) -> None:
+	"""A ``router.llm`` step could not pick a path and took its default: ``flow_run.not_understood`` (ids and a reason code only)."""
+	data = {"flow": flow_run.get("flow_id"), "node_id": node_id, "reason": reason, "default": default, **_run_refs(flow_run)}
+	emit(
+		"flow_run.not_understood", "flow_run", flow_run.name, data={k: v for k, v in data.items() if v is not None},
+		gateway=_run_gateway(flow_run), flow=flow_run.get("flow_id"), run_id=flow_run.name,
+	)
+
+
 def on_flow_event(flow_run, event_type: str, data: dict | None = None) -> None:
 	name = _FLOW_EVENT_TYPES.get(event_type)
 	if not name:
 		return
 	gateway = _run_gateway(flow_run)
 	data = data or {}
-	body = {"flow": flow_run.get("flow_id"), "status": data.get("status") or flow_run.get("status")}
+	body = {"flow": flow_run.get("flow_id"), "status": data.get("status") or flow_run.get("status"), **_run_refs(flow_run)}
 	if data.get("node_id"):
 		body["node_id"] = data["node_id"]
 		body["node_type"] = data.get("node_type")
