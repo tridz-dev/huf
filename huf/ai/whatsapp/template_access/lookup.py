@@ -61,11 +61,15 @@ def _bridge_item(gateway: str, account: str, docname: str) -> dict[str, Any] | N
 	if header and header.get("type") == "IMAGE":
 		header = {**header, "default_link": tpl.get("sample") or None}
 	status = str(status_refresh.refresh_pending(account, docname, tpl.get("status")) or "").upper()
+	blocked = status == "APPROVED" and state_blocks(account, docname)
+	if blocked and status_refresh.refresh_disagreement(account, docname):  # the two records disagree: Meta decides
+		status = str(frappe.db.get_value("WhatsApp Templates", docname, "status") or "").upper()
+		blocked = status == "APPROVED" and state_blocks(account, docname)
 	return {
 		"provider": BRIDGE, "channel": "whatsapp", "gateway": gateway, "ref": docname,
 		"name": tpl.get("actual_name") or tpl.get("template_name") or docname, "language": tpl.get("language_code") or "",
 		"status": status, "category": tpl.get("category") or "", "body": tpl.get("template") or "",
-		"blocked": status == "APPROVED" and state_blocks(account, docname),
+		"blocked": blocked,
 		"parameter_format": req.get("parameter_format") or "POSITIONAL",
 		"parameters": {"body": req["body"], "header": header, "buttons": req["buttons"], "carousel": bool(req["tv"].get("carousel"))},
 		"extra": {"account": account, "header_type": tpl.get("header_type") or "", "header": tpl.get("header") or ""},
