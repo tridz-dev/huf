@@ -279,6 +279,10 @@ class _PipelineMixin(_E2EMixin):
 		epoch = patch.object(gateway_service, "_epoch", lambda: 1000.0)
 		epoch.start()
 		self.addCleanup(epoch.stop)
+		# A delayed retry is seen here as the enqueue it ends in (the test runs each retry itself).
+		later = patch("huf.ai.resilience.delayed_jobs.enqueue_after", lambda method, seconds, **kw: frappe.enqueue(method, **kw))
+		later.start()
+		self.addCleanup(later.stop)
 
 	# helpers
 	def _reply_with(self, text):

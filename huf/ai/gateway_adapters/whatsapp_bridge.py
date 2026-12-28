@@ -32,7 +32,7 @@ import frappe.utils
 
 from huf.ai.whatsapp import outbound_policy as policy, pre_send
 from huf.ai.whatsapp.support import template_plain
-from huf.ai.gateway_adapters.whatsapp_parts.bridge_utils import _button_sig, _clean_reason, _parse_ts
+from huf.ai.gateway_adapters.whatsapp_parts.bridge_utils import _button_sig, _parse_ts
 from huf.ai.gateway_adapters.whatsapp_parts.message_status_order import message_status_regresses
 from huf.ai.gateway_adapters import whatsapp_messages as wm, whatsapp_templates as wt
 from .whatsapp_parts.whatsapp_bridge_links import _link_mime_ok
@@ -2451,83 +2451,15 @@ def record_template_state(
 	components: Any = None,
 	source: str = "webhook",
 ) -> str | None:
-	"""Upsert the ``WhatsApp Template State`` of a template; best effort, never raises.
+	"""Upsert the ``WhatsApp Template State`` of a template; best effort, never raises (``template_access.state_store``)."""
+	from huf.ai.whatsapp.template_access import state_store
 
-	``None`` leaves a field untouched, ``""`` clears it. ``event`` is a webhook event: it sets
-	``last_event`` and, when it is a template status, ``status``. Publishes the
-	``whatsapp_template_status`` realtime event when the status changed. Returns the docname.
-	"""
-	try:
-		if not frappe.db.exists("DocType", STATE_DOCTYPE):
-			return None
-		account = str(account or "").strip()
-		docname = docname or _resolve_state_name(template_id, name, language, account)
-		if not docname:
-			return None
-		key = state_key(account, docname)
-		event_u = str(event or "").strip().upper()
-		new_status = str(status or "").strip().upper() or (event_u if event_u in TEMPLATE_STATUSES else "")
-		now = frappe.utils.now_datetime()
-		existing = frappe.db.exists(STATE_DOCTYPE, key)
-		doc = frappe.get_doc(STATE_DOCTYPE, key) if existing else frappe.new_doc(STATE_DOCTYPE)
-		if not existing:
-			doc.state_key = key
-			doc.template = docname
-		old_status = (doc.get("status") or "") if existing else ""
-		if template_id not in (None, ""):
-			doc.template_id = str(template_id)
-		if account:
-			doc.whatsapp_account = account
-		if new_status:
-			doc.status = new_status
-		if category not in (None, "") and category != doc.get("category"):
-			if previous_category in (None, "") and doc.get("category"):
-				previous_category = doc.get("category")
-			doc.category = category
-		if previous_category is not None:
-			doc.previous_category = previous_category
-		if correct_category is not None:
-			doc.correct_category = correct_category
-		cleaned = _clean_reason(reason)
-		if cleaned:
-			doc.rejected_reason = cleaned[:255]
-		elif new_status in ("APPROVED", "PENDING") and (reason is not None or event_u):
-			doc.rejected_reason = ""
-			doc.rejection_recommendation = ""
-		if recommendation:
-			doc.rejection_recommendation = str(recommendation)
-		if other_info:
-			if isinstance(other_info, dict):
-				bits = [str(other_info.get(k)) for k in ("title", "description") if other_info.get(k)]
-				other_info = ": ".join(bits)
-			doc.other_info = str(other_info)
-		elif new_status == "APPROVED":
-			doc.other_info = ""
-		if quality is not None:
-			doc.quality_raw = json.dumps(quality, default=str)
-			doc.quality_score = derive_quality(quality)
-		elif not doc.get("quality_score"):
-			doc.quality_score = "UNKNOWN"
-		if isinstance(components, list):
-			doc.components = json.dumps(components)
-		if event_u:
-			doc.last_event = event_u
-			doc.last_event_at = now
-		doc.last_meta_update = now
-		doc.flags.ignore_permissions = True
-		if existing:
-			doc.save()
-		else:
-			doc.insert()
-		if new_status and (new_status != old_status):
-			_publish_status(docname, new_status, doc.get("rejected_reason") or "")
-		return docname
-	except Exception:
-		try:
-			frappe.logger("huf").warning("WhatsApp template state update failed", exc_info=True)
-		except Exception:
-			pass
-		return None
+	return state_store.record(
+		template_id=template_id, name=name, language=language, docname=docname, account=account, status=status,
+		event=event, category=category, previous_category=previous_category, correct_category=correct_category,
+		reason=reason, recommendation=recommendation, other_info=other_info, quality=quality, components=components,
+		source=source,
+	)
 
 
 def record_template_webhook(update: dict[str, Any], account: str | None = None) -> str | None:
@@ -3579,11 +3511,15 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 
 
 def _enqueue_forward_retry(change: dict[str, Any]) -> None:
+	"""Forward once more after FORWARD_RETRY_DELAY_SECONDS, on ``long``: the wait never holds a worker and
+	inbound messages (``default``) are served before these retries."""
 	try:
-		frappe.enqueue(
+		from huf.ai.resilience.delayed_jobs import enqueue_after
+
+		enqueue_after(
 			"huf.ai.gateway_adapters.whatsapp_bridge.retry_forward_status",
-			queue="short",
-			enqueue_after_commit=True,
+			FORWARD_RETRY_DELAY_SECONDS,
+			queue="long",
 			change=change,
 		)
 	except Exception:
@@ -3591,10 +3527,7 @@ def _enqueue_forward_retry(change: dict[str, Any]) -> None:
 
 
 def retry_forward_status(change: dict[str, Any]) -> bool:
-	"""Background job: wait briefly for the outgoing row to be committed, then forward once."""
-	import time
-
-	time.sleep(FORWARD_RETRY_DELAY_SECONDS)
+	"""Background job, run once the delay has passed (the outgoing row is committed by then): forward once."""
 	return forward_status(change, _retry=True)
 
 

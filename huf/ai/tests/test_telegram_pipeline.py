@@ -171,7 +171,10 @@ class TestFailureHandling(Base):
 		out = tp.handle_failure(self.event, self.gw, exc, ["p1", "p2"], 1)
 		self.assertEqual(out["reply_status"], "retrying")
 		self.assertEqual(out["retry_in_seconds"], 5.0)  # max(backoff 5s, retry_after 3 + 1)
-		kw = self.enqueue.call_args.kwargs
+		self.enqueue.assert_not_called()  # a delayed job, never an immediate enqueue or a sleep
+		(method, not_before), kw = self.svc._enqueue_when_due.call_args
+		self.assertEqual(method, "huf.ai.gateway_service.retry_gateway_reply")
+		self.assertGreater(not_before, 0)
 		self.assertEqual(kw["parts_remaining"], ["p2"])
 		self.assertEqual(kw["attempt"], 2)
 		self.svc._record_reply_sent.assert_called_once_with(self.event, 9)

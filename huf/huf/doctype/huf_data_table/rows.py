@@ -81,7 +81,7 @@ def build_record_query(doctype_name, fields, filters, search) -> dict:
 	return {"fields": fields, "filters": filters, "or_filters": or_filters}
 
 
-def count_records(doctype_name, query) -> int:
+def count_records(doctype_name, query, ignore_permissions=False) -> int:
 	"""Total rows matching the same filters/search as the page query."""
 	if not query["or_filters"]:
 		return frappe.db.count(doctype_name, filters=query["filters"] or None)
@@ -91,6 +91,7 @@ def count_records(doctype_name, query) -> int:
 		filters=query["filters"],
 		or_filters=query["or_filters"],
 		limit_page_length=0,
+		ignore_permissions=ignore_permissions,
 	)
 	return int(rows[0]["total"]) if rows else 0
 

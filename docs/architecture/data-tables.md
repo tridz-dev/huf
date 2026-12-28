@@ -68,6 +68,8 @@ hook.
 
 Built-in Huf Roles use the fixed role map. A custom Huf Role with a Frappe role of its own (the `Channel Builder Service` preset) gets a row for that role too, so a service user can read the rows of the tables it makes; a custom role whose Frappe role is also a built-in role's (or System Manager) is skipped, so it can never widen what every Huf Viewer or Huf User may do. `get_table_record_counts` takes the registry name or the generated `HF ...` name and answers `DoesNotExist` for anything else (it used to answer 0).
 
+DocPerm rows only exist for roles with a Frappe role of their own, so a user can hold a read capability without a DocPerm that gives it: a Huf role assigned through `Huf User Role` whose role has no dedicated Frappe role, or a custom role that shares a built-in one (whose row is owner-only or absent). `get_table_records` then reads by capability (`record_scope.py`): `data.tables.manage` or `data.records.view_all` sees every row, `data.records.view_own` only rows the user owns, no read capability is `PermissionError`. The DocPerm path (with its user permissions) is kept whenever it already gives that scope. Only registered data tables are read by capability; any other name is `DoesNotExist`.
+
 ## API surface (`huf/huf/doctype/huf_data_table/api.py`)
 
 All entry points below are `@frappe.whitelist()`. The old AGENTS.md only listed create/update/delete/count —
@@ -83,7 +85,7 @@ the actual surface is considerably larger (schema introspection, record CRUD/sea
 | `get_bulk_import_template_url` | `api.py:366` | Generate a CSV import template (or export) as a private File | view (template) / `data.tables.manage` (export) |
 | `start_table_bulk_import` | `api.py:423` | Kick off a Frappe `Data Import` against the generated DocType | `data.tables.manage` |
 | `get_table_bulk_import_status` | `api.py:469` | Poll a `Data Import`'s success/failure counts and error rows | any view capability |
-| `get_table_records` | `api.py:524` | List/search rows with field-level or title-field search | any view capability |
+| `get_table_records` | `api.py:545` | List/search rows with field-level or title-field search | any view capability; rows by DocPerm, or by capability when no DocPerm gives that scope |
 | `get_table_agent_access` | `api.py:697` | Which agents can act on this table, and with what actions | any view capability |
 | `get_tables_agent_counts` | `api.py:703` | Agent-count per table, for listing pages | any view capability |
 | `set_table_agent_access` | `api.py:714` | Attach/detach the deterministic CRUD tools for a table on a given agent | `data.tables.manage` |

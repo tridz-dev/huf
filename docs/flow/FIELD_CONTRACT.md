@@ -52,6 +52,7 @@ attributes: `input['amount'] > 100`, not `input.amount` and not `context["x"]`.
 | | | `time_zone` | string | no | IANA name such as `Asia/Kolkata`; absent means the site time zone. Checked with plain sentences when the flow is made live (`support/schedule_rules.py`) |
 | Data (doc event) | `trigger.doc-event` | `doctype` | string | yes | min length 1, literal |
 | | | `event` | string | yes | enum `after_insert`, `on_update`, `on_submit`, `on_cancel`, `on_trash` |
+| | | `changed_fields` | array | no | `on_update` only (refused with any other event): 1-20 unique fieldnames (`^[a-z_][a-z0-9_]*$`). A save starts a run only when it changes at least one of them; a save that creates the document always counts. Absent: every update starts a run |
 | (placeholder, not runnable) | `trigger.unset` | none | | | empty config; cannot activate |
 | Chat message (any channel) | `trigger.gateway` | `gateway` | string | publish only | name of a Gateway record; blank in a draft, required when the flow is made live; never a credential. The caller needs write access to that Gateway |
 | | | `params` | array | no | `[{key, value}]`, at most 40, closed items. `key` is `^[a-z][a-z0-9_]*$`; `value` is text (max 500), number, boolean, list of words (max 50, each max 200) or null. Keys, labels and choices come from the registry (`huf/ai/flow/gateways`, served by `get_gateway_trigger_registry`), never from the flow; unknown keys and wrong value types are refused when the flow is made live, a draft keeps them |
@@ -76,7 +77,7 @@ Notes:
 
 Every node may also carry `_sample` (UI extra like `_label`) and `_sample_at` (ISO time it was pinned): a pinned example, at most 8 KB, passwords and keys hidden. On a trigger it is the data the flow starts with (an object: a sample request). On any other step it is what the step **produced** when it was tested, as the step gives it (an object, a list or text; see section 12). Only people who can edit the flow get it back from the server; run snapshots never keep it, a copy of a flow drops it, and the server shrinks an oversized `_sample` on every save.
 * Webhook method: the receiver (`flow_webhook` / `flow_webhook_clean`) does not branch on the method; the schema restricts to GET/POST so the UI never promises PUT/DELETE.
-* Doc-event filters/conditions are not part of the node (they live on the Automation Trigger created by `set_flow_trigger`).
+* Doc-event runs start with the document's fields (`input.<field>`) and `input._trigger` (`doctype`, `docname`, `event`, `owner`, `timestamp`). On `on_update`, `_trigger` also has `is_new` (this save created the document), `changed` (the fields the save changed, sorted; `modified`/`modified_by` and `_` keys never count; child rows are compared without their own `modified`) and `previous` (the document before the save; `{}` when new). Both are filtered like the document: a field the flow owner cannot read is neither shown nor reported as changed. "Status became Paid" is `input['status'] == 'Paid' and input['_trigger']['previous']['status'] != 'Paid'` (a document created as Paid passes too, since missing data counts as "is not"); `changed_fields: ["status"]` on the trigger also skips the runs of other edits.
 * A trigger node has `next` like any node; multiple triggers each point into the same flow body.
 
 ### Actions

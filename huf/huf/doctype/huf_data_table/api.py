@@ -551,23 +551,26 @@ def get_table_records(
 	start: int = 0,
 	order_by: str = 'creation asc',
 ) -> dict:
-	"""Get records for a table with optional search across configured fields."""
+	"""Get records for a table with optional search; rows by DocPerm or capability (``record_scope``)."""
 	_require_read()
 
+	from .record_scope import apply_read_scope
 	from .rows import build_record_query, count_records
 
 	query = build_record_query(doctype_name, fields, filters, search)
+	ignore_permissions = apply_read_scope(doctype_name, query)
 	records = frappe.get_list(
 		doctype_name,
 		limit_page_length=limit + 1,
 		limit_start=start,
 		order_by=order_by,
+		ignore_permissions=ignore_permissions,
 		**query,
 	)
 	has_more = len(records) > limit
 	if has_more:
 		records = records[:limit]
-	total = count_records(doctype_name, query)
+	total = count_records(doctype_name, query, ignore_permissions=ignore_permissions)
 	return {'items': records, 'hasMore': has_more, 'total': total}
 
 
