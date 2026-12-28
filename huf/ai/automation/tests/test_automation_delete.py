@@ -54,3 +54,22 @@ class TestAutomationDelete(IntegrationTestCase):
 		api.delete_automation(self.automation.name)
 
 		self.assertFalse(frappe.db.exists("Automation Trigger", trigger.name))
+
+	def test_generic_delete_refuses_active_automation(self):
+		trigger = make_automation_trigger(automation=self.automation.name)
+		self.automation.db_set("status", "Active")
+
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc("Automation", self.automation.name)
+
+		self.assertTrue(frappe.db.exists("Automation Trigger", trigger.name))
+
+	def test_client_flow_archive_delete_trigger_then_delete(self):
+		trigger = make_automation_trigger(automation=self.automation.name)
+		self.automation.db_set("status", "Active")
+
+		api.archive_automation(self.automation.name)
+		api.delete_trigger(trigger.name)
+		self.assertEqual(api.delete_automation(self.automation.name), {"success": True})
+
+		self.assertFalse(frappe.db.exists("Automation", self.automation.name))

@@ -63,9 +63,28 @@ class Automation(Document):
 		behind would keep firing at nothing. Agent Run / Procedure Run / Decision Call rows are the audit
 		trail, so their link is cleared instead of deleting them or blocking the delete with LinkExistsError.
 		"""
+		self._validate_deletable()
 		for trigger in frappe.get_all("Automation Trigger", filters={"automation": self.name}, pluck="name"):
 			frappe.delete_doc("Automation Trigger", trigger, ignore_permissions=True)
 		orphan_automation_links(self.name)
+
+	def _validate_deletable(self):
+		"""Enforce delete_automation's guards on every user-facing delete path.
+
+		Desk, bulk delete and DELETE /api/resource/Automation reach on_trash without the whitelisted
+		wrapper. Before on_trash cascaded, the trigger links made those paths fail with LinkExistsError;
+		now this is what keeps a live automation, or one on a locked system agent, from being deleted.
+		Internal callers that pass ignore_permissions (cleanup, tests) skip it.
+		"""
+		if self.flags.ignore_permissions or frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
+			return
+		self._validate_system_agent_lock()
+		if self.status not in ("Draft", "Archived"):
+			frappe.throw(
+				_("Automation '{0}' must be Draft or Archived before it can be deleted (current status: {1}).").format(
+					self.name, self.status
+				)
+			)
 
 	def validate(self):
 		self._validate_target()
