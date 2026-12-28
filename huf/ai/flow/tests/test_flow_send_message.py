@@ -104,6 +104,14 @@ class TestSendMessageNode(IntegrationTestCase):
 		self.assertEqual(result["output"], {"status": "blocked", "reason": "bad_recipient"})
 		self.transport.assert_not_called()
 
+	def test_a_wa_id_from_the_run_is_sent_as_e164(self):
+		"""A row or trigger value stored as WhatsApp's ``wa_id`` (no ``+``) passes the recipient step (WF-HUF-UP2)."""
+		ctx = GraphContext({"customer": "971514190501"})
+		with patch.object(engine, "_context_of", return_value=ctx), patch.object(guard, "BUILTIN_STEPS", list(guard_steps.STEPS[:1])):
+			result = self.run_node(recipient={"$from": "customer"})
+		self.assertEqual(result["output"], {"status": "queued"})
+		self.assertEqual(self.transport.call_args.args[0]["recipient_ref"], {"$from": "customer"})  # the reference, never the number
+
 	def test_tokens_bound_before_guard_and_values_never_in_output_or_request(self):
 		with patch.object(token_binder, "bind", return_value={"1": SENTINEL}) as bind:
 			result = self.run_node(variables=["1"])
