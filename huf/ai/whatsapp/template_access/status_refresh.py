@@ -9,6 +9,8 @@ status again, so such a template stayed unsendable (FIN-1).
 has a Meta id, it reads ``GET /{template id}?fields=status,category,rejected_reason`` once (at most once a minute per
 template, site-wide), and stores a changed status on the row and in Huf's template state like a sync would. Any error
 leaves the row as it was, so the send is refused as before.
+
+:func:`refresh_disagreement` does the same when the row says APPROVED but Huf's template state contradicts it (Q-66).
 """
 
 from __future__ import annotations
@@ -86,6 +88,29 @@ def _store(account: str, docname: str, template_id: str, data: dict, fresh: str)
 		docname=docname, template_id=template_id, account=account, status=fresh, category=changes.get("category"),
 		reason=data.get("rejected_reason"), source="sync",
 	)
+
+
+def refresh_disagreement(account: str | None, docname: str | None, http_get=None) -> bool:
+	"""The row says APPROVED but Huf's template state says otherwise (Q-66): ask Meta, at most once a minute.
+
+	Meta's answer is stored on both records, so they agree again and a later lookup does not ask. True when something
+	was stored. Never raises; on any error both records stay as they were (the send stays refused).
+	"""
+	if not account or not docname:
+		return False
+	try:
+		template_id = frappe.db.get_value("WhatsApp Templates", docname, "id")
+		if not template_id or not _claim(account, docname):
+			return False
+		data = fetch_status(account, str(template_id), http_get)
+		fresh = str((data or {}).get("status") or "").upper()
+		if not fresh:
+			return False
+		_store(account, docname, str(template_id), data, fresh)
+		return True
+	except Exception:  # noqa: BLE001 - never fail the lookup that asked
+		frappe.logger("huf.whatsapp").warning("template status re-read failed", exc_info=True)
+		return False
 
 
 def refresh_row(account: str | None, row: dict[str, Any] | None) -> str | None:
