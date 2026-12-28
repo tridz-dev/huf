@@ -24,6 +24,7 @@ import frappe
 from huf.ai.flow.catalog.data_tables import is_data_table_doctype
 from huf.ai.flow.catalog.links import LINK_KEY, linked_values
 from huf.ai.flow.engine_parts import lineage
+from huf.ai.flow.catalog.doc_changes import change_info, doc_changes, index_entry, watched_change
 from huf.ai.flow.support.pii import log_flow_error
 from huf.ai.flow.catalog.trigger_cron import cron_is_due, latest_due_minute  # noqa: F401
 
@@ -130,7 +131,7 @@ def match_webhook_trigger(defn: dict, presented_secret: str | None, method: str 
 def build_doc_event_index(rows) -> dict:
 	"""``rows`` = iterable of ``(flow_id, owner, definition)`` -> ``{doctype: {frappe_event: [entry]}}``.
 
-	Each entry is ``{"flow", "owner", "node"}``. Unknown events and malformed nodes are dropped.
+	Each entry is ``{"flow", "owner", "node"}`` (+ ``changed_fields``). Unknown events, malformed nodes: dropped.
 	"""
 	index: dict = {}
 	for flow_id, owner, defn in rows:
@@ -140,9 +141,8 @@ def build_doc_event_index(rows) -> dict:
 			frappe_event = DOC_EVENT_MAP.get(config.get("event"))
 			if not doctype or not frappe_event:
 				continue
-			index.setdefault(doctype, {}).setdefault(frappe_event, []).append(
-				{"flow": flow_id, "owner": owner, "node": node.get("id")}
-			)
+			entry = index_entry(flow_id, owner, node, frappe_event)
+			index.setdefault(doctype, {}).setdefault(frappe_event, []).append(entry)
 	return index
 
 
@@ -421,11 +421,11 @@ def _filter_payload_row(row: dict, doctype: str, owner: str, parenttype: str | N
 	return out
 
 
-def build_doc_event_payload(doc, owner: str, event: str | None = None) -> dict:
+def build_doc_event_payload(doc, owner: str, event: str | None = None, changes=None) -> dict:
 	"""The payload a doc-event flow run starts with: the document as ``owner`` may read it.
 
 	``_trigger`` carries what happened (doctype, docname, event, owner, timestamp), kept apart from the
-	document's own fields so it can never overwrite one.
+	document's own fields so it can never overwrite one; on ``on_update`` also what changed (catalog/doc_changes).
 
 	The run executes as the flow owner, so it must never see more than that user could open on screen:
 	fields above the owner's permission level and Password fields are removed (also in child rows).
@@ -443,18 +443,14 @@ def build_doc_event_payload(doc, owner: str, event: str | None = None) -> dict:
 		"timestamp": datetime.now(timezone.utc).isoformat(),
 		**({"origin": found} if (found := lineage.origin()) else {}),  # the gateway this journey descends from (Q-54)
 	}
+	if event == "on_update":
+		payload["_trigger"].update(change_info(changes or doc_changes(doc, owner, _filter_payload_row)))
 	return payload
 
 
 def _skip_context() -> bool:
-	flags = frappe.flags
-	return bool(
-		getattr(flags, "in_install", False)
-		or getattr(flags, "in_migrate", False)
-		or getattr(flags, "in_patch", False)
-		or getattr(flags, "in_import", False)
-		or getattr(flags, "huf_flow_run_origin", False)
-	)
+	flags = ("in_install", "in_migrate", "in_patch", "in_import", "huf_flow_run_origin")
+	return any(getattr(frappe.flags, flag, False) for flag in flags)
 
 
 def run_doc_event_flows(doc, method=None, *args, **kwargs):
@@ -485,7 +481,10 @@ def run_doc_event_flows(doc, method=None, *args, **kwargs):
 				continue
 			if not frappe.has_permission(doctype, "read", doc=doc, user=owner):
 				continue
-			payload = build_doc_event_payload(doc, owner, method)
+			changes = doc_changes(doc, owner, _filter_payload_row) if method == "on_update" else None
+			if changes and not watched_change(entry, changes[0]):
+				continue  # none of the fields this trigger watches changed: no run
+			payload = build_doc_event_payload(doc, owner, method, changes)
 			frappe.enqueue(
 				"huf.ai.flow.triggers.run_trigger_job",
 				queue="default",
