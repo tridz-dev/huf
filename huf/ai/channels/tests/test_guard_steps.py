@@ -60,10 +60,16 @@ class TestGuardSteps(IntegrationTestCase):
 		self.assertEqual(guard.evaluate(request()), guard.GuardResult(True))
 
 	def test_non_e164_recipient(self):
-		for bad in ("15550001234", "+0155500012", "+1555", "+1555\n0001234", None):
+		for bad in ("+0155500012", "+1555", "+1555\n0001234", None, "0501234567", "1 (555) 000-1234", "555-000-1234", "1555", "1234567890123456"):
 			with self.subTest(bad=bad):
 				self.assertBlocked("bad_recipient", "recipient", recipient=bad)
 		self.assertEqual(guard_steps.normalise_recipient("00 1 (555) 000-1234"), RECIPIENT)
+
+	def test_bare_digits_are_the_wa_id_form(self):
+		"""WhatsApp's ``wa_id`` (digits with the country code, no ``+``) is the same number as ``+<digits>`` (WF-HUF-UP2)."""
+		self.assertEqual(guard_steps.normalise_recipient(RECIPIENT[1:]), RECIPIENT)
+		self.assertEqual(guard_steps.normalise_recipient(" 971514190501 "), "+971514190501")
+		self.assertEqual(guard.evaluate(request(recipient=RECIPIENT[1:])), guard.GuardResult(True))
 		self.assertBlocked("bsuid_recipient", "recipient", recipient="IN.4608123")
 
 	def test_opt_outs_block(self):

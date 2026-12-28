@@ -82,7 +82,10 @@ def template_exists(name: str, gateway: str | None = None, language: str | None 
 	With an existing gateway, any ``huf_template_lookup`` provider decides (a WhatsApp gateway's frappe_whatsapp
 	templates and Huf's own direct-mode store both count), then Telegram's templates. Without one, frappe_whatsapp rows
 	are matched by document name or by ``actual_name`` / ``template_name`` (and language, when known) across accounts.
+	A ``WhatsAppTemplate`` the config apply that is writing now submits later in the same request counts too.
 	"""
+	if _declared_in_apply(name, gateway, language):
+		return True
 	if gateway and frappe.db.exists("Gateway", gateway):
 		from huf.ai.channels.templates import lookup
 
@@ -93,6 +96,15 @@ def template_exists(name: str, gateway: str | None = None, language: str | None 
 	return any(
 		frappe.db.exists("DocType", doctype) and _template_row_exists(doctype, name, gateway, language)
 		for doctype in TEMPLATE_DOCTYPES
+	)
+
+
+def _declared_in_apply(name: str, gateway: str | None, language: str | None) -> bool:
+	from huf.api.v1.config.engine import declared
+
+	return any(
+		m.name == name and (not gateway or m.spec.get("gateway") == gateway) and (not language or m.spec.get("language") == language)
+		for m in declared("WhatsAppTemplate")
 	)
 
 

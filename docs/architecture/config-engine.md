@@ -50,6 +50,8 @@ The same holds for items that reach a third party (a template submitted to Meta,
 
 Writes run in this order: local kinds in dependency order, then external kinds, then prune deletes in reverse order. An external item runs only when every local item succeeded. Its result is `submitted` with an `operation_id` when the third party finishes later.
 
+Because templates run last, a check that runs while a local item is written may meet a template that the same request submits only later. A published `Flow` whose `send.message` step names such a template is not refused with `TEMPLATE_MISSING`: while an apply writes, `engine.declared(kind)` lists the request's manifests that planned without an error, and the publish preflight counts a declared `WhatsAppTemplate` with the same name, gateway and language. A template outside the request, in another language or failing its own plan still blocks the publish. In an atomic apply a template that then fails rolls the Flow back with everything else; without `atomic` the Flow stays published and its sends are refused at send time until the template exists and is approved, as for any template that is not approved yet.
+
 A kind is an `Applier` subclass (`appliers/`). To add one, register it in `appliers/__init__.py`. Its `check_permission(action, manifest, doc)` decides whether the caller may `create`, `read`, `write` or `delete`; the default is the DocType's Frappe permission. A kind that writes through a service layer with its own gate overrides it, and the engine still never uses `ignore_permissions` on the resource. The ledger and revision rows are the engine's own bookkeeping and are written after that check has passed.
 
 ## Kinds owned by a feature

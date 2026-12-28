@@ -11,11 +11,16 @@ succeeded. A request may name a `bundle`; the `Huf Config Resource` ledger recor
 bundle no longer lists, and every apply that changes something writes a `Huf Config Revision`. A resource another
 bundle owns is an `owned_by_other_bundle` error unless the request sends `takeover` (the item then names
 `takeover_from`).
+
+While the writes run, `declared(kind)` lists the request's manifests of that kind that planned without an error, so a
+check that runs during a write can count a resource the same request creates later (a Flow's publish check accepts a
+WhatsAppTemplate the bundle submits after it, because external items run last).
 """
 
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 import frappe
 
@@ -32,6 +37,12 @@ LEDGER = ledger.LEDGER
 record_name = ledger.record_name
 WRITE_ACTIONS = ("create", "update", "delete", "unlink")
 BUNDLE_LOCK_SECONDS = 300
+_DECLARED: ContextVar[tuple] = ContextVar("huf_config_declared", default=())
+
+
+def declared(kind: str) -> list:
+	"""Manifests of `kind` in the apply that is writing now (planned without an error); empty outside an apply."""
+	return [m for m in _DECLARED.get() if m.kind == kind]
 
 
 def validate_manifests(manifests) -> None:
@@ -308,6 +319,38 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 
 	if atomic:
 		frappe.db.savepoint("huf_cfg_all")
+	planned = tuple(by_key[key] for item in items if item["action"] != "error" and (key := (item["kind"], item["name"])) in by_key)
+	token = _DECLARED.set(planned)
+	try:
+		failed, floor = _write_items(items, by_key, atomic, opts)
+	finally:
+		_DECLARED.reset(token)
+	if atomic and failed:
+		if not _rollback_to("huf_cfg_all"):
+			floor = len(items)  # nothing left to undo
+		for i, item in enumerate(items):
+			if item.get("status") in ("applied", "submitted") and i >= floor:
+				item["status"] = "rolled_back"
+		atomic_report.mark_external_kept(items, floor, result)
+		if floor:
+			result["atomic_partial"] = (
+				"A DataTable change commits the transaction, so items applied before it were kept. "
+				"Items after it were rolled back."
+			)
+	applied = not failed and result["summary"]["error"] == 0
+	result["ok"] = applied
+	result["revision_created"] = False
+	if applied and opts.bundle:
+		changed = any(i["action"] in WRITE_ACTIONS for i in items)
+		if revisions.should_write(opts.bundle, changed, opts.source_ref):
+			written = revisions.write(opts.bundle, manifests, result["summary"], opts.source_ref, result["plan_id"])
+			result.update(revision=written["revision"], revision_created=True)
+			events.config_applied(opts.bundle, written["revision"], result["summary"], opts.source_ref, result["plan_id"])
+	return {**result, "applied": applied, "atomic": atomic}
+
+
+def _write_items(items: list[dict], by_key: dict, atomic: bool, opts: PlanOptions) -> tuple[bool, int]:
+	"""Run the write items in plan order; returns (failed, floor)."""
 	failed, floor = False, 0  # `floor`: the first item an atomic rollback can still undo (after the last committing kind)
 	for i, item in enumerate(items):
 		if item["action"] not in WRITE_ACTIONS:
@@ -334,28 +377,7 @@ def _apply(manifests, atomic: bool, dry_run: bool, opts: PlanOptions, expect_pla
 			_rollback_to(sp)
 			item.update(status="failed", error=_error(exc))
 			failed = True
-	if atomic and failed:
-		if not _rollback_to("huf_cfg_all"):
-			floor = len(items)  # nothing left to undo
-		for i, item in enumerate(items):
-			if item.get("status") in ("applied", "submitted") and i >= floor:
-				item["status"] = "rolled_back"
-		atomic_report.mark_external_kept(items, floor, result)
-		if floor:
-			result["atomic_partial"] = (
-				"A DataTable change commits the transaction, so items applied before it were kept. "
-				"Items after it were rolled back."
-			)
-	applied = not failed and result["summary"]["error"] == 0
-	result["ok"] = applied
-	result["revision_created"] = False
-	if applied and opts.bundle:
-		changed = any(i["action"] in WRITE_ACTIONS for i in items)
-		if revisions.should_write(opts.bundle, changed, opts.source_ref):
-			written = revisions.write(opts.bundle, manifests, result["summary"], opts.source_ref, result["plan_id"])
-			result.update(revision=written["revision"], revision_created=True)
-			events.config_applied(opts.bundle, written["revision"], result["summary"], opts.source_ref, result["plan_id"])
-	return {**result, "applied": applied, "atomic": atomic}
+	return failed, floor
 
 
 __all__ = ["REF_DOCTYPES", "apply", "plan", "record_name", "validate_manifests"]

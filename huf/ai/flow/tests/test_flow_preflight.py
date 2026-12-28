@@ -92,8 +92,10 @@ class TestFlowPreflight(IntegrationTestCase):
 		base = {"gateway": "gw", "category": "service", "text": "hi"}
 		with _hooks(), mock.patch.object(preflight, "gateway_channel", return_value="whatsapp"):
 			literal = _codes(preflight.run_preflight(_send({**base, "recipient": PHONE})))
+			bare = _codes(preflight.run_preflight(_send({**base, "recipient": PHONE[1:]})))
 			ref = _codes(preflight.run_preflight(_send({**base, "recipient": "{{ trigger.sender }}"})))
 		self.assertIn(("SEND_RECIPIENT_LITERAL", "s"), literal)
+		self.assertIn(("SEND_RECIPIENT_LITERAL", "s"), bare)  # a wa_id typed into the definition is a literal number too
 		self.assertNotIn(("SEND_RECIPIENT_LITERAL", "s"), ref)
 
 	def test_broken_hooks_are_error_findings(self):
