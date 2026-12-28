@@ -220,6 +220,10 @@ def delete_automation(automation: str) -> dict:
     archived first, so a live automation can never be deleted out from
     under a scheduler/webhook that references it.
 
+    Its Automation Triggers are deleted with it, and runs it produced (Agent
+    Run, Agent Procedure Run, Decision Call) are kept with the link cleared
+    (``Automation.on_trash``), so an automation that has run can be deleted.
+
     Args:
         automation: Automation name.
 
