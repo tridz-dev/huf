@@ -551,21 +551,14 @@ def get_table_records(
 	start: int = 0,
 	order_by: str = 'creation asc',
 ) -> dict:
-	"""Get records for a table with optional search across configured fields.
-
-	Who sees what: a user whose roles hold a DocPerm on the generated table reads through it, as before.
-	A user without one reads by capability: ``data.tables.manage`` or ``data.records.view_all`` sees every
-	row, ``data.records.view_own`` only rows they own (Q-24).
-	"""
+	"""Get records for a table with optional search; rows by DocPerm or capability (``record_scope``)."""
 	_require_read()
 
+	from .record_scope import apply_read_scope
 	from .rows import build_record_query, count_records
 
 	query = build_record_query(doctype_name, fields, filters, search)
-	scope = _record_read_scope(doctype_name)
-	if scope == 'own':
-		query['filters'] = _with_owner_filter(query['filters'], frappe.session.user)
-	ignore_permissions = scope != 'docperm'
+	ignore_permissions = apply_read_scope(doctype_name, query)
 	records = frappe.get_list(
 		doctype_name,
 		limit_page_length=limit + 1,
@@ -579,41 +572,6 @@ def get_table_records(
 		records = records[:limit]
 	total = count_records(doctype_name, query, ignore_permissions=ignore_permissions)
 	return {'items': records, 'hasMore': has_more, 'total': total}
-
-
-def _record_read_scope(doctype_name: str) -> str:
-	"""How the session user reads a generated table's rows: 'docperm', 'all' or 'own'.
-
-	DocPerm rows are written only for Huf roles with a dedicated Frappe role, so a user can hold a
-	``data.records.*`` read capability (a stored Huf User Role, or a custom role that shares a backing
-	role) with no DocPerm or only an owner-only one. The capability decides the scope then; the DocPerm
-	path stays whenever it already gives that scope. Only registered data tables are read by capability.
-	"""
-	from frappe.permissions import get_role_permissions
-
-	user = frappe.session.user
-	perms = get_role_permissions(doctype_name, user)
-	docperm_read = bool(perms.get('read'))
-	docperm_all = docperm_read and 'read' not in (perms.get('if_owner') or {})
-	wants_all = has_capability(user, _MANAGE_CAPABILITY) or has_capability(user, 'data.records.view_all')
-	if docperm_all or (docperm_read and not wants_all):
-		return 'docperm'
-	if not frappe.db.exists('Huf Data Table', {'doctype_name': doctype_name}):
-		frappe.throw(_('Unknown data table: {0}').format(doctype_name), frappe.DoesNotExistError)
-	if wants_all:
-		return 'all'
-	if has_capability(user, 'data.records.view_own'):
-		return 'own'
-	frappe.throw(_("You don't have permission to view data tables."), frappe.PermissionError)
-
-
-def _with_owner_filter(filters, user: str):
-	"""Add ``owner = user`` to filters given as a dict or a list."""
-	if not filters:
-		return {'owner': user}
-	if isinstance(filters, dict):
-		return {**filters, 'owner': user}
-	return [*filters, ['owner', '=', user]]
 
 
 # Agent access scaffolding: one deterministic tool set per Huf Data Table.
