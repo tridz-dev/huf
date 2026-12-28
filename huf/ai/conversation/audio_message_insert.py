@@ -7,13 +7,16 @@ _MAX_ATTEMPTS = 3
 
 
 def insert_audio_user_message(
-    *, conversation_id, transcript, agent_name, agent_doc, agent_run_id, stt_model_link, message_status, file_doc
+    *, conversation_id, transcript, agent_name, agent_doc, agent_run_id, stt_model_link, message_status, file_doc,
+    session_id=None,
 ):
     """Create the user Audio message; retry when a concurrent insert took the same index.
 
     Returns ``(message_doc, conversation_index)``.
     """
     for attempt in range(_MAX_ATTEMPTS):
+        # Lock the conversation row so concurrent appenders serialise on the MAX read.
+        frappe.db.get_value("Agent Conversation", conversation_id, "name", for_update=True)
         last_index = frappe.db.sql(
             """
             SELECT MAX(conversation_index) as last_index
@@ -41,6 +44,8 @@ def insert_audio_user_message(
             "is_agent_message": 0,
             "user": frappe.session.user,
         })
+        if session_id:
+            message_doc.session_id = session_id
         if stt_model_link:
             message_doc.stt_model = stt_model_link
         if message_status:

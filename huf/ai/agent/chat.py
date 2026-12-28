@@ -20,6 +20,7 @@ from huf.ai.agent.chat_guards.model_override import stored_conversation_model
 from huf.ai.agent.chat_guards.tools_toggle import store_tools_enabled
 from huf.ai.agent.access import assert_agent_access, assert_agent_allows_chat
 from huf.ai.conversation.message_guards import require_conversation_writer, require_public_message_role
+from huf.ai.conversation.audio_message_insert import insert_audio_user_message
 from huf.ai.agent.integration import _is_truthy, _resolve_effective_model, _run_async_safely, is_model_override_allowed, run_agent_sync
 from huf.ai.conversation_manager import ConversationManager
 from huf.permissions import can_read_file
@@ -179,17 +180,20 @@ def upload_audio_and_transcribe_web(
 
     conversation_id = conv.name
 
-    # Create initial Agent Message representing the raw voice message
-    msg = frappe.get_doc({
-        "doctype": "Agent Message",
-        "conversation": conversation_id,
-        "role": "user",
-        "content": f"(voice message: {filename})",
-        "kind": "Audio",
-        "user": frappe.session.user,
-        "session_id": conv.session_id,
-    })
-    msg.insert()
+    # Create initial Agent Message representing the raw voice message. The index must be allocated
+    # (MAX+1 under a conversation lock): a bare insert left it at 0, which collides with the first
+    # message of any existing conversation on the unique (conversation, conversation_index) key.
+    msg, _index = insert_audio_user_message(
+        conversation_id=conversation_id,
+        transcript=f"(voice message: {filename})",
+        agent_name=agent,
+        agent_doc=agent_doc,
+        agent_run_id=None,
+        stt_model_link=None,
+        message_status=None,
+        file_doc=None,
+        session_id=conv.session_id,
+    )
 
     # Save file attached to Agent Message
     try:
