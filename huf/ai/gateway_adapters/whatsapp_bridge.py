@@ -3579,11 +3579,15 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 
 
 def _enqueue_forward_retry(change: dict[str, Any]) -> None:
+	"""Forward once more after FORWARD_RETRY_DELAY_SECONDS, on ``long``: the wait never holds a worker and
+	inbound messages (``default``) are served before these retries."""
 	try:
-		frappe.enqueue(
+		from huf.ai.resilience.delayed_jobs import enqueue_after
+
+		enqueue_after(
 			"huf.ai.gateway_adapters.whatsapp_bridge.retry_forward_status",
-			queue="short",
-			enqueue_after_commit=True,
+			FORWARD_RETRY_DELAY_SECONDS,
+			queue="long",
 			change=change,
 		)
 	except Exception:
@@ -3591,10 +3595,7 @@ def _enqueue_forward_retry(change: dict[str, Any]) -> None:
 
 
 def retry_forward_status(change: dict[str, Any]) -> bool:
-	"""Background job: wait briefly for the outgoing row to be committed, then forward once."""
-	import time
-
-	time.sleep(FORWARD_RETRY_DELAY_SECONDS)
+	"""Background job, run once the delay has passed (the outgoing row is committed by then): forward once."""
 	return forward_status(change, _retry=True)
 
 

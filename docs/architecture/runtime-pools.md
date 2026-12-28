@@ -12,6 +12,28 @@ Status: reference for operators. Decisions are in
 | `long` | agent scheduler (`huf/ai/agent/scheduler.py`), flow code nodes (`huf_flow_code_queue` default) | yes |
 | `code-execution` | Python sandbox jobs (`huf/ai/tools/code_execution.py`), SSH execution (`huf/ai/tools/ssh_execution.py`) | **no** |
 
+A worker that serves several queues takes `short` first, then `default`, then `long`.
+
+## Delayed jobs (waiting without holding a worker)
+
+Frappe runs RQ workers with RQ's scheduler switched off, so `Queue.enqueue_in` jobs are never released,
+and a job that sleeps before it retries holds its worker for the whole wait. On a one-worker site, 65
+WhatsApp status retries that each slept 5 s on `short` delayed every inbound message by more than five
+minutes. Huf code that needs "run this in N seconds" calls `huf.ai.resilience.delayed_jobs.enqueue_after(method,
+seconds, queue=..., **kwargs)`:
+
+- The job waits in a per-site sorted set in the queue Redis (`<site>:huf:delayed_jobs`, score = due time)
+  and is enqueued normally once due, as the user who asked. With `enqueue_after_commit` (default) it is
+  only scheduled if the transaction commits. Two releasers never enqueue it twice (`ZREM` claims it).
+- Released by the `after_job` hook (as soon as any job ends), by one tick job on `long` that
+  re-enqueues itself while jobs wait (it sleeps at most 1 s, and only when no queue has work), and by
+  the scheduler's `all` event (a backstop that also restarts a lost tick).
+
+Uses: the WhatsApp status forward retry (`whatsapp_bridge._enqueue_forward_retry`, 5 s, on `long`, so
+inbound events on `default` go first), gateway reply retries and busy-conversation requeues
+(`gateway_service._enqueue_when_due`, on `default`; a wait longer than 60 s comes back every 60 s to
+refresh the event's `modified` for the reaper, then parks again).
+
 A stock bench starts workers for `default`, `short` and `long` only. Without a
 `code-execution` worker, code and SSH tool jobs stay queued until their wall
 time expires. Add a worker (below) on every deployment that enables code or

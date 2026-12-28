@@ -231,10 +231,13 @@ class TestAtomicRecovery(unittest.TestCase):
 		event = SimpleNamespace(name="E1", reply_status="retrying", status="Running", gateway="GW")
 		with store.patch(), patch.object(gs.frappe, "get_doc", return_value=event), patch.object(
 			gs, "_sleep"
-		), patch.object(gs, "_epoch", return_value=1000.0):
+		) as slept, patch.object(gs, "_epoch", return_value=1000.0), patch("huf.ai.resilience.delayed_jobs.enqueue_after") as later:
 			out = gs.retry_gateway_reply("E1", ["p"], attempt=2, not_before=1500.0)
 		self.assertTrue(out.get("deferred"))
 		self.assertGreater(store.events["E1"]["modified"], before)
+		slept.assert_not_called()
+		self.assertEqual(later.call_args.kwargs["not_before"], 1500.0)
+		self.assertEqual(later.call_args.args[1], gs._MAX_PARK_SECONDS)
 
 
 class TestLinkedOptOut(unittest.TestCase):

@@ -1735,13 +1735,11 @@ def _requeue_busy_event(event, error: str, delay: float = 0) -> dict:
     frappe.cache.set_value(key, count, expires_in_sec=_REQUEUE_TTL)
     event.db_set({"status": "Queued", "error_message": f"Conversation busy; retry {count}/{_REQUEUE_MAX}"})
     _commit_unless_testing()
-    frappe.enqueue(
+    _enqueue_when_due(
         "huf.ai.gateway_service.process_gateway_event",
-        queue="default",
+        _epoch() + delay if delay else None,
         timeout=_PROCESS_JOB_TIMEOUT,
         event_name=event.name,
-        not_before=_epoch() + delay if delay else None,
-        enqueue_after_commit=True,
     )
     return {"event_name": event.name, "status": "Queued", "requeued": count}
 
@@ -2635,13 +2633,13 @@ def finish_flow_event(flow_run_name: str, status: str, reply_text: str | None = 
 def process_gateway_event(event_name: str, not_before: float | None = None) -> dict:
     """Run one queued event, then make sure its terminal state is committed (``not_before``: delayed re-queue)."""
     if not_before and not_before > _epoch():
-        _sleep(min(not_before - _epoch(), _RETRY_POLL_SECONDS))
-        frappe.enqueue(
+        # Not due yet (a job queued before delayed jobs existed, or a long wait): park it again, never sleep.
+        frappe.db.set_value("Gateway Event", event_name, "modified", now_datetime(), update_modified=False)
+        _enqueue_when_due(
             "huf.ai.gateway_service.process_gateway_event",
-            queue="default",
+            not_before,
             timeout=_PROCESS_JOB_TIMEOUT,
             event_name=event_name,
-            not_before=not_before,
         )
         return {"event_name": event_name, "deferred": True}
     reap_stuck_gateway_events()
@@ -2941,11 +2939,25 @@ REACTION_RECORDED_NOTE = "reaction_recorded: no run"
 NO_REPLY_SENTINEL = "<NO_REPLY>"
 NO_REPLY_NOTE = "Agent chose not to reply (<NO_REPLY>)"
 _RETRY_CLAIM_SECONDS = 600
-_RETRY_POLL_SECONDS = 1.0
+# A parked retry comes back at least this often to refresh the event's ``modified`` (the reaper's
+# orphan checks start at 10 minutes), then parks again until it is due.
+_MAX_PARK_SECONDS = 60
 
 
 def _epoch() -> float:
     return time.time()
+
+
+def _enqueue_when_due(method: str, not_before: float | None, *, timeout: int, **kwargs) -> None:
+    """Enqueue a gateway job on ``default`` now, or park it until ``not_before`` without holding a worker."""
+    from huf.ai.resilience.delayed_jobs import enqueue_after
+
+    wait = (not_before or 0) - _epoch()
+    if wait <= 0:
+        frappe.enqueue(method, queue="default", timeout=timeout, enqueue_after_commit=True, not_before=not_before, **kwargs)
+        return
+    enqueue_after(method, min(wait, _MAX_PARK_SECONDS), queue="default", timeout=timeout,
+        not_before=not_before, **kwargs)
 
 
 def _suppress_reply(event, agent_run_id, note: str) -> dict:
@@ -3122,15 +3134,13 @@ def _handle_reply_send_failure(event, gateway, exc: BaseException, parts: list[s
                     "delivery_error": f"retrying ({attempt}/{max_attempts}) in {delay:.0f}s: {operator_text}"[:500],
                 }
             )
-            frappe.enqueue(
+            _enqueue_when_due(
                 "huf.ai.gateway_service.retry_gateway_reply",
-                queue="default",
+                _epoch() + delay,
                 timeout=300,
-                enqueue_after_commit=True,
                 event_name=event.name,
                 parts_remaining=list(remaining),
                 attempt=attempt + 1,
-                not_before=_epoch() + delay,
             )
             return {
                 "event_name": event.name,
@@ -3180,19 +3190,16 @@ def retry_gateway_reply(event_name: str, parts_remaining: list[str], attempt: in
         return {"event_name": event_name, "skipped": True}
     wait = (not_before or 0) - _epoch()
     if wait > 0:
-        # Not due yet: hop back onto the queue instead of holding a worker for the whole backoff.
-        _sleep(min(wait, _RETRY_POLL_SECONDS))
-        # Keep the event looking alive to the reaper while it waits out the backoff.
+        # Not due yet: park it again instead of holding a worker. Keep the event looking alive to the
+        # reaper while it waits out the backoff (each park is at most _MAX_PARK_SECONDS).
         frappe.db.set_value("Gateway Event", event_name, "modified", now_datetime(), update_modified=False)
-        frappe.enqueue(
+        _enqueue_when_due(
             "huf.ai.gateway_service.retry_gateway_reply",
-            queue="default",
+            not_before,
             timeout=300,
-            enqueue_after_commit=True,
             event_name=event_name,
             parts_remaining=list(parts_remaining),
             attempt=attempt,
-            not_before=not_before,
         )
         return {"event_name": event_name, "deferred": True}
     claim_key = f"huf_gw_reply_retry:{event_name}"  # one in-flight retry per event, whatever the attempt

@@ -383,6 +383,7 @@ scheduler_events["daily"].append("huf.huf.doctype.huf_device_login.huf_device_lo
 # <<< H-W5-05
 scheduler_events["all"].append("huf.ai.observability.otel_export.enqueue_export")  # no-op unless otel_enabled
 scheduler_events["all"].append("huf.ai.deskai.action_claims.expire_pending")  # Pending approvals past expiry -> Expired
+scheduler_events["all"].append("huf.ai.resilience.delayed_jobs.scheduler_release")  # backstop for delayed jobs if their tick was lost
 scheduler_events["daily"].append("huf.ai.runtime.snapshots.purge_expired_snapshots")  # workspace snapshot retention
 scheduler_events["daily"].append("huf.ai.events.retention.purge_expired")  # Huf Event outbox, 30 days by default
 scheduler_events["daily"].append("huf.ai.agent.chat_guards.lifecycle.auto_archive_inactive_conversations")  # Agent.auto_archive_after_days
@@ -410,7 +411,7 @@ after_request = ["huf.api.v1.framework_errors.envelope_framework_errors", "huf.a
 # Job Events
 # ----------
 before_job = ["huf.testing.chat_e2e.mock_llm.install_if_enabled"]
-# after_job = ["huf.utils.after_job"]
+after_job = ["huf.ai.resilience.delayed_jobs.release_after_job"]  # release delayed jobs that are due (never holds a worker)
 
 # User Data Protection
 # --------------------
