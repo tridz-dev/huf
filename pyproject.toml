@@ -21,7 +21,7 @@ dependencies = [
     # compromised PyPI releases.
     # Lower-bound 1.74.7 ensures Moonshot AI and other newer providers are
     # available in the bundled LiteLLM provider registry.
-    "litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.113",
+    "litellm>=1.74.7,!=1.82.7,!=1.82.8,<1.116",
     "llama-index-core>=0.10.0",
     "sqlite-vec",
     "boto3",
@@ -78,12 +78,12 @@ dependencies = [
 # Optional in-process LiteLLM decisions transport (huf/ai/decision/transports/litellm_sdk.py), imported
 # lazily; the transport reports itself unavailable when litellm is missing or older than 1.104.3.
 decision-litellm = [
-    "litellm>=1.104.3,!=1.82.7,!=1.82.8,<1.113",
+    "litellm!=1.82.7,!=1.82.8,>=1.104.3,<1.116",
 ]
 # Search-engine knowledge backends (huf/ai/knowledge/backends/elasticsearch_backend.py,
 # opensearch_backend.py). Imported lazily; the backends raise an install hint when missing.
 search-engines = [
-    "elasticsearch>=8.13,<9",
+    "elasticsearch>=8.13,<10",
     "opensearch-py>=2.4,<4",
 ]
 # Couchbase vector backend (huf/ai/knowledge/backends/couchbase_backend). Imported lazily; the backend
@@ -111,7 +111,7 @@ realtime = [
 ]
 
 [build-system]
-requires = ["flit_core >=3.12,<4"]
+requires = ["flit_core >=3.12,<5"]
 build-backend = "flit_core.buildapi"
 
 # These dependencies are only installed when developer mode is enabled
