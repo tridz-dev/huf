@@ -394,15 +394,13 @@ def handle_failure(event: Any, gateway: Any, exc: BaseException, parts: list[str
 					],
 				}
 			)
-			frappe.enqueue(
+			svc._enqueue_when_due(
 				"huf.ai.gateway_service.retry_gateway_reply",
-				queue="default",
+				time.time() + delay,
 				timeout=300,
-				enqueue_after_commit=True,
 				event_name=event.name,
 				parts_remaining=list(remaining),
 				attempt=attempt + 1,
-				not_before=time.time() + delay,
 			)
 			return {
 				"event_name": event.name,

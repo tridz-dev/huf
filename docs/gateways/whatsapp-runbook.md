@@ -81,6 +81,7 @@ Cron `*/10 * * * *` runs `reap_stuck_gateway_events` (`huf/hooks.py`). At most 5
 | `Running` + `reply_status = retrying` | 10 min | Re-enqueue reply retry from the Agent Run; if the unsent part cannot be rebuilt, Failed |
 
 - Attempts are stored in `recovery_attempts` (max 3); `retry_deadline` is 60 min after the first. Exhausting either ends the event Failed and notifies the sender.
+- Reply retries, busy-conversation requeues and the status forward retry (a status whose message row is not committed yet) wait as delayed jobs, never by sleeping in a worker (`huf/ai/resilience/delayed_jobs.py`, see `docs/architecture/runtime-pools.md`). The status forward retry runs on `long`, after inbound events.
 
 ## 6. STOP / START opt-out
 

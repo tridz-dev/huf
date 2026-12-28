@@ -664,11 +664,11 @@ class TestBridge(unittest.TestCase):
 		msg_change = {"field": "messages", "value": {"statuses": [{"id": "w1"}]}}
 		tpl_change = {"field": "message_template_status_update", "value": {}}
 		with avail(), patch.dict(sys.modules, {"frappe_whatsapp.utils.webhook": mod}):
-			with patch.object(frappe.db, "exists", return_value=False), patch.object(frappe, "enqueue") as enq:
+			with patch.object(frappe.db, "exists", return_value=False), patch("huf.ai.resilience.delayed_jobs.enqueue_after") as enq:
 				self.assertFalse(wb.forward_status(msg_change))
-				# unknown wamid: exactly one delayed retry is queued, not a drop
+				# unknown wamid: exactly one delayed retry is queued (after commit, the delayed-job default), not a drop
 				enq.assert_called_once()
-				self.assertTrue(enq.call_args.kwargs["enqueue_after_commit"])
+				self.assertNotIn("enqueue_after_commit", enq.call_args.kwargs)
 				self.assertEqual(enq.call_args.kwargs["change"], msg_change)
 				enq.reset_mock()
 				self.assertFalse(wb.forward_status(msg_change, _retry=True))
@@ -710,12 +710,20 @@ class TestBridge(unittest.TestCase):
 				self.assertTrue(wb.forward_status(change("read")))
 			mod.update_status.assert_called_once()
 
-	def test_retry_forward_status_waits_then_forwards_once(self):
+	def test_retry_forward_status_forwards_once_without_sleeping(self):
 		change = {"field": "messages", "value": {"statuses": [{"id": "w1"}]}}
 		with patch("time.sleep") as sleep, patch.object(wb, "forward_status", return_value=True) as fwd:
 			self.assertTrue(wb.retry_forward_status(change))
-		sleep.assert_called_once_with(wb.FORWARD_RETRY_DELAY_SECONDS)
+		sleep.assert_not_called()  # the delay is spent outside the worker (delayed job)
 		fwd.assert_called_once_with(change, _retry=True)
+
+	def test_forward_retry_is_a_delayed_job_on_the_long_queue(self):
+		change = {"field": "messages", "value": {"statuses": [{"id": "w1"}]}}
+		with patch("huf.ai.resilience.delayed_jobs.enqueue_after") as later, patch("frappe.enqueue") as enqueue:
+			wb._enqueue_forward_retry(change)
+		enqueue.assert_not_called()
+		later.assert_called_once_with("huf.ai.gateway_adapters.whatsapp_bridge.retry_forward_status",
+			wb.FORWARD_RETRY_DELAY_SECONDS, queue="long", change=change)
 
 	def _media_get(self, meta, content=b"data"):
 		def http_get(url, **kw):

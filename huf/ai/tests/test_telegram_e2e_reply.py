@@ -117,6 +117,8 @@ class Base(unittest.TestCase):
 		self.svc._reply_max_attempts.return_value = 4
 		self.svc._redact_error_text.side_effect = lambda text: text
 		self.enqueue = self._patch_path("frappe.enqueue")
+		# The service's delayed enqueue, seen here as the plain enqueue it ends in.
+		self.svc._enqueue_when_due.side_effect = lambda method, not_before, **kw: self.enqueue(method, not_before=not_before, **kw)
 		self._patch_path("frappe.log_error")
 		self._patch_path("frappe.logger")
 		self._patch_path("huf.ai.gateway_webhook.touch_last_event")

@@ -300,7 +300,7 @@ class TestMediaSaveIdempotent(unittest.TestCase):
 
 
 class TestDelayedRequeue(unittest.TestCase):
-	"""The busy requeue is a delayed enqueue (``not_before``); an early job hops back instead of holding a worker."""
+	"""The busy requeue is a delayed job (``not_before``); an early job parks again and never sleeps."""
 
 	def test_requeue_passes_the_delay_as_not_before(self):
 		from huf.ai import gateway_service as svc
@@ -311,20 +311,35 @@ class TestDelayedRequeue(unittest.TestCase):
 		cache.get_value.return_value = 0
 		with patch("frappe.cache", cache), patch("frappe.db.rollback"), patch.object(svc, "_commit_unless_testing"), patch.object(
 			svc, "_epoch", return_value=1000.0
-		), patch("frappe.enqueue") as enqueue:
+		), patch("frappe.enqueue") as enqueue, patch("huf.ai.resilience.delayed_jobs.enqueue_after") as later:
 			svc._requeue_busy_event(event, "busy", 2.0)
-			self.assertEqual(enqueue.call_args.kwargs["not_before"], 1002.0)
+			enqueue.assert_not_called()
+			self.assertEqual(later.call_args.args[1], 2.0)  # parked for the delay, not slept
+			self.assertEqual(later.call_args.kwargs["not_before"], 1002.0)
+			self.assertEqual(later.call_args.kwargs["queue"], "default")
 			svc._requeue_busy_event(event, "busy")
 			self.assertIsNone(enqueue.call_args.kwargs["not_before"])
 
-	def test_early_job_re_enqueues_without_processing(self):
+	def test_early_job_parks_again_without_processing_or_sleeping(self):
 		from huf.ai import gateway_service as svc
 
 		with patch.object(svc, "_epoch", return_value=1000.0), patch.object(svc, "_sleep") as slept, patch(
 			"frappe.enqueue"
-		) as enqueue, patch.object(svc, "_process_gateway_event") as process:
+		) as enqueue, patch("huf.ai.resilience.delayed_jobs.enqueue_after") as later, patch("frappe.db.set_value"), patch.object(
+			svc, "_process_gateway_event"
+		) as process:
 			out = svc.process_gateway_event("GWE-1", not_before=1002.0)
 		self.assertTrue(out["deferred"])
 		process.assert_not_called()
-		self.assertEqual(enqueue.call_args.kwargs["not_before"], 1002.0)
-		self.assertLessEqual(slept.call_args.args[0], svc._RETRY_POLL_SECONDS)  # a short hop, never the whole delay
+		slept.assert_not_called()
+		enqueue.assert_not_called()
+		self.assertEqual(later.call_args.kwargs["not_before"], 1002.0)
+		self.assertEqual(later.call_args.args[1], 2.0)
+
+	def test_a_long_wait_is_parked_in_bounded_steps(self):
+		from huf.ai import gateway_service as svc
+
+		with patch.object(svc, "_epoch", return_value=1000.0), patch("huf.ai.resilience.delayed_jobs.enqueue_after") as later:
+			svc._enqueue_when_due("huf.ai.gateway_service.retry_gateway_reply", 1300.0, timeout=300, event_name="E")
+		self.assertEqual(later.call_args.args[1], svc._MAX_PARK_SECONDS)  # comes back to refresh the event, then parks again
+		self.assertEqual(later.call_args.kwargs["not_before"], 1300.0)
