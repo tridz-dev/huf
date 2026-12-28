@@ -51,6 +51,7 @@ MEDIA_HOSTS_CONF = (
 MEDIA_TYPES = ("image", "video", "document")
 _E164 = re.compile(r"\+[1-9][0-9]{6,14}")
 _SEPARATORS = re.compile(r"[ ()\-]")
+_BARE = re.compile(r"[1-9][0-9]{6,14}")
 
 
 # Per-batch cache (H-W2-19). Only set inside :func:`batch`; outside it every send reads afresh.
@@ -110,9 +111,17 @@ def _block(reason: str) -> dict:
 
 
 def normalise_recipient(raw: Any) -> str | None:
-	"""``+<digits>`` (E.164), or None. A number without ``+`` or ``00`` is ambiguous and rejected."""
+	"""``+<digits>`` (E.164), or None.
+
+	Accepted: ``+<digits>`` or ``00<digits>`` (spaces, brackets and dashes ignored), and plain digits with the country
+	code (``971501234567``): the form WhatsApp gives a sender's number (``wa_id``), which Huf already stores contacts,
+	conversations and member keys under. A formatted number without ``+`` or ``00`` (``(555) 000-1234``) or one that
+	starts with ``0`` (a national trunk prefix) is ambiguous and rejected.
+	"""
 	if not isinstance(raw, str):
 		return None
+	if _BARE.fullmatch(raw.strip(" ")):
+		return "+" + raw.strip(" ")
 	value = _SEPARATORS.sub("", raw)
 	if value.startswith("00"):
 		value = "+" + value[2:]
