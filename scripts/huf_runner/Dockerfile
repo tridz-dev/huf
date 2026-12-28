@@ -1,6 +1,6 @@
 # Reference HUF Runner. Build from the repo root:
 #   docker build -f scripts/huf_runner/Dockerfile -t huf-runner .
-FROM python:3.12-slim
+FROM python:3.15-slim
 RUN pip install --no-cache-dir "litellm>=1.40,<2" \
  && useradd --create-home --uid 10001 runner
 WORKDIR /opt
