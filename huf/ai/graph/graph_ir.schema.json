@@ -1237,8 +1237,22 @@
                     "on_cancel",
                     "on_trash"
                   ]
+                },
+                "changed_fields": {
+                  "description": "on_update only: start a run only when the save changes at least one of these fields (a save that creates the document always counts). Absent: every update starts a run.",
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$", "maxLength": 140}
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": {"required": ["event"], "properties": {"event": {"not": {"const": "on_update"}}}},
+                  "then": {"not": {"required": ["changed_fields"]}}
+                }
+              ]
             }
           }
         }
