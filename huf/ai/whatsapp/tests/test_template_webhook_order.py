@@ -71,11 +71,16 @@ class TestTemplateWebhookOrder(_BridgeCase):
 		self.assertTrue(made["success"], made)
 		return made["name"], tid
 
-	def test_an_update_for_an_unknown_template_id_is_parked(self):
+	def test_an_update_for_a_template_being_created_is_parked(self):
+		update = _update("123456789", f"q67_new_{self.tag}", self.waba)
 		with patch.object(delayed_jobs, "enqueue_after") as later:
-			self.assertTrue(webhook_order.defer(_update("123456789", "q67_unknown", self.waba), "gw"))
+			self.assertFalse(webhook_order.defer(update, "gw"))  # nobody is creating it: handled at once, as before
+			webhook_order.mark_creating(f"q67_new_{self.tag}", "en")
+			self.assertTrue(webhook_order.defer(update, "gw"))
 		self.assertEqual(later.call_args.args, (webhook_order._REPLAY, webhook_order.RETRY_DELAYS[0]))
 		self.assertEqual(later.call_args.kwargs["attempt"], 1)
+		frappe.db.rollback()  # the mark goes with the creating transaction
+		self.assertFalse(webhook_order._being_created(update))
 
 	def test_an_update_for_a_stored_template_is_handled_at_once(self):
 		_docname, tid = self._create(f"q67_seen_{self.tag}")
@@ -86,6 +91,7 @@ class TestTemplateWebhookOrder(_BridgeCase):
 
 	def test_after_the_last_retry_the_update_is_handled_as_before(self):
 		update = _update("123456789", f"q67_late_{self.tag}", self.waba)
+		webhook_order.mark_creating(f"q67_late_{self.tag}", "en")
 		with patch.object(delayed_jobs, "enqueue_after") as later:
 			self.assertTrue(webhook_order.replay(update, "", len(webhook_order.RETRY_DELAYS)))
 		later.assert_not_called()

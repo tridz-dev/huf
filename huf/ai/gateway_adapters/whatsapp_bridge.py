@@ -2092,6 +2092,9 @@ def create_template(
 
 	meta = wt.build_meta_payload(spec)
 	body = {"name": name, "language": language_code, "category": category, **meta}
+	from huf.ai.whatsapp.template_access import webhook_order
+
+	webhook_order.mark_creating(name, language_code)  # its review webhook waits for this transaction (Q-67)
 	try:
 		resp = (http_post or _default_post)(
 			f"{acct['url']}/{acct['version']}/{acct['business_id']}/message_templates",
