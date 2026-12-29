@@ -6191,6 +6191,14 @@
           },
           {
             "in": "query",
+            "name": "flow",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -6273,7 +6281,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundles, gateways (comma-separated)",
+        "summary": "List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundles, gateways, flows (comma-separated; a flow may be a prefix ending in *)",
         "tags": [
           "events"
         ],
@@ -6311,6 +6319,14 @@
           {
             "in": "query",
             "name": "gateway",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flow",
             "required": false,
             "schema": {
               "type": "string"

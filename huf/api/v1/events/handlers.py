@@ -1,7 +1,7 @@
 """Event feed and stream for the Huf public developer API (v1).
 
 `GET /events` pages thin events (message status, template status, flow steps, handoff, config and operations) by cursor:
-`?after=<id>&types=a,b&bundle=&gateway=&limit=`. `GET /events/{event_id}` returns one. `GET /events/stream` is Server-Sent
+`?after=<id>&types=a,b&bundle=&gateway=&flow=&limit=` (`flow` takes names or a `prefix*`, Q-68). `GET /events/{event_id}` returns one. `GET /events/stream` is Server-Sent
 Events over the same filters: it replays from `Last-Event-ID` (or `?after=`), then tails until `SSE_MAX_TAIL_SECONDS`
 pass; a client reconnects with the last id it saw. Tailing holds a web worker, so it needs a slot (`huf.api.v1.sse_slots`):
 without one the stream replays and ends with a `retry:` hint. `GET /events/types` lists the catalogue.
@@ -61,7 +61,8 @@ def handle_list_events(context: RequestContext) -> dict:
 	require_scope(context, "events:read")
 	after = parse_after(_last_event_id())
 	items, cursor, more = feed.fetch(
-		Viewer(context.user), after, feed.parse_types(_form("types")), _form("bundle"), _form("gateway"), _limit()
+		Viewer(context.user), after, feed.parse_types(_form("types")), _form("bundle"), _form("gateway"), _limit(),
+		flow=feed.parse_flows(_form("flow")),
 	)
 	return {"items": items, "last_event_id": str(cursor) if cursor else None, "has_more": more}
 
@@ -83,12 +84,12 @@ def handle_event_types(context: RequestContext) -> dict:
 	return {"types": [{"type": name, "description": meta["description"]} for name, meta in EVENT_TYPES.items()]}
 
 
-def _stream(viewer: Viewer, after: int, types, bundle, gateway, tail_seconds: float | None = None):
+def _stream(viewer: Viewer, after: int, types, bundle, gateway, tail_seconds: float | None = None, flow=None):
 	deadline = time.monotonic() + (SSE_MAX_TAIL_SECONDS if tail_seconds is None else tail_seconds)
 	last_beat = time.monotonic()
 	cursor = after
 	while True:
-		items, cursor, more = feed.fetch(viewer, cursor, types, bundle, gateway, feed.MAX_LIMIT)
+		items, cursor, more = feed.fetch(viewer, cursor, types, bundle, gateway, feed.MAX_LIMIT, flow=flow)
 		if not frappe.flags.in_test:
 			frappe.db.rollback()  # end the read snapshot so the next poll sees new rows
 		for event in items:
@@ -112,7 +113,8 @@ def handle_event_stream(context: RequestContext):
 	after = parse_after(_last_event_id())
 	viewer = Viewer(context.user)
 	types, bundle, gateway = feed.parse_types(_form("types")), _form("bundle"), _form("gateway")
+	flow = feed.parse_flows(_form("flow"))
 	body = sse_slots.bounded(
-		context.user, lambda tail: _stream(viewer, after, types, bundle, gateway, tail), SSE_MAX_TAIL_SECONDS
+		context.user, lambda tail: _stream(viewer, after, types, bundle, gateway, tail, flow), SSE_MAX_TAIL_SECONDS
 	)
 	return Response(body, mimetype="text/event-stream", headers=dict(_SSE_HEADERS))

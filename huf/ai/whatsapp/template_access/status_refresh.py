@@ -37,6 +37,14 @@ def _claim(account: str, docname: str) -> bool:
 		return False
 
 
+def _release(account: str, docname: str) -> None:
+	"""Drop the claim after a failed store, so the next send or lookup asks again instead of waiting a minute."""
+	try:
+		frappe.cache().delete(_cache_key(account, docname))
+	except Exception:  # noqa: BLE001, S110 - the claim simply expires
+		pass
+
+
 def fetch_status(account: str, template_id: str, http_get=None) -> dict[str, Any] | None:
 	"""Meta's ``{status, category, rejected_reason}`` for one template, or None on any error."""
 	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
@@ -78,16 +86,23 @@ def refresh_pending(account: str | None, docname: str | None, status: str | None
 
 
 def _store(account: str, docname: str, template_id: str, data: dict, fresh: str) -> None:
+	"""Meta's answer on the row and in the state. On failure the claim is released and the error raised."""
 	from huf.ai.gateway_adapters import whatsapp_bridge as bridge
 
 	changes = {"status": fresh}
 	if data.get("category"):
 		changes["category"] = str(data["category"]).upper()
-	frappe.db.set_value("WhatsApp Templates", docname, changes)
-	bridge.record_template_state(
-		docname=docname, template_id=template_id, account=account, status=fresh, category=changes.get("category"),
-		reason=data.get("rejected_reason"), source="sync",
-	)
+	try:
+		frappe.db.set_value("WhatsApp Templates", docname, changes)
+		stored = bridge.record_template_state(
+			docname=docname, template_id=template_id, account=account, status=fresh, category=changes.get("category"),
+			reason=data.get("rejected_reason"), source="sync",
+		)
+		if not stored:
+			raise RuntimeError("template state not stored")  # noqa: TRY003, TRY301 - record_template_state never raises
+	except Exception:
+		_release(account, docname)
+		raise
 
 
 def refresh_disagreement(account: str | None, docname: str | None, http_get=None) -> bool:

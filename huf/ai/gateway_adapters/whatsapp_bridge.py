@@ -2092,6 +2092,9 @@ def create_template(
 
 	meta = wt.build_meta_payload(spec)
 	body = {"name": name, "language": language_code, "category": category, **meta}
+	from huf.ai.whatsapp.template_access import webhook_order
+
+	webhook_order.mark_creating(name, language_code)  # its review webhook waits for this transaction (Q-67)
 	try:
 		resp = (http_post or _default_post)(
 			f"{acct['url']}/{acct['version']}/{acct['business_id']}/message_templates",
@@ -2451,7 +2454,7 @@ def record_template_state(
 	components: Any = None,
 	source: str = "webhook",
 ) -> str | None:
-	"""Upsert the ``WhatsApp Template State`` of a template; best effort, never raises (``template_access.state_store``)."""
+	"""Upsert the ``WhatsApp Template State`` of a template; best effort (``template_access.state_store``; raises only a deadlock or lock timeout)."""
 	from huf.ai.whatsapp.template_access import state_store
 
 	return state_store.record(
@@ -3501,6 +3504,8 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 			store_status_billing(statuses[0], with_error=not stale)  # a stale failed must not stamp its error on a delivered row
 			if stale:
 				return False  # stale or replayed callback: keep the later state
+		elif change.get("field") == "message_template_status_update":
+			return _update_template_rows(change.get("value") or {})
 		else:
 			change = _scalar_value_change(change)
 		webhook = importlib.import_module("frappe_whatsapp.utils.webhook")
@@ -3508,6 +3513,25 @@ def forward_status(change: dict[str, Any], _retry: bool = False) -> bool:
 		return True
 	except Exception:
 		return False
+
+
+def defer_template_update(update: dict[str, Any], gateway_name: str) -> bool:
+	"""True when a template status webhook was parked until its template row is committed (``webhook_order``)."""
+	from huf.ai.whatsapp.template_access import webhook_order
+
+	return webhook_order.defer(update, gateway_name)
+
+
+def _update_template_rows(value: dict[str, Any]) -> bool:
+	"""frappe_whatsapp's template status update, by primary key: its ``UPDATE ... WHERE id=`` scans and locks the whole
+	table (``id`` has no index), so it waited on any template another request was still creating (Q-67)."""
+	template_id, status = str(value.get("message_template_id") or "").strip(), value.get("event")
+	if not template_id or not status:
+		return False
+	names = frappe.get_all("WhatsApp Templates", filters={"id": template_id}, pluck="name")
+	for name in names:
+		frappe.db.sql("UPDATE `tabWhatsApp Templates` SET status = %s WHERE name = %s", (status, name))
+	return bool(names)
 
 
 def _enqueue_forward_retry(change: dict[str, Any]) -> None:

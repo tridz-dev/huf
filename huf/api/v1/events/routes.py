@@ -14,16 +14,16 @@ def build_event_routes(Route, _ep, _ep_no_params) -> tuple:
 	return (
 		Route(
 			"GET", "/events", "listEvents",
-			"List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundles, gateways (comma-separated)",
+			"List events after a cursor (message status, template status, flow steps, handoff, config); filter by type, bundles, gateways, flows (comma-separated; a flow may be a prefix ending in *)",
 			"huf.api.v1.events.handlers:handle_list_events",
-			scope="events:read", tags=("events",), query_params=("after", "types", "bundle", "gateway", "limit"),
+			scope="events:read", tags=("events",), query_params=("after", "types", "bundle", "gateway", "flow", "limit"),
 			response_schema="EventList",
 		),
 		Route(
 			"GET", "/events/stream", "streamEvents",
 			"Server-Sent Events over the same filters; resume with Last-Event-ID or ?after=. Content type text/event-stream.",
 			"huf.api.v1.events.handlers:handle_event_stream",
-			scope="events:read", tags=("events",), query_params=("after", "types", "bundle", "gateway"),
+			scope="events:read", tags=("events",), query_params=("after", "types", "bundle", "gateway", "flow"),
 			response_schema="EventList",
 		),
 		Route(

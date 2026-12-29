@@ -1,8 +1,12 @@
-"""Service users: a least-privilege Huf Role preset for integrations and a one-call bootstrap of its user and API key.
+"""Service users: least-privilege Huf Role presets for integrations and a one-call bootstrap of a user and API key.
 
 An integration such as a channel builder used to need a System Manager user. The ``Channel Builder Service`` role
 carries only the capabilities it needs, and ``create_service_user`` creates the user, the role assignment and the
 API key in one step. The key's v1 scopes can only reduce what the user's role allows.
+
+Reading people's identity (``GET /identity/users/{user}``) is opt-in: no default key scope carries ``identity:read``
+and the builder preset no longer grants ``users.read_roles``. The ``Huf Identity Reader`` preset holds only that
+capability, and a key made for it defaults to the ``identity:read`` scope alone.
 """
 
 from __future__ import annotations
@@ -28,7 +32,6 @@ SERVICE_ROLE_CAPABILITIES = [
 	"whatsapp.broadcasts.manage",
 	"channels.reply",
 	"channels.send_templates",
-	"users.read_roles",
 	"flows.use",
 	"flows.create",
 	"flows.manage",
@@ -44,6 +47,20 @@ SERVICE_ROLE_CAPABILITIES = [
 ]
 #: Granted by an earlier release; ``ensure_service_role`` takes it away again (the preset publishes chat flows only).
 RETIRED_SERVICE_CAPABILITIES = ("flows.publish_sensitive",)
+
+#: Opt-in identity reading: one capability, one scope. ``users.read_roles`` is no longer part of the builder preset;
+#: a site created before keeps that row on its builder role (``ensure_service_role`` only adds), so its keys keep working.
+KEPT_FROM_EARLIER = ("users.read_roles",)
+IDENTITY_READER_ROLE = "Huf Identity Reader"
+IDENTITY_READER_DESCRIPTION = (
+	"Service role for an app that re-checks the people it signs in: reads one user's enabled state and the roles the "
+	"site lists in huf_identity_readable_roles. Nothing else."
+)
+IDENTITY_READER_WEIGHT = 5
+IDENTITY_READER_CAPABILITIES = ["users.read_roles"]
+IDENTITY_READER_SCOPES = ["identity:read"]
+#: Default key scopes per preset role; any other role gets ``DEFAULT_SERVICE_SCOPES``.
+ROLE_DEFAULT_SCOPES = {IDENTITY_READER_ROLE: IDENTITY_READER_SCOPES}
 DEFAULT_SERVICE_SCOPES = [
 	"config:apply",
 	"gateways:read",
@@ -51,7 +68,6 @@ DEFAULT_SERVICE_SCOPES = [
 	"runs:read",
 	"events:read",
 	"channels:reply",
-	"identity:read",
 ]
 SERVICE_EMAIL_DOMAIN = "service.huf"
 
@@ -71,35 +87,39 @@ def ensure_runner_role() -> None:
 
 
 def ensure_service_role() -> None:
-	"""Idempotent: the backing Frappe Role and the ``Channel Builder Service`` Huf Role with its capability rows."""
-	_ensure_service_role()
+	"""Idempotent: the backing Frappe Roles and the preset Huf Roles (``Channel Builder Service``,
+	``Huf Identity Reader``) with their capability rows."""
+	_ensure_preset(SERVICE_ROLE, SERVICE_ROLE_DESCRIPTION, SERVICE_ROLE_WEIGHT, SERVICE_ROLE_CAPABILITIES,
+		RETIRED_SERVICE_CAPABILITIES)
+	_ensure_preset(IDENTITY_READER_ROLE, IDENTITY_READER_DESCRIPTION, IDENTITY_READER_WEIGHT, IDENTITY_READER_CAPABILITIES)
 	ensure_runner_role()
 
 
-def _ensure_service_role() -> None:
-	if not frappe.db.exists("Role", SERVICE_ROLE):
-		frappe.get_doc({"doctype": "Role", "role_name": SERVICE_ROLE, "desk_access": 0}).insert(ignore_permissions=True)
-	if not frappe.db.exists("Huf Role", SERVICE_ROLE):
+def _ensure_preset(role: str, description: str, weight: int, capabilities: list[str], retired_caps=()) -> None:
+	"""Create the preset with its own Frappe role, or add the capabilities it lacks (never removes others but ``retired_caps``)."""
+	if not frappe.db.exists("Role", role):
+		frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 0}).insert(ignore_permissions=True)
+	if not frappe.db.exists("Huf Role", role):
 		doc = frappe.get_doc(
 			{
 				"doctype": "Huf Role",
-				"role_name": SERVICE_ROLE,
-				"description": SERVICE_ROLE_DESCRIPTION,
+				"role_name": role,
+				"description": description,
 				"is_system_role": 1,
-				"frappe_role": SERVICE_ROLE,
-				"role_weight": SERVICE_ROLE_WEIGHT,
+				"frappe_role": role,
+				"role_weight": weight,
 			}
 		)
-		for cap in SERVICE_ROLE_CAPABILITIES:
+		for cap in capabilities:
 			doc.append("permissions", {"capability": cap})
 		doc.insert(ignore_permissions=True)
 		return
-	doc = frappe.get_doc("Huf Role", SERVICE_ROLE)
+	doc = frappe.get_doc("Huf Role", role)
 	present = {row.capability for row in doc.permissions}
-	missing = [cap for cap in SERVICE_ROLE_CAPABILITIES if cap not in present]
+	missing = [cap for cap in capabilities if cap not in present]
 	for cap in missing:
 		doc.append("permissions", {"capability": cap})
-	retired = [row for row in doc.permissions if row.capability in RETIRED_SERVICE_CAPABILITIES]
+	retired = [row for row in doc.permissions if row.capability in retired_caps]
 	for row in retired:
 		doc.remove(row)
 	if missing or retired:
@@ -160,6 +180,9 @@ def _rate_limit(value) -> int | None:
 def create_service_user(name: str, huf_role: str, scopes=None, rate_limit_per_minute=None) -> dict:
 	"""Create a service user with ``huf_role`` and one API key limited to ``scopes``. The key is returned once.
 
+	Without ``scopes`` the key gets the preset's defaults (``ROLE_DEFAULT_SCOPES``, else ``DEFAULT_SERVICE_SCOPES``,
+	which never include ``identity:read``).
+
 	Returns ``{user, huf_role, api_key_id, api_key, scopes}``. Callers must hold ``users.manage``
 	(checked by the whitelisted wrapper) and every capability of the role they assign.
 	``rate_limit_per_minute`` sets the key's own API budget (empty: the default, 120), for a consumer that follows many sources.
@@ -169,7 +192,7 @@ def create_service_user(name: str, huf_role: str, scopes=None, rate_limit_per_mi
 
 	if not frappe.db.exists("Huf Role", huf_role):
 		frappe.throw(_("Huf Role '{0}' does not exist.").format(huf_role))
-	scope_list = _as_list(scopes) or list(DEFAULT_SERVICE_SCOPES)
+	scope_list = _as_list(scopes) or list(ROLE_DEFAULT_SCOPES.get(huf_role, DEFAULT_SERVICE_SCOPES))
 	unknown = sorted(set(scope_list) - ALLOWED_SCOPES)
 	if unknown:
 		frappe.throw(_("Unknown scope(s): {0}").format(", ".join(unknown)))

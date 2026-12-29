@@ -221,6 +221,23 @@ class TestWhatsAppGatewayKind(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Gateway", NAME, "away_message"), "Back tomorrow.")
 		self.assertEqual(self._creds()["access_token"], TOKEN)
 
+	def test_the_kind_links_a_catalog_and_product_messages_can_use_it(self):
+		"""An app attaches its catalog to a number (a practice number too) without a desk edit (Q-24 rest)."""
+		from huf.ai.channels.commerce import messages
+
+		self.assertIn("catalog_id", kind_schemas.kind_schema("WhatsAppGateway")["properties"]["spec"]["properties"])
+		ref = self._stash()
+		self._apply(_manifest(ref))
+		self.assertFalse(frappe.db.get_value("Gateway", NAME, "catalog_id"))
+		with_catalog = _manifest(ref, catalog_id="cat-practice-1")
+		self.assertEqual([c["field"] for c in self._plan(with_catalog)["items"][0]["changes"]], ["catalog_id"])
+		self.assertTrue(self._apply(with_catalog)["applied"])
+		self.assertEqual(frappe.db.get_value("Gateway", NAME, "catalog_id"), "cat-practice-1")
+		payload, errors = messages.build_products_payload("+15550001111", frappe.db.get_value("Gateway", NAME, "catalog_id"), ["SKU-1"])
+		self.assertEqual((errors, payload["interactive"]["action"]["catalog_id"]), ([], "cat-practice-1"))
+		_none, errors = messages.build_products_payload("+15550001111", "", ["SKU-1"])  # what a number without one gets
+		self.assertEqual([e["code"] for e in errors], ["catalog_required"])
+
 	def test_a_new_ref_rotates_the_secrets_and_a_new_host_is_checked(self):
 		self._apply(_manifest(self._stash()))
 		fresh = self._stash(access_token="rotated-token-value")

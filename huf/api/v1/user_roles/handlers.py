@@ -4,8 +4,8 @@ An app that signs people in with Frappe (OAuth) has to notice a removed role or 
 Re-reading userinfo needs each person's refresh token, a full user credential. This endpoint lets the app's own service
 key answer the same question instead, and nothing more:
 
-* scope ``identity:read`` on the key and capability ``users.read_roles`` on its user (the Channel Builder Service preset
-  holds it);
+* scope ``identity:read`` on the key and capability ``users.read_roles`` on its user. Both are opt-in: the
+  ``Huf Identity Reader`` preset holds the capability and its keys default to that one scope (``service_users``);
 * only roles the site lists in the site config ``huf_identity_readable_roles`` are ever returned: exact role names, or
   prefixes ending in ``*`` (``"WhatFlow *"``). Which roles an app reads is the site's choice; with an empty list the
   endpoint refuses rather than report "no roles", which an app would take for "signed out".

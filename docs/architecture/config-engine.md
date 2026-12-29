@@ -80,6 +80,7 @@ spec:
   business_hours: [{weekday: Monday, start_time: "09:00", end_time: "17:30"}]
   holidays: [{holiday_date: "2026-12-25", description: Christmas}]
   opt_out_keywords: "stop, unsubscribe"
+  catalog_id: "400000000001"        # optional: the Meta Commerce catalog product messages use
 ```
 
 - **Credentials.** `spec.credentials.secretRef` is a `stash://` reference only (no site-config key, no inline value). The stash must hold `access_token`, `app_secret` and `webhook_verify_token` and needs no `#field`. A new number needs it; a later apply without it keeps the stored secrets, and a new reference rotates them. The non-secret connection details are plain keys and are diffed like any field.
@@ -87,6 +88,7 @@ spec:
 - **Permission.** The caller needs an admin role or the `system.integrations.manage` capability (the Channel Builder Service preset has it). DocType permissions are not enough, because the write also covers the credential. The service then writes with `ignore_permissions` after that gate. `stash_secret` follows the same rule.
 - **Hours.** `business_hours` takes one window per weekday (times are `HH:MM`), `holidays` one row per date. Rows not listed in the manifest are replaced when the key is present and left alone when it is absent.
 - **Open number.** `direct_policy: Open` (anyone may message the number) is opt-in: the manifest must also carry `open_direct_ack: true` and keep `inbound_sender_limit` above 0 (the gateway's default is 20 per 10 minutes), or already have them stored. Plan reports `gateway.open_not_acknowledged` (an error) instead of apply failing on the gateway rule. Costs from strangers are the owner's.
+- **Catalog.** `catalog_id` links the number's Meta Commerce catalog. `send_products` and the other product messages refuse a number without one (`catalog_required`). On a sandbox number it is whatever catalog id the Graph stand-in holds. Huf does not create the catalog or its items: the daily ERPNext sync (`commerce/catalog.py`) fills it on a site with ERPNext, and an app fills it some other way otherwise.
 - **Prune.** Deleting the manifest from a bundle with `prune` deletes the Gateway and its credential (if no other Gateway uses it).
 - **Not here.** Templates, forms and routing are other kinds. `default_agent` may name an Agent in the same request.
 - **Messages during the first apply.** While an apply that **creates** a gateway runs, a POST to that gateway's webhook is answered `503` with `Retry-After: 20` and nothing is stored, so a message sent before the bundle's flows and tables exist is redelivered by Meta (or the emulator) instead of being lost (`huf/ai/gateway_parts/setup_hold.py`). The hold is a cache key with a 15 minute TTL, released when the apply ends; an apply that only updates a live gateway never holds it, and callback verification (GET) is never held. A kind opts in with `holds_inbound = True` on its applier.

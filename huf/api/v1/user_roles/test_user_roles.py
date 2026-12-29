@@ -66,24 +66,56 @@ class TestUserRoles(IntegrationTestCase):
 		with self._conf(["QK57 *"]), patch.object(handlers, "has_capability", return_value=True):
 			self.assertEqual(handlers.handle_user_roles(ctx, self.email)["roles"], ["QK57 Owner"])
 
-	def test_a_preset_service_user_may_call_it(self):
+	def test_an_identity_reader_service_user_may_call_it(self):
 		service_users.ensure_service_role()
-		svc = f"qk57-svc-{frappe.generate_hash(length=6)}@example.com"
-		frappe.get_doc({"doctype": "User", "email": svc, "first_name": "S", "send_welcome_email": 0}).insert(ignore_permissions=True)
-		frappe.get_doc({"doctype": "Huf User Role", "user": svc, "huf_role": service_users.SERVICE_ROLE, "enabled": 1}).insert(
-			ignore_permissions=True
-		)
+		frappe.set_user("Administrator")
+		made = service_users.create_service_user(f"qk57-idr-{frappe.generate_hash(length=6)}", service_users.IDENTITY_READER_ROLE)
+		self.assertEqual(made["scopes"], ["identity:read"])  # the preset's own default, nothing more
+		svc = made["user"]
 		permissions._bust_cache(svc)
 		self.assertTrue(permissions.has_capability(svc, "users.read_roles"))
-		ctx = RequestContext(user=svc, auth_mode=AuthMode.API_KEY, credential_scopes=frozenset(service_users.DEFAULT_SERVICE_SCOPES))
+		self.assertFalse(permissions.has_capability(svc, "flows.create"))
+		ctx = RequestContext(user=svc, auth_mode=AuthMode.API_KEY, credential_scopes=frozenset(made["scopes"]))
 		with self._conf(["QK57 *"]):
 			self.assertEqual(handlers.handle_user_roles(ctx, self.email)["roles"], ["QK57 Owner"])
 
+	def test_identity_reading_is_opt_in_for_builder_keys(self):
+		service_users.ensure_service_role()
+		frappe.set_user("Administrator")
+		made = service_users.create_service_user(f"qk57-bld-{frappe.generate_hash(length=6)}", service_users.SERVICE_ROLE)
+		self.assertNotIn("identity:read", made["scopes"])
+		ctx = RequestContext(user=made["user"], auth_mode=AuthMode.API_KEY, credential_scopes=frozenset(made["scopes"]))
+		with self._conf(["QK57 *"]), self.assertRaises(AuthorizationError):
+			handlers.handle_user_roles(ctx, self.email)
+		asked = service_users.create_service_user(
+			f"qk57-bld2-{frappe.generate_hash(length=6)}", service_users.SERVICE_ROLE, ["config:apply", "identity:read"]
+		)
+		self.assertEqual(asked["scopes"], ["config:apply", "identity:read"])  # still possible when asked for
+
+	def test_the_presets_hold_what_they_say(self):
+		service_users.ensure_service_role()
+		caps = lambda role: sorted(frappe.get_all("Huf Role Permission", filters={"parent": role}, pluck="capability"))  # noqa: E731
+		self.assertEqual(caps(service_users.IDENTITY_READER_ROLE), ["users.read_roles"])
+		self.assertEqual(frappe.db.get_value("Huf Role", service_users.IDENTITY_READER_ROLE, "frappe_role"), service_users.IDENTITY_READER_ROLE)
+
+	def test_a_site_whose_builder_role_already_reads_identity_keeps_it(self):
+		"""Migration: keys made before keep working; ensure_service_role adds capabilities and never takes this one away."""
+		service_users.ensure_service_role()
+		role = frappe.get_doc("Huf Role", service_users.SERVICE_ROLE)
+		if "users.read_roles" not in {r.capability for r in role.permissions}:
+			role.append("permissions", {"capability": "users.read_roles"})
+			role.save(ignore_permissions=True)
+		service_users.ensure_service_role()
+		kept = frappe.get_all("Huf Role Permission", filters={"parent": service_users.SERVICE_ROLE}, pluck="capability")
+		self.assertIn("users.read_roles", kept)
+
 	def test_wiring(self):
 		self.assertIn("identity:read", ALLOWED_SCOPES)
-		self.assertIn("identity:read", service_users.DEFAULT_SERVICE_SCOPES)
+		self.assertNotIn("identity:read", service_users.DEFAULT_SERVICE_SCOPES)
 		self.assertIn("users.read_roles", permissions.CAPABILITIES)
-		self.assertIn("users.read_roles", service_users.SERVICE_ROLE_CAPABILITIES)
+		self.assertNotIn("users.read_roles", service_users.SERVICE_ROLE_CAPABILITIES)
+		self.assertEqual(service_users.IDENTITY_READER_CAPABILITIES, ["users.read_roles"])
+		self.assertEqual(service_users.ROLE_DEFAULT_SCOPES[service_users.IDENTITY_READER_ROLE], ["identity:read"])
 		self.assertNotIn("users.read_roles", permissions.APP_GRANTABLE_CAPABILITIES)
 		meta = Path(permissions.__file__).parent / "huf" / "doctype" / "huf_role_permission" / "huf_role_permission.json"
 		options = next(f for f in json.loads(meta.read_text())["fields"] if f["fieldname"] == "capability")["options"]

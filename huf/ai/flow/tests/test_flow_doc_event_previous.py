@@ -134,6 +134,25 @@ class TestDocEventPrevious(IntegrationTestCase):
 		(created,) = self._take()
 		self.assertTrue(evaluate_bool(parse_expression(BECAME_CLOSED), {"input": created}))
 
+	def test_a_record_created_and_moved_at_once_starts_two_runs_each_with_its_own_save(self):
+		"""WF-REMIND: an order booked and moved 22 ms later. Two saves, two runs; only the move "became Closed".
+
+		A guard that re-reads the row sees the later save in both runs and passes twice: that is the reader's choice,
+		``input`` is the snapshot of the save that started the run.
+		"""
+		self.entry["changed_fields"] = ["status"]
+		doc = frappe.get_doc({"doctype": "ToDo", "description": f"born open {uuid.uuid4().hex[:6]}", "status": "Open"}).insert()
+		self.addCleanup(frappe.delete_doc, "ToDo", doc.name, force=True)
+		doc.status = "Closed"
+		doc.save()
+		created, moved = self._take()
+		self.assertEqual((created["status"], created["_trigger"]["is_new"]), ("Open", True))
+		self.assertEqual((moved["status"], moved["_trigger"]["previous"]["status"]), ("Closed", "Open"))
+		check = parse_expression(BECAME_CLOSED)
+		self.assertEqual([evaluate_bool(check, {"input": run}) for run in (created, moved)], [False, True])
+		reread = {"status": frappe.db.get_value("ToDo", doc.name, "status")}  # what a later re-read in either run sees
+		self.assertTrue(all(evaluate_bool(check, {"input": {**run, **reread}}) for run in (created, moved)))
+
 	def test_changed_fields_on_the_trigger_skips_other_edits(self):
 		self.entry["changed_fields"] = ["status"]
 		doc = self._todo()

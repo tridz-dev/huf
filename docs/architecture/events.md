@@ -23,6 +23,11 @@ was kept. A `transition_key` makes an event once per transition: a provider that
 | `config.applied` | a config apply wrote a new bundle revision | the config engine |
 | `operation.submitted`, `.completed`, `.failed` | an external config item (a template sent to Meta) is submitted, then approved or refused | the config engine, then the template status hook |
 
+Every `flow_run.*` event carries `bundle`: the config bundle whose apply wrote the Flow Definition (the `Huf Config Resource`
+ledger), whatever started the run: a chat message, a record change, a timed wait or a schedule. `gateway` is set when the run
+came from a gateway message, or descends from one (a record written by a chat-started run, `_trigger.origin`). A schedule run
+has no gateway. So an app can follow its own rule runs with `bundle=` or `flow=` (Q-68).
+
 A `flow_run.*` event started by a chat message also carries `correlation.gateway_event` and `correlation.conversation` (ids of the Gateway Event and the Channel Conversation; no sender, no text), so a consumer can count people without reading the run, its event and the conversation.
 
 `operation.completed` / `.failed` carry the `operation_id` the apply returned for the item (`status: submitted`), found from the
@@ -39,10 +44,11 @@ Frappe stores and returns datetimes without an offset, in the site's time zone (
 
 Scope `events:read` (in the Channel Builder Service preset).
 
-- `GET /events?after=<id>&types=a,b&bundle=&gateway=&limit=` returns `{items, last_event_id, has_more}` oldest first. `types` takes
+- `GET /events?after=<id>&types=a,b&bundle=&gateway=&flow=&limit=` returns `{items, last_event_id, has_more}` oldest first. `types` takes
   exact names and `prefix.*` wildcards. `last_event_id` is the highest id scanned, including events the caller may not see, so it
   is always safe to send back as `after`. `bundle` and `gateway` each take one name or a comma-separated list (at most 50),
   so one consumer follows every gateway and bundle it cares about with one request or one stream instead of one per source.
+  `flow` takes flow names, or a prefix ending in `*` (at least 3 characters before it), for example `flow=wf.shop.*`.
 - `GET /events/{id}` returns one event; `GET /events/stream` is Server-Sent Events over the same filters. It replays from
   `Last-Event-ID` (or `?after=`), then tails for up to 55 seconds with keepalive comments; the client reconnects with the last id.
 - A tailing stream holds a web worker, so tailing needs a slot (`huf/api/v1/sse_slots.py`, also used by
