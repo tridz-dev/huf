@@ -18,18 +18,27 @@ from huf.ai.whatsapp.broadcast import status as bstatus
 
 class TestT4StatusFixes(IntegrationTestCase):
 	def test_bug1_template_change_is_flattened_for_frappe_whatsapp(self):
-		change = {"field": "message_template_status_update", "value": {
-			"event": "DISABLED", "message_template_id": "123", "message_template_name": "t",
-			"reason": "ABUSIVE_CONTENT", "disable_info": {"disable_date": "2026-01-01"},
-			"rejection_info": {"reason": "X"}}}
+		change = {"field": "template_category_update", "value": {
+			"message_template_id": "123", "message_template_name": "t", "new_category": "MARKETING",
+			"disable_info": {"disable_date": "2026-01-01"}, "rejection_info": {"reason": "X"}}}
 		webhook = MagicMock()
 		with patch.object(bridge, "is_available", return_value=True), patch.object(bridge.importlib, "import_module", return_value=webhook):
 			self.assertTrue(bridge.forward_status(change))
 		sent = webhook.update_status.call_args[0][0]
-		self.assertEqual(sent["field"], "message_template_status_update")
-		self.assertEqual(sent["value"]["event"], "DISABLED")
+		self.assertEqual(sent["field"], "template_category_update")
+		self.assertEqual(sent["value"]["new_category"], "MARKETING")
 		self.assertTrue(all(not isinstance(v, (dict, list)) for v in sent["value"].values()))
 		self.assertIn("disable_info", change["value"])  # caller's object untouched
+
+	def test_bug1_a_template_status_with_nested_blocks_reaches_the_row(self):
+		"""Q-67: a status goes to the bridge row by its name; the nested blocks never reach SQL."""
+		change = {"field": "message_template_status_update", "value": {
+			"event": "DISABLED", "message_template_id": "123", "message_template_name": "t",
+			"reason": "ABUSIVE_CONTENT", "disable_info": {"disable_date": "2026-01-01"}}}
+		with patch.object(bridge, "is_available", return_value=True), \
+			patch("frappe.get_all", return_value=["t-en"]), patch("frappe.db.sql") as sql:
+			self.assertTrue(bridge.forward_status(change))
+		self.assertEqual(sql.call_args.args[1], ("DISABLED", "t-en"))
 
 	def test_bug2_broadcast_pause_codes_match_error_table(self):
 		for code in (132015, 132016, 131042, 135000):

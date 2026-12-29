@@ -678,9 +678,14 @@ class TestBridge(unittest.TestCase):
 			# leave a re-imported DocField class that later fails to pickle (breaks the send_template tests).
 			with patch.object(frappe.db, "exists", return_value=True), patch.object(frappe.db, "get_value", return_value=None):
 				self.assertTrue(wb.forward_status(msg_change))
-			self.assertTrue(wb.forward_status(tpl_change))
+			cat_change = {"field": "template_category_update", "value": {}}
+			self.assertTrue(wb.forward_status(cat_change))
 			mod.update_status.side_effect = RuntimeError("x")
-			self.assertFalse(wb.forward_status(tpl_change))
+			self.assertFalse(wb.forward_status(cat_change))
+			# a template status reaches the bridge row by its name, not through frappe_whatsapp's table scan (Q-67)
+			mod.update_status.reset_mock()
+			self.assertFalse(wb.forward_status(tpl_change))  # no template id: nothing to update
+			mod.update_status.assert_not_called()
 		with avail(False):
 			self.assertFalse(wb.forward_status(tpl_change))
 		with avail():  # module missing -> ImportError swallowed
