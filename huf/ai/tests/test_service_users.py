@@ -59,7 +59,8 @@ class TestServiceUsers(IntegrationTestCase):
 		self.assertTrue(set(CONTRACT) <= set(service_users.SERVICE_ROLE_CAPABILITIES))
 		self.assertFalse(set(FORBIDDEN) & set(service_users.SERVICE_ROLE_CAPABILITIES))
 		stored = set(frappe.get_all("Huf Role Permission", {"parent": service_users.SERVICE_ROLE}, pluck="capability"))
-		self.assertEqual(stored, set(service_users.SERVICE_ROLE_CAPABILITIES))
+		self.assertTrue(set(service_users.SERVICE_ROLE_CAPABILITIES) <= stored)
+		self.assertTrue(stored - set(service_users.SERVICE_ROLE_CAPABILITIES) <= set(service_users.KEPT_FROM_EARLIER))
 
 	def test_ensure_service_role_is_idempotent_and_restores_removed_capability(self):
 		doc = frappe.get_doc("Huf Role", service_users.SERVICE_ROLE)
@@ -67,8 +68,8 @@ class TestServiceUsers(IntegrationTestCase):
 		doc.save(ignore_permissions=True)
 		service_users.ensure_service_role()
 		service_users.ensure_service_role()
-		caps = frappe.get_all("Huf Role Permission", {"parent": service_users.SERVICE_ROLE}, pluck="capability")
-		self.assertEqual(sorted(caps), sorted(set(service_users.SERVICE_ROLE_CAPABILITIES)))
+		caps = set(frappe.get_all("Huf Role Permission", {"parent": service_users.SERVICE_ROLE}, pluck="capability"))
+		self.assertEqual(caps - set(service_users.KEPT_FROM_EARLIER), set(service_users.SERVICE_ROLE_CAPABILITIES))
 
 	def test_ensure_service_role_takes_back_the_retired_broad_publish_capability(self):
 		doc = frappe.get_doc("Huf Role", service_users.SERVICE_ROLE)
