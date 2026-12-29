@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import inspect
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -237,33 +238,56 @@ def _warn(step: Any, what: str) -> None:
 
 
 class _StepDB:
-	"""The caller's connection as a step thread sees it: calls are serialised and stop once abandoned."""
+	"""The caller's connection as a step thread sees it: calls are serialised and stop once abandoned.
+
+	Attribute writes and deletes go to the connection too (Q-67). Frappe keeps per-transaction state there, for
+	example ``set_value`` records pending document-cache clears with ``setattr(frappe.db, ...)``; without this a
+	step that stores anything (the template status re-read) raised ``AttributeError`` and was blocked.
+	"""
 
 	__slots__ = ("_abandoned", "_db", "_lock")
 
 	def __init__(self, db: Any):
-		self._db = db
-		self._lock = threading.RLock()
-		self._abandoned = False
+		object.__setattr__(self, "_db", db)
+		object.__setattr__(self, "_lock", threading.RLock())
+		object.__setattr__(self, "_abandoned", False)
 
 	@classmethod
 	def wrap(cls, db: Any) -> _StepDB | None:
 		return cls(db) if db is not None else None
 
 	def abandon(self) -> None:
-		self._abandoned = True
+		object.__setattr__(self, "_abandoned", True)
 		with self._lock:  # returns once no query is in flight
 			pass
 
+	def __setattr__(self, name: str, value: Any) -> None:
+		if name in _StepDB.__slots__:
+			object.__setattr__(self, name, value)
+			return
+		with self._lock:
+			self._refuse_if_abandoned()
+			setattr(self._db, name, value)
+
+	def __delattr__(self, name: str) -> None:
+		with self._lock:
+			self._refuse_if_abandoned()
+			delattr(self._db, name)
+
+	def _refuse_if_abandoned(self) -> None:
+		if self._abandoned:
+			raise RuntimeError("pre-send step timed out; database access refused")  # noqa: TRY003
+
 	def __getattr__(self, name: str) -> Any:
 		attr = getattr(self._db, name)
-		if not callable(attr):
+		if not inspect.isroutine(attr):
+			# plain values and helper objects as they are: ``after_commit`` is a callable CallbackManager whose
+			# ``add`` and ``_functions`` Frappe uses on ``frappe.db`` itself
 			return attr
 
 		def call(*args, **kwargs):
 			with self._lock:
-				if self._abandoned:
-					raise RuntimeError("pre-send step timed out; database access refused")  # noqa: TRY003
+				self._refuse_if_abandoned()
 				return attr(*args, **kwargs)
 
 		return call
