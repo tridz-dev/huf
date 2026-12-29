@@ -33,7 +33,59 @@ def assert_procedure_runnable(procedure_name):
 		)
 
 
+def orphan_automation_links(automation):
+	"""Clear every non-child Link field that points at ``automation``, keeping the referencing rows."""
+	link_fields = frappe.get_all(
+		"DocField",
+		filters={"fieldtype": "Link", "options": "Automation"},
+		fields=["parent as doctype", "fieldname"],
+	)
+	link_fields += frappe.get_all(
+		"Custom Field",
+		filters={"fieldtype": "Link", "options": "Automation"},
+		fields=["dt as doctype", "fieldname"],
+	)
+	for link in link_fields:
+		if link.doctype in ("Automation", "Automation Trigger"):
+			continue
+		meta = frappe.get_meta(link.doctype)
+		if meta.istable or meta.issingle:
+			continue
+		for name in frappe.get_all(link.doctype, filters={link.fieldname: automation}, pluck="name"):
+			frappe.db.set_value(link.doctype, name, link.fieldname, None, update_modified=False)
+
+
 class Automation(Document):
+	def on_trash(self):
+		"""Delete this automation's triggers and orphan its run history (same rule as conversation purge).
+
+		Triggers have no meaning without their automation, so they go with it; a schedule trigger left
+		behind would keep firing at nothing. Agent Run / Procedure Run / Decision Call rows are the audit
+		trail, so their link is cleared instead of deleting them or blocking the delete with LinkExistsError.
+		"""
+		self._validate_deletable()
+		for trigger in frappe.get_all("Automation Trigger", filters={"automation": self.name}, pluck="name"):
+			frappe.delete_doc("Automation Trigger", trigger, ignore_permissions=True)
+		orphan_automation_links(self.name)
+
+	def _validate_deletable(self):
+		"""Enforce delete_automation's guards on every user-facing delete path.
+
+		Desk, bulk delete and DELETE /api/resource/Automation reach on_trash without the whitelisted
+		wrapper. Before on_trash cascaded, the trigger links made those paths fail with LinkExistsError;
+		now this is what keeps a live automation, or one on a locked system agent, from being deleted.
+		Internal callers that pass ignore_permissions (cleanup, tests) skip it.
+		"""
+		if self.flags.ignore_permissions or frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch:
+			return
+		self._validate_system_agent_lock()
+		if self.status not in ("Draft", "Archived"):
+			frappe.throw(
+				_("Automation '{0}' must be Draft or Archived before it can be deleted (current status: {1}).").format(
+					self.name, self.status
+				)
+			)
+
 	def validate(self):
 		self._validate_target()
 		self._validate_system_agent_lock()
