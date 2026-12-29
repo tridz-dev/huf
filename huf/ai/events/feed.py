@@ -21,7 +21,8 @@ from huf.ai.events.types import EVENT_TYPES
 
 MAX_LIMIT = 200
 _SCAN_PAGES = 5
-MAX_SOURCES = 50  # gateways or bundles one feed/stream request may follow
+MAX_SOURCES = 50  # gateways, bundles or flows one feed/stream request may follow
+MIN_FLOW_PREFIX = 3
 _FIELDS = [
 	"name", "event_type", "occurred_at", "subject_kind", "subject_name", "gateway", "flow", "bundle", "actor",
 	"run_id", "operation_id", "data",
@@ -89,6 +90,39 @@ def _filters(after: int, types, bundle, gateway) -> list:
 	return filters
 
 
+def parse_flows(raw) -> tuple[list[str], list[str]]:
+	"""``flow=`` -> ``(exact names, prefixes)``: ``a,b`` names flows, ``wf.shop.*`` every flow whose name starts with
+	``wf.shop.`` (Q-68: one app's runs). A prefix needs at least MIN_FLOW_PREFIX characters before the ``*``."""
+	exact, prefixes = [], []
+	for name in parse_names(raw, "flow"):
+		if not name.endswith("*"):
+			exact.append(name)
+			continue
+		stem = name[:-1]
+		if len(stem) < MIN_FLOW_PREFIX or "*" in stem:
+			from huf.api.v1.errors import ValidationError
+
+			raise ValidationError(f"A flow prefix needs at least {MIN_FLOW_PREFIX} characters before a final '*'.")
+		prefixes.append(stem)
+	return exact, prefixes
+
+
+def _flow_or_filters(flows: tuple[list[str], list[str]]) -> list | None:
+	exact, prefixes = flows
+	if not exact and not prefixes:
+		return None
+	# ``_`` and ``%`` inside a prefix act as wildcards here, so the SQL may return a little more: ``_matches_flow`` decides
+	return ([["flow", "in", exact]] if exact else []) + [["flow", "like", f"{p}%"] for p in prefixes]
+
+
+def _matches_flow(row, flows: tuple[list[str], list[str]]) -> bool:
+	exact, prefixes = flows
+	if not exact and not prefixes:
+		return True
+	flow = row.get("flow") or ""
+	return flow in exact or any(flow.startswith(p) for p in prefixes)
+
+
 def parse_names(raw, field: str = "value") -> list[str]:
 	"""``a,b`` (or a list) -> names, so one feed or stream follows many gateways or bundles (at most MAX_SOURCES)."""
 	if not raw:
@@ -114,18 +148,22 @@ def _settle_filter(filters: list) -> list:
 	return filters
 
 
-def fetch(viewer: Viewer, after: int = 0, types=None, bundle=None, gateway=None, limit: int = 100) -> tuple[list[dict], int, bool]:
+def fetch(
+	viewer: Viewer, after: int = 0, types=None, bundle=None, gateway=None, limit: int = 100, flow=None
+) -> tuple[list[dict], int, bool]:
 	"""`(events the viewer may see, highest id scanned, more_available)` for ids above `after`."""
 	limit = max(1, min(int(limit), MAX_LIMIT))
+	flows = flow if isinstance(flow, tuple) else parse_flows(flow)
 	items: list[dict] = []
 	cursor = after
 	for _ in range(_SCAN_PAGES):
 		rows = frappe.get_all(
-			DOCTYPE, filters=_settle_filter(_filters(cursor, types, bundle, gateway)), fields=_FIELDS, order_by="name asc", limit=limit
+			DOCTYPE, filters=_settle_filter(_filters(cursor, types, bundle, gateway)), or_filters=_flow_or_filters(flows),
+			fields=_FIELDS, order_by="name asc", limit=limit,
 		)
 		for row in rows:
 			cursor = int(row["name"])
-			if _matches_types(row, types) and viewer.can_see(row):
+			if _matches_types(row, types) and _matches_flow(row, flows) and viewer.can_see(row):
 				items.append(shape(row))
 				if len(items) >= limit:
 					return items, cursor, True

@@ -6,7 +6,8 @@
 * ``on_delivery_status``: the ``huf_gateway_delivery_status`` hook -> ``message.status_changed``
 * ``on_template_status``: the ``huf_template_status_changed`` hook -> ``whatsapp_template.status_changed``, and finishes the
   operation a config apply submitted for that template
-* ``on_flow_event``: the flow engine's realtime publisher -> ``flow_run.*``
+* ``on_flow_event``: the flow engine's realtime publisher -> ``flow_run.*`` (stamped with the flow's config bundle, and the
+  gateway when the run came from or descends from one)
 * ``on_router_unclear``: a ``router.llm`` step that took its default path -> ``flow_run.not_understood``
 * ``handoff_started`` / ``handoff_returned``: the conversation handoff and return
 * ``config_applied``, ``operation_submitted``: the config engine
@@ -92,13 +93,24 @@ def _payload_of(flow_run) -> dict:
 
 
 def _run_gateway(flow_run) -> str | None:
-	"""The gateway a run came from: its trigger payload names it (a chat trigger), else its Gateway Event does."""
+	"""The gateway a run came from: its trigger payload names it (a chat trigger), else its Gateway Event does, else the
+	gateway the run descends from (``_trigger.origin``: a record written by a chat-started run, Q-54)."""
+	from huf.ai.flow.engine_parts.lineage import origin_gateway
+
 	payload = _payload_of(flow_run)
 	if payload.get("gateway"):
 		return str(payload["gateway"])
 	if flow_run.get("gateway_event"):
 		return frappe.db.get_value("Gateway Event", flow_run.gateway_event, "gateway")
-	return None
+	return origin_gateway(payload)
+
+
+def _flow_bundle(flow_id: str | None) -> str | None:
+	"""The config bundle that manages the Flow Definition (Q-68), so an app can follow its own runs, whatever started
+	them (a record, a timed wait, a schedule). None for a flow no bundle manages."""
+	if not flow_id:
+		return None
+	return frappe.db.get_value("Huf Config Resource", {"doctype_name": "Flow Definition", "docname": flow_id}, "bundle") or None
 
 
 def _run_refs(flow_run) -> dict:
@@ -118,7 +130,8 @@ def on_router_unclear(flow_run, node_id: str | None, reason: str, default: str |
 	data = {"flow": flow_run.get("flow_id"), "node_id": node_id, "reason": reason, "default": default, **_run_refs(flow_run)}
 	emit(
 		"flow_run.not_understood", "flow_run", flow_run.name, data={k: v for k, v in data.items() if v is not None},
-		gateway=_run_gateway(flow_run), flow=flow_run.get("flow_id"), run_id=flow_run.name,
+		gateway=_run_gateway(flow_run), flow=flow_run.get("flow_id"), bundle=_flow_bundle(flow_run.get("flow_id")),
+		run_id=flow_run.name,
 	)
 
 
@@ -136,7 +149,10 @@ def on_flow_event(flow_run, event_type: str, data: dict | None = None) -> None:
 		body["error"] = str(data["error"])[:300]
 	if event_type == "flow_completed" and (output := run_output.of_run(flow_run, data.get("node_id"))):
 		body["output"] = output  # opt-in: only the keys the site allows (events/run_output.py)
-	emit(name, "flow_run", flow_run.name, data={k: v for k, v in body.items() if v is not None}, gateway=gateway, flow=flow_run.get("flow_id"), run_id=flow_run.name)
+	emit(
+		name, "flow_run", flow_run.name, data={k: v for k, v in body.items() if v is not None}, gateway=gateway,
+		flow=flow_run.get("flow_id"), bundle=_flow_bundle(flow_run.get("flow_id")), run_id=flow_run.name,
+	)
 
 
 def handoff_started(conversation, target: str | None = None) -> None:
