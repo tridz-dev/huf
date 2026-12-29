@@ -773,7 +773,11 @@ def _handle_batched_payload(gateway, adapter, request) -> dict:
 				untracked_status_hook(gateway.name, status, _reply_status_wins, fire_hook)
 			if str(status.get("status") or "").lower() == "failed":
 				_record_failed_status(gateway.name, status, getattr(gateway, "provider", None))
-		routed_updates = [update for update in parsed.template_updates if _record_template_update(update, gateway.name)]
+		# a status update for a template whose row is not committed yet waits for it (Q-67, template_access.webhook_order)
+		routed_updates = [
+			update for update in parsed.template_updates
+			if not bridge.defer_template_update(update, gateway.name) and _record_template_update(update, gateway.name)
+		]
 		call_results = _handle_calls(gateway, getattr(parsed, "calls", ()) or ())
 		account_applied = _apply_account_events(getattr(parsed, "account_events", ()) or (), gateway.name)
 

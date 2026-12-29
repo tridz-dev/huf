@@ -42,7 +42,11 @@ def record(
 	components: Any = None,
 	source: str = "webhook",
 ) -> str | None:
-	"""Upsert the state of a template; best effort, never raises. Returns the template docname.
+	"""Upsert the state of a template; best effort. Returns the template docname.
+
+	Never raises, except a deadlock or lock wait timeout: then the database has rolled back the caller's whole
+	transaction (with a create, the template row it had just written), and swallowing it let the caller carry on
+	as if its writes were kept.
 
 	``None`` leaves a field untouched, ``""`` clears it. ``event`` is a webhook event: it sets ``last_event`` and, when
 	it is a template status, ``status``. Publishes the ``whatsapp_template_status`` realtime event when the status
@@ -88,6 +92,8 @@ def record(
 		if doc.get("status") and doc.get("status") != old_status:
 			bridge._publish_status(docname, doc.get("status"), doc.get("rejected_reason") or "")
 		return docname
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		raise  # the database rolled the caller's transaction back: going on would hide that (Q-67, a vanished template row)
 	except Exception:
 		try:
 			frappe.logger("huf").warning("WhatsApp template state update failed", exc_info=True)
