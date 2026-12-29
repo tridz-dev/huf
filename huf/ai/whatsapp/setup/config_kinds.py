@@ -7,7 +7,8 @@ One manifest creates or updates the Integration Settings credential and the Gate
 holidays and consent settings, through ``upsert.upsert_gateway``. Credentials are never inline: ``spec.credentials.
 secretRef`` is a one-use ``stash://`` reference holding ``access_token``, ``app_secret`` and ``webhook_verify_token``
 (plan shows ``<from stash>``; a spent reference is not asked for again). The non-secret connection details are plain
-spec keys. ``mode: sandbox`` points the number at a Graph API stand-in and is refused unless its host is on the site's
+spec keys. ``catalog_id`` links the number's Meta Commerce catalog (``send_products`` refuses a number without one).
+``mode: sandbox`` points the number at a Graph API stand-in and is refused unless its host is on the site's
 ``whatsapp_sandbox_graph_hosts`` allowlist (set once per site by the operator); ``mode: live`` (the default) uses Meta.
 
 The write is gated by the ``system.integrations.manage`` capability (or an admin role), not by DocType permissions,
@@ -75,6 +76,9 @@ class WhatsAppGatewayApplier(Applier):
 		"holiday_list": STR,
 		"handoff_target": FieldSpec("str", ("none", "helpdesk", "crm")),
 		"handoff_message": STR,
+		# the Meta Commerce catalog the number sells from (product messages need it); on a sandbox number, whatever
+		# catalog id its Graph stand-in holds
+		"catalog_id": STR,
 	}
 	tables = {
 		"business_hours": TableSpec(
