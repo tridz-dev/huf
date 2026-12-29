@@ -78,6 +78,10 @@ Notes:
 Every node may also carry `_sample` (UI extra like `_label`) and `_sample_at` (ISO time it was pinned): a pinned example, at most 8 KB, passwords and keys hidden. On a trigger it is the data the flow starts with (an object: a sample request). On any other step it is what the step **produced** when it was tested, as the step gives it (an object, a list or text; see section 12). Only people who can edit the flow get it back from the server; run snapshots never keep it, a copy of a flow drops it, and the server shrinks an oversized `_sample` on every save.
 * Webhook method: the receiver (`flow_webhook` / `flow_webhook_clean`) does not branch on the method; the schema restricts to GET/POST so the UI never promises PUT/DELETE.
 * Doc-event runs start with the document's fields (`input.<field>`) and `input._trigger` (`doctype`, `docname`, `event`, `owner`, `timestamp`). On `on_update`, `_trigger` also has `is_new` (this save created the document), `changed` (the fields the save changed, sorted; `modified`/`modified_by` and `_` keys never count; child rows are compared without their own `modified`) and `previous` (the document before the save; `{}` when new). Both are filtered like the document: a field the flow owner cannot read is neither shown nor reported as changed. "Status became Paid" is `input['status'] == 'Paid' and input['_trigger']['previous']['status'] != 'Paid'` (a document created as Paid passes too, since missing data counts as "is not"); `changed_fields: ["status"]` on the trigger also skips the runs of other edits.
+  Each save starts its own run with the document as that save left it, and Frappe runs `on_update` when a document is created
+  too. A record created and changed a moment later therefore starts two runs, and each run's `input` is its own save's
+  snapshot. A rule that reads the record again inside the run (a `table.get` or a lookup) sees the later save in both runs, so
+  "became X" must test `input`, not the re-read row. Huf never merges or drops runs of separate saves.
 * A trigger node has `next` like any node; multiple triggers each point into the same flow body.
 
 ### Actions
